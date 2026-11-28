@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Prints pass/fail counts from the last build's test reports, so the build itself can run
+# without -q (which hides the Vitest results). Run after ./mvnw clean verify: without
+# clean, reports from earlier runs stay in target/ and are counted too.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+attribute() { grep -o "$1=\"[0-9]*\"" "$2" | head -1 | grep -o '[0-9]*' || echo 0; }
+
+summarize() {
+	local label=$1 pattern=$2 tests=0 failures=0 errors=0 skipped=0 failed_files=()
+	shopt -s nullglob
+	local reports=($pattern)
+	if [ ${#reports[@]} -eq 0 ]; then
+		echo "$label: no reports found ($pattern)"
+		return
+	fi
+	for report in "${reports[@]}"; do
+		local f e
+		f=$(attribute failures "$report")
+		e=$(attribute errors "$report")
+		tests=$((tests + $(attribute tests "$report")))
+		skipped=$((skipped + $(attribute skipped "$report")))
+		failures=$((failures + f))
+		errors=$((errors + e))
+		if [ $((f + e)) -gt 0 ]; then failed_files+=("$report"); fi
+	done
+	echo "$label: $tests tests, $failures failures, $errors errors, $skipped skipped"
+	for report in "${failed_files[@]}"; do echo "  failed: $report"; done
+}
+
+summarize "Java (Surefire)" "target/surefire-reports/TEST-*.xml"
+summarize "Frontend (Vitest)" "target/vitest-reports/*.xml"

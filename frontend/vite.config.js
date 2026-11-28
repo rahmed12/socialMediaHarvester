@@ -18,5 +18,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/setupTests.js'],
+    // scripts/test-summary reads this file next to Surefire's reports.
+    reporters: ['default', 'junit'],
+    outputFile: { junit: '../target/vitest-reports/junit.xml' },
   },
 })
