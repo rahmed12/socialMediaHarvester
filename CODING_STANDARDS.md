@@ -52,6 +52,25 @@ Prefer polymorphism and dynamic method dispatch (runtime polymorphism or late bi
 
 Spring-managed components use constructor injection with `final` dependency fields: their dependencies are visible in one place, and a test builds the class with `new`, without a Spring context. Classes and methods that need a class-based Spring proxy (`@Transactional`, `@Cacheable`, `@Async`) are not `final`, since the proxy is a subclass that overrides them.
 
+## Comments
+
+Make the code say what it does. When a comment explains *what* or *how*, rename and extract (a well-named variable, method or constant) until the comment is unnecessary, then delete it. This is the Comments smell in Fowler's _Refactoring_, ch. 3: a comment that compensates for unclear code.
+
+A comment earns its place only for a *why* the code cannot express: a constraint from outside the code, such as a framework quirk or a reason a call must stay blocking. Keep it to a line or two. When the why is a design decision with alternatives and trade-offs, it belongs in an ADR in `docs/adr/`, and the comment is one line pointing to it (`// Blocks once at startup: ADR 0012.`).
+
+## Local variables
+
+Declare every local variable with its type; `var` is not used, so a reader sees the type where the variable is declared.
+
+## Collections and streams
+
+- A stream describes the result you want: filtering, mapping, searching, grouping, aggregation. A loop describes the steps: complex control flow, state mutation, exception handling, index-based work.
+- A pipeline reads at a glance. Extract a lambda holding a condition or more than one step into a named method (`filter(this::isUnknownProfile)`), and put one operation per line once the pipeline outgrows a line. If it still does not read at a glance, write a loop.
+- Use short-circuiting operations (`anyMatch`, `noneMatch`, `findFirst`) when the whole result is not needed.
+- A pipeline has no side effects and modifies no shared state.
+- A readable stream is not rewritten as a loop, nor a readable loop as a stream, without a concrete reason.
+- Large datasets are filtered, aggregated and paginated in the database, or processed in bounded batches; a `Flux` is processed incrementally rather than collected into memory. CPU-heavy work stays off the event loop.
+
 ## Reactive code
 
 - Reactive types are for asynchronous work: I/O, the database, HTTP calls, timers. A pure calculation returns a plain value (`int add(int a, int b)`), and its caller maps it into a pipeline.
@@ -90,6 +109,15 @@ Spring-managed components use constructor injection with `final` dependency fiel
 
 Tests prove the `ProblemDetail` contract for API authentication and authorization errors, separately from page redirects, and for a request to an unknown API path.
 
+## Web security
+
+- Server-rendered pages are Thymeleaf templates in `src/main/resources/templates`, never HTML built in Java strings. Every request-derived value reaches a page through `th:text` or `th:value`, which escape it; `th:utext` never renders a request-derived value.
+- An endpoint about the signed-in user finds that user from the session (`/api/me`), never from an id, username or email in the path or query, so no request can ask for another user's data.
+- Redirect targets are fixed paths, never taken from a request parameter.
+- Every state-changing request (POST, PUT, PATCH, DELETE) is CSRF-protected, and a GET never changes state.
+- A request body is a `dto` validated with `@Valid` before it reaches a service.
+- Spring Security's default security headers and session-cookie settings stay on. Changing one is an explicit setting in the security config, with a comment saying why.
+
 ## Naming
 
 Use the terms in the project glossary and none of its _Avoid_ words.
@@ -103,6 +131,8 @@ Use the terms in the project glossary and none of its _Avoid_ words.
 - Whether a setting is required and whether a supplied value is valid are separate rules. A setting needed only in some situations carries no `@NotNull`; the service that needs it checks it is present and fails with a message naming the environment variables. A supplied value is still validated on its `@Validated` record (`@Email` on an email).
 - Configuration classes use `@Configuration(proxyBeanMethods = false)` unless inter-bean method interception is required. A `@Bean` method takes the beans it needs as parameters instead of calling other `@Bean` methods.
 - Configuration property records are registered with `@EnableConfigurationProperties` on a config class and validated with `@Validated` where constraints apply.
+- Settings are read through a `@ConfigurationProperties` record. Its prefix is a `PREFIX` constant on the record, used in the annotation, and that constant is the only place the key is written as a string. Code that runs before beans exist (an `EnvironmentPostProcessor`) binds the same record with `Binder`. An error message that names a key builds it from `PREFIX`. Tests read configured values through the record, not by copying them out of YAML. Then renaming a key in YAML is a one-place change in Java.
+- A value someone may want to tune (a timeout, a retry count, a batch size, a pool size) is a setting, with its default in `application.yml`, so changing it is a configuration change, not a code change.
 - Logging: root `INFO`, the application's own level set by an environment variable defaulting to `INFO`, `DEBUG` in `local`. Log messages never contain credentials, passwords, tokens or other secrets; records holding them override `toString()`.
 
 ## Database
@@ -115,7 +145,10 @@ Use the terms in the project glossary and none of its _Avoid_ words.
 
 ## Tests
 
-Test packages mirror main: a test sits in the package of the class it tests. `architecture` holds the architecture test; `support` holds the shared test harness.
+Test packages mirror main: a test sits in the package of the class it tests. Two test packages have no main counterpart, because what they hold tests no single class:
+
+- `architecture` holds the architecture test, which checks every package at once.
+- `support` holds the shared test harness that many tests use: the annotation that boots the app, test doubles such as a fixed clock or a stubbed external API, and helpers such as signing in. Putting a helper in the package of one test that uses it would hide it from the others.
 
 | Test type | Verifies |
 | --- | --- |
@@ -135,3 +168,21 @@ Test packages mirror main: a test sits in the package of the class it tests. `ar
 - Investigate every `BlockingOperationError`. It usually means blocking work in main code: move that work to `Schedulers.boundedElastic()`. Framework or library code may require a narrowly scoped allowance after investigation establishes that the call is acceptable on a non-blocking thread (NativePRNG refilling from `/dev/urandom`). Being framework code does not by itself make a blocking call safe.
 - Allow-list only verified, narrowly scoped calls (one class and method) in a single allow-list class in `support`, each with a comment saying why it is safe.
 - A test proves BlockHound still rejects a deliberate blocking call, so an allow-list entry can never silently switch detection off.
+
+## Formatting
+
+- Java lines are at most 120 characters, counting a tab as 4. Javadoc and comments wrap at the same width, evenly, not mid-phrase.
+- A Mermaid diagram in a PR body or a doc renders before it is posted: GitHub shows "Unable to render rich display" for a syntax error, such as a `;` inside a sequence-diagram message.
+
+## Mechanical rules, to automate
+
+These rules are a fixed pattern a tool can check. Until a CI job or pre-commit hook checks them, the reviewer checks each by hand. When the coding standards are pruned, each moves to the planned check and leaves this file.
+
+| Rule | Written in | Planned check |
+| --- | --- | --- |
+| The full build passes: `./mvnw clean verify`, not only `clean test` | `AGENTS.md` | GitHub Actions job running `./mvnw clean verify` against a PostgreSQL service container |
+| Each package uses only the packages in its row of the dependency table | [Dependencies](#dependencies) | Already `LayerBoundariesTest`; run it in a pre-commit hook (fast, no database) |
+| `.block()` only on a thread you control in main code, and in tests only in setup and teardown | [Reactive code](#reactive-code), [Tests](#tests) | ArchUnit rule |
+| Line length and comment wrapping | [Formatting](#formatting) | Formatter or linter (Spotless, Checkstyle or PMD) in the build |
+| Mermaid diagrams render | [Formatting](#formatting) | Mermaid CLI over PR bodies and docs |
+| Project wording rules | [CODING_STANDARDS_PROJECT_SPECIFIC.md](CODING_STANDARDS_PROJECT_SPECIFIC.md#naming) | A wording test over `src/main` |
