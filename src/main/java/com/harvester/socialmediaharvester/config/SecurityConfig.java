@@ -26,9 +26,9 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ProblemDetailWriter problems) {
-		var apiRefused = new DelegateEntry(ServerWebExchangeMatchers.pathMatchers("/api/**"),
+		DelegateEntry apiRefused = new DelegateEntry(ServerWebExchangeMatchers.pathMatchers("/api/**"),
 				new ProblemDetailAuthenticationEntryPoint(problems));
-		var entryPoint = new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
+		DelegatingServerAuthenticationEntryPoint entryPoint = new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
 		entryPoint.setDefaultEntryPoint(new RedirectServerAuthenticationEntryPoint("/login"));
 
 		return http

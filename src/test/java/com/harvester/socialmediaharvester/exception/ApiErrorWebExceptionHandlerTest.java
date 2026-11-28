@@ -48,7 +48,7 @@ class ApiErrorWebExceptionHandlerTest {
 
 	@Test
 	void anUnexpectedFailureIsA500ThatRevealsNothing() {
-		var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/me"));
+		MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/me"));
 
 		StepVerifier.create(handler.handle(exchange, new IllegalStateException("SELECT password FROM user_account")))
 				.verifyComplete();
@@ -63,8 +63,8 @@ class ApiErrorWebExceptionHandlerTest {
 
 	@Test
 	void pageErrorsAreLeftToTheDefaultHandling() {
-		var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/no-such-page"));
-		var failure = new IllegalStateException("page failure");
+		MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/no-such-page"));
+		IllegalStateException failure = new IllegalStateException("page failure");
 
 		StepVerifier.create(handler.handle(exchange, failure))
 				.expectErrorMatches(error -> error == failure)

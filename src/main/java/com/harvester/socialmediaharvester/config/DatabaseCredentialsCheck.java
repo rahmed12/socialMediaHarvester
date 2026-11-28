@@ -12,13 +12,7 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.util.StringUtils;
 
-/**
- * Stops startup before any connection is attempted unless both database
- * connections log in with exactly the {@link #VARIABLES} from the OS
- * environment. System properties, command-line arguments or other variables
- * such as {@code SPRING_R2DBC_USERNAME} cannot stand in for them or override
- * them. Messages only ever name the variables, never values.
- */
+/** Messages name the variables, never their values, so a failed start never leaks a credential. */
 public class DatabaseCredentialsCheck implements EnvironmentPostProcessor {
 
 	private record Credential(String variable, List<String> properties) {

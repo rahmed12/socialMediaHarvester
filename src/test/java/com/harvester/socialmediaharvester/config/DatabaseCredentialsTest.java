@@ -2,6 +2,8 @@ package com.harvester.socialmediaharvester.config;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -97,8 +99,8 @@ class DatabaseCredentialsTest {
 	}
 
 	private static String stackTraceOf(Throwable failure) {
-		var out = new java.io.StringWriter();
-		failure.printStackTrace(new java.io.PrintWriter(out));
+		StringWriter out = new StringWriter();
+		failure.printStackTrace(new PrintWriter(out));
 		return out.toString();
 	}
 

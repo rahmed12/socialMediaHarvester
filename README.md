@@ -22,10 +22,13 @@ Environment variables:
 | `DB_USER_HARVEST`, `DB_PASSWORD_HARVEST` | always | Database login for both R2DBC and Flyway; nothing else can supply or override it |
 | `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD` | when the database has no user accounts | The first Admin, created at startup |
 | `PORT` | no (8080) | HTTP port |
+| `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT` | no (`1m`) | How long startup waits for the first Admin to be saved |
 | `APP_LOG_LEVEL` | no (INFO; DEBUG in `local`) | Log level of the application's own code |
 
 ```sh
 SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
+
+The database host, port and name come only from the profile's YAML; startup refuses an override such as `HARVESTER_DB_NAME`.
 
 Tests: `./mvnw clean test` (runs the frontend tests too; needs `DB_USER_HARVEST` / `DB_PASSWORD_HARVEST` and touches only `harvester_test`).

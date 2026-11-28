@@ -18,7 +18,6 @@ import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.model.UserAccount;
 import com.harvester.socialmediaharvester.repository.UserAccountRepository;
 import com.harvester.socialmediaharvester.support.AppTest;
-import com.harvester.socialmediaharvester.support.FirstAdmin;
 
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -27,7 +26,8 @@ import reactor.test.StepVerifier;
 @AppTest
 class FirstAdminServiceTest {
 
-	static final FirstAdminProperties CONFIGURED = new FirstAdminProperties(FirstAdmin.EMAIL, FirstAdmin.PASSWORD);
+	@Autowired
+	FirstAdminProperties configured;
 
 	@Autowired
 	UserAccountRepository accounts;
@@ -40,25 +40,26 @@ class FirstAdminServiceTest {
 
 	@AfterEach
 	void restoreTheFirstAdmin() {
-		if (Boolean.FALSE.equals(accounts.findByEmailIgnoringCase(FirstAdmin.EMAIL).hasElement().block())) {
-			accounts.deleteAll().then(seeder(CONFIGURED).seedIfEmpty()).block();
+		if (Boolean.FALSE.equals(accounts.findByEmailIgnoringCase(configured.email()).hasElement().block())) {
+			accounts.deleteAll().then(seeder(configured).seedIfEmpty()).block();
 		}
 	}
 
 	@Test
 	void theStoredPasswordIsAHashOfTheConfiguredOne() {
-		StepVerifier.create(accounts.findByEmailIgnoringCase(FirstAdmin.EMAIL))
+		StepVerifier.create(accounts.findByEmailIgnoringCase(configured.email()))
 				.assertNext(account -> {
-					assertThat(account.passwordHash()).isNotEqualTo(FirstAdmin.PASSWORD)
-							.doesNotContain(FirstAdmin.PASSWORD);
-					assertThat(passwordEncoder.matches(FirstAdmin.PASSWORD, account.passwordHash())).isTrue();
+					assertThat(account.passwordHash()).isNotEqualTo(configured.password())
+							.doesNotContain(configured.password());
+					assertThat(passwordEncoder.matches(configured.password(), account.passwordHash())).isTrue();
 				})
 				.verifyComplete();
 	}
 
 	@Test
 	void anExistingUserMeansNoSeeding() {
-		var someoneElse = new FirstAdminProperties("someone.else@harvester.test", "someone-else-password");
+		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test", "someone-else-password",
+				configured.startupTimeout());
 
 		StepVerifier.create(seeder(someoneElse).seedIfEmpty()).verifyComplete();
 
@@ -70,11 +71,11 @@ class FirstAdminServiceTest {
 	void anEmptyDatabaseGetsTheConfiguredAdmin() {
 		Instant now = clock.instant();
 
-		StepVerifier.create(accounts.deleteAll().then(seeder(CONFIGURED).seedIfEmpty())).verifyComplete();
+		StepVerifier.create(accounts.deleteAll().then(seeder(configured).seedIfEmpty())).verifyComplete();
 
 		StepVerifier.create(accounts.findAll())
 				.assertNext(account -> {
-					assertThat(account.email()).isEqualTo(FirstAdmin.EMAIL);
+					assertThat(account.email()).isEqualTo(configured.email());
 					assertThat(account.role()).isEqualTo(Role.ADMIN);
 					assertThat(account.createdAt()).isEqualTo(now);
 				})
@@ -83,7 +84,7 @@ class FirstAdminServiceTest {
 
 	@Test
 	void anEmptyDatabaseWithoutFirstAdminConfigIsReportedClearly() {
-		var missing = new FirstAdminProperties(null, null);
+		FirstAdminProperties missing = new FirstAdminProperties(null, null, configured.startupTimeout());
 
 		StepVerifier.create(accounts.deleteAll().then(seeder(missing).seedIfEmpty()))
 				.expectErrorSatisfies(error -> assertThat(error)
@@ -101,7 +102,7 @@ class FirstAdminServiceTest {
 		when(racing.count()).thenReturn(Mono.just(0L));
 		when(racing.save(any(UserAccount.class))).thenAnswer(call -> accounts.save(call.getArgument(0)));
 
-		StepVerifier.create(new FirstAdminService(CONFIGURED, passwordEncoder, clock, racing).seedIfEmpty())
+		StepVerifier.create(new FirstAdminService(configured, passwordEncoder, clock, racing).seedIfEmpty())
 				.verifyComplete();
 
 		StepVerifier.create(accounts.count()).expectNext(1L).verifyComplete();

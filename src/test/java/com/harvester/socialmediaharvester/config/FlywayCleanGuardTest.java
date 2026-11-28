@@ -2,36 +2,47 @@ package com.harvester.socialmediaharvester.config;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
+
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ConfigurableApplicationContext;
-
-import com.harvester.socialmediaharvester.SocialMediaHarvesterApplication;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.bootstrap.DefaultBootstrapContext;
+import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.DefaultResourceLoader;
 
 /**
- * Flyway {@code clean} is refused outside the {@code test} profile even if someone
- * turns {@code spring.flyway.clean-disabled} off. Runs a dev-profile app pointed
- * at harvester_test so a broken guard can only ever wipe the disposable database.
+ * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when
+ * configured on. The connection is the test profile's, so a broken guard can only wipe harvester_test.
  */
 class FlywayCleanGuardTest {
 
+	private static final String[] FLYWAY_CONNECTION = { "spring.flyway.url", "spring.flyway.user",
+			"spring.flyway.password" };
+
 	@Test
 	void cleanIsRefusedInTheDevProfileEvenWhenConfiguredOn() {
-		try (ConfigurableApplicationContext app = new SpringApplicationBuilder(SocialMediaHarvesterApplication.class)
-				.profiles("dev")
-				// Command-line arguments outrank the dev profile's own settings.
-				.run("--harvester.db.name=harvester_test",
-						"--spring.flyway.clean-disabled=false",
-						"--server.port=0",
-						"--harvester.first-admin.email=first.admin@harvester.test",
-						"--harvester.first-admin.password=first-admin-test-password")) {
-			Flyway flyway = app.getBean(Flyway.class);
+		new ApplicationContextRunner()
+				.withConfiguration(AutoConfigurations.of(FlywayAutoConfiguration.class))
+				.withBean(FlywayCleanGuard.class)
+				.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"))
+				.withPropertyValues(testDatabaseConnection())
+				.withPropertyValues("spring.flyway.clean-disabled=false")
+				.run(context -> assertThatThrownBy(context.getBean(Flyway.class)::clean)
+						.isInstanceOf(FlywayException.class)
+						.hasMessageContaining("clean"));
+	}
 
-			assertThatThrownBy(flyway::clean)
-					.isInstanceOf(FlywayException.class)
-					.hasMessageContaining("clean");
-		}
+	private static String[] testDatabaseConnection() {
+		StandardEnvironment testProfile = new StandardEnvironment();
+		ConfigDataEnvironmentPostProcessor.applyTo(testProfile, new DefaultResourceLoader(),
+				new DefaultBootstrapContext(), "test");
+		return Arrays.stream(FLYWAY_CONNECTION)
+				.map(key -> key + "=" + testProfile.getRequiredProperty(key))
+				.toArray(String[]::new);
 	}
 }

@@ -1,7 +1,6 @@
 package com.harvester.socialmediaharvester.service;
 
 import java.time.Clock;
-import java.time.Duration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,18 +17,10 @@ import com.harvester.socialmediaharvester.repository.UserAccountRepository;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
-/**
- * Creates the first Admin from {@code harvester.first-admin.*} when the database
- * has no user accounts yet; with any account present it does nothing and needs
- * no config. Fails with a clear message when it has to seed but the config is
- * missing.
- */
 @Service
 public class FirstAdminService {
 
 	private static final Logger log = LoggerFactory.getLogger(FirstAdminService.class);
-
-	private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(1);
 
 	private final FirstAdminProperties firstAdmin;
 	private final PasswordEncoder passwordEncoder;
@@ -44,20 +35,12 @@ public class FirstAdminService {
 		this.accounts = accounts;
 	}
 
-	/**
-	 * The one wait in the app (ADR 0012): called once at startup on the main
-	 * thread, which is not a reactive thread, so startup cannot finish before
-	 * the first Admin exists.
-	 */
+	/** Blocks once, on the startup thread, so the app is never ready without an Admin: ADR 0012. */
 	public void seedIfEmptyAndWait() {
-		seedIfEmpty().block(STARTUP_TIMEOUT);
+		seedIfEmpty().block(firstAdmin.startupTimeout());
 	}
 
-	/**
-	 * Another instance starting at the same time may save the first Admin between
-	 * this count and save; the unique email index then refuses the second save,
-	 * which counts as already seeded.
-	 */
+	/** An instance starting alongside may seed first; the unique email index then refuses this save. */
 	public Mono<Void> seedIfEmpty() {
 		return accounts.count()
 				.filter(count -> count == 0)
@@ -73,8 +56,8 @@ public class FirstAdminService {
 	private Mono<UserAccount> newAdmin() {
 		if (!StringUtils.hasText(firstAdmin.email()) || !StringUtils.hasText(firstAdmin.password())) {
 			return Mono.error(new IllegalStateException("The database has no user accounts, so the first Admin "
-					+ "must be created, but harvester.first-admin.email or harvester.first-admin.password is missing. "
-					+ "Set HARVESTER_FIRST_ADMIN_EMAIL and HARVESTER_FIRST_ADMIN_PASSWORD."));
+					+ "must be created, but " + FirstAdminProperties.PREFIX + ".email or " + FirstAdminProperties.PREFIX
+					+ ".password is missing. Set HARVESTER_FIRST_ADMIN_EMAIL and HARVESTER_FIRST_ADMIN_PASSWORD."));
 		}
 		// Hashing is slow on purpose, so it stays off the event loop.
 		return Mono.fromCallable(() -> new UserAccount(null, firstAdmin.email().trim(),

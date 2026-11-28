@@ -12,7 +12,7 @@ import org.springframework.core.env.StandardEnvironment;
 
 import com.harvester.socialmediaharvester.SocialMediaHarvesterApplication;
 
-/** Starting without exactly one known environment profile that chooses a database stops before any connection. */
+/** Starting without exactly one known environment profile stops before any connection. */
 class ActiveProfileCheckTest {
 
 	@Test

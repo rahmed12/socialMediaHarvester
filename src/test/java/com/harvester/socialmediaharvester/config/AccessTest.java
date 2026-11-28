@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.reactive.server.FluxExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -32,7 +33,7 @@ class AccessTest {
 
 	@Test
 	void anonymousHealthCheckStartsNoSession() {
-		var response = client.get().uri("/actuator/health").exchange()
+		FluxExchangeResult<Void> response = client.get().uri("/actuator/health").exchange()
 				.expectStatus().isOk()
 				.returnResult(Void.class);
 

@@ -18,10 +18,11 @@ spring:
     password: ${DB_PASSWORD_HARVEST}
     clean-disabled: true
 
-# The first Admin, created only when the database has no user accounts yet, comes from
-# harvester.first-admin.email / harvester.first-admin.password, usually set as the
-# HARVESTER_FIRST_ADMIN_EMAIL / HARVESTER_FIRST_ADMIN_PASSWORD environment variables.
-# No defaults: if they are needed and missing, startup says so.
+# The first Admin's email and password come from HARVESTER_FIRST_ADMIN_EMAIL /
+# HARVESTER_FIRST_ADMIN_PASSWORD, with no defaults; they are needed only on an empty database.
+harvester:
+  first-admin:
+    startup-timeout: 1m
 
 server:
   port: ${PORT:8080}

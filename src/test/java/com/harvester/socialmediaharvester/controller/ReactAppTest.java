@@ -10,8 +10,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.support.AppTest;
-import com.harvester.socialmediaharvester.support.FirstAdmin;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /** The Maven build bundles the React app and Spring Boot serves it after signing in. */
@@ -21,9 +21,12 @@ class ReactAppTest {
 	@Autowired
 	WebTestClient client;
 
+	@Autowired
+	FirstAdminProperties firstAdmin;
+
 	@Test
 	void loggedInUserGetsTheReactAppWithItsAssetsReachable() {
-		String page = SignIn.as(client, FirstAdmin.EMAIL, FirstAdmin.PASSWORD)
+		String page = SignIn.as(client, firstAdmin.email(), firstAdmin.password())
 				.get().uri("/").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectBody(String.class).returnResult().getResponseBody();
