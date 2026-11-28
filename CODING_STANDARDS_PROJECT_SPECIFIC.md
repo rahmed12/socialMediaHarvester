@@ -26,7 +26,7 @@ How [CODING_STANDARDS.md](CODING_STANDARDS.md) applies to this project, plus the
 
 ## Configuration
 
-- Environment profiles: `local`, `dev`, `prod`, and `test` for tests only, named once in `config.EnvironmentProfile`. `config.ActiveProfileCheck` refuses no profile, an unknown one, or more than one.
+- Environment profiles: `local`, `dev`, `prod`, and `test` for tests only, named once in `config.EnvironmentProfile`. `config.ActiveProfileCheck` refuses no profile, an unknown one, more than one, or one whose YAML file is not in the build (`test` outside the tests).
 - Each profile file names its own database host, port and name (issue #28).
 - Database credentials come only from `DB_USER_HARVEST` / `DB_PASSWORD_HARVEST`; `config.DatabaseCredentialsCheck` refuses any other source.
 - The database host, port and name (`config.DatabaseProperties`) and the R2DBC and Flyway URLs come only from the profile's YAML; `config.DatabaseTargetCheck` refuses an environment variable, system property or argument that overrides them, so a leftover `HARVESTER_DB_NAME` can't point `local` at another database.
