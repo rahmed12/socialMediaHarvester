@@ -33,7 +33,7 @@ public class ActiveProfileCheck implements EnvironmentPostProcessor, Ordered {
 			throw new IllegalStateException("Only one environment profile may be active, but "
 					+ Arrays.toString(active) + " are. Set SPRING_PROFILES_ACTIVE to one of " + PROFILE_CHOICES + ".");
 		}
-		String profileConfigFile = "application-" + active[0] + ".yml";
+		String profileConfigFile = EnvironmentProfile.configFileFor(active[0]);
 		if (!resourceLoader(application).getResource("classpath:" + profileConfigFile).exists()) {
 			throw new IllegalStateException("Profile [" + active[0] + "] has no " + profileConfigFile
 					+ " in this build, so nothing names its database. Set SPRING_PROFILES_ACTIVE to "

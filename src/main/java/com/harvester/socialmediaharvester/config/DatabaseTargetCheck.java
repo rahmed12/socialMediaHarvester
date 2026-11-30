@@ -21,17 +21,16 @@ import org.springframework.core.env.ConfigurableEnvironment;
  */
 public class DatabaseTargetCheck implements EnvironmentPostProcessor, Ordered {
 
-	private static final String SHARED_CONFIG_FILE = "application.yml";
 	private static final List<String> CONNECTION_URLS = List.of("spring.r2dbc.url", "spring.flyway.url");
 
 	@Override
 	public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
-		String profileConfigFile = "application-" + environment.getActiveProfiles()[0] + ".yml";
+		String profileConfigFile = EnvironmentProfile.configFileFor(environment.getActiveProfiles()[0]);
 		for (String key : databaseKeys()) {
 			requireSetOnlyIn(environment, key, profileConfigFile);
 		}
 		for (String key : CONNECTION_URLS) {
-			requireSetOnlyIn(environment, key, SHARED_CONFIG_FILE);
+			requireSetOnlyIn(environment, key, EnvironmentProfile.SHARED_CONFIG_FILE);
 		}
 	}
 
