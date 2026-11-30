@@ -35,10 +35,8 @@ class EnvironmentProfileTest {
 		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
 				new DefaultBootstrapContext(), profile.profileName());
 
-		assertThatCode(() -> {
-			new ActiveProfileCheck().postProcessEnvironment(environment, null);
-			new DatabaseTargetCheck().postProcessEnvironment(environment, null);
-		}).doesNotThrowAnyException();
+		assertThatCode(() -> new ActiveProfileCheck().postProcessEnvironment(environment, null))
+				.doesNotThrowAnyException();
 		assertThat(Binder.get(environment).bind(DatabaseProperties.PREFIX + ".name", String.class).orElse(""))
 				.isNotBlank();
 	}

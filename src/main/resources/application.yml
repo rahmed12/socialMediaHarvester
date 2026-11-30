@@ -4,18 +4,18 @@ spring:
   application:
     name: social-media-harvester
 
-  # Database: host, port and name come from the active profile (harvester.db.*).
-  # The login comes only from DB_USER_HARVEST / DB_PASSWORD_HARVEST: no defaults, never committed.
+  # Database: host, port, name and login come from the active profile (harvester.db.*).
+  # Each profile reads its own login variables, and PostgreSQL lets that login open only its database.
   r2dbc:
     url: r2dbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
-    username: ${DB_USER_HARVEST}
-    password: ${DB_PASSWORD_HARVEST}
+    username: ${harvester.db.username}
+    password: ${harvester.db.password}
 
   # Flyway migrates over JDBC at startup (the only JDBC use, ADR 0010).
   flyway:
     url: jdbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
-    user: ${DB_USER_HARVEST}
-    password: ${DB_PASSWORD_HARVEST}
+    user: ${harvester.db.username}
+    password: ${harvester.db.password}
     clean-disabled: true
 
 # The first Admin's email and password come from HARVESTER_FIRST_ADMIN_EMAIL /

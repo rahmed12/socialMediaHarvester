@@ -13,9 +13,6 @@ enum EnvironmentProfile {
 
 	LOCAL("local"), DEV("dev"), PROD("prod"), TEST("test");
 
-	/** The settings every profile shares, including the connection URLs. */
-	static final String SHARED_CONFIG_FILE = "application.yml";
-
 	private final String profileName;
 
 	EnvironmentProfile(String profileName) {

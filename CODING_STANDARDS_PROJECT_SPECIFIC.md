@@ -27,12 +27,11 @@ How [CODING_STANDARDS.md](CODING_STANDARDS.md) applies to this project, plus the
 ## Configuration
 
 - Environment profiles: `local`, `dev`, `prod`, and `test` for tests only, named once in `config.EnvironmentProfile`. `config.ActiveProfileCheck` refuses no profile, an unknown one, more than one, or one whose YAML file is not in the build (`test` outside the tests).
-- Each profile file names its own database host, port and name (issue #28).
-- Database credentials come only from `DB_USER_HARVEST` / `DB_PASSWORD_HARVEST`; `config.DatabaseCredentialsCheck` refuses any other source.
-- The database host, port and name (`config.DatabaseProperties`) and the R2DBC and Flyway URLs come only from the profile's YAML; `config.DatabaseTargetCheck` refuses an environment variable, system property or argument that overrides them, so a leftover `HARVESTER_DB_NAME` can't point `local` at another database.
+- Each profile file names its own database host, port and name (issue #28), and its own login variables (`DB_USER_HARVEST_<DEV|TEST|PROD>`); no variable is shared between databases. `config.DatabaseCredentialsCheck` stops startup when the active profile's variable is missing.
+- Keeping each environment on its own database is PostgreSQL's job, not the app's: each login may connect only to its own database. The app adds no checks against overriding the database settings.
 - The first-Admin settings (`HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD`) are needed only on an empty database; `FirstAdminService` checks they are present, and `FirstAdminProperties` validates a supplied email. How long startup waits for the seed is `harvester.first-admin.startup-timeout` (default in `application.yml`).
 - The application's log level is `APP_LOG_LEVEL`.
-- JDBC appears only in `config.Flyway*` and `config.DatabaseCredentialsCheck`.
+- JDBC appears only in `config.Flyway*`.
 
 ## Tests
 

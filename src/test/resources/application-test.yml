@@ -5,6 +5,9 @@ harvester:
     host: host.docker.internal
     port: 35432
     name: harvester_test
+    # The login works only on this database.
+    username: ${DB_USER_HARVEST_TEST}
+    password: ${DB_PASSWORD_HARVEST_TEST}
   first-admin:
     email: first.admin@harvester.test
     password: first-admin-test-password

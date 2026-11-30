@@ -6,7 +6,7 @@ import org.springframework.validation.annotation.Validated;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 
-/** The database each profile's YAML file names; the login comes from {@link DatabaseCredentialsCheck#VARIABLES}. */
+/** The database each profile's YAML file names. The login beside it is left out, so it never reaches a toString. */
 @Validated
 @ConfigurationProperties(DatabaseProperties.PREFIX)
 public record DatabaseProperties(@NotBlank String host, @Positive int port, @NotBlank String name) {

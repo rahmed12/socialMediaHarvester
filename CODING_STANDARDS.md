@@ -186,3 +186,4 @@ These rules are a fixed pattern a tool can check. Until a CI job or pre-commit h
 | Line length and comment wrapping | [Formatting](#formatting) | Formatter or linter (Spotless, Checkstyle or PMD) in the build |
 | Mermaid diagrams render | [Formatting](#formatting) | Mermaid CLI over PR bodies and docs |
 | Project wording rules | [CODING_STANDARDS_PROJECT_SPECIFIC.md](CODING_STANDARDS_PROJECT_SPECIFIC.md#naming) | A wording test over `src/main` |
+| Tests boot the app only under `test`; an agent runs the app only under `local` and never uses another profile's login | `AGENTS.md`, [CODING_STANDARDS_PROJECT_SPECIFIC.md](CODING_STANDARDS_PROJECT_SPECIFIC.md#tests) | ArchUnit rule that every `@SpringBootTest` class is an `@AppTest`; a Claude Code hook blocking any other `SPRING_PROFILES_ACTIVE` and any command naming `DB_*_HARVEST_PROD` |

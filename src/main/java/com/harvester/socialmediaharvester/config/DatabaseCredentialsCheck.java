@@ -1,53 +1,58 @@
 package com.harvester.socialmediaharvester.config;
 
 import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
-import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.PropertySource;
-import org.springframework.core.env.StandardEnvironment;
 import org.springframework.util.StringUtils;
 
-/** Messages name the variables, never their values, so a failed start never leaks a credential. */
-public class DatabaseCredentialsCheck implements EnvironmentPostProcessor {
+/**
+ * Without its login variable Spring would sign in as the literal "${...}" text and fail with a misleading
+ * authentication error, so a missing one stops startup first. Messages name variables, never values.
+ */
+public class DatabaseCredentialsCheck implements EnvironmentPostProcessor, Ordered {
 
-	private record Credential(String variable, List<String> properties) {
-	}
-
-	private static final List<Credential> CREDENTIALS = List.of(
-			new Credential("DB_USER_HARVEST", List.of("spring.r2dbc.username", "spring.flyway.user")),
-			new Credential("DB_PASSWORD_HARVEST", List.of("spring.r2dbc.password", "spring.flyway.password")));
-
-	static final List<String> VARIABLES = CREDENTIALS.stream().map(Credential::variable).toList();
+	private static final List<String> LOGIN_KEYS =
+			List.of(DatabaseProperties.PREFIX + ".username", DatabaseProperties.PREFIX + ".password");
+	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}:]+)}");
 
 	@Override
 	public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
-		PropertySource<?> osEnvironment = environment.getPropertySources()
-				.get(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
-		Binder binder = Binder.get(environment);
-		for (Credential credential : CREDENTIALS) {
-			Object expected = osEnvironment == null ? null : osEnvironment.getProperty(credential.variable());
-			if (!(expected instanceof String value) || !StringUtils.hasText(value)) {
-				throw new IllegalStateException("Environment variable " + credential.variable() + " is not set. "
-						+ "The database login is read only from the " + variableList()
-						+ " environment variables; set them before starting the app.");
+		String profileConfigFile = EnvironmentProfile.configFileFor(environment.getActiveProfiles()[0]);
+		for (String key : LOGIN_KEYS) {
+			Object written = writtenValue(environment, key);
+			if (written == null) {
+				throw new IllegalStateException(profileConfigFile + " does not set " + key
+						+ ", so the app has no database login.");
 			}
-			for (String property : credential.properties()) {
-				String resolved = binder.bind(property, String.class).orElse(null);
-				if (!Objects.equals(resolved, value)) {
-					throw new IllegalStateException("Both database connections must log in with " + variableList()
-							+ " only, but " + property + " is set from somewhere else (a system property, "
-							+ "command-line argument or another environment variable). Remove that override.");
+			Matcher variable = VARIABLE.matcher(written.toString());
+			while (variable.find()) {
+				if (!StringUtils.hasText(environment.getProperty(variable.group(1)))) {
+					throw new IllegalStateException("Environment variable " + variable.group(1) + " is not set. "
+							+ profileConfigFile + " reads the database login from it; set it before starting the app.");
 				}
 			}
 		}
 	}
 
-	private static String variableList() {
-		return VARIABLES.stream().collect(Collectors.joining(" and "));
+	/** The value as written in its source, before any "${...}" in it is filled in. */
+	private static Object writtenValue(ConfigurableEnvironment environment, String key) {
+		for (PropertySource<?> source : environment.getPropertySources()) {
+			Object value = source.getProperty(key);
+			if (value != null) {
+				return value;
+			}
+		}
+		return null;
+	}
+
+	@Override
+	public int getOrder() {
+		return Ordered.LOWEST_PRECEDENCE;
 	}
 }

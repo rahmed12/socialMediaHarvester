@@ -29,15 +29,21 @@ class ProfileDatabaseTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "local", "dev", "prod", "test" })
-	void bothConnectionsLogInWithTheEnvironmentVariables(String profile) {
+	@CsvSource({
+			"local, DEV",
+			"dev,   DEV",
+			"prod,  PROD",
+			"test,  TEST" })
+	void bothConnectionsLogInWithTheProfilesOwnVariables(String profile, String login) {
 		StandardEnvironment environment = environmentFor(profile);
+		String user = "DB_USER_HARVEST_" + login;
+		String password = "DB_PASSWORD_HARVEST_" + login;
 
 		// Compared as booleans so a failure never prints a credential.
-		assertThat(sameAsVariable(environment, "spring.r2dbc.username", "DB_USER_HARVEST")).isTrue();
-		assertThat(sameAsVariable(environment, "spring.flyway.user", "DB_USER_HARVEST")).isTrue();
-		assertThat(sameAsVariable(environment, "spring.r2dbc.password", "DB_PASSWORD_HARVEST")).isTrue();
-		assertThat(sameAsVariable(environment, "spring.flyway.password", "DB_PASSWORD_HARVEST")).isTrue();
+		assertThat(sameAsVariable(environment, "spring.r2dbc.username", user)).isTrue();
+		assertThat(sameAsVariable(environment, "spring.flyway.user", user)).isTrue();
+		assertThat(sameAsVariable(environment, "spring.r2dbc.password", password)).isTrue();
+		assertThat(sameAsVariable(environment, "spring.flyway.password", password)).isTrue();
 	}
 
 	@ParameterizedTest
