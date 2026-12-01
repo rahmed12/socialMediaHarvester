@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -38,15 +37,10 @@ class FirstAdminServiceTest {
 	@Autowired
 	Clock clock;
 
-	@AfterEach
-	void restoreTheFirstAdmin() {
-		if (Boolean.FALSE.equals(accounts.findByEmailIgnoringCase(configured.email()).hasElement().block())) {
-			accounts.deleteAll().then(seeder(configured).seedIfEmpty()).block();
-		}
-	}
-
 	@Test
 	void theStoredPasswordIsAHashOfTheConfiguredOne() {
+		StepVerifier.create(accounts.deleteAll().then(seeder(configured).seedIfEmpty())).verifyComplete();
+
 		StepVerifier.create(accounts.findByEmailIgnoringCase(configured.email()))
 				.assertNext(account -> {
 					assertThat(account.passwordHash()).isNotEqualTo(configured.password())
