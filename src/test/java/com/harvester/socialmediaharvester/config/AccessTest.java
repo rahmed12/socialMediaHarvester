@@ -11,9 +11,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.FluxExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
-import org.springframework.web.reactive.function.BodyInserters;
 
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -91,12 +91,12 @@ class AccessTest {
 
 	@Test
 	void aRefusedApiRequestKeepsTheSessionOfSomeoneNotSignedIn() {
-		FluxExchangeResult<String> page = client.get().uri("/login").exchange()
+		EntityExchangeResult<String> page = client.get().uri("/login").exchange()
 				.expectStatus().isOk()
-				.returnResult(String.class);
+				.expectBody(String.class).returnResult();
 		ResponseCookie session = page.getResponseCookies().getFirst("SESSION");
 		assertThat(session).as("loading the sign-in page starts a session").isNotNull();
-		Matcher csrf = CSRF_FIELD.matcher(String.join("", page.getResponseBody().collectList().block()));
+		Matcher csrf = CSRF_FIELD.matcher(page.getResponseBody());
 		assertThat(csrf.find()).as("the sign-in page carries a CSRF token").isTrue();
 
 		client.get().uri("/api/me").cookie(session.getName(), session.getValue()).exchange()
@@ -104,11 +104,7 @@ class AccessTest {
 				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
 
 		// The CSRF token lives in the session, so signing in with it proves the session survived.
-		client.post().uri("/login").cookie(session.getName(), session.getValue())
-				.body(BodyInserters.fromFormData("_csrf", csrf.group(1))
-						.with("username", signIn.firstAdminEmail())
-						.with("password", signIn.firstAdminPassword()))
-				.exchange()
+		signIn.submit(session, csrf.group(1), signIn.firstAdminEmail(), signIn.firstAdminPassword())
 				.expectStatus().isFound()
 				.expectHeader().location("/");
 	}

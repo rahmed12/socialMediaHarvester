@@ -10,6 +10,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ResponseStatusException;
 
+import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 /** The shape of every API error, checked without booting the app. */
@@ -25,8 +26,10 @@ class ApiProblemsTest {
 
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 		assertThat(exchange.getResponse().getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
-		assertThat(body(exchange)).contains("\"status\":401", "\"title\":\"Unauthorized\"",
-				"\"detail\":\"Sign in\"", "\"instance\":\"/api/me\"");
+		StepVerifier.create(body(exchange))
+				.assertNext(json -> assertThat(json).contains("\"status\":401", "\"title\":\"Unauthorized\"",
+						"\"detail\":\"Sign in\"", "\"instance\":\"/api/me\""))
+				.verifyComplete();
 	}
 
 	@Test
@@ -38,8 +41,10 @@ class ApiProblemsTest {
 
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 		assertThat(exchange.getResponse().getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
-		assertThat(body(exchange)).contains("\"status\":404", "\"title\":\"Not Found\"", "\"instance\":\"/api/reports/7\"")
-				.doesNotContain("user_account").doesNotContain("detail");
+		StepVerifier.create(body(exchange))
+				.assertNext(json -> assertThat(json).contains("\"status\":404", "\"title\":\"Not Found\"", "\"instance\":\"/api/reports/7\"")
+						.doesNotContain("user_account").doesNotContain("detail"))
+				.verifyComplete();
 	}
 
 	@Test
@@ -50,8 +55,10 @@ class ApiProblemsTest {
 				new ResponseStatusException(HttpStatus.UNAUTHORIZED, "token expired"))).verifyComplete();
 
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-		assertThat(body(exchange)).contains("\"status\":401", "\"detail\":\"Sign in\"", "\"instance\":\"/api/me\"")
-				.doesNotContain("token expired");
+		StepVerifier.create(body(exchange))
+				.assertNext(json -> assertThat(json).contains("\"status\":401", "\"detail\":\"Sign in\"", "\"instance\":\"/api/me\"")
+						.doesNotContain("token expired"))
+				.verifyComplete();
 	}
 
 	@Test
@@ -63,8 +70,10 @@ class ApiProblemsTest {
 
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
 		assertThat(exchange.getResponse().getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
-		assertThat(body(exchange)).contains("\"status\":500", "\"title\":\"Internal Server Error\"", "\"instance\":\"/api/me\"")
-				.doesNotContain("SELECT").doesNotContain("password").doesNotContain("detail");
+		StepVerifier.create(body(exchange))
+				.assertNext(json -> assertThat(json).contains("\"status\":500", "\"title\":\"Internal Server Error\"", "\"instance\":\"/api/me\"")
+						.doesNotContain("SELECT").doesNotContain("password").doesNotContain("detail"))
+				.verifyComplete();
 	}
 
 	@Test
@@ -87,7 +96,7 @@ class ApiProblemsTest {
 		return MockServerWebExchange.from(MockServerHttpRequest.get(path));
 	}
 
-	private static String body(MockServerWebExchange exchange) {
-		return exchange.getResponse().getBodyAsString().block();
+	private static Mono<String> body(MockServerWebExchange exchange) {
+		return exchange.getResponse().getBodyAsString();
 	}
 }

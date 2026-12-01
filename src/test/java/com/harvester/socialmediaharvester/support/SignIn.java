@@ -45,6 +45,17 @@ public final class SignIn {
 				.exchange();
 	}
 
+	/**
+	 * Submits the sign-in form inside an existing session, with the CSRF token that session was given,
+	 * and leaves checking the answer to the test.
+	 */
+	public WebTestClient.ResponseSpec submit(ResponseCookie session, String csrfToken, String email,
+			String password) {
+		return client.post().uri("/login").cookie(session.getName(), session.getValue())
+				.body(BodyInserters.fromFormData("_csrf", csrfToken).with("username", email).with("password", password))
+				.exchange();
+	}
+
 	/** Submits the sign-in form as the first Admin, with the right password. */
 	public WebTestClient.ResponseSpec submitAsFirstAdmin() {
 		return submit(firstAdmin.email(), firstAdmin.password());
