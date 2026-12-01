@@ -29,8 +29,8 @@ enum EnvironmentProfile {
 
 	LOCAL("local", null), DEV("dev", null), PROD("prod", null), TEST("test", "harvester_test");
 
-	private static final String DATABASE_PREFIX = "harvester.db";
-	private static final List<String> LOGIN_KEYS = List.of(DATABASE_PREFIX + ".username", DATABASE_PREFIX + ".password");
+	private static final List<String> LOGIN_KEYS =
+			List.of(DatabaseProperties.PREFIX + ".username", DatabaseProperties.PREFIX + ".password");
 	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}:]+)}");
 
 	private final String profileName;
@@ -97,7 +97,7 @@ enum EnvironmentProfile {
 	private void checkDatabaseSettings(ConfigurableEnvironment environment) {
 		try (LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean()) {
 			validator.afterPropertiesSet();
-			Binder.get(environment).bindOrCreate(DATABASE_PREFIX, Bindable.of(DatabaseProperties.class),
+			Binder.get(environment).bindOrCreate(DatabaseProperties.PREFIX, Bindable.of(DatabaseProperties.class),
 					new ValidationBindHandler(validator));
 		}
 		catch (BindException failure) {
@@ -109,7 +109,7 @@ enum EnvironmentProfile {
 	private String failedProperty(BindException failure) {
 		if (failure.getCause() instanceof BindValidationException invalid
 				&& invalid.getValidationErrors().getAllErrors().getFirst() instanceof FieldError field) {
-			return DATABASE_PREFIX + "." + field.getField();
+			return DatabaseProperties.PREFIX + "." + field.getField();
 		}
 		return failure.getName().toString();
 	}
