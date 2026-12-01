@@ -43,6 +43,18 @@ class ApiProblemsTest {
 	}
 
 	@Test
+	void anyUnauthorizedErrorResponseIsTheSignInProblem() {
+		MockServerWebExchange exchange = apiRequest("/api/me");
+
+		StepVerifier.create(problems.writeFailure(exchange,
+				new ResponseStatusException(HttpStatus.UNAUTHORIZED, "token expired"))).verifyComplete();
+
+		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+		assertThat(body(exchange)).contains("\"status\":401", "\"detail\":\"Sign in\"", "\"instance\":\"/api/me\"")
+				.doesNotContain("token expired");
+	}
+
+	@Test
 	void anUnexpectedFailureIsA500ThatRevealsNothing() {
 		MockServerWebExchange exchange = apiRequest("/api/me");
 

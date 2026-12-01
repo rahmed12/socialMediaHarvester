@@ -61,17 +61,27 @@ public class ApiProblems {
 		return exchange -> isApiRequest(exchange) ? MatchResult.match() : MatchResult.notMatch();
 	}
 
-	/** A problem with the status's standard title, naming the failing request path. */
+	/**
+	 * A problem with the status's standard title, naming the failing request path. A 401 is
+	 * always {@link #signInRequired}, whoever asks for it.
+	 */
 	public ProblemDetail build(HttpStatusCode status, ServerWebExchange exchange) {
-		ProblemDetail problem = ProblemDetail.forStatus(status);
-		problem.setInstance(URI.create(exchange.getRequest().getPath().value()));
-		return problem;
+		if (status.value() == HttpStatus.UNAUTHORIZED.value()) {
+			return signInRequired(exchange);
+		}
+		return withStatus(status, exchange);
 	}
 
 	/** 401 "Sign in": the React app sends the person to the sign-in page. Every 401 is this one. */
 	public ProblemDetail signInRequired(ServerWebExchange exchange) {
-		ProblemDetail problem = build(HttpStatus.UNAUTHORIZED, exchange);
+		ProblemDetail problem = withStatus(HttpStatus.UNAUTHORIZED, exchange);
 		problem.setDetail(SIGN_IN);
+		return problem;
+	}
+
+	private static ProblemDetail withStatus(HttpStatusCode status, ServerWebExchange exchange) {
+		ProblemDetail problem = ProblemDetail.forStatus(status);
+		problem.setInstance(URI.create(exchange.getRequest().getPath().value()));
 		return problem;
 	}
 
