@@ -1,37 +1,27 @@
 package com.harvester.socialmediaharvester.service;
 
-import java.time.Clock;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.exception.EmailAlreadyInUseException;
 import com.harvester.socialmediaharvester.model.Role;
-import com.harvester.socialmediaharvester.model.UserAccount;
-import com.harvester.socialmediaharvester.repository.UserAccountRepository;
 
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
+/** Creates the first Admin from config when the database has no user accounts. */
 @Service
 public class FirstAdminService {
 
 	private static final Logger log = LoggerFactory.getLogger(FirstAdminService.class);
 
 	private final FirstAdminProperties firstAdmin;
-	private final PasswordEncoder passwordEncoder;
-	private final Clock clock;
-	private final UserAccountRepository accounts;
+	private final UserAccountService accounts;
 
-	public FirstAdminService(FirstAdminProperties firstAdmin, PasswordEncoder passwordEncoder, Clock clock,
-			UserAccountRepository accounts) {
+	public FirstAdminService(FirstAdminProperties firstAdmin, UserAccountService accounts) {
 		this.firstAdmin = firstAdmin;
-		this.passwordEncoder = passwordEncoder;
-		this.clock = clock;
 		this.accounts = accounts;
 	}
 
@@ -40,28 +30,23 @@ public class FirstAdminService {
 		seedIfEmpty().block(firstAdmin.startupTimeout());
 	}
 
-	/** An instance starting alongside may seed first; the unique email index then refuses this save. */
+	/** An instance starting alongside may seed first; its Admin then holds the email. */
 	public Mono<Void> seedIfEmpty() {
-		return accounts.count()
-				.filter(count -> count == 0)
-				.flatMap(none -> newAdmin())
-				.flatMap(accounts::save)
-				.then()
-				.onErrorResume(DuplicateKeyException.class, duplicate -> {
+		return accounts.hasAnyAccount()
+				.filter(any -> !any)
+				.flatMap(none -> createAdmin())
+				.onErrorResume(EmailAlreadyInUseException.class, alreadySeeded -> {
 					log.info("The first Admin was already created by another instance; nothing to seed");
 					return Mono.empty();
 				});
 	}
 
-	private Mono<UserAccount> newAdmin() {
+	private Mono<Void> createAdmin() {
 		if (!StringUtils.hasText(firstAdmin.email()) || !StringUtils.hasText(firstAdmin.password())) {
 			return Mono.error(new IllegalStateException("The database has no user accounts, so the first Admin "
 					+ "must be created, but " + FirstAdminProperties.PREFIX + ".email or " + FirstAdminProperties.PREFIX
 					+ ".password is missing. Set HARVESTER_FIRST_ADMIN_EMAIL and HARVESTER_FIRST_ADMIN_PASSWORD."));
 		}
-		// Hashing is slow on purpose, so it stays off the event loop.
-		return Mono.fromCallable(() -> new UserAccount(null, firstAdmin.email().trim(),
-				passwordEncoder.encode(firstAdmin.password()), Role.ADMIN, clock.instant()))
-				.subscribeOn(Schedulers.boundedElastic());
+		return accounts.create(firstAdmin.email(), firstAdmin.password(), Role.ADMIN).then();
 	}
 }

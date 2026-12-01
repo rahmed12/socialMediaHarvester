@@ -20,6 +20,8 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.WebExceptionHandler;
 
 import com.harvester.socialmediaharvester.SocialMediaHarvesterApplication;
+import com.harvester.socialmediaharvester.repository.UserAccountRepository;
+import com.harvester.socialmediaharvester.service.UserAccountService;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -120,6 +122,13 @@ class LayerBoundariesTest {
 	static final ArchRule tablesLiveInModel = classes()
 			.that().areAnnotatedWith(Table.class)
 			.should().resideInAPackage(ROOT + ".model..");
+
+	@ArchTest
+	static final ArchRule onlyTheUserAccountModuleUsesItsRepository = noClasses()
+			.that().doNotHaveFullyQualifiedName(UserAccountService.class.getName())
+			.and().doNotHaveFullyQualifiedName(UserAccountRepository.class.getName())
+			.should().dependOnClassesThat().areAssignableTo(UserAccountRepository.class)
+			.because("the user-account module owns the account rules (email, password hashing, duplicates)");
 
 	@ArchTest
 	static final ArchRule springDataRepositoriesLiveInRepository = classes()
