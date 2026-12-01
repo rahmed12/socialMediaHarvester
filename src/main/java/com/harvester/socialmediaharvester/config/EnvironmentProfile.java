@@ -27,16 +27,18 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
  */
 enum EnvironmentProfile {
 
-	LOCAL("local", null), DEV("dev", null), PROD("prod", null), TEST("test", "harvester_test");
+	LOCAL("local", Optional.empty()), DEV("dev", Optional.empty()), PROD("prod", Optional.empty()),
+	TEST("test", Optional.of("harvester_test"));
 
 	private static final List<String> LOGIN_KEYS =
 			List.of(DatabaseProperties.PREFIX + ".username", DatabaseProperties.PREFIX + ".password");
 	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}:]+)}");
 
 	private final String profileName;
-	private final String disposableDatabase;
+	/** The one database this profile may wipe, if any. */
+	private final Optional<String> disposableDatabase;
 
-	EnvironmentProfile(String profileName, String disposableDatabase) {
+	EnvironmentProfile(String profileName, Optional<String> disposableDatabase) {
 		this.profileName = profileName;
 		this.disposableDatabase = disposableDatabase;
 	}
@@ -47,7 +49,7 @@ enum EnvironmentProfile {
 
 	/** Whether the database may be wiped: true only for the test profile's own database. */
 	boolean isDisposable(String databaseName) {
-		return disposableDatabase != null && disposableDatabase.equals(databaseName);
+		return disposableDatabase.filter(disposable -> disposable.equals(databaseName)).isPresent();
 	}
 
 	/** The profile, if exactly one environment profile is active. */
