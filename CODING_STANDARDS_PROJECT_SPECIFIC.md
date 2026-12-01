@@ -21,7 +21,7 @@ How [CODING_STANDARDS.md](CODING_STANDARDS.md) applies to this project, plus the
 
 ## Errors and security
 
-- API paths are `/api/**`. Without signing in they answer 401 with a `ProblemDetail` from `security.ProblemDetailAuthenticationEntryPoint`; pages redirect to `/login`. No endpoint is role-restricted yet, so the 403 `ProblemDetail` handler arrives with the first one. Application exceptions from controllers become a `ProblemDetail` in `exception.GlobalExceptionHandler`; a signed-in account that no longer exists answers 401, so the React app returns to `/login`. Other API errors outside a controller are answered by `exception.ApiErrorWebExceptionHandler`. Handlers that write the response themselves share the `exception.ProblemDetailWriter` bean.
+- API paths are `/api/**`, defined only in `exception.ApiProblems`, the API problems module. Every API error is built there, and every 401 is its `signInRequired` problem with the detail "Sign in", so the React app returns to `/login`. The handlers are thin adapters onto it: `security.ProblemDetailAuthenticationEntryPoint` answers API requests made without signing in (pages redirect to `/login`); `exception.GlobalExceptionHandler` turns application exceptions from controllers into problems, including a signed-in account that no longer exists; `exception.ApiErrorWebExceptionHandler` answers other API errors outside a controller. No endpoint is role-restricted yet, so the 403 handler arrives with the first one, as one more adapter.
 - A slow Platform API never runs inside a database transaction.
 
 ## Configuration
