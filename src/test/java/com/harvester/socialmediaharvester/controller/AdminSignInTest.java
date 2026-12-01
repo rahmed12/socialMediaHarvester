@@ -54,6 +54,14 @@ class AdminSignInTest {
 	}
 
 	@Test
+	void spacesAroundTheEmailAreIgnored() {
+		signIn.as("  " + signIn.firstAdminEmail().toUpperCase() + " ", signIn.firstAdminPassword())
+				.get().uri("/api/me").exchange()
+				.expectStatus().isOk()
+				.expectBody().jsonPath("$.email").isEqualTo(signIn.firstAdminEmail());
+	}
+
+	@Test
 	void wrongPasswordIsRefused() {
 		signIn.submit(signIn.firstAdminEmail(), "not-the-password")
 				.expectStatus().isFound()
