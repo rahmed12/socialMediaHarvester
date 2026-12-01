@@ -26,8 +26,8 @@ How [CODING_STANDARDS.md](CODING_STANDARDS.md) applies to this project, plus the
 
 ## Configuration
 
-- Environment profiles: `local`, `dev`, `prod`, and `test` for tests only, named once in `config.EnvironmentProfile`. `config.ActiveProfileCheck` refuses no profile, an unknown one, more than one, or one whose YAML file is not in the build (`test` outside the tests).
-- Each profile file names its own database host, port and name (issue #28), and its own login variables (`DB_USER_HARVEST_<DEV|TEST|PROD>`); no variable is shared between databases. `config.DatabaseCredentialsCheck` stops startup when the active profile's variable is missing.
+- Environment profiles: `local`, `dev`, `prod`, and `test` for tests only, named once in `config.EnvironmentProfile`, which holds every rule about the active profile. At startup `config.EnvironmentProfileCheck`, the only environment post-processor, calls `EnvironmentProfile.checkActive`, which stops at the first problem, in this order: no profile, an unknown one or more than one; a YAML file not in the build (`test` outside the tests); a missing or blank database host, port or name; a missing login variable.
+- Each profile file names its own database host, port and name (issue #28), and its own login variables (`DB_USER_HARVEST_<DEV|TEST|PROD>`); no variable is shared between databases. The login is read as raw text, never bound into `config.DatabaseProperties`, and startup messages name variables, never values.
 - Keeping each environment on its own database is PostgreSQL's job, not the app's: each login may connect only to its own database. The app adds no checks against overriding the database settings.
 - The first-Admin settings (`HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD`) are needed only on an empty database; `FirstAdminService` checks they are present, and `FirstAdminProperties` validates a supplied email. How long startup waits for the seed is `harvester.first-admin.startup-timeout` (default in `application.yml`).
 - The application's log level is `APP_LOG_LEVEL`.
@@ -35,6 +35,6 @@ How [CODING_STANDARDS.md](CODING_STANDARDS.md) applies to this project, plus the
 
 ## Tests
 
-- Tests use only `harvester_test`, cleaned and migrated once per test run. `config.FlywayCleanGuard` refuses clean unless `test` is the only active profile and Flyway targets `harvester_test`.
+- Tests use only `harvester_test`, cleaned and migrated once per test run. `config.FlywayCleanGuard` refuses clean unless exactly one profile is active and that profile says Flyway's target database is disposable; only `test` has one, `harvester_test`, named in `config.EnvironmentProfile`.
 - `@AppTest` boots the whole app for integration tests. `support` also holds `TestClock`, `PlatformApiStub` and `BlockHoundAllowList`.
 - `HarnessTest` holds the check that BlockHound rejects a deliberate blocking call.
