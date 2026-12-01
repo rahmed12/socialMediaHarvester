@@ -2,8 +2,11 @@ package com.harvester.socialmediaharvester.support;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
@@ -11,13 +14,26 @@ import mockwebserver3.RecordedRequest;
 /**
  * A local HTTP server standing in for Platform APIs. Point a Platform's base URL
  * at {@link #baseUrl()}, queue recorded responses (or errors and rate-limit
- * answers) and inspect what the app sent.
+ * answers) and inspect what the app sent. The harness {@linkplain #reset() resets} it before every app test.
  */
 public final class PlatformApiStub implements AutoCloseable {
 
+	/** The body of the answer to a request that arrives when no response is queued. */
+	public static final String NOTHING_QUEUED = "The Platform API stub has no queued response";
+
+	private final BlockingQueue<MockResponse> responses = new LinkedBlockingQueue<>();
+	private final BlockingQueue<RecordedRequest> requests = new LinkedBlockingQueue<>();
 	private final MockWebServer server = new MockWebServer();
 
 	public PlatformApiStub() {
+		server.setDispatcher(new Dispatcher() {
+			@Override
+			public MockResponse dispatch(RecordedRequest request) {
+				requests.add(request);
+				MockResponse response = responses.poll();
+				return response != null ? response : new MockResponse.Builder().code(500).body(NOTHING_QUEUED).build();
+			}
+		});
 		try {
 			server.start();
 		}
@@ -32,15 +48,21 @@ public final class PlatformApiStub implements AutoCloseable {
 	}
 
 	public void enqueue(MockResponse response) {
-		server.enqueue(response);
+		responses.add(response);
 	}
 
 	public RecordedRequest takeRequest() throws InterruptedException {
-		RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+		RecordedRequest request = requests.poll(5, TimeUnit.SECONDS);
 		if (request == null) {
 			throw new AssertionError("The Platform API stub received no request");
 		}
 		return request;
+	}
+
+	/** Drops queued responses and requests no test has taken. */
+	public void reset() {
+		responses.clear();
+		requests.clear();
 	}
 
 	@Override
