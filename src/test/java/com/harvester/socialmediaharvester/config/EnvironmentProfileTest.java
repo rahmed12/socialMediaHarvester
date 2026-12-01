@@ -104,6 +104,15 @@ class EnvironmentProfileTest {
 						+ ", so the app has no database to connect to.");
 	}
 
+	@Test
+	void aPortThatIsNotANumberIsRefused() {
+		MockEnvironment environment = testSetup().withProperty("harvester.db.port", "five-four-three-two");
+
+		assertThatThrownBy(() -> check(environment, "test"))
+				.hasMessage("application-test.yml does not set a valid harvester.db.port"
+						+ ", so the app has no database to connect to.");
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = { "DB_USER_HARVEST_TEST", "DB_PASSWORD_HARVEST_TEST" })
 	void aMissingLoginVariableIsRefused(String missing) {
