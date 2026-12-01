@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.reactive.result.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebSession;
 
 import reactor.core.publisher.Mono;
 
@@ -28,10 +29,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		this.problems = problems;
 	}
 
+	/**
+	 * The account behind the session no longer exists, so the session is ended as well: the old
+	 * session cookie must not keep a deleted account signed in.
+	 */
 	@ExceptionHandler(SignedInAccountNotFoundException.class)
 	Mono<ResponseEntity<Object>> signedInAccountNotFound(SignedInAccountNotFoundException failure,
 			ServerWebExchange exchange) {
-		return handleExceptionInternal(failure, problems.signInRequired(exchange), null, HttpStatus.UNAUTHORIZED,
-				exchange);
+		return exchange.getSession()
+				.flatMap(WebSession::invalidate)
+				.then(handleExceptionInternal(failure, problems.signInRequired(exchange), null,
+						HttpStatus.UNAUTHORIZED, exchange));
 	}
 }
