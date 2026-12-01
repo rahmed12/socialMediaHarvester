@@ -1,0 +1,102 @@
+package com.harvester.socialmediaharvester.exception;
+
+import java.net.URI;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.ResolvableType;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.codec.HttpMessageWriter;
+import org.springframework.http.codec.ServerCodecConfigurer;
+import org.springframework.http.server.reactive.ServerHttpResponse;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher.MatchResult;
+import org.springframework.stereotype.Component;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
+
+import reactor.core.publisher.Mono;
+
+/**
+ * Every API error response: which requests are API requests, how a {@link ProblemDetail}
+ * is built, and how it is written as {@code application/problem+json}. The wording is
+ * fixed here; no exception message ever reaches a client. Spring's error hooks are thin
+ * adapters onto this module: controller advice builds, the others build and write.
+ */
+@Component
+public class ApiProblems {
+
+	private static final Logger log = LoggerFactory.getLogger(ApiProblems.class);
+
+	private static final PathPattern API_PATHS = PathPatternParser.defaultInstance.parse("/api/**");
+
+	private static final String SIGN_IN = "Sign in";
+
+	private static final ResolvableType PROBLEM = ResolvableType.forClass(ProblemDetail.class);
+
+	private final HttpMessageWriter<ProblemDetail> writer;
+
+	@SuppressWarnings("unchecked")
+	public ApiProblems(ServerCodecConfigurer codecs) {
+		this.writer = codecs.getWriters().stream()
+				.filter(candidate -> candidate.canWrite(PROBLEM, MediaType.APPLICATION_PROBLEM_JSON))
+				.map(candidate -> (HttpMessageWriter<ProblemDetail>) candidate)
+				.findFirst()
+				.orElseThrow(() -> new IllegalStateException("No codec writes application/problem+json"));
+	}
+
+	/** Whether the request is to the API, so its errors are answered with a {@link ProblemDetail}. */
+	public boolean isApiRequest(ServerWebExchange exchange) {
+		return API_PATHS.matches(exchange.getRequest().getPath().pathWithinApplication());
+	}
+
+	/** {@link #isApiRequest} as a Spring Security matcher. */
+	public ServerWebExchangeMatcher apiRequests() {
+		return exchange -> isApiRequest(exchange) ? MatchResult.match() : MatchResult.notMatch();
+	}
+
+	/** A problem with the status's standard title, naming the failing request path. */
+	public ProblemDetail build(HttpStatusCode status, ServerWebExchange exchange) {
+		ProblemDetail problem = ProblemDetail.forStatus(status);
+		problem.setInstance(URI.create(exchange.getRequest().getPath().value()));
+		return problem;
+	}
+
+	/** 401 "Sign in": the React app sends the person to the sign-in page. Every 401 is this one. */
+	public ProblemDetail signInRequired(ServerWebExchange exchange) {
+		ProblemDetail problem = build(HttpStatus.UNAUTHORIZED, exchange);
+		problem.setDetail(SIGN_IN);
+		return problem;
+	}
+
+	/** Writes {@link #signInRequired}. */
+	public Mono<Void> writeSignInRequired(ServerWebExchange exchange) {
+		return write(exchange, signInRequired(exchange));
+	}
+
+	/**
+	 * Writes the problem for a failure no controller advice handled: a Spring web error keeps
+	 * its status and headers (such as {@code Allow}), anything else is logged and answers 500.
+	 */
+	public Mono<Void> writeFailure(ServerWebExchange exchange, Throwable failure) {
+		if (failure instanceof ErrorResponse error) {
+			exchange.getResponse().getHeaders().addAll(error.getHeaders());
+			return write(exchange, build(error.getStatusCode(), exchange));
+		}
+		log.error("Unexpected failure handling {} {}", exchange.getRequest().getMethod(),
+				exchange.getRequest().getPath(), failure);
+		return write(exchange, build(HttpStatus.INTERNAL_SERVER_ERROR, exchange));
+	}
+
+	private Mono<Void> write(ServerWebExchange exchange, ProblemDetail problem) {
+		ServerHttpResponse response = exchange.getResponse();
+		response.setStatusCode(HttpStatusCode.valueOf(problem.getStatus()));
+		return writer.write(Mono.just(problem), PROBLEM, MediaType.APPLICATION_PROBLEM_JSON, response, Map.of());
+	}
+}

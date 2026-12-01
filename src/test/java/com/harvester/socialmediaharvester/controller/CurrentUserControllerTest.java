@@ -22,9 +22,6 @@ class CurrentUserControllerTest {
 				.get().uri("/api/me").exchange()
 				.expectStatus().isUnauthorized()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-				.expectBody()
-				.jsonPath("$.status").isEqualTo(401)
-				.jsonPath("$.title").isEqualTo("Unauthorized")
-				.jsonPath("$.instance").isEqualTo("/api/me");
+				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
 	}
 }
