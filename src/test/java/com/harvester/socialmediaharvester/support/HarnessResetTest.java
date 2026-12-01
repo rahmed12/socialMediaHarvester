@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import com.harvester.socialmediaharvester.model.Role;
+
 import mockwebserver3.MockResponse;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -40,6 +42,9 @@ class HarnessResetTest {
 	DatabaseClient database;
 
 	@Autowired
+	UserAccountRows rows;
+
+	@Autowired
 	SignIn signIn;
 
 	@Test
@@ -49,9 +54,8 @@ class HarnessResetTest {
 		platformApi.enqueue(new MockResponse.Builder().code(200).body("consumed").build());
 		platformApi.enqueue(new MockResponse.Builder().code(200).body("left in the queue").build());
 		StepVerifier.create(get("/left-unread")).expectNext("consumed").verifyComplete();
-		StepVerifier.create(database.sql("DELETE FROM user_account").then()
-				.then(database.sql("INSERT INTO user_account (email, password_hash, role, created_at) "
-						+ "VALUES (:email, 'not-a-hash', 'VIEWER', now())").bind("email", STRAY_EMAIL).then()))
+		StepVerifier.create(rows.deleteAll()
+				.then(rows.insert(STRAY_EMAIL, "not-a-hash", Role.VIEWER, clock.instant())))
 				.verifyComplete();
 
 		assertThat(clock.instant()).isNotEqualTo(TestClock.START);

@@ -10,6 +10,7 @@ import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.TestClock;
+import com.harvester.socialmediaharvester.support.UserAccountRows;
 
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -27,6 +28,9 @@ class FirstAdminServiceTest {
 
 	@Autowired
 	UserAccountService accounts;
+
+	@Autowired
+	UserAccountRows rows;
 
 	@Autowired
 	DatabaseClient database;
@@ -88,7 +92,7 @@ class FirstAdminServiceTest {
 	}
 
 	private Mono<Void> emptyTheDatabase() {
-		return database.sql("DELETE FROM user_account").then();
+		return rows.deleteAll();
 	}
 
 	private Mono<Long> countAccounts() {
