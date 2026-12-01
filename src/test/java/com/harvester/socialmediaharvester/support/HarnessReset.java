@@ -21,8 +21,16 @@ import reactor.core.publisher.Mono;
  */
 public class HarnessReset implements TestExecutionListener {
 
-	/** Hashing is slow on purpose, so the first Admin's password is hashed once per test run. */
-	private static String firstAdminPasswordHash;
+	/** Hashing is slow on purpose, so the first Admin's password is hashed once per password per test run. */
+	private static PasswordHash firstAdminPasswordHash;
+
+	private record PasswordHash(String password, String hash) {
+
+		@Override
+		public String toString() {
+			return "PasswordHash[password=****, hash=****]";
+		}
+	}
 
 	@Override
 	public void beforeTestMethod(TestContext testContext) {
@@ -62,11 +70,14 @@ public class HarnessReset implements TestExecutionListener {
 		return database.sql("TRUNCATE " + String.join(", ", quoted) + " RESTART IDENTITY CASCADE").then();
 	}
 
-	/** Every app test shares the test profile's first-Admin settings, so one hash serves the whole run. */
-	private static synchronized String firstAdminPasswordHash(PasswordEncoder encoder, String password) {
-		if (firstAdminPasswordHash == null) {
-			firstAdminPasswordHash = encoder.encode(password);
+	/**
+	 * App tests usually share the test profile's first-Admin settings, so one hash serves the whole run. A
+	 * context with another password gets a hash of its own.
+	 */
+	static synchronized String firstAdminPasswordHash(PasswordEncoder encoder, String password) {
+		if (firstAdminPasswordHash == null || !firstAdminPasswordHash.password().equals(password)) {
+			firstAdminPasswordHash = new PasswordHash(password, encoder.encode(password));
 		}
-		return firstAdminPasswordHash;
+		return firstAdminPasswordHash.hash();
 	}
 }
