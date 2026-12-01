@@ -11,6 +11,7 @@ How [CODING_STANDARDS.md](CODING_STANDARDS.md) applies to this project, plus the
 - Every class sits under `com.harvester.socialmediaharvester`.
 - The architecture test is `architecture.LayerBoundariesTest`.
 - A per-Platform `Harvester` is an interface with one implementation per Platform. A `Harvest` it returns is a `model`, and a Platform's API calls live in `client`.
+- `service.UserAccountService` is the user-account module and the only class that uses `UserAccountRepository` (`LayerBoundariesTest` checks it). It holds the account rules: emails trimmed on create and lookup, stored as typed and matched in any case (the unique index on `lower(email)` decides duplicates), passwords hashed off the event loop, creation time from the app's `Clock`, and a duplicate email reported as `exception.EmailAlreadyInUseException`. First-Admin seeding and the sign-in lookup call it.
 - `SignInController` serves the sign-in form from a Thymeleaf template, with no service call.
 
 ## Naming
