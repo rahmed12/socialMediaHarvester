@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
 import HandlesTable from './HandlesTable.jsx'
 import ConnectLinksTab from './ConnectLinksTab.jsx'
+import { BrandCharts } from './Charts.jsx'
 
-// One Brand, with its Handles tab. Admins rename or remove the Brand and add, fix or remove its Handles, and
+// One Brand, with its Handles and Charts tabs. Admins rename or remove the Brand and add, fix or remove its Handles, and
 // have a Connect Links tab for sending account owners a Connect Link.
 export default function BrandPage({ brandId, canChange }) {
   const [brand, setBrand] = useState(null)
@@ -55,6 +56,9 @@ export default function BrandPage({ brandId, canChange }) {
         <button type="button" role="tab" aria-selected={tab === 'handles'} onClick={() => setTab('handles')}>
           Handles
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'charts'} onClick={() => setTab('charts')}>
+          Charts
+        </button>
         {canChange && (
           <button type="button" role="tab" aria-selected={tab === 'links'} onClick={() => setTab('links')}>
             Connect Links
@@ -67,6 +71,11 @@ export default function BrandPage({ brandId, canChange }) {
             <AddHandleForm onAdd={(handle) => change(() => send('POST', `/api/brands/${brandId}/handles`, handle))} />
           )}
           <HandlesTable handles={handles} canChange={canChange} change={changeQuietly} />
+        </div>
+      )}
+      {tab === 'charts' && (
+        <div role="tabpanel" aria-label="Charts">
+          <BrandCharts brandId={brandId} />
         </div>
       )}
       {canChange && tab === 'links' && <ConnectLinksTab brandId={brandId} />}
