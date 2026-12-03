@@ -17,6 +17,9 @@ import javax.crypto.spec.SecretKeySpec;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -120,11 +123,34 @@ public class MetaGraphApi {
 					.retrieve()
 					.toEntity(JsonNode.class)
 					.map(MetaGraphApi::answered);
-			return calls.call(request)
-					.onErrorResume(MetaGraphApi::isMetaError, failure -> Mono.just(refused(failure)))
-					.onErrorMap(failure -> failure instanceof WebClientException || failure instanceof TimeoutException,
-							failure -> new PlatformCallFailedException(platformName, failure));
+			return answer(request);
 		});
+	}
+
+	/**
+	 * {@code POST /oauth/access_token} with {@code form} in the body, never the address, since it carries the app
+	 * secret and a code or token. Answers like {@link #get}.
+	 */
+	public Mono<Answer> requestToken(Map<String, String> form) {
+		return Mono.defer(() -> {
+			MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+			form.forEach(body::add);
+			Mono<Answer> request = graph.post()
+					.uri(uri -> uri.pathSegment("oauth", "access_token").build())
+					.body(BodyInserters.fromFormData(body))
+					.retrieve()
+					.toEntity(JsonNode.class)
+					.map(MetaGraphApi::answered);
+			return answer(request);
+		});
+	}
+
+	/** Retried as the Platform's settings say; Meta's refusal is an {@link Answer} too. */
+	private Mono<Answer> answer(Mono<Answer> request) {
+		return calls.call(request)
+				.onErrorResume(MetaGraphApi::isMetaError, failure -> Mono.just(refused(failure)))
+				.onErrorMap(failure -> failure instanceof WebClientException || failure instanceof TimeoutException,
+						failure -> new PlatformCallFailedException(platformName, failure));
 	}
 
 	private boolean hasAppSecret() {
@@ -247,7 +273,12 @@ public class MetaGraphApi {
 
 		/** The token is invalid or expired (190, 102), or lacks a permission (10, 200 to 299). */
 		public boolean isCredentialRefused() {
-			return code == 190 || code == 102 || code == 10 || (code >= 200 && code <= 299);
+			return isTokenInvalid() || code == 10 || (code >= 200 && code <= 299);
+		}
+
+		/** The token is invalid, expired or withdrawn by its owner: OAuthException 190, or the older 102. */
+		public boolean isTokenInvalid() {
+			return code == 190 || code == 102;
 		}
 
 		/**

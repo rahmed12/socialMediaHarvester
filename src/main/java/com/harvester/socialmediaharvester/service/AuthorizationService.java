@@ -79,13 +79,13 @@ public class AuthorizationService {
 		return Flux.fromIterable(grant.accounts())
 				.filter(account -> pickedAccountIds.contains(account.accountId()))
 				.concatMap(account -> handles.forConnectedAccount(link.brandId(), platformKey, account)
-						.flatMap(handle -> authorize(handle, link, grant, now)
+						.flatMap(handle -> authorize(handle, link, grant, grant.tokensFor(account), now)
 								.thenReturn(connected(account, handle, link))))
 				.collectList();
 	}
 
-	private Mono<Authorization> authorize(Handle handle, ConnectLink link, PlatformGrant grant, Instant now) {
-		OwnerTokens tokens = grant.tokens();
+	private Mono<Authorization> authorize(Handle handle, ConnectLink link, PlatformGrant grant, OwnerTokens tokens,
+			Instant now) {
 		return authorizations.findLive(handle.id())
 				.concatMap(previous -> authorizations.save(previous.replacedAt(now)))
 				.then(Mono.fromCallable(() -> new Authorization(null, handle.id(), AuthorizationState.ACTIVE,

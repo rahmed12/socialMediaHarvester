@@ -29,6 +29,12 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	static final String OUR_DISCOVERY_ACCOUNT = "17841400000000001";
 	static final String SYSTEM_USER_TOKEN = "system-user-token-for-contract-test";
 	static final String APP_SECRET = "app-secret-for-contract-test";
+	static final String OWNER_PAGE_TOKEN = "owner-page-token-for-contract-test";
+	static final String META_APP_ID = "meta-app-id-for-contract-test";
+
+	/** Facebook Login for Business by its permissions, without a login configuration. */
+	static final InstagramLoginSettings LOGIN =
+			new InstagramLoginSettings(META_APP_ID, null, "https://www.facebook.test/v27.0/dialog/oauth");
 
 	/** Three retries without the wait, and a timeout short enough for a test to reach. */
 	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
@@ -52,7 +58,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static InstagramPlatform platformFor(PlatformApiStub stub, Clock clock) {
-		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), WebClient.builder(), clock,
+		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), LOGIN, WebClient.builder(), clock,
 				SCHEDULING, RETENTION);
 	}
 
@@ -74,6 +80,39 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	protected Scenario queueAHandleWhosePostsReachPastTheTrackingWindow() {
 		queueTheNbaPages(platformApi);
 		return new Scenario(nbaRequest(List.of()), NBA_POSTS_IN_WINDOW, 2);
+	}
+
+	/**
+	 * Read with the owner's Page token: the account, two pages of its media (the second reaching past the window),
+	 * then each Post's lifetime Insights. The owner's recordings are transcribed from Meta's documented IG User,
+	 * IG User Media and IG Media Insights answers, not recorded.
+	 */
+	@Override
+	protected Scenario queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow() {
+		queueTheOwnersNbaHarvest(platformApi);
+		return new Scenario(nbaRequestWithOwnerToken(), NBA_POSTS_IN_WINDOW, 3 + NBA_POSTS_IN_WINDOW.size());
+	}
+
+	/** Meta refuses the owner's Page token (OAuthException 190); Business Discovery reads the Public Data. */
+	@Override
+	protected Scenario queueAnAuthorizedHandleWhoseOwnerTokenIsRejected() {
+		platformApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+		queueTheNbaPages(platformApi);
+		return new Scenario(nbaRequestWithOwnerToken(), NBA_POSTS_IN_WINDOW, 3);
+	}
+
+	static HarvestRequest nbaRequestWithOwnerToken() {
+		return new HarvestRequest(NBA_ACCOUNT, NOW.minus(Duration.ofDays(14)), List.of(), "@nba",
+				new Secret(OWNER_PAGE_TOKEN));
+	}
+
+	static void queueTheOwnersNbaHarvest(PlatformApiStub stub) {
+		stub.enqueueRecorded("instagram/owner-account.json");
+		stub.enqueueRecorded("instagram/owner-media-page-1.json");
+		stub.enqueueRecorded("instagram/owner-media-page-2.json");
+		for (int post = 0; post < NBA_POSTS_IN_WINDOW.size(); post++) {
+			stub.enqueueRecorded("instagram/media-insights.json");
+		}
 	}
 
 	/**

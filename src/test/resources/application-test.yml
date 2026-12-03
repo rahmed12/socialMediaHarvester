@@ -55,6 +55,10 @@ harvester:
       app-secret: meta-app-secret-for-tests
       calls:
         first-backoff: 1ms
+      login:
+        app-id: meta-app-id-for-tests
+        config-id: ""
+        consent-page-url: https://www.facebook.test/v27.0/dialog/oauth
     facebook:
       base-url: ${harvester.platform-api-stub.base-url}/facebook-graph
       system-user-token: facebook-system-user-token-for-tests

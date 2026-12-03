@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "id": "8245793261",
+      "name": "NBA",
+      "access_token": "EAAfixture-page-token-of-nba",
+      "instagram_business_account": {
+        "id": "17841401441775531",
+        "username": "nba"
+      }
+    },
+    {
+      "id": "8245793262",
+      "name": "NBA History",
+      "access_token": "EAAfixture-page-token-of-nba-history",
+      "instagram_business_account": {
+        "id": "17841401441775532",
+        "username": "nbahistory"
+      }
+    },
+    {
+      "id": "8245793263",
+      "name": "NBA Store",
+      "access_token": "EAAfixture-page-token-of-nba-store"
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "ODI0NTc5MzI2MQZDZD",
+      "after": "ODI0NTc5MzI2MwZDZD"
+    }
+  }
+}

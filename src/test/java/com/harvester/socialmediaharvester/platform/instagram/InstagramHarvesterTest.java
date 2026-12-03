@@ -1,6 +1,10 @@
 package com.harvester.socialmediaharvester.platform.instagram;
 
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.APP_SECRET;
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.NBA_ACCOUNT;
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.OWNER_PAGE_TOKEN;
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.nbaRequestWithOwnerToken;
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.queueTheOwnersNbaHarvest;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.SYSTEM_USER_TOKEN;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.nbaRequest;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.platformFor;
@@ -22,8 +26,10 @@ import org.springframework.web.reactive.function.client.WebClient;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
+import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
+import com.harvester.socialmediaharvester.model.HarvestedPayload;
 import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -150,8 +156,8 @@ class InstagramHarvesterTest {
 	@Test
 	void aMissingSystemCredentialIsAFailedSystemCredentialNamingTheVariables() {
 		InstagramPlatform withoutToken = new InstagramPlatform(settingsFor(graphApi.baseUrl(), ""),
-				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC), InstagramHarvesterContractTest.SCHEDULING,
-				InstagramHarvesterContractTest.RETENTION);
+				InstagramHarvesterContractTest.LOGIN, WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC),
+				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION);
 
 		StepVerifier.create(withoutToken.lookUpAccountId("@nba"))
 				.expectErrorSatisfies(failure -> {
@@ -180,6 +186,66 @@ class InstagramHarvesterTest {
 		StepVerifier.create(instagram.lookUpAccountId("nba){id},media{id")).verifyComplete();
 
 		assertThat(graphApi.requestsReceived()).isZero();
+	}
+
+	@Test
+	void anAuthorizedHandleIsReadByItsAccountIdWithTheOwnersTokenInAHeaderMediaFromTheWindowStartOn()
+			throws InterruptedException {
+		queueTheOwnersNbaHarvest(graphApi);
+
+		harvest(nbaRequestWithOwnerToken(), FakeRateLimitCounter.unlimited());
+
+		RecordedRequest account = graphApi.takeRequest();
+		assertThat(account.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/" + NBA_ACCOUNT);
+		assertThat(("Bearer " + OWNER_PAGE_TOKEN).equals(account.getHeaders().get("Authorization")))
+				.as("the owner's token is sent in the Authorization header").isTrue();
+		assertThat(account.getUrl().toString().contains(OWNER_PAGE_TOKEN)).as("the token is in the URL").isFalse();
+		RecordedRequest firstPage = graphApi.takeRequest();
+		assertThat(firstPage.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/" + NBA_ACCOUNT + "/media");
+		assertThat(firstPage.getUrl().queryParameter("since"))
+				.isEqualTo(Long.toString(Instant.parse("2025-12-18T00:00:00Z").getEpochSecond()));
+		RecordedRequest secondPage = graphApi.takeRequest();
+		assertThat(secondPage.getUrl().queryParameter("after")).isNotBlank();
+		RecordedRequest insights = graphApi.takeRequest();
+		assertThat(insights.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/18047712345678901/insights");
+		assertThat(insights.getUrl().queryParameter("metric")).isEqualTo("views,reach,likes,comments,shares,saved");
+		assertThat(insights.getUrl().queryParameter("period")).isEqualTo("lifetime");
+	}
+
+	@Test
+	void insightsMetaWontGiveForOnePostLeaveThatPostWithPublicDataOnly() {
+		graphApi.enqueueRecorded("instagram/owner-account.json");
+		graphApi.enqueueRecorded("instagram/owner-media-page-1.json");
+		graphApi.enqueueRecorded("instagram/owner-media-page-2.json");
+		graphApi.enqueueRecorded("instagram/error-insights-not-available.json", 400, Map.of());
+		for (int post = 1; post < 4; post++) {
+			graphApi.enqueueRecorded("instagram/media-insights.json");
+		}
+
+		Harvest harvest = harvest(nbaRequestWithOwnerToken(), FakeRateLimitCounter.unlimited());
+
+		assertThat(harvest.ownerTokenRejected()).isFalse();
+		assertThat(harvest.posts()).filteredOn(post -> post.label() == DataLabel.PRIVATE)
+				.extracting(HarvestedPayload::platformPostId)
+				.containsExactly("18047712345678902", "18047712345678903", "18047712345678904");
+	}
+
+	@Test
+	void anOwnersTokenRefusedAtTheInsightsDropsWhatItReadAndStartsOverThroughBusinessDiscovery() {
+		graphApi.enqueueRecorded("instagram/owner-account.json");
+		graphApi.enqueueRecorded("instagram/owner-media-page-1.json");
+		graphApi.enqueueRecorded("instagram/owner-media-page-2.json");
+		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+		queueTheNbaPages(graphApi);
+
+		Harvest harvest = harvest(nbaRequestWithOwnerToken(), FakeRateLimitCounter.unlimited());
+
+		assertThat(harvest.ownerTokenRejected()).isTrue();
+		assertThat(harvest.calls()).hasSize(6);
+		assertThat(harvest.allPayloads()).hasSize(5).allSatisfy(payload -> {
+			assertThat(payload.endpoint()).isEqualTo("business_discovery");
+			assertThat(payload.fetchedWithOwnerToken()).isFalse();
+		});
 	}
 
 	@Test

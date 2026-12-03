@@ -48,11 +48,12 @@ public final class AuthorizationRows {
 
 	/**
 	 * Makes the Handle an Authorized Handle, as an owner's grant through a Connect Link would, with these tokens
-	 * sealed as the app seals them. Gives the Authorization's id.
+	 * sealed as the app seals them; a {@code null} refresh token or expiry is stored as none, as a Meta Page token
+	 * is. Gives the Authorization's id.
 	 */
 	public long authorize(long handleId, String accessToken, String refreshToken, Instant accessTokenExpiresAt) {
 		// Test setup, on the JUnit thread.
-		return database.sql("""
+		DatabaseClient.GenericExecuteSpec insert = database.sql("""
 				INSERT INTO handle_authorization (handle_id, state, granted_by_user_id, granted_by_name, granted_at,
 				                                  access_token, refresh_token, access_token_expires_at)
 				VALUES (:handleId, 'ACTIVE', '110248495921238986420', 'Jane Owner', :grantedAt, :accessToken,
@@ -61,9 +62,12 @@ public final class AuthorizationRows {
 				""")
 				.bind("handleId", handleId)
 				.bind("grantedAt", TestClock.START)
-				.bind("accessToken", encryptor.encrypt(new Secret(accessToken)))
-				.bind("refreshToken", encryptor.encrypt(new Secret(refreshToken)))
-				.bind("expiresAt", accessTokenExpiresAt)
+				.bind("accessToken", encryptor.encrypt(new Secret(accessToken)));
+		insert = refreshToken == null ? insert.bindNull("refreshToken", byte[].class)
+				: insert.bind("refreshToken", encryptor.encrypt(new Secret(refreshToken)));
+		insert = accessTokenExpiresAt == null ? insert.bindNull("expiresAt", Instant.class)
+				: insert.bind("expiresAt", accessTokenExpiresAt);
+		return insert
 				.map(row -> row.get("id", Long.class))
 				.one()
 				.block();
