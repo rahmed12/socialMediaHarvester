@@ -22,6 +22,19 @@ public final class HandleRows {
 				.then();
 	}
 
+	/** Gives the Handle a Completed scheduled run that cost {@code cost} units, without calling the Platform. */
+	public Mono<Void> recordCompletedRun(long handleId, int cost, Instant endedAt) {
+		return database.sql("""
+				INSERT INTO collection_run (handle_id, kind, status, tracking_window_days, cost, posts_collected,
+				                            started_at, ended_at)
+				VALUES (:id, 'SCHEDULED', 'COMPLETED', 14, :cost, 0, :endedAt, :endedAt)
+				""")
+				.bind("id", handleId)
+				.bind("cost", cost)
+				.bind("endedAt", endedAt)
+				.then();
+	}
+
 	/** Gives the Handle a scheduled run running since {@code startedAt}, as another app instance's would be. */
 	public Mono<Void> markRunning(long handleId, Instant startedAt) {
 		return database.sql("""

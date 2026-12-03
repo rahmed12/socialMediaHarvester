@@ -2,7 +2,9 @@ package com.harvester.socialmediaharvester.platform.youtube;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.LocalTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +37,17 @@ class YouTubeSchedulingSettingsTest {
 				PREFIX + ".default-schedule.day-rule", "EVERY_DAY", PREFIX + ".max-parallel-runs", ""));
 
 		assertThat(scheduling.parallelRunLimit()).isEmpty();
+	}
+
+	@Test
+	void slotsAreTenMinutesUnlessTheSettingsSayOtherwise() {
+		Map<String, String> daily = Map.of(PREFIX + ".default-schedule.times[0]", "09:00",
+				PREFIX + ".default-schedule.day-rule", "EVERY_DAY");
+		Map<String, String> fifteenMinutes = new HashMap<>(daily);
+		fifteenMinutes.put(PREFIX + ".slot-length", "15m");
+
+		assertThat(bind(daily).slotLength()).isEqualTo(Duration.ofMinutes(10));
+		assertThat(bind(fifteenMinutes).slotLength()).isEqualTo(Duration.ofMinutes(15));
 	}
 
 	private static PlatformScheduling bind(Map<String, String> settings) {

@@ -33,7 +33,8 @@ function gapWarning(schedule) {
     + `(${schedule.trackingWindowDays} days): Posts published early in the gap will be missed.`
 }
 
-// A Handle's Collection Schedule: UTC times, day rule, Tracking Window and next run. Admins (canChange) edit it.
+// A Handle's Collection Schedule: the UTC times slot staggering assigned (ADR 0008), day rule, Tracking Window and
+// next run. Admins (canChange) edit it; a time entered moves to the first slot with room, and can't be pinned.
 export default function ScheduleTab({ handleId, canChange }) {
   const [schedule, setSchedule] = useState(null)
   const [error, setError] = useState(null)
@@ -56,7 +57,7 @@ export default function ScheduleTab({ handleId, canChange }) {
       {error && <p role="alert" className="error">{error}</p>}
       {schedule && (
         <dl>
-          <dt>Times (UTC)</dt>
+          <dt>Assigned times (UTC)</dt>
           <dd>{schedule.times.join(', ')}</dd>
           <dt>Days</dt>
           <dd>{describeDayRule(schedule)}</dd>
@@ -65,6 +66,12 @@ export default function ScheduleTab({ handleId, canChange }) {
           <dt>Next run</dt>
           <dd>{schedule.nextRunAt ? new Date(schedule.nextRunAt).toUTCString() : 'None: the Handle gets no scheduled runs'}</dd>
         </dl>
+      )}
+      {schedule?.pushedTimes?.length > 0 && (
+        <p role="status" className="notice">
+          {schedule.pushedTimes.map((push) => `${push.requested} was moved to ${push.assigned}: its slot had no room `
+            + 'for this Handle\'s expected cost.').join(' ')}
+        </p>
       )}
       {schedule?.gapLongerThanTrackingWindow && <p role="note" className="notice">{gapWarning(schedule)}</p>}
       {schedule && canChange && <ScheduleForm key={JSON.stringify(schedule)} schedule={schedule} onSave={save} />}
@@ -98,7 +105,7 @@ function ScheduleForm({ schedule, onSave }) {
   return (
     <form onSubmit={submit} aria-label="Edit Collection Schedule">
       <label>
-        Times (UTC, HH:mm, comma-separated)
+        Times (UTC, HH:mm, comma-separated; each moves to the first slot with room)
         <input value={times} onChange={(event) => setTimes(event.target.value)} />
       </label>
       <label>

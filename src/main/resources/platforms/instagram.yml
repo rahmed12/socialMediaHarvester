@@ -42,8 +42,11 @@ harvester:
         raw-payload-days: 30
         normalized-data-days: 730
       # Collection Schedules (ADR 0008), bound to platform.instagram.InstagramSchedulingSettings; the same form as
-      # YouTube's. Meta's budget is app-wide and hourly (#17), so few Instagram runs run at once.
+      # YouTube's. Meta's budget is app-wide and hourly (#17), so few Instagram runs run at once. The app doesn't
+      # count Meta's budget in units, so slots (slot-length) don't move times entered; new Handles still go to the
+      # least busy slot.
       scheduling:
+        slot-length: 10m
         default-schedule:
           times: ["10:00"]
           day-rule: EVERY_DAY
