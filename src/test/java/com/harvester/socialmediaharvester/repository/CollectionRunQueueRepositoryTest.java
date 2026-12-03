@@ -1,0 +1,110 @@
+package com.harvester.socialmediaharvester.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalInt;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.reactive.TransactionalOperator;
+
+import com.harvester.socialmediaharvester.model.Brand;
+import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.Handle;
+import com.harvester.socialmediaharvester.model.HandleStatus;
+import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.TestClock;
+
+import reactor.core.publisher.Mono;
+
+/**
+ * Claiming runs from the queue in the database: two app instances claiming at the same moment never get the same
+ * run, and together stay within the Platform's {@code max-parallel-runs}.
+ */
+@AppTest
+class CollectionRunQueueRepositoryTest {
+
+	private static final Instant NOW = TestClock.START;
+
+	@Autowired
+	CollectionRunQueueRepository queue;
+
+	@Autowired
+	BrandRepository brands;
+
+	@Autowired
+	HandleRepository handles;
+
+	@Autowired
+	TransactionalOperator transactions;
+
+	@Test
+	void twoInstancesClaimingAtOnceNeverGetTheSameRun() {
+		queueRunsOfNewHandles(3);
+
+		List<List<CollectionRun>> claims = claimAtOnce(OptionalInt.empty());
+
+		List<Long> claimedIds = new ArrayList<>();
+		claims.forEach(claim -> claim.forEach(run -> claimedIds.add(run.id())));
+		assertThat(claimedIds).hasSize(3).doesNotHaveDuplicates();
+		assertThat(claims.get(0)).allSatisfy(run -> assertThat(run.claimedBy()).isEqualTo("instance-a"));
+		assertThat(claims.get(1)).allSatisfy(run -> assertThat(run.claimedBy()).isEqualTo("instance-b"));
+	}
+
+	@Test
+	void twoInstancesTogetherStayWithinMaxParallelRuns() {
+		queueRunsOfNewHandles(3);
+
+		List<List<CollectionRun>> claims = claimAtOnce(OptionalInt.of(2));
+
+		assertThat(claims.get(0).size() + claims.get(1).size()).isEqualTo(2);
+	}
+
+	@Test
+	void theMostOverdueRunIsClaimedFirst() {
+		List<Long> handleIds = queueRunsOfNewHandles(3);
+
+		List<CollectionRun> claimed = transactions.transactional(
+				queue.claim("youtube", OptionalInt.of(1), true, NOW, "instance-a").collectList()).block();
+
+		assertThat(claimed).extracting(CollectionRun::handleId).containsExactly(handleIds.getLast());
+	}
+
+	@Test
+	void scheduledRunsWaitWhileTheRateLimitHasNoRoomForThem() {
+		queueRunsOfNewHandles(2);
+
+		List<CollectionRun> claimed = transactions.transactional(
+				queue.claim("youtube", OptionalInt.empty(), false, NOW, "instance-a").collectList()).block();
+
+		assertThat(claimed).isEmpty();
+	}
+
+	/** Instance A holds its claim transaction open while instance B claims too. */
+	private List<List<CollectionRun>> claimAtOnce(OptionalInt maxRunning) {
+		Mono<List<CollectionRun>> a = transactions.transactional(
+				queue.claim("youtube", maxRunning, true, NOW, "instance-a").collectList()
+						.delayUntil(claimed -> Mono.delay(Duration.ofMillis(300))));
+		Mono<List<CollectionRun>> b = transactions.transactional(
+				queue.claim("youtube", maxRunning, true, NOW, "instance-b").collectList())
+				.delaySubscription(Duration.ofMillis(100));
+		return Mono.zip(a, b).map(both -> List.of(both.getT1(), both.getT2())).block();
+	}
+
+	/** One queued scheduled run per new Handle; each later Handle's run fell due a minute earlier. */
+	private List<Long> queueRunsOfNewHandles(int count) {
+		long brand = brands.save(new Brand(null, "NBA", NOW, null)).block().id();
+		List<Long> handleIds = new ArrayList<>();
+		for (int i = 0; i < count; i++) {
+			long handle = handles.save(new Handle(null, brand, "youtube", "channel-" + i, "@handle" + i,
+					HandleStatus.ACTIVE, NOW)).block().id();
+			queue.queueScheduled(handle, 14, NOW.minus(Duration.ofMinutes(i))).block();
+			handleIds.add(handle);
+		}
+		return handleIds;
+	}
+}

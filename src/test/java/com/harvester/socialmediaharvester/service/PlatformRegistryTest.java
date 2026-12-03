@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalTime;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -11,9 +12,12 @@ import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
+import com.harvester.socialmediaharvester.model.CollectionSchedule;
+import com.harvester.socialmediaharvester.model.DayRule;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformDescription;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.PostType;
 
 import reactor.core.publisher.Mono;
@@ -37,6 +41,12 @@ class PlatformRegistryTest {
 		@Override
 		public int defaultTrackingWindowDays() {
 			return 14;
+		}
+
+		@Override
+		public PlatformScheduling scheduling() {
+			return new PlatformScheduling(new CollectionSchedule(List.of(LocalTime.NOON), new DayRule.EveryDay()),
+					null);
 		}
 
 		@Override

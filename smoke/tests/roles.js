@@ -1,0 +1,33 @@
+// What each role may open and do, as the smoke tests check it. A ticket that adds a screen or an action adds a row
+// here; the specs check every row for every role. Roles include the ones before them (GLOSSARY.md).
+export const ROLES = ['VIEWER', 'OPERATOR', 'ADMIN']
+
+export function canUse(role, requiredRole) {
+  return ROLES.indexOf(role) >= ROLES.indexOf(requiredRole)
+}
+
+// The app's screens: the path opened, the heading it shows, the lowest role allowed, and its sidebar label (if any).
+// `path` may use the seeded data (see seed.js).
+export const PAGES = [
+  { path: () => '/brands', heading: 'Brands', role: 'VIEWER', sidebar: 'Brands' },
+  { path: () => '/handles', heading: 'Handles', role: 'VIEWER', sidebar: 'Handles' },
+  { path: () => '/posts', heading: 'Posts', role: 'VIEWER', sidebar: 'Posts' },
+  { path: (seed) => `/brands/${seed.brand.id}`, heading: (seed) => seed.brand.name, role: 'VIEWER' },
+  { path: (seed) => `/handles/${seed.handle.id}`, heading: (seed) => seed.handle.name, role: 'VIEWER' },
+  { path: () => '/rate-limits', heading: 'Rate Limits', role: 'OPERATOR', sidebar: 'Rate Limits' },
+  { path: () => '/users', heading: 'Users', role: 'ADMIN', sidebar: 'Users' },
+]
+
+// Controls only some roles get: the page they are on, the control's accessible role and name, and the lowest role
+// that sees it. A control inside a tab names the `tab` to open and a `ready` text the tab shows once its data loaded.
+export const ACTIONS = [
+  { page: () => '/brands', control: 'button', name: () => 'Add Brand', role: 'ADMIN' },
+  { page: (seed) => `/brands/${seed.brand.id}`, control: 'button', name: () => 'Remove Brand and its Handles', role: 'ADMIN' },
+  { page: (seed) => `/brands/${seed.brand.id}`, control: 'tab', name: () => 'Connect Links', role: 'ADMIN' },
+  { page: () => '/handles', control: 'button', name: (seed) => `Remove ${seed.handle.name}`, role: 'ADMIN' },
+  { page: (seed) => `/handles/${seed.handle.id}`, control: 'button', name: () => 'Start Manual Run', role: 'OPERATOR' },
+  {
+    page: (seed) => `/handles/${seed.handle.id}`, tab: 'Schedule', ready: 'Next run',
+    control: 'button', name: () => 'Save schedule', role: 'ADMIN',
+  },
+]

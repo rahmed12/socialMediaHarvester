@@ -17,6 +17,9 @@ harvester:
     key: dGVzdC1vbmx5LWtleS1mb3Itb3duZXItdG9rZW5zISE=
   connect:
     public-url: http://harvester.test
+  # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerTicks).
+  scheduler:
+    enabled: false
   # Platform APIs are the stub server (support.PlatformApiStub), which never sees a real key.
   platforms:
     youtube:

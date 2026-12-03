@@ -20,6 +20,15 @@ harvester:
       rate-limit:
         daily-cap: 10000
         reserve-percent: 10
+      # Collection Schedules (ADR 0008), bound to platform.youtube.YouTubeSchedulingSettings. A new Handle gets the
+      # default schedule: UTC times (quoted, HH:mm) plus a day rule, EVERY_DAY, WEEKDAYS (weekdays: [MONDAY, ...]),
+      # MONTH_DAYS (month-days: [1, 15]) or EVERY_N_DAYS (every-days and start-date). max-parallel-runs caps how many
+      # YouTube runs run at once; leave it empty for no limit.
+      scheduling:
+        default-schedule:
+          times: ["09:00"]
+          day-rule: EVERY_DAY
+        max-parallel-runs: 4
       # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
       # is one YouTube doesn't give, stored as not given. Post Type, permalink and duration come from code
       # (YouTubePlatform.derivePostFields).

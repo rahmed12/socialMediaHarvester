@@ -2,6 +2,7 @@ package com.harvester.socialmediaharvester.platform.youtube;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Set;
 
@@ -10,6 +11,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.client.PlatformHarvesterContract;
+import com.harvester.socialmediaharvester.model.DayRuleKind;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -25,6 +27,12 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 	static final Secret OWNER_TOKEN = new Secret("ya29.owner-token-for-contract-test");
 	static final Set<String> VIDEOS_IN_WINDOW = Set.of("Xq8VlTnD2aA", "Lw3pQmZ7cFo", "Rt5nYb0kJeU");
 
+	/** Every day at 09:00 UTC, four runs at once. */
+	static final YouTubeSchedulingSettings SCHEDULING = new YouTubeSchedulingSettings(
+			new YouTubeSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(9, 0)), DayRuleKind.EVERY_DAY, null,
+					null, null, null),
+			4);
+
 	/** Three retries without the wait, and a timeout short enough for a test to reach. */
 	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
 
@@ -36,7 +44,8 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock) {
 		YouTubeSettings settings = settingsFor(stub.baseUrl());
 		return new YouTubePlatform(settings, analyticsSettingsFor(stub.baseUrl()), WebClient.builder(), clock,
-				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock));
+				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock),
+				SCHEDULING);
 	}
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {

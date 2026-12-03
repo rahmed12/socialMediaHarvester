@@ -22,6 +22,7 @@ import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.DerivedMetricFields;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.PostType;
 
 import reactor.core.publisher.Mono;
@@ -46,11 +47,13 @@ public class YouTubePlatform implements Platform {
 	private final YouTubeDataApi dataApi;
 	private final YouTubeHarvester harvester;
 	private final YouTubeLogin login;
+	private final PlatformScheduling scheduling;
 
 	public YouTubePlatform(YouTubeSettings settings, YouTubeAnalyticsSettings analyticsSettings,
-			WebClient.Builder webClients, Clock clock, YouTubeLogin login) {
+			WebClient.Builder webClients, Clock clock, YouTubeLogin login, YouTubeSchedulingSettings scheduling) {
 		this.settings = settings;
 		this.analyticsSettings = analyticsSettings;
+		this.scheduling = scheduling.toScheduling();
 		this.dataApi = new YouTubeDataApi(settings, webClients);
 		YouTubeAnalyticsApi analyticsApi = new YouTubeAnalyticsApi(analyticsSettings, settings.calls(), webClients);
 		this.harvester = new YouTubeHarvester(dataApi, analyticsApi, analyticsSettings.videosPerReport(), clock);
@@ -108,6 +111,11 @@ public class YouTubePlatform implements Platform {
 	@Override
 	public int defaultTrackingWindowDays() {
 		return settings.defaultTrackingWindowDays();
+	}
+
+	@Override
+	public PlatformScheduling scheduling() {
+		return scheduling;
 	}
 
 	@Override

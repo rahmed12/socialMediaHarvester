@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
 import { HandleCharts } from './Charts.jsx'
+import ScheduleTab from './ScheduleTab.jsx'
 import PostsBrowser from './PostsBrowser.jsx'
 import { shown } from './posts.js'
 
@@ -9,12 +10,12 @@ const RUN_STATUS_LABELS = {
 }
 const RUN_KIND_LABELS = { SCHEDULED: 'Scheduled', MANUAL: 'Manual' }
 const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOKED: 'Revoked', REPLACED: 'Replaced' }
-const TABS = ['Runs', 'Posts', 'Charts', 'Authorization']
+const TABS = ['Runs', 'Posts', 'Charts', 'Schedule', 'Authorization']
 
-// One Handle, with its Runs, Posts, Charts and Authorization tabs. Operators and Admins (canStartRuns) start a
-// Manual Run, and restart the Handle when it is a Stopped Handle; Admins (canSeeRawPayloads) see a Post's latest
-// Raw Payload.
-export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads = false }) {
+// One Handle, with its Runs, Posts, Charts, Schedule and Authorization tabs. Operators and Admins (canStartRuns)
+// start a Manual Run, and restart the Handle when it is a Stopped Handle; Admins (canSeeRawPayloads) see a Post's
+// latest Raw Payload, and (canChangeSchedule) edit the Collection Schedule.
+export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads = false, canChangeSchedule = false }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
   const [authorizations, setAuthorizations] = useState([])
@@ -91,6 +92,7 @@ export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads =
         {tab === 'Runs' && <RunsTable runs={runs} />}
         {tab === 'Posts' && <PostsBrowser handleId={handleId} canSeeRawPayloads={canSeeRawPayloads} />}
         {tab === 'Charts' && <HandleCharts handleId={handleId} />}
+        {tab === 'Schedule' && <ScheduleTab handleId={handleId} canChange={canChangeSchedule} />}
         {tab === 'Authorization' && <AuthorizationTab authorizations={authorizations} />}
       </div>
     </section>
@@ -113,7 +115,7 @@ function RunsTable({ runs }) {
       <tbody>
         {runs.map((run) => (
           <tr key={run.id}>
-            <td>{run.startedAt}</td>
+            <td>{run.startedAt ?? `Waiting, due ${run.dueAt}`}</td>
             <td>{shown(run.endedAt)}</td>
             <td>{RUN_KIND_LABELS[run.kind] ?? run.kind}</td>
             <td>{RUN_STATUS_LABELS[run.status] ?? run.status}</td>

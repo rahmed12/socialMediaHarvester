@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration;
 
 /** Binds YouTube's settings inside its own plug-in package, so the core's config never names YouTube. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({ YouTubeSettings.class, YouTubeLoginSettings.class, YouTubeAnalyticsSettings.class })
+@EnableConfigurationProperties({ YouTubeSettings.class, YouTubeLoginSettings.class,
+		YouTubeSchedulingSettings.class, YouTubeAnalyticsSettings.class })
 public class YouTubeConfig {
 }

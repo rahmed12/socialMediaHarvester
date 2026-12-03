@@ -11,3 +11,6 @@ target/
 frontend/node_modules/
 frontend/node/
 frontend/dist/
+smoke/node_modules/
+smoke/test-results/
+smoke/playwright-report/

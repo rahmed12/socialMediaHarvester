@@ -12,6 +12,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.security.TokenEncryptor;
+import com.harvester.socialmediaharvester.service.CollectionScheduler;
 import com.harvester.socialmediaharvester.service.UserAccountService;
 
 @TestConfiguration(proxyBeanMethods = false)
@@ -65,6 +66,11 @@ public class TestHarnessConfig {
 	@Bean
 	CollectedRows collectedRows(DatabaseClient database) {
 		return new CollectedRows(database);
+	}
+
+	@Bean
+	SchedulerTicks schedulerTicks(CollectionScheduler scheduler) {
+		return new SchedulerTicks(scheduler);
 	}
 
 	@Bean
