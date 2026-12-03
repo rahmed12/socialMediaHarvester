@@ -12,7 +12,14 @@ const GROUPS = [
     ],
   },
   { name: 'Operate', role: 'OPERATOR', items: [{ label: 'Rate Limits', href: '/rate-limits', role: 'OPERATOR' }] },
-  { name: 'Admin', role: 'ADMIN', items: [{ label: 'Users', href: '/users', role: 'ADMIN' }] },
+  {
+    name: 'Admin',
+    role: 'ADMIN',
+    items: [
+      { label: 'Users', href: '/users', role: 'ADMIN' },
+      { label: 'Deletion Log & purge', href: '/deletion-log', role: 'ADMIN' },
+    ],
+  },
 ]
 
 // Shows only the groups and items the signed-in role can use.

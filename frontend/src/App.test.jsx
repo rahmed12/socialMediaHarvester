@@ -32,6 +32,7 @@ test('an Admin sees the Data, Operate and Admin groups, with Users under Admin',
   }
   const admin = within(sidebar).getByRole('region', { name: 'Admin' })
   expect(within(admin).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users')
+  expect(within(admin).getByRole('link', { name: 'Deletion Log & purge' })).toHaveAttribute('href', '/deletion-log')
 })
 
 test('a Viewer sees only what a Viewer can use', async () => {
@@ -75,6 +76,15 @@ test('a direct link to a page the role cannot open says so', async () => {
 
   expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
   expect(fetch).not.toHaveBeenCalledWith('/api/users', expect.anything())
+})
+
+test('an Operator opening /deletion-log is told it is not available to their role', async () => {
+  signedInAs('OPERATOR', '/deletion-log')
+
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+  expect(fetch).not.toHaveBeenCalledWith('/api/deletion-log', expect.anything())
 })
 
 test('an Admin opening /users sees the Users screen', async () => {

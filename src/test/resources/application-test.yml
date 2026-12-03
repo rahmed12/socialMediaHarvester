@@ -17,6 +17,10 @@ harvester:
     key: dGVzdC1vbmx5LWtleS1mb3Itb3duZXItdG9rZW5zISE=
   connect:
     public-url: http://harvester.test
+  # Tests check whether the purge is due themselves, after moving the TestClock; small batches exercise batching.
+  purge:
+    timer-enabled: false
+    batch-size: 2
   # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerTicks).
   scheduler:
     enabled: false

@@ -41,6 +41,8 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 					null, null, null),
 			2);
 
+	static final InstagramRetentionSettings RETENTION = new InstagramRetentionSettings(30, 730);
+
 	static final Set<String> NBA_POSTS_IN_WINDOW =
 			Set.of("18047712345678901", "18047712345678902", "18047712345678903", "18047712345678904");
 
@@ -51,7 +53,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 
 	static InstagramPlatform platformFor(PlatformApiStub stub, Clock clock) {
 		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), WebClient.builder(), clock,
-				SCHEDULING);
+				SCHEDULING, RETENTION);
 	}
 
 	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken) {

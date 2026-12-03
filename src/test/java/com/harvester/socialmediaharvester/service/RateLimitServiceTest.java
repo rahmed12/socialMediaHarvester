@@ -19,6 +19,7 @@ import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.ReportedRateLimit;
 import com.harvester.socialmediaharvester.model.ReportedUsage;
+import com.harvester.socialmediaharvester.model.Retention;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -283,6 +284,11 @@ class RateLimitServiceTest {
 		@Override
 		public PlatformScheduling scheduling() {
 			return youTube.scheduling();
+		}
+
+		@Override
+		public Retention retention() {
+			return youTube.retention();
 		}
 
 		@Override

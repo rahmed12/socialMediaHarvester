@@ -32,7 +32,7 @@ class YouTubePlatformTest {
 			Clock.systemUTC(),
 			new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(youTubeApi), WebClient.builder(),
 					Clock.systemUTC()),
-			YouTubeHarvesterContractTest.SCHEDULING);
+			YouTubeHarvesterContractTest.SCHEDULING, YouTubeHarvesterContractTest.RETENTION);
 
 	@AfterEach
 	void stopStub() {

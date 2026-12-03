@@ -12,9 +12,11 @@ import org.springframework.data.relational.core.mapping.Table;
  *
  * @param authorizationId the Authorization its Raw Payload was fetched with, or {@code null} when the System
  *        Credential fetched it; a Private snapshot always has one
+ *
+ * {@code rawPayloadId} is {@code null} once the purge deleted the Raw Payload (ADR 0006).
  */
 @Table("metric_snapshot")
-public record MetricSnapshot(@Id Long id, long postId, long collectionRunId, DataLabel label, long rawPayloadId,
+public record MetricSnapshot(@Id Long id, long postId, long collectionRunId, DataLabel label, Long rawPayloadId,
 		Instant observedAt, Long views, Long likes, Long comments, Long shares, Long saves, Long reach,
 		BigDecimal watchTimeSeconds, BigDecimal averageViewDurationSeconds, Long authorizationId) {
 }

@@ -35,6 +35,15 @@ harvester:
   post-list:
     default-page-size: 50
     max-page-size: 200
+  # The daily purge (ADR 0009, config.PurgeProperties): due once a day at hour-utc; each Platform's retention numbers
+  # are in its settings file. A delete statement removes at most batch-size rows. The timer checks every
+  # check-interval whether the purge is due; a due time that passes with the app down is recorded as missed.
+  purge:
+    hour-utc: 3
+    batch-size: 1000
+    check-interval: 1m
+    timer-enabled: true
+    shown-log-entries: 200
   # The scheduler (config.SchedulerProperties): every tick-interval it queues the Collection Runs that fell due and
   # claims from the queue what each Platform's Rate Limit and max-parallel-runs allow. A run time found more than
   # missed-after late (the app was down) is skipped, not run. A run still running after stale-run-after is taken for

@@ -16,6 +16,7 @@ export const PAGES = [
   { path: (seed) => `/handles/${seed.handle.id}`, heading: (seed) => seed.handle.name, role: 'VIEWER' },
   { path: () => '/rate-limits', heading: 'Rate Limits', role: 'OPERATOR', sidebar: 'Rate Limits' },
   { path: () => '/users', heading: 'Users', role: 'ADMIN', sidebar: 'Users' },
+  { path: () => '/deletion-log', heading: 'Deletion Log & purge', role: 'ADMIN', sidebar: 'Deletion Log & purge' },
 ]
 
 // Controls only some roles get: the page they are on, the control's accessible role and name, and the lowest role

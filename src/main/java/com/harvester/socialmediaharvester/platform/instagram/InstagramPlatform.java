@@ -13,6 +13,7 @@ import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.PostType;
 import com.harvester.socialmediaharvester.model.ReportedRateLimit;
+import com.harvester.socialmediaharvester.model.Retention;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -28,10 +29,12 @@ public class InstagramPlatform implements Platform {
 	private final InstagramGraphApi graphApi;
 	private final InstagramHarvester harvester;
 	private final PlatformScheduling scheduling;
+	private final InstagramRetentionSettings retention;
 
 	public InstagramPlatform(InstagramSettings settings, WebClient.Builder webClients, Clock clock,
-			InstagramSchedulingSettings scheduling) {
+			InstagramSchedulingSettings scheduling, InstagramRetentionSettings retention) {
 		this.settings = settings;
+		this.retention = retention;
 		this.scheduling = scheduling.toScheduling();
 		this.graphApi = new InstagramGraphApi(settings, webClients);
 		this.harvester = new InstagramHarvester(graphApi, settings.mediaPageSize(), clock);
@@ -83,6 +86,12 @@ public class InstagramPlatform implements Platform {
 	@Override
 	public int defaultTrackingWindowDays() {
 		return settings.defaultTrackingWindowDays();
+	}
+
+	/** No plain-Handle cap, and Unavailable Posts stay until the normalized-data cap (ADR 0009). */
+	@Override
+	public Retention retention() {
+		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), null, false);
 	}
 
 	@Override

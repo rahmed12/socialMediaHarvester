@@ -34,6 +34,13 @@ harvester:
         manual-pause-percent: 85
         pause-when-reached: 1h
         recheck-after: 10m
+      # How long Instagram data is kept (ADR 0006, 0009), bound to platform.instagram.InstagramRetentionSettings.
+      # Raw Payloads go raw-payload-days after their fetch, except the latest of each Post and Handle; Posts with
+      # their snapshots, and Handle Snapshots, go normalized-data-days after collection. Meta sets no 30-day cap
+      # on Business Discovery data, and Unavailable Posts are kept until the normalized-data cap.
+      retention:
+        raw-payload-days: 30
+        normalized-data-days: 730
       # Collection Schedules (ADR 0008), bound to platform.instagram.InstagramSchedulingSettings; the same form as
       # YouTube's. Meta's budget is app-wide and hourly (#17), so few Instagram runs run at once.
       scheduling:

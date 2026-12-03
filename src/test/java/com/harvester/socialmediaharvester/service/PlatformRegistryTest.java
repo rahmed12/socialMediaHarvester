@@ -16,6 +16,7 @@ import com.harvester.socialmediaharvester.model.CollectionSchedule;
 import com.harvester.socialmediaharvester.model.DayRule;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.Retention;
 import com.harvester.socialmediaharvester.model.PlatformDescription;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.PostType;
@@ -41,6 +42,11 @@ class PlatformRegistryTest {
 		@Override
 		public int defaultTrackingWindowDays() {
 			return 14;
+		}
+
+		@Override
+		public Retention retention() {
+			return new Retention(30, 730, null, false);
 		}
 
 		@Override
