@@ -12,7 +12,8 @@ const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOK
 const TABS = ['Runs', 'Posts', 'Charts', 'Authorization']
 
 // One Handle, with its Runs, Posts, Charts and Authorization tabs. Operators and Admins (canStartRuns) start a
-// Manual Run; Admins (canSeeRawPayloads) see a Post's latest Raw Payload.
+// Manual Run, and restart the Handle when it is a Stopped Handle; Admins (canSeeRawPayloads) see a Post's latest
+// Raw Payload.
 export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads = false }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
@@ -48,6 +49,15 @@ export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads =
       .finally(() => setRunning(false))
   }
 
+  const restart = () => {
+    setError(null)
+    send('POST', `/api/handles/${handleId}/restart`)
+      .then(load)
+      .catch((failure) => setError(failure.message))
+  }
+
+  const stopped = handle?.status === 'STOPPED'
+
   return (
     <section aria-labelledby="handle-heading">
       <h1 id="handle-heading">{handle ? handle.name : 'Handle'}</h1>
@@ -58,7 +68,14 @@ export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads =
         </p>
       )}
       {error && <p role="alert" className="error">{error}</p>}
-      {canStartRuns && (
+      {stopped && (
+        <p role="note" className="notice">
+          <span className="chip problem">Stopped</span> {handle.platformName} reported a lasting problem with this
+          Handle, so it is not collected. Its history is kept.
+          {canStartRuns && <button type="button" onClick={restart}>Restart Handle</button>}
+        </p>
+      )}
+      {canStartRuns && !stopped && (
         <button type="button" onClick={startManualRun} disabled={running}>
           {running ? 'Collecting…' : 'Start Manual Run'}
         </button>

@@ -9,6 +9,12 @@ harvester:
       api-key: ${PLATFORM_SEC_YT_API_KEY}
       # How many days back a Collection Run looks (the Tracking Window).
       default-tracking-window-days: 14
+      # Every Data API call: how long one attempt may take, and how often a temporary failure (5xx, timeout, network)
+      # is retried, waiting first-backoff and then longer each time, before the Collection Run ends Failed.
+      calls:
+        timeout: 30s
+        max-retries: 3
+        first-backoff: 2s
       # YouTube's daily units, counted in the app's own ledger from midnight Pacific. Scheduled runs stop short of
       # the reserve, a share of the cap held back for Manual Runs.
       rate-limit:

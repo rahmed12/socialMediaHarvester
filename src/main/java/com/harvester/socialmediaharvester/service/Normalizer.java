@@ -51,7 +51,8 @@ public class Normalizer {
 
 	/**
 	 * Creates or updates the Post the payload belongs to and adds its Metric Snapshot for the payload's Collection
-	 * Run, together or not at all. Fails when the run already has a snapshot of this Post with this label.
+	 * Run, together or not at all; an Unavailable Post is left as it is, and the result is empty. Fails when the run
+	 * already has a snapshot of this Post with this label.
 	 */
 	@Transactional
 	public Mono<Post> normalizePost(RawPayload payload, Platform platform) {
@@ -63,6 +64,7 @@ public class Normalizer {
 					return posts.findByPlatformKeyAndPlatformPostId(payload.platformKey(), payload.platformPostId())
 							.map(known -> known.refreshedFrom(payload, postContent))
 							.switchIfEmpty(Mono.fromSupplier(() -> Post.firstSeen(payload, postContent)))
+							.filter(post -> !post.isUnavailable())
 							.flatMap(posts::save)
 							.flatMap(post -> metricSnapshots.save(metricSnapshot(null, post.id(), payload, fields,
 									metricFields(platform))).thenReturn(post));

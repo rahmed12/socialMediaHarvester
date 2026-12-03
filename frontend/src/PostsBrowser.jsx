@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getJson } from './api.js'
 import PostSidePanel from './PostSidePanel.jsx'
-import { POST_STATE_LABELS, POST_TYPES, shown } from './posts.js'
+import { POST_STATE_LABELS, POST_TYPES, shown, stateOf } from './posts.js'
 
 const SORTS = [
   ['NEWEST', 'Newest first'], ['OLDEST', 'Oldest first'], ['MOST_VIEWS', 'Most views'], ['MOST_LIKES', 'Most likes'],
@@ -64,7 +64,7 @@ export default function PostsBrowser({ handleId, canSeeRawPayloads = false }) {
               {acrossHandles && <><td>{post.handleName}</td><td>{post.platformName}</td></>}
               <td>{shown(post.publishedAt)}</td>
               <td>{post.postType.toLowerCase()}</td>
-              <td>{POST_STATE_LABELS[post.state] ?? post.state}</td>
+              <td>{stateOf(post)}</td>
               {METRICS.map(([field, label]) => <td key={label}>{shown(post.latestMetrics?.[field])}</td>)}
             </tr>
           ))}

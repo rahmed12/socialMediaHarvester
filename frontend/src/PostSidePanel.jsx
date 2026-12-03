@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getJson } from './api.js'
 import MetricChart from './MetricChart.jsx'
-import { DATA_LABELS, POST_STATE_LABELS, shown } from './posts.js'
+import { DATA_LABELS, shown, stateOf } from './posts.js'
 
 const SNAPSHOT_METRICS = [
   ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['saves', 'Saves'],
@@ -41,7 +41,7 @@ export default function PostSidePanel({ postId, canSeeRawPayload, onClose }) {
             <dt>Post Type</dt>
             <dd>{post.postType.toLowerCase()}{post.nativeType && ` (${post.nativeType})`}</dd>
             <dt>State</dt>
-            <dd>{POST_STATE_LABELS[post.state] ?? post.state}</dd>
+            <dd>{stateOf(post)}</dd>
             <dt>Published</dt>
             <dd>{shown(post.publishedAt)}</dd>
             <dt>Handle</dt>

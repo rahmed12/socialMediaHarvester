@@ -10,3 +10,9 @@ export const NOT_GIVEN = '—'
 export function shown(value) {
   return value === null || value === undefined ? NOT_GIVEN : String(value)
 }
+
+// A Post's state; an Unavailable Post also says since when.
+export function stateOf(post) {
+  const label = POST_STATE_LABELS[post.state] ?? post.state
+  return post.unavailableAt ? `Unavailable since ${new Date(post.unavailableAt).toLocaleString()}` : label
+}

@@ -70,8 +70,8 @@ public class PostController {
 		Post post = listed.post();
 		return new PostResponse(post.id(), post.platformPostId(), post.publishedAt(), post.permalink(), post.title(),
 				post.text(), post.thumbnailUrl(), post.mediaUrl(), post.durationSeconds(), post.postType(),
-				post.nativeType(), listed.state(), post.handleId(), listed.handleName(), listed.brandId(),
-				listed.brandName(), post.platformKey(), platforms.displayName(post.platformKey()),
+				post.nativeType(), listed.state(), post.unavailableAt(), post.handleId(), listed.handleName(),
+				listed.brandId(), listed.brandName(), post.platformKey(), platforms.displayName(post.platformKey()),
 				toResponse(listed.latestMetrics()), listed.metricSnapshots());
 	}
 
