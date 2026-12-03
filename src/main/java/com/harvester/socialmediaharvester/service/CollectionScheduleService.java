@@ -24,9 +24,10 @@ import com.harvester.socialmediaharvester.service.SlotStaggering.PlacedSchedule;
 import reactor.core.publisher.Mono;
 
 /**
- * Each Handle's own Collection Schedule (ADR 0008): a new Handle gets its Platform's default one, and Admins edit it.
- * The next run time is anchored to the clock: it is the schedule's first time after now. Times are placed by slot
- * staggering first, so a Handle's runs fall due at its assigned times, not always at the times entered.
+ * Each Handle's own Collection Schedule (ADR 0008): a new Handle gets its Platform's default one, and Admins edit it,
+ * along with the Handle's Tracking Window. The next run time is anchored to the clock: it is the schedule's first
+ * time after now. Times are placed by slot staggering first, so a Handle's runs fall due at its assigned times, not
+ * always at the times entered.
  */
 @Service
 public class CollectionScheduleService {
@@ -88,6 +89,16 @@ public class CollectionScheduleService {
 				.then(overviewOf(handleId));
 	}
 
+	/**
+	 * Sets the Handle's own Tracking Window, which its later runs read unless a Manual Run's Tracking Window Override
+	 * replaces it. Fails with {@link HandleNotFoundException}.
+	 */
+	public Mono<ScheduleOverview> setTrackingWindow(long handleId, int days) {
+		return findHandle(handleId)
+				.flatMap(handle -> handles.save(handle.withTrackingWindow(days)))
+				.then(overviewOf(handleId));
+	}
+
 	private Mono<Void> recordPushes(Handle handle, PlacedSchedule placed) {
 		return Mono.defer(() -> slotPlans.recordPushes(handle.id(), placed.schedule(), placed.placements(),
 				placed.expectedCost(), clock.instant()));
@@ -101,8 +112,8 @@ public class CollectionScheduleService {
 	private ScheduleOverview overview(Handle handle, HandleSchedule stored, List<SchedulePush> pushes) {
 		Platform platform = platforms.known(handle.platformKey());
 		Instant nextRunAt = handle.status() == HandleStatus.ACTIVE ? stored.nextRunAt() : null;
-		return new ScheduleOverview(stored.schedule(), platform.defaultTrackingWindowDays(), nextRunAt,
-				stored.schedule().longestGapFrom(clock.instant()), pushes);
+		return new ScheduleOverview(stored.schedule(), handle.trackingWindowOr(platform.defaultTrackingWindowDays()),
+				nextRunAt, stored.schedule().longestGapFrom(clock.instant()), pushes);
 	}
 
 	private Mono<Handle> findHandle(long handleId) {

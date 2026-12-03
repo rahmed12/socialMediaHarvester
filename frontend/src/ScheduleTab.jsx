@@ -34,7 +34,8 @@ function gapWarning(schedule) {
 }
 
 // A Handle's Collection Schedule: the UTC times slot staggering assigned (ADR 0008), day rule, Tracking Window and
-// next run. Admins (canChange) edit it; a time entered moves to the first slot with room, and can't be pinned.
+// next run. Admins (canChange) edit the schedule and the Handle's Tracking Window; a time entered moves to the first
+// slot with room, and can't be pinned.
 export default function ScheduleTab({ handleId, canChange }) {
   const [schedule, setSchedule] = useState(null)
   const [error, setError] = useState(null)
@@ -48,6 +49,13 @@ export default function ScheduleTab({ handleId, canChange }) {
   const save = (draft) => {
     setError(null)
     return send('PUT', `/api/handles/${handleId}/schedule`, draft)
+      .then((body) => { if (body) setSchedule(body) })
+      .catch((failure) => setError(failure.message))
+  }
+
+  const saveTrackingWindow = (days) => {
+    setError(null)
+    return send('PUT', `/api/handles/${handleId}/tracking-window`, { days })
       .then((body) => { if (body) setSchedule(body) })
       .catch((failure) => setError(failure.message))
   }
@@ -75,6 +83,9 @@ export default function ScheduleTab({ handleId, canChange }) {
       )}
       {schedule?.gapLongerThanTrackingWindow && <p role="note" className="notice">{gapWarning(schedule)}</p>}
       {schedule && canChange && <ScheduleForm key={JSON.stringify(schedule)} schedule={schedule} onSave={save} />}
+      {schedule && canChange && (
+        <TrackingWindowForm key={schedule.trackingWindowDays} days={schedule.trackingWindowDays} onSave={saveTrackingWindow} />
+      )}
     </>
   )
 }
@@ -144,6 +155,27 @@ function ScheduleForm({ schedule, onSave }) {
         </>
       )}
       <button type="submit" disabled={saving}>Save schedule</button>
+    </form>
+  )
+}
+
+function TrackingWindowForm({ days, onSave }) {
+  const [draft, setDraft] = useState(days)
+  const [saving, setSaving] = useState(false)
+
+  const submit = (event) => {
+    event.preventDefault()
+    setSaving(true)
+    onSave(Number(draft)).finally(() => setSaving(false))
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Edit Tracking Window">
+      <label>
+        Tracking Window in days
+        <input type="number" min="1" value={draft} onChange={(event) => setDraft(event.target.value)} />
+      </label>
+      <button type="submit" disabled={saving}>Save Tracking Window</button>
     </form>
   )
 }

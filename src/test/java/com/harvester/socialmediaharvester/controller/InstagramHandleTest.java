@@ -15,9 +15,13 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
+import com.harvester.socialmediaharvester.support.SchedulerTicks;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -34,6 +38,12 @@ class InstagramHandleTest {
 
 	@Autowired
 	SignIn signIn;
+
+	@Autowired
+	ManualRuns manualRuns;
+
+	@Autowired
+	SchedulerTicks scheduler;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -84,12 +94,13 @@ class InstagramHandleTest {
 		long handle = nbaHandle(admin);
 		queueTheNbaPages(Map.of());
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
+		manualRuns.run(admin, handle);
+
+		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
-				.jsonPath("$.status").isEqualTo("COMPLETED")
-				.jsonPath("$.postsCollected").isEqualTo(4)
-				.jsonPath("$.followers").isEqualTo(91834512);
+				.jsonPath("$[0].status").isEqualTo("COMPLETED")
+				.jsonPath("$[0].postsCollected").isEqualTo(4)
+				.jsonPath("$[0].followers").isEqualTo(91834512);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectStatus().isOk()
@@ -120,9 +131,7 @@ class InstagramHandleTest {
 		long handle = nbaHandle(admin);
 		platformApi.enqueueRecorded("instagram/error-unknown-username.json", 400, Map.of());
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("FAILED");
+		assertThat(manualRuns.run(admin, handle).status()).isEqualTo(CollectionRunStatus.FAILED);
 
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.status").isEqualTo("STOPPED");
@@ -134,9 +143,7 @@ class InstagramHandleTest {
 		long handle = nbaHandle(admin);
 		platformApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("FAILED");
+		assertThat(manualRuns.run(admin, handle).status()).isEqualTo(CollectionRunStatus.FAILED);
 
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.status").isEqualTo("ACTIVE");
@@ -151,19 +158,16 @@ class InstagramHandleTest {
 		int manualThreshold = instagramSettings.rateLimit().manualPausePercent();
 		queueTheNbaPages(Map.of(USAGE, usage(manualThreshold - 1)));
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("COMPLETED");
+		assertThat(manualRuns.run(admin, handle).status()).isEqualTo(CollectionRunStatus.COMPLETED);
 
 		platformApi.enqueueRecorded("instagram/business-discovery-page-1.json", 200,
 				Map.of(USAGE, usage(manualThreshold)));
 		int requestsBefore = platformApi.requestsReceived();
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("PARTIAL")
-				.jsonPath("$.postsCollected").isEqualTo(3);
+		CollectionRun stopped = manualRuns.run(admin, handle);
+
+		assertThat(stopped.status()).isEqualTo(CollectionRunStatus.PARTIAL);
+		assertThat(stopped.postsCollected()).isEqualTo(3);
 		assertThat(platformApi.requestsReceived() - requestsBefore).isEqualTo(1);
 	}
 
@@ -174,23 +178,19 @@ class InstagramHandleTest {
 		platformApi.enqueueRecorded("instagram/error-application-request-limit.json", 403, Map.of(USAGE,
 				"{\"call_count\":11,\"total_time\":103,\"total_cputime\":40}"));
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("PARTIAL");
+		assertThat(manualRuns.run(admin, handle).status()).isEqualTo(CollectionRunStatus.PARTIAL);
 
 		Duration pause = instagramSettings.rateLimit().pauseWhenReached();
 		clock.setInstant(clock.instant().plus(pause).minusSeconds(1));
 		int requestsBefore = platformApi.requestsReceived();
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("PARTIAL");
+		ManualRuns.start(admin, Map.of("handleId", handle));
+		assertThat(scheduler.tick()).as("Manual Runs wait while paused").isEmpty();
 		assertThat(platformApi.requestsReceived()).as("no call while paused").isEqualTo(requestsBefore);
 
 		clock.setInstant(clock.instant().plusSeconds(1));
 		queueTheNbaPages(Map.of());
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("COMPLETED");
+		assertThat(scheduler.tick()).singleElement()
+				.satisfies(run -> assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED));
 	}
 
 	private long nbaHandle(WebTestClient admin) {

@@ -18,12 +18,15 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
 import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -45,6 +48,9 @@ class CollectionRunControllerTest {
 
 	@Autowired
 	SignIn signIn;
+
+	@Autowired
+	ManualRuns manualRuns;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -69,22 +75,19 @@ class CollectionRunControllerTest {
 		long handle = nbaHandle();
 		queueTheNbaHarvest();
 
-		signedInAs(Role.OPERATOR).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.handleId").isEqualTo(handle)
-				.jsonPath("$.kind").isEqualTo("MANUAL")
-				.jsonPath("$.status").isEqualTo("COMPLETED")
-				.jsonPath("$.trackingWindowDays").isEqualTo(youTubeSettings.defaultTrackingWindowDays())
-				.jsonPath("$.cost").isEqualTo(4)
-				.jsonPath("$.postsCollected").isEqualTo(3)
-				.jsonPath("$.startedAt").isEqualTo("2026-01-01T00:00:00Z")
-				.jsonPath("$.endedAt").isEqualTo("2026-01-01T00:00:00Z");
+		manualRuns.run(signedInAs(Role.OPERATOR), handle);
 
 		signedInAs(Role.VIEWER).get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectStatus().isOk()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].handleId").isEqualTo(handle)
+				.jsonPath("$[0].kind").isEqualTo("MANUAL")
+				.jsonPath("$[0].trackingWindowDays").isEqualTo(youTubeSettings.defaultTrackingWindowDays())
+				.jsonPath("$[0].overrideDays").value(nullValue())
+				.jsonPath("$[0].postsCollected").isEqualTo(3)
+				.jsonPath("$[0].startedAt").isEqualTo("2026-01-01T00:00:00Z")
+				.jsonPath("$[0].endedAt").isEqualTo("2026-01-01T00:00:00Z")
 				.jsonPath("$[0].status").isEqualTo("COMPLETED")
 				.jsonPath("$[0].cost").isEqualTo(4)
 				.jsonPath("$[0].followers").isEqualTo(23400000)
@@ -96,7 +99,7 @@ class CollectionRunControllerTest {
 		long handle = nbaHandle();
 		queueTheNbaHarvest();
 
-		long run = startRun(signedInAs(Role.ADMIN), handle);
+		long run = manualRuns.run(signedInAs(Role.ADMIN), handle).id();
 
 		assertThat(collectedRows.rawPayloadsOfRun(run)).containsExactlyInAnyOrder(
 				"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ",
@@ -110,7 +113,7 @@ class CollectionRunControllerTest {
 	void thePostsTabListsTheHandlesPostsNewestFirstWithTheirLatestMetrics() {
 		long handle = nbaHandle();
 		queueTheNbaHarvest();
-		startRun(signedInAs(Role.ADMIN), handle);
+		manualRuns.run(signedInAs(Role.ADMIN), handle);
 
 		signedInAs(Role.VIEWER).get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectStatus().isOk()
@@ -147,7 +150,7 @@ class CollectionRunControllerTest {
 		long handle = nbaHandle();
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		queueTheNbaHarvest();
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		clock.advance(Duration.ofHours(6));
 		platformApi.enqueueRecorded("youtube/channels-by-id.json");
 		platformApi.enqueueRecorded("youtube/playlist-items-page-1.json");
@@ -156,7 +159,7 @@ class CollectionRunControllerTest {
 				.replace("\"viewCount\": \"1523004\"", "\"viewCount\": \"1600000\"")
 				.replace("Top 10 Plays of the Night", "Top 10 Plays of the Night (updated)"));
 
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
@@ -183,7 +186,7 @@ class CollectionRunControllerTest {
 				.replace("\"duration\": \"PT4M12S\"", "\"duration\": \"four minutes\""));
 
 		WebTestClient admin = signedInAs(Role.ADMIN);
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
@@ -204,11 +207,10 @@ class CollectionRunControllerTest {
 				videos -> videos.replace("\"id\": \"" + BUZZER_BEATERS + "\"", "\"id\": \"" + TOP_PLAYS + "\""));
 
 		WebTestClient admin = signedInAs(Role.ADMIN);
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("COMPLETED")
-				.jsonPath("$.postsCollected").isEqualTo(2);
+		CollectionRun run = manualRuns.run(admin, handle);
+
+		assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED);
+		assertThat(run.postsCollected()).isEqualTo(2);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
@@ -223,16 +225,16 @@ class CollectionRunControllerTest {
 		useUpAllButTwoUnits();
 		queueTheNbaHarvest();
 
-		long run = signedInAs(Role.OPERATOR).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody(RunId.class).returnResult().getResponseBody().id();
+		long run = manualRuns.run(signedInAs(Role.OPERATOR), handle).id();
 
 		signedInAs(Role.VIEWER).get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
-				.jsonPath("$[0].status").isEqualTo("PARTIAL")
-				.jsonPath("$[0].cost").isEqualTo(2)
-				.jsonPath("$[0].postsCollected").isEqualTo(0)
-				.jsonPath("$[0].followers").isEqualTo(23400000);
+				// The fresh run queued for when the Rate Limit allows again comes first.
+				.jsonPath("$[0].status").isEqualTo("QUEUED")
+				.jsonPath("$[1].status").isEqualTo("PARTIAL")
+				.jsonPath("$[1].cost").isEqualTo(2)
+				.jsonPath("$[1].postsCollected").isEqualTo(0)
+				.jsonPath("$[1].followers").isEqualTo(23400000);
 		assertThat(collectedRows.rawPayloadsOfRun(run)).containsExactly(
 				"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ");
 		assertThat(platformApi.requestsReceived()).as("the add lookup, channels.list and one playlist page")
@@ -245,17 +247,16 @@ class CollectionRunControllerTest {
 		useUpAllButTwoUnits();
 		queueTheNbaHarvest();
 		WebTestClient operator = signedInAs(Role.OPERATOR);
-		startRun(operator, handle);
+		manualRuns.run(operator, handle);
 		platformApi.reset();
 		clock.setInstant(Instant.parse("2026-01-01T08:00:00Z"));
 		queueTheNbaHarvest();
 
-		operator.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("COMPLETED")
-				.jsonPath("$.cost").isEqualTo(4)
-				.jsonPath("$.postsCollected").isEqualTo(3);
+		CollectionRun fresh = manualRuns.run(operator, handle);
+
+		assertThat(fresh.status()).isEqualTo(CollectionRunStatus.COMPLETED);
+		assertThat(fresh.cost()).isEqualTo(4);
+		assertThat(fresh.postsCollected()).isEqualTo(3);
 		operator.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(3)
@@ -267,11 +268,10 @@ class CollectionRunControllerTest {
 		long handle = nbaHandle();
 		platformApi.enqueue(new MockResponse.Builder().code(503).body("{}").build());
 
-		signedInAs(Role.ADMIN).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("FAILED")
-				.jsonPath("$.endedAt").isEqualTo("2026-01-01T00:00:00Z");
+		CollectionRun run = manualRuns.run(signedInAs(Role.ADMIN), handle);
+
+		assertThat(run.status()).isEqualTo(CollectionRunStatus.FAILED);
+		assertThat(run.endedAt()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
 	}
 
 	@ParameterizedTest
@@ -280,25 +280,7 @@ class CollectionRunControllerTest {
 		long handle = nbaHandle();
 		queueTheNbaHarvest();
 
-		signedInAs(role).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated();
-	}
-
-	@Test
-	void viewersMayNotStartAManualRun() {
-		long handle = nbaHandle();
-		int requestsBefore = platformApi.requestsReceived();
-
-		signedInAs(Role.VIEWER).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isForbidden()
-				.expectBody().jsonPath("$.detail").isEqualTo("Not available to your role");
-		assertThat(platformApi.requestsReceived()).as("no call to YouTube").isEqualTo(requestsBefore);
-	}
-
-	@Test
-	void aRunOnAHandleThatDoesNotExistIsNotFound() {
-		signedInAs(Role.ADMIN).post().uri("/api/handles/{id}/runs", 999).exchange()
-				.expectStatus().isNotFound();
+		assertThat(manualRuns.run(signedInAs(role), handle).status()).isEqualTo(CollectionRunStatus.COMPLETED);
 	}
 
 	@Test
@@ -334,17 +316,5 @@ class CollectionRunControllerTest {
 				"playlist-items-page-2.json", "videos.json")) {
 			platformApi.enqueueRecorded("youtube/" + recording);
 		}
-	}
-
-	static long startRun(WebTestClient client, long handle) {
-		return client.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody(RunId.class)
-				.returnResult()
-				.getResponseBody()
-				.id();
-	}
-
-	record RunId(long id) {
 	}
 }

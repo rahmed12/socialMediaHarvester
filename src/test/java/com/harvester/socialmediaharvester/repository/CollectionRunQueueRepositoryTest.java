@@ -14,6 +14,7 @@ import org.springframework.transaction.reactive.TransactionalOperator;
 
 import com.harvester.socialmediaharvester.model.Brand;
 import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.HandleStatus;
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -69,7 +70,7 @@ class CollectionRunQueueRepositoryTest {
 		List<Long> handleIds = queueRunsOfNewHandles(3);
 
 		List<CollectionRun> claimed = transactions.transactional(
-				queue.claim("youtube", OptionalInt.of(1), true, NOW, "instance-a").collectList()).block();
+				queue.claim("youtube", OptionalInt.of(1), true, true, NOW, "instance-a").collectList()).block();
 
 		assertThat(claimed).extracting(CollectionRun::handleId).containsExactly(handleIds.getLast());
 	}
@@ -79,7 +80,34 @@ class CollectionRunQueueRepositoryTest {
 		queueRunsOfNewHandles(2);
 
 		List<CollectionRun> claimed = transactions.transactional(
-				queue.claim("youtube", OptionalInt.empty(), false, NOW, "instance-a").collectList()).block();
+				queue.claim("youtube", OptionalInt.empty(), true, false, NOW, "instance-a").collectList()).block();
+
+		assertThat(claimed).isEmpty();
+	}
+
+	@Test
+	void aManualRunIsClaimedAheadOfMoreOverdueScheduledRunsEvenWhenTheyMayNotStart() {
+		List<Long> handleIds = queueRunsOfNewHandles(3);
+		CollectionRun manual = queue.queueManual(handleIds.getFirst(), 30, 14, NOW).block();
+
+		List<CollectionRun> claimed = transactions.transactional(
+				queue.claim("youtube", OptionalInt.of(1), true, false, NOW, "instance-a").collectList()).block();
+
+		assertThat(claimed).singleElement().satisfies(run -> {
+			assertThat(run.id()).isEqualTo(manual.id());
+			assertThat(run.kind()).isEqualTo(CollectionRunKind.MANUAL);
+			assertThat(run.trackingWindowDays()).isEqualTo(30);
+			assertThat(run.overrideDays()).isEqualTo(30);
+		});
+	}
+
+	@Test
+	void manualRunsWaitWhileTheRateLimitHasNoRoomForThem() {
+		List<Long> handleIds = queueRunsOfNewHandles(1);
+		queue.queueManual(handleIds.getFirst(), null, 14, NOW).block();
+
+		List<CollectionRun> claimed = transactions.transactional(
+				queue.claim("youtube", OptionalInt.empty(), false, false, NOW, "instance-a").collectList()).block();
 
 		assertThat(claimed).isEmpty();
 	}
@@ -87,10 +115,10 @@ class CollectionRunQueueRepositoryTest {
 	/** Instance A holds its claim transaction open while instance B claims too. */
 	private List<List<CollectionRun>> claimAtOnce(OptionalInt maxRunning) {
 		Mono<List<CollectionRun>> a = transactions.transactional(
-				queue.claim("youtube", maxRunning, true, NOW, "instance-a").collectList()
+				queue.claim("youtube", maxRunning, true, true, NOW, "instance-a").collectList()
 						.delayUntil(claimed -> Mono.delay(Duration.ofMillis(300))));
 		Mono<List<CollectionRun>> b = transactions.transactional(
-				queue.claim("youtube", maxRunning, true, NOW, "instance-b").collectList())
+				queue.claim("youtube", maxRunning, true, true, NOW, "instance-b").collectList())
 				.delaySubscription(Duration.ofMillis(100));
 		return Mono.zip(a, b).map(both -> List.of(both.getT1(), both.getT2())).block();
 	}
@@ -101,7 +129,7 @@ class CollectionRunQueueRepositoryTest {
 		List<Long> handleIds = new ArrayList<>();
 		for (int i = 0; i < count; i++) {
 			long handle = handles.save(new Handle(null, brand, "youtube", "channel-" + i, "@handle" + i,
-					HandleStatus.ACTIVE, NOW)).block().id();
+					HandleStatus.ACTIVE, NOW, null)).block().id();
 			queue.queueScheduled(handle, 14, NOW.minus(Duration.ofMinutes(i))).block();
 			handleIds.add(handle);
 		}

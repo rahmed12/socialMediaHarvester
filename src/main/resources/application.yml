@@ -44,6 +44,9 @@ harvester:
     check-interval: 1m
     timer-enabled: true
     shown-log-entries: 200
+  # The Collection Runs screen (config.CollectionRunsScreenProperties): how many of the latest runs it lists.
+  collection-runs-screen:
+    recent-runs: 50
   # The scheduler (config.SchedulerProperties): every tick-interval it queues the Collection Runs that fell due and
   # claims from the queue what each Platform's Rate Limit and max-parallel-runs allow. A run time found more than
   # missed-after late (the app was down) is skipped, not run. A run still running after stale-run-after is taken for

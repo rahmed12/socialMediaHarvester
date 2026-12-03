@@ -1,7 +1,6 @@
 package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
-import static com.harvester.socialmediaharvester.controller.CollectionRunControllerTest.startRun;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.nullValue;
@@ -24,6 +23,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.PostRows;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -44,6 +44,9 @@ class PostControllerTest {
 
 	@Autowired
 	SignIn signIn;
+
+	@Autowired
+	ManualRuns manualRuns;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -74,6 +77,26 @@ class PostControllerTest {
 				.jsonPath("$[0].brandName").isEqualTo("NBA")
 				.jsonPath("$[0].platform").isEqualTo("youtube")
 				.jsonPath("$[0].platformName").isEqualTo("YouTube");
+	}
+
+	@Test
+	void aHandlesOwnTrackingWindowDecidesWhichOfItsPostsAreTracked() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		long otherHandle = harvestedHandle("WNBA", "@WNBA", PostControllerTest::asTheWnbaAccount);
+		clock.setInstant(Instant.parse("2026-01-12T00:00:00Z"));
+
+		admin().put().uri("/api/handles/{id}/tracking-window", handle).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("days", 20)).exchange()
+				.expectStatus().isOk();
+
+		// 20 days back from Jan 12 reach Dec 23: the Postgame Show (Dec 28) is Tracked again, the Buzzer Beaters
+		// (Dec 20) are not. The other Handle keeps YouTube's 14 days.
+		viewer().get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody().jsonPath("$[*].state").value(contains("TRACKED", "TRACKED", "FROZEN"));
+		viewer().get().uri("/api/handles/{id}/posts", otherHandle).exchange()
+				.expectBody().jsonPath("$[*].state").value(contains("TRACKED", "FROZEN", "FROZEN"));
+		viewer().get().uri("/api/posts/{id}", postId(handle, POSTGAME_SHOW)).exchange()
+				.expectBody().jsonPath("$.state").isEqualTo("TRACKED");
 	}
 
 	@Test
@@ -162,7 +185,7 @@ class PostControllerTest {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
 		clock.advance(Duration.ofHours(6));
 		queueHarvest(videos -> videos.replace("\"viewCount\": \"88412\"", "\"viewCount\": \"90000\""));
-		startRun(admin(), handle);
+		manualRuns.run(admin(), handle);
 		long post = postId(handle, POSTGAME_SHOW);
 
 		viewer().get().uri("/api/posts/{id}", post).exchange()
@@ -198,7 +221,7 @@ class PostControllerTest {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
 		clock.advance(Duration.ofHours(6));
 		queueHarvest(videos -> videos.replace("\"viewCount\": \"1523004\"", "\"viewCount\": \"1600000\""));
-		startRun(admin(), handle);
+		manualRuns.run(admin(), handle);
 
 		admin().get().uri("/api/posts/{id}/raw-payload", postId(handle, TOP_PLAYS)).exchange()
 				.expectStatus().isOk()
@@ -241,7 +264,7 @@ class PostControllerTest {
 				.expectBody(Map.class).returnResult().getResponseBody();
 		long handle = ((Number) added.get("id")).longValue();
 		queueHarvest(account);
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		return handle;
 	}
 

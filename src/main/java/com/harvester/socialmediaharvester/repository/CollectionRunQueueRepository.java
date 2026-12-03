@@ -29,15 +29,15 @@ public class CollectionRunQueueRepository {
 	private static final String LOCK_PLATFORM_CLAIMS = "SELECT pg_advisory_xact_lock(hashtext(:lock))";
 
 	/**
-	 * Most overdue first, Manual Runs ahead of scheduled ones; never a run of a Handle that has one running or is not
-	 * active. {@code LIMIT NULL} is no limit.
+	 * Manual Runs ahead of scheduled ones, then most overdue first; each kind only while the Rate Limit has room for
+	 * it, and never a run of a Handle that has one running or is not active. {@code LIMIT NULL} is no limit.
 	 */
 	private static final String CLAIM = """
 			UPDATE collection_run SET status = 'RUNNING', started_at = :now, claimed_by = :claimer
 			WHERE id IN (
 			    SELECT r.id FROM collection_run r JOIN handle h ON h.id = r.handle_id
 			    WHERE r.status = 'QUEUED' AND r.due_at <= :now AND h.platform_key = :platform AND h.status = 'ACTIVE'
-			      AND (r.kind = 'MANUAL' OR :scheduledMayStart)
+			      AND (r.kind = 'MANUAL' AND :manualMayStart OR r.kind = 'SCHEDULED' AND :scheduledMayStart)
 			      AND NOT EXISTS (SELECT 1 FROM collection_run running
 			                      WHERE running.handle_id = r.handle_id AND running.status = 'RUNNING')
 			    ORDER BY r.kind = 'MANUAL' DESC, r.due_at, r.id
@@ -56,33 +56,59 @@ public class CollectionRunQueueRepository {
 	}
 
 	/**
-	 * Queues a regular run unless the Handle already has one waiting, which keeps its place; emits whether it was
-	 * queued.
+	 * Queues a regular run over the Handle's own Tracking Window, or {@code platformDefaultDays} when it has none,
+	 * unless the Handle already has one waiting, which keeps its place; emits whether it was queued.
 	 */
-	public Mono<Boolean> queueScheduled(long handleId, int trackingWindowDays, Instant dueAt) {
+	public Mono<Boolean> queueScheduled(long handleId, int platformDefaultDays, Instant dueAt) {
 		return database.sql("""
 				INSERT INTO collection_run (handle_id, kind, status, tracking_window_days, due_at)
-				VALUES (:handle, 'SCHEDULED', 'QUEUED', :window, :due)
+				SELECT h.id, 'SCHEDULED', 'QUEUED', COALESCE(h.tracking_window_days, :defaultDays), :due
+				FROM handle h WHERE h.id = :handle
 				ON CONFLICT (handle_id) WHERE status = 'QUEUED' AND kind = 'SCHEDULED' DO NOTHING
 				""")
 				.bind("handle", handleId)
-				.bind("window", trackingWindowDays)
+				.bind("defaultDays", platformDefaultDays)
 				.bind("due", dueAt)
 				.fetch().rowsUpdated()
 				.map(rows -> rows > 0);
 	}
 
 	/**
-	 * Claims, for {@code claimer}, the Platform's due queued runs that may start now: as many as
-	 * {@code maxRunning} allows beside those already running, and scheduled ones only if
-	 * {@code scheduledMayStart}. Run inside a transaction: the claim lock and the row locks last until it ends.
+	 * Queues a Manual Run over {@code overrideDays}, or when that is {@code null} over the Handle's own Tracking
+	 * Window or else {@code platformDefaultDays}, and emits it. A Handle that already has a Manual Run waiting keeps
+	 * that one, which is emitted instead.
 	 */
-	public Flux<CollectionRun> claim(String platformKey, OptionalInt maxRunning, boolean scheduledMayStart,
-			Instant now, String claimer) {
+	public Mono<CollectionRun> queueManual(long handleId, Integer overrideDays, int platformDefaultDays,
+			Instant dueAt) {
+		GenericExecuteSpec queue = database.sql("""
+				INSERT INTO collection_run (handle_id, kind, status, tracking_window_days, override_days, due_at)
+				SELECT h.id, 'MANUAL', 'QUEUED',
+				       COALESCE(CAST(:override AS INT), h.tracking_window_days, :defaultDays), :override, :due
+				FROM handle h WHERE h.id = :handle
+				ON CONFLICT (handle_id) WHERE status = 'QUEUED' AND kind = 'MANUAL'
+				DO UPDATE SET due_at = collection_run.due_at
+				RETURNING *
+				""")
+				.bind("handle", handleId)
+				.bind("defaultDays", platformDefaultDays)
+				.bind("due", dueAt);
+		queue = overrideDays == null ? queue.bindNull("override", Integer.class) : queue.bind("override", overrideDays);
+		return queue.map(CollectionRunQueueRepository::run).one();
+	}
+
+	/**
+	 * Claims, for {@code claimer}, the Platform's due queued runs that may start now: as many as
+	 * {@code maxRunning} allows beside those already running, Manual Runs only if {@code manualMayStart} and
+	 * scheduled ones only if {@code scheduledMayStart}. Run inside a transaction: the claim lock and the row locks
+	 * last until it ends.
+	 */
+	public Flux<CollectionRun> claim(String platformKey, OptionalInt maxRunning, boolean manualMayStart,
+			boolean scheduledMayStart, Instant now, String claimer) {
 		GenericExecuteSpec claim = database.sql(CLAIM)
 				.bind("now", now)
 				.bind("claimer", claimer)
 				.bind("platform", platformKey)
+				.bind("manualMayStart", manualMayStart)
 				.bind("scheduledMayStart", scheduledMayStart);
 		claim = maxRunning.isPresent() ? claim.bind("maxRunning", maxRunning.getAsInt())
 				: claim.bindNull("maxRunning", Integer.class);
@@ -123,6 +149,6 @@ public class CollectionRunQueueRepository {
 				row.get("tracking_window_days", Integer.class), row.get("cost", Integer.class),
 				row.get("posts_collected", Integer.class), row.get("started_at", Instant.class),
 				row.get("ended_at", Instant.class), row.get("due_at", Instant.class),
-				row.get("claimed_by", String.class));
+				row.get("claimed_by", String.class), row.get("override_days", Integer.class));
 	}
 }

@@ -1,19 +1,18 @@
 package com.harvester.socialmediaharvester.service;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.config.CollectionRunsScreenProperties;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
-import com.harvester.socialmediaharvester.exception.HandleStoppedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
-import com.harvester.socialmediaharvester.exception.RunAlreadyRunningException;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
@@ -24,6 +23,7 @@ import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.HarvestedPayload;
 import com.harvester.socialmediaharvester.model.OwnerAccess;
 import com.harvester.socialmediaharvester.model.RawPayload;
+import com.harvester.socialmediaharvester.model.RunQueueOverview;
 import com.harvester.socialmediaharvester.repository.CollectionRunListRepository;
 import com.harvester.socialmediaharvester.repository.CollectionRunQueueRepository;
 import com.harvester.socialmediaharvester.repository.CollectionRunRepository;
@@ -56,13 +56,16 @@ public class CollectionRunService {
 	private final RateLimitService rateLimits;
 	private final AuthorizationService authorizations;
 	private final CollectionRunQueueRepository queue;
+	private final CollectionRunsScreenProperties screen;
 	private final Clock clock;
 
 	public CollectionRunService(HandleRepository handles, CollectionRunRepository runs,
 			CollectionRunListRepository runLists, RawPayloadRepository rawPayloads, PostRepository posts,
 			Normalizer normalizer, PlatformRegistry platforms, RateLimitService rateLimits,
-			AuthorizationService authorizations, CollectionRunQueueRepository queue, Clock clock) {
+			AuthorizationService authorizations, CollectionRunQueueRepository queue, CollectionRunsScreenProperties screen,
+			Clock clock) {
 		this.handles = handles;
+		this.screen = screen;
 		this.runs = runs;
 		this.queue = queue;
 		this.runLists = runLists;
@@ -76,30 +79,9 @@ public class CollectionRunService {
 	}
 
 	/**
-	 * Runs a Manual Run on one Handle over its Platform's Tracking Window and gives it back once it has ended.
-	 * Fails with {@link HandleNotFoundException}, {@link HandleStoppedException}, {@code UnknownPlatformException},
-	 * {@code PlatformSwitchedOffException}, or {@link RunAlreadyRunningException} while the Handle has a run running;
-	 * a Platform failure during the run ends the run Failed instead.
-	 */
-	public Mono<CollectionRunSummary> startManualRun(long handleId) {
-		return findHandle(handleId)
-				.filter(handle -> !handle.isStopped())
-				.switchIfEmpty(Mono.error(HandleStoppedException::new))
-				.flatMap(handle -> {
-					Platform platform = platforms.switchedOn(handle.platformKey());
-					CollectionRun started = CollectionRun.manualStarted(handle.id(),
-							platform.defaultTrackingWindowDays(), clock.instant());
-					return runs.save(started)
-							.onErrorMap(DataIntegrityViolationException.class,
-									taken -> new RunAlreadyRunningException())
-							.flatMap(run -> collect(run, handle, platform));
-				})
-				.flatMap(run -> runLists.find(run.id()));
-	}
-
-	/**
-	 * Runs a run claimed from the queue and gives it back once it has ended. A scheduled run that ends Partial gets
-	 * a fresh run from the start, queued for when the Platform's Rate Limit allows again.
+	 * Runs a run claimed from the queue and gives it back once it has ended. A run that ends Partial gets a fresh
+	 * run of its kind from the start, queued for when the Platform's Rate Limit allows again; a Manual Run's keeps
+	 * its Tracking Window Override.
 	 */
 	public Mono<CollectionRun> runClaimed(CollectionRun claimed) {
 		return handles.findById(claimed.handleId()).flatMap(handle -> {
@@ -116,12 +98,22 @@ public class CollectionRunService {
 	}
 
 	private Mono<CollectionRun> queueFreshRunIfPartial(CollectionRun ended, Platform platform) {
-		if (ended.status() != CollectionRunStatus.PARTIAL || ended.kind() != CollectionRunKind.SCHEDULED) {
+		if (ended.status() != CollectionRunStatus.PARTIAL) {
 			return Mono.just(ended);
 		}
-		return Mono.defer(() -> queue.queueScheduled(ended.handleId(), ended.trackingWindowDays(),
-				rateLimits.nextRoomAfter(platform, clock.instant())))
-				.thenReturn(ended);
+		return Mono.defer(() -> {
+			Instant nextRoom = rateLimits.nextRoomAfter(platform, clock.instant());
+			int defaultDays = platform.defaultTrackingWindowDays();
+			return ended.kind() == CollectionRunKind.MANUAL
+					? queue.queueManual(ended.handleId(), ended.overrideDays(), defaultDays, nextRoom).then()
+					: queue.queueScheduled(ended.handleId(), defaultDays, nextRoom).then();
+		}).thenReturn(ended);
+	}
+
+	/** The Collection Runs screen: the queue in claim order and the latest runs that started. */
+	public Mono<RunQueueOverview> queueAndRecent() {
+		return Mono.zip(runLists.findQueued().collectList(), runLists.findRecent(screen.recentRuns()).collectList())
+				.map(both -> new RunQueueOverview(both.getT1(), both.getT2()));
 	}
 
 	/** The Handle's Collection Runs, the latest first. Fails with {@link HandleNotFoundException}. */

@@ -1,26 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
 import { HandleCharts } from './Charts.jsx'
+import ManualRunForm from './ManualRunForm.jsx'
 import ScheduleTab from './ScheduleTab.jsx'
 import PostsBrowser from './PostsBrowser.jsx'
 import { shown } from './posts.js'
+import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.js'
 
-const RUN_STATUS_LABELS = {
-  QUEUED: 'Queued', RUNNING: 'Running', COMPLETED: 'Completed', PARTIAL: 'Partial', FAILED: 'Failed',
-}
-const RUN_KIND_LABELS = { SCHEDULED: 'Scheduled', MANUAL: 'Manual' }
 const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOKED: 'Revoked', REPLACED: 'Replaced' }
 const TABS = ['Runs', 'Posts', 'Charts', 'Schedule', 'Authorization']
 
 // One Handle, with its Runs, Posts, Charts, Schedule and Authorization tabs. Operators and Admins (canStartRuns)
-// start a Manual Run, and restart the Handle when it is a Stopped Handle; Admins (canSeeRawPayloads) see a Post's
+// start a Manual Run, which waits in the queue, and restart the Handle when it is a Stopped Handle; Admins (canSeeRawPayloads) see a Post's
 // latest Raw Payload, and (canChangeSchedule) edit the Collection Schedule.
 export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads = false, canChangeSchedule = false }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
   const [authorizations, setAuthorizations] = useState([])
   const [tab, setTab] = useState('Runs')
-  const [running, setRunning] = useState(false)
   const [error, setError] = useState(null)
 
   const load = useCallback(() => Promise.all([
@@ -39,16 +36,6 @@ export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads =
       .then((body) => { if (body) setAuthorizations(body) })
       .catch((failure) => setError(failure.message))
   }, [handleId, tab])
-
-  // The server answers once the run has ended.
-  const startManualRun = () => {
-    setError(null)
-    setRunning(true)
-    send('POST', `/api/handles/${handleId}/runs`)
-      .then(load)
-      .catch((failure) => setError(failure.message))
-      .finally(() => setRunning(false))
-  }
 
   const restart = () => {
     setError(null)
@@ -77,9 +64,7 @@ export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads =
         </p>
       )}
       {canStartRuns && !stopped && (
-        <button type="button" onClick={startManualRun} disabled={running}>
-          {running ? 'Collecting…' : 'Start Manual Run'}
-        </button>
+        <ManualRunForm label="Start Manual Run" scope={{ handleId: Number(handleId) }} onStarted={load} />
       )}
       <div role="tablist" aria-label="Handle tabs">
         {TABS.map((name) => (
@@ -108,6 +93,7 @@ function RunsTable({ runs }) {
           <th>Ended</th>
           <th>Kind</th>
           <th>Status</th>
+          <th>Window</th>
           <th>Cost</th>
           <th>Collected</th>
         </tr>
@@ -119,6 +105,7 @@ function RunsTable({ runs }) {
             <td>{shown(run.endedAt)}</td>
             <td>{RUN_KIND_LABELS[run.kind] ?? run.kind}</td>
             <td>{RUN_STATUS_LABELS[run.status] ?? run.status}</td>
+            <td>{windowOf(run)}</td>
             <td>{shown(run.cost)}</td>
             <td>{`${shown(run.postsCollected)} Posts, ${shown(run.followers)} followers`}</td>
           </tr>

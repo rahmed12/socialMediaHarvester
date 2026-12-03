@@ -124,6 +124,11 @@ public class RateLimitService {
 						.concatMap(rateLimit -> usage(platform, rateLimit)));
 	}
 
+	/** Used, cap and reserve of the Platform's current day; empty when the app doesn't count its Rate Limit. */
+	public Mono<RateLimitUsage> usageOf(Platform platform) {
+		return Mono.justOrEmpty(platform.countedRateLimit()).flatMap(rateLimit -> usage(platform, rateLimit));
+	}
+
 	private Mono<RateLimitUsage> usage(Platform platform, CountedRateLimit rateLimit) {
 		return Mono.defer(() -> {
 			Instant now = clock.instant();

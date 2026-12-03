@@ -58,6 +58,8 @@ test('an Operator sees the Operate group but not the Admin one', async () => {
   const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
   const operate = within(sidebar).getByRole('region', { name: 'Operate' })
   expect(within(operate).getByRole('link', { name: 'Rate Limits' })).toHaveAttribute('href', '/rate-limits')
+  expect(within(operate).getByRole('link', { name: 'Collection Runs' }))
+    .toHaveAttribute('href', '/collection-runs')
   expect(within(sidebar).queryByRole('region', { name: 'Admin' })).not.toBeInTheDocument()
 })
 

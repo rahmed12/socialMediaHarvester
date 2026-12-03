@@ -6,13 +6,24 @@ import org.springframework.data.repository.reactive.ReactiveCrudRepository;
 
 import com.harvester.socialmediaharvester.model.Handle;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/** Handles one at a time; the lists of Handles are {@link HandleListRepository}. */
+/** Handles as stored; the lists the screens show are {@link HandleListRepository}. */
 public interface HandleRepository extends ReactiveCrudRepository<Handle, Long> {
 
 	@Query("SELECT * FROM handle WHERE id = :id AND status <> 'REMOVED'")
 	Mono<Handle> findNotRemoved(long id);
+
+	@Query("SELECT * FROM handle WHERE brand_id = :brandId AND status = 'ACTIVE' ORDER BY id")
+	Flux<Handle> findActiveOfBrand(long brandId);
+
+	@Query("SELECT * FROM handle WHERE brand_id = :brandId AND platform_key = :platformKey AND status = 'ACTIVE'"
+			+ " ORDER BY id")
+	Flux<Handle> findActiveOfBrandOnPlatform(long brandId, String platformKey);
+
+	@Query("SELECT * FROM handle WHERE platform_key = :platformKey AND status = 'ACTIVE' ORDER BY id")
+	Flux<Handle> findActiveOnPlatform(String platformKey);
 
 	Mono<Handle> findByPlatformKeyAndPlatformAccountId(String platformKey, String platformAccountId);
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,11 +14,15 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -35,6 +40,9 @@ class RunFailuresTest {
 	SignIn signIn;
 
 	@Autowired
+	ManualRuns manualRuns;
+
+	@Autowired
 	PlatformApiStub platformApi;
 
 	@Autowired
@@ -47,11 +55,10 @@ class RunFailuresTest {
 		platformApi.enqueue(answer(500));
 		queueTheNbaHarvest();
 
-		signedInAs(Role.ADMIN).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("COMPLETED")
-				.jsonPath("$.postsCollected").isEqualTo(3);
+		CollectionRun run = manualRuns.run(signedInAs(Role.ADMIN), handle);
+
+		assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED);
+		assertThat(run.postsCollected()).isEqualTo(3);
 	}
 
 	@Test
@@ -64,10 +71,7 @@ class RunFailuresTest {
 		int requestsBefore = platformApi.requestsReceived();
 
 		WebTestClient admin = signedInAs(Role.ADMIN);
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("FAILED");
+		assertThat(manualRuns.run(admin, handle).status()).isEqualTo(CollectionRunStatus.FAILED);
 
 		assertThat(platformApi.requestsReceived() - requestsBefore).isEqualTo(attempts);
 		admin.get().uri("/api/handles/{id}", handle).exchange()
@@ -81,10 +85,7 @@ class RunFailuresTest {
 		platformApi.enqueue(answer(400));
 		int requestsBefore = platformApi.requestsReceived();
 
-		signedInAs(Role.ADMIN).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("FAILED");
+		assertThat(manualRuns.run(signedInAs(Role.ADMIN), handle).status()).isEqualTo(CollectionRunStatus.FAILED);
 
 		assertThat(platformApi.requestsReceived() - requestsBefore).isEqualTo(1);
 	}
@@ -96,10 +97,7 @@ class RunFailuresTest {
 		platformApi.enqueue(answer(403, QUOTA_EXCEEDED));
 		int requestsBefore = platformApi.requestsReceived();
 
-		signedInAs(Role.ADMIN).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("PARTIAL");
+		assertThat(manualRuns.run(signedInAs(Role.ADMIN), handle).status()).isEqualTo(CollectionRunStatus.PARTIAL);
 
 		assertThat(platformApi.requestsReceived() - requestsBefore).as("a refusal is not retried").isEqualTo(2);
 	}
@@ -109,13 +107,10 @@ class RunFailuresTest {
 		long handle = nbaHandle();
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		queueTheNbaHarvest();
-		CollectionRunControllerTest.startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		platformApi.enqueueRecorded("youtube/channels-by-id.json", ignored -> NO_CHANNEL);
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("FAILED");
+		assertThat(manualRuns.run(admin, handle).status()).isEqualTo(CollectionRunStatus.FAILED);
 
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.status").isEqualTo("STOPPED");
@@ -132,7 +127,8 @@ class RunFailuresTest {
 		long handle = stoppedHandle();
 		int requestsBefore = platformApi.requestsReceived();
 
-		signedInAs(Role.OPERATOR).post().uri("/api/handles/{id}/runs", handle).exchange()
+		signedInAs(Role.OPERATOR).post().uri("/api/manual-runs").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("handleId", handle)).exchange()
 				.expectStatus().isEqualTo(409)
 				.expectBody().jsonPath("$.detail").isEqualTo("This Handle is stopped; restart it first");
 
@@ -150,9 +146,7 @@ class RunFailuresTest {
 				.expectBody().jsonPath("$.status").isEqualTo("ACTIVE");
 
 		queueTheNbaHarvest();
-		client.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("COMPLETED");
+		assertThat(manualRuns.run(client, handle).status()).isEqualTo(CollectionRunStatus.COMPLETED);
 	}
 
 	@Test
@@ -184,8 +178,7 @@ class RunFailuresTest {
 	private long stoppedHandle() {
 		long handle = nbaHandle();
 		platformApi.enqueueRecorded("youtube/channels-by-id.json", ignored -> NO_CHANNEL);
-		signedInAs(Role.ADMIN).post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated();
+		manualRuns.run(signedInAs(Role.ADMIN), handle);
 		return handle;
 	}
 

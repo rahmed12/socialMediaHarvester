@@ -1,9 +1,11 @@
 package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -15,7 +17,11 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
+import com.harvester.socialmediaharvester.support.SchedulerTicks;
 import com.harvester.socialmediaharvester.support.SignIn;
+import com.harvester.socialmediaharvester.support.TestClock;
+
+import mockwebserver3.MockResponse;
 
 /**
  * A Handle's Schedule tab: every role reads it, Admins edit it. A schedule is UTC times plus one day rule; the clock
@@ -29,6 +35,12 @@ class CollectionScheduleControllerTest {
 
 	@Autowired
 	PlatformApiStub platformApi;
+
+	@Autowired
+	TestClock clock;
+
+	@Autowired
+	SchedulerTicks scheduler;
 
 	@Test
 	void anAdminSetsCertainWeekdaysAndTheTabShowsTheNextRun() {
@@ -113,6 +125,37 @@ class CollectionScheduleControllerTest {
 	}
 
 	@Test
+	void anAdminSetsTheHandlesOwnTrackingWindowWhichItsScheduledRunsRead() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long handle = nbaHandle(admin);
+
+		setTrackingWindow(admin, handle, Map.of("days", 3))
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.trackingWindowDays").isEqualTo(3)
+				.jsonPath("$.gapLongerThanTrackingWindow").isEqualTo(false);
+		clock.setInstant(Instant.parse("2026-01-01T09:00:00Z"));
+		platformApi.enqueue(new MockResponse.Builder().code(400).body("{}").build());
+
+		assertThat(scheduler.tick()).singleElement()
+				.satisfies(run -> assertThat(run.trackingWindowDays()).isEqualTo(3));
+		admin.get().uri("/api/handles/{id}/schedule", handle).exchange()
+				.expectBody().jsonPath("$.trackingWindowDays").isEqualTo(3);
+	}
+
+	@Test
+	void onlyAdminsChangeATrackingWindowAndOnlyToSomeDays() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long handle = nbaHandle(admin);
+
+		setTrackingWindow(signedInAs(Role.OPERATOR), handle, Map.of("days", 30))
+				.expectStatus().isForbidden();
+		setTrackingWindow(admin, handle, Map.of("days", 0)).expectStatus().isBadRequest();
+		setTrackingWindow(admin, handle, Map.of()).expectStatus().isBadRequest();
+		setTrackingWindow(admin, 999, Map.of("days", 30)).expectStatus().isNotFound();
+	}
+
+	@Test
 	void theScheduleOfAHandleThatDoesNotExistIsNotFound() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 
@@ -123,6 +166,12 @@ class CollectionScheduleControllerTest {
 	private static WebTestClient.ResponseSpec save(WebTestClient client, long handle, Map<String, ?> schedule) {
 		return client.put().uri("/api/handles/{id}/schedule", handle).contentType(MediaType.APPLICATION_JSON)
 				.bodyValue(schedule).exchange();
+	}
+
+	private static WebTestClient.ResponseSpec setTrackingWindow(WebTestClient client, long handle,
+			Map<String, ?> request) {
+		return client.put().uri("/api/handles/{id}/tracking-window", handle).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(request).exchange();
 	}
 
 	private WebTestClient signedInAs(Role role) {

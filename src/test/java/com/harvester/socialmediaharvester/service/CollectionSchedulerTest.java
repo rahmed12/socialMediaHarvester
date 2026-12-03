@@ -200,17 +200,6 @@ class CollectionSchedulerTest {
 				.jsonPath("$.nextRunAt").value(nullValue());
 	}
 
-	@Test
-	void aManualRunIsRefusedWhileTheHandleHasARunRunning() {
-		WebTestClient admin = signedInAs(Role.ADMIN);
-		long handle = nbaHandle(admin);
-		handleRows.markRunning(handle, NINE).block();
-
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isEqualTo(409)
-				.expectBody().jsonPath("$.detail").isEqualTo("A Collection Run is already running on this Handle");
-	}
-
 	private WebTestClient signedInAs(Role role) {
 		return signIn.asA(role).mutateWith(csrf());
 	}

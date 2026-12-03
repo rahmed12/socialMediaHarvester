@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -35,6 +36,9 @@ class AuthorizedCollectionRunTest {
 
 	@Autowired
 	SignIn signIn;
+
+	@Autowired
+	ManualRuns manualRuns;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -183,7 +187,7 @@ class AuthorizedCollectionRunTest {
 	}
 
 	private long startRun(long handle, String status, int postsCollected) {
-		long run = CollectionRunControllerTest.startRun(admin, handle);
+		long run = manualRuns.run(admin, handle).id();
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].status").isEqualTo(status)

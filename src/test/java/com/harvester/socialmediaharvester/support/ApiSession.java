@@ -63,9 +63,15 @@ public final class ApiSession {
 
 	/** Posts {@code body} as JSON and expects {@code 201 Created}. */
 	public JsonNode create(String path, Object body) {
+		return post(path, body, 201);
+	}
+
+	/** Posts {@code body} as JSON and expects this status. */
+	public JsonNode post(String path, Object body, int expectedStatus) {
 		return JSON.readTree(send(client, request(path).header(csrfHeader, csrfToken)
 				.header("Content-Type", "application/json")
-				.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(), 201).body());
+				.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(), expectedStatus)
+				.body());
 	}
 
 	private HttpRequest.Builder request(String path) {

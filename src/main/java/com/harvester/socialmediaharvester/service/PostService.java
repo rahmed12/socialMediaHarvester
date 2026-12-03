@@ -88,6 +88,6 @@ public class PostService {
 	}
 
 	private TrackingWindows trackingWindowsNow() {
-		return TrackingWindows.of(platforms.defaultTrackingWindowDays(), clock.instant());
+		return new TrackingWindows(platforms.defaultTrackingWindowDays(), clock.instant());
 	}
 }

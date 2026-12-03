@@ -24,9 +24,9 @@ import reactor.core.publisher.Mono;
 
 /**
  * The scheduler (ADR 0008). Each tick queues the regular runs whose Collection Schedule time has come, then claims
- * from the queue, Platform by Platform, the runs that may start: most overdue first, scheduled ones only while the
- * Rate Limit has room for them, and no more than the Platform's {@code max-parallel-runs} at once. Claims happen in
- * the database, so several app instances on one database never run the same run.
+ * from the queue, Platform by Platform, the runs that may start: Manual Runs first, then most overdue first, each
+ * kind only while the Rate Limit has room for it, and no more than the Platform's {@code max-parallel-runs} at
+ * once. Claims happen in the database, so several app instances on one database never run the same run.
  */
 @Service
 public class CollectionScheduler {
@@ -114,9 +114,11 @@ public class CollectionScheduler {
 	}
 
 	private Flux<CollectionRun> claim(Platform platform, Instant now) {
-		return rateLimits.hasRoom(platform, CollectionRunKind.SCHEDULED)
-				.flatMap(scheduledMayStart -> transactions.transactional(queue.claim(platform.key(),
-						platform.scheduling().parallelRunLimit(), scheduledMayStart, now, instanceName).collectList()))
+		return Mono.zip(rateLimits.hasRoom(platform, CollectionRunKind.MANUAL),
+				rateLimits.hasRoom(platform, CollectionRunKind.SCHEDULED))
+				.flatMap(room -> transactions.transactional(queue.claim(platform.key(),
+						platform.scheduling().parallelRunLimit(), room.getT1(), room.getT2(), now, instanceName)
+						.collectList()))
 				.flatMapIterable(claimed -> claimed);
 	}
 }
