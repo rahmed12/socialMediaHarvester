@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,8 @@ class PurgeServiceTest {
 
 	@Autowired
 	AuthorizationRows authorizations;
+
+	private final Set<Long> authorizedHandles = new HashSet<>();
 
 	@Autowired
 	PostRows postRows;
@@ -102,11 +106,14 @@ class PurgeServiceTest {
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(3)
-				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(2, 2, 2));
+				// A Public and a Private Metric Snapshot per run.
+				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(4, 4, 4));
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
-				.jsonPath("$[?(@.reason == 'RAW_PAYLOAD_AGE')].rawPayloads").isEqualTo(List.of(4))
-				.jsonPath("$[?(@.reason == 'RAW_PAYLOAD_AGE')].posts").isEqualTo(List.of(0))
+				// The first run's 7 (4 Public, 3 Private) and the second run's 3 Private ones, which are no Post's latest.
+				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'RAW_PAYLOAD_AGE')].rawPayloads")
+				.isEqualTo(List.of(10))
+				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'RAW_PAYLOAD_AGE')].posts").isEqualTo(List.of(0))
 				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].rawPayloads").isEqualTo(List.of(0));
 	}
 
@@ -142,7 +149,7 @@ class PurgeServiceTest {
 				.jsonPath("$[1].reason").isEqualTo("NORMALIZED_DATA_AGE")
 				.jsonPath("$[1].scope").isEqualTo("PLATFORM")
 				.jsonPath("$[1].posts").isEqualTo(3)
-				.jsonPath("$[1].metricSnapshots").isEqualTo(3)
+				.jsonPath("$[1].metricSnapshots").isEqualTo(6)
 				.jsonPath("$[1].handleSnapshots").isEqualTo(1)
 				.jsonPath("$[1].rawPayloads").isEqualTo(4);
 	}
@@ -182,9 +189,15 @@ class PurgeServiceTest {
 				.doesNotContain(TOP_PLAYS, "@NBA", "title");
 	}
 
+	/**
+	 * A YouTube Handle with an Active Authorization whose access token outlasts every test, so its runs read Private
+	 * Data too and never refresh the token.
+	 */
 	private long authorizedYouTubeHandle(String name) {
 		long handle = addYouTubeHandle(name);
-		authorizations.insertActive(handle, TestClock.START).block();
+		authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+		authorizedHandles.add(handle);
 		return handle;
 	}
 
@@ -218,6 +231,9 @@ class PurgeServiceTest {
 		for (String recording : List.of("channels-by-id.json", "playlist-items-page-1.json",
 				"playlist-items-page-2.json", "videos.json")) {
 			platformApi.enqueueRecorded("youtube/" + recording);
+		}
+		if (authorizedHandles.contains(handle)) {
+			platformApi.enqueueRecorded("youtube/analytics-video-report.json");
 		}
 		Map<?, ?> run = admin.post().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectStatus().isCreated()

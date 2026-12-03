@@ -12,8 +12,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * Reads the stored form of Authorizations' tokens, which no API shows, to check how they are kept, and writes an
- * Active Authorization directly for tests about what Collection Runs do with one, or without its Platform
- * Login when a test needs only an Authorized Handle.
+ * Active Authorization directly for tests about what Collection Runs do with one.
  */
 public final class AuthorizationRows {
 
@@ -83,14 +82,4 @@ public final class AuthorizationRows {
 		return stored != null && accessToken.equals(encryptor.decrypt(stored).reveal());
 	}
 
-	/** Makes the Handle an Authorized Handle: an Active Authorization without tokens, as no Platform Login grants. */
-	public Mono<Void> insertActive(long handleId, Instant grantedAt) {
-		return database.sql("""
-				INSERT INTO handle_authorization (handle_id, state, granted_by_user_id, granted_by_name, granted_at)
-				VALUES (:handleId, 'ACTIVE', 'owner-for-tests', 'Owner for tests', :grantedAt)
-				""")
-				.bind("handleId", handleId)
-				.bind("grantedAt", grantedAt)
-				.then();
-	}
 }
