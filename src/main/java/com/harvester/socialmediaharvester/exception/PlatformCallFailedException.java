@@ -6,7 +6,11 @@ public class PlatformCallFailedException extends RuntimeException {
 	private final String platformName;
 
 	public PlatformCallFailedException(String platformName, Throwable cause) {
-		super(platformName + " API call failed", cause);
+		this(platformName, platformName + " API call failed", cause);
+	}
+
+	protected PlatformCallFailedException(String platformName, String message, Throwable cause) {
+		super(message, cause);
 		this.platformName = platformName;
 	}
 

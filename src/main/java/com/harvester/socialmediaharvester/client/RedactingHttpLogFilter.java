@@ -25,14 +25,14 @@ import reactor.core.publisher.Mono;
 /**
  * The HTTP client's logging of Platform calls, at DEBUG: method, URL, headers and the answer's status, with the
  * credentials masked as {@code ****}: the {@code Authorization} and {@code X-goog-api-key} headers and the
- * {@code access_token} and {@code key} query parameters.
+ * {@code access_token}, {@code key} and {@code appsecret_proof} query parameters.
  */
 public class RedactingHttpLogFilter implements ExchangeFilterFunction {
 
 	private static final Logger log = LoggerFactory.getLogger(RedactingHttpLogFilter.class);
 
 	private static final List<String> SECRET_HEADERS = List.of(HttpHeaders.AUTHORIZATION, "X-goog-api-key");
-	private static final List<String> SECRET_QUERY_PARAMS = List.of("access_token", "key");
+	private static final List<String> SECRET_QUERY_PARAMS = List.of("access_token", "key", "appsecret_proof");
 
 	@Override
 	public Mono<ClientResponse> filter(ClientRequest request, ExchangeFunction next) {

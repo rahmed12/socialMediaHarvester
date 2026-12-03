@@ -1,0 +1,62 @@
+# Instagram's settings file: the same in every environment (#19); profiles hold only environment differences.
+# Bound to platform.instagram.InstagramSettings.
+harvester:
+  platforms:
+    instagram:
+      enabled: true
+      # The Meta Graph API; every call names api-version.
+      base-url: https://graph.facebook.com
+      api-version: v27.0
+      # The System Credential for Public Data: Business Discovery through our own Instagram professional account,
+      # with the System User token. Needed only once Instagram is asked something; until both are set, adding an
+      # Instagram Handle or running one fails as a System Credential failure naming the variables.
+      discovery-account-id: ${INSTAGRAM_DISCOVERY_ACCOUNT_ID:}
+      system-user-token: ${PLATFORM_SEC_FB_SYSTEM_USER_TOKEN:}
+      # When set, every call carries Meta's appsecret_proof, so the token alone is useless to anyone else.
+      app-secret: ${PLATFORM_SEC_FB_APP_SECRET:}
+      # Posts per Business Discovery call. Bigger pages take longer to answer, and response time is what Meta's
+      # Rate Limit counts (#17).
+      media-page-size: 50
+      # How many days back a Collection Run looks (the Tracking Window).
+      default-tracking-window-days: 14
+      # Every Graph API call: how long one attempt may take, and how often a temporary failure (5xx, timeout, network)
+      # is retried, waiting first-backoff and then longer each time, before the Collection Run ends Failed.
+      calls:
+        timeout: 30s
+        max-retries: 3
+        first-backoff: 2s
+      # Meta's app-wide hourly Rate Limit, reported in X-App-Usage after every call (percent of the rolling hour).
+      # Scheduled runs pause once the highest reported share reaches scheduled-pause-percent, Manual Runs at
+      # manual-pause-percent. A rate-limit refusal (error code 4) pauses every run for pause-when-reached. A report
+      # older than recheck-after lets one call through to read the share again.
+      rate-limit:
+        scheduled-pause-percent: 70
+        manual-pause-percent: 85
+        pause-when-reached: 1h
+        recheck-after: 10m
+      # Collection Schedules (ADR 0008), bound to platform.instagram.InstagramSchedulingSettings; the same form as
+      # YouTube's. Meta's budget is app-wide and hourly (#17), so few Instagram runs run at once.
+      scheduling:
+        default-schedule:
+          times: ["10:00"]
+          day-rule: EVERY_DAY
+        max-parallel-runs: 2
+      # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
+      # is one Business Discovery doesn't give; a count the owner hid is absent and stored as not given. Post Type,
+      # its native label and permalink come from code (InstagramPlatform.derivePostFields).
+      normalizer:
+        # One Business Discovery media item.
+        post:
+          published-at: /timestamp
+          text: /caption
+          thumbnail-url: /thumbnail_url
+          media-url: /media_url
+        metrics:
+          # Reels only.
+          views: /view_count
+          likes: /like_count
+          comments: /comments_count
+        # The Business Discovery account, without its media.
+        handle:
+          followers: /followers_count
+          post-count: /media_count

@@ -6,6 +6,7 @@ import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
+import com.harvester.socialmediaharvester.model.ReportedRateLimit;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -41,6 +42,15 @@ public interface Platform {
 	 * Platform's limit isn't counted by the app.
 	 */
 	default Optional<CountedRateLimit> countedRateLimit() {
+		return Optional.empty();
+	}
+
+	/**
+	 * The Rate Limit this Platform reports itself after every call, with the thresholds at which runs pause, from the
+	 * settings file, or empty when the Platform reports none. The Harvester passes each report on to its
+	 * {@link RateLimitCounter}.
+	 */
+	default Optional<ReportedRateLimit> reportedRateLimit() {
 		return Optional.empty();
 	}
 
