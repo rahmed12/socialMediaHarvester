@@ -4,6 +4,8 @@ package com.harvester.socialmediaharvester.model;
 public enum DeletionScope {
 	/** Every Handle of the Platform. */
 	PLATFORM,
-	/** The Platform's plain Handles: those without an Active Authorization. */
-	PLAIN_HANDLES
+	/** The Platform's plain Handles: those without an Active or Expired Authorization. */
+	PLAIN_HANDLES,
+	/** What was fetched under the Platform's Revoked Authorizations. */
+	REVOKED_AUTHORIZATIONS
 }

@@ -117,11 +117,15 @@ public class YouTubePlatform implements Platform {
 		return settings.defaultTrackingWindowDays();
 	}
 
-	/** Plain Handles' data goes 30 days after its last fetch, and Unavailable Posts at once (ADR 0002, 0009). */
+	/**
+	 * Plain Handles' data goes 30 days after its last fetch, and Unavailable Posts at once (ADR 0002, 0009). A Revoked
+	 * Authorization's Private Data goes in the next purge (ADR 0005), and Authorized Handles' Frozen Posts get a
+	 * Retention Refresh.
+	 */
 	@Override
 	public Retention retention() {
 		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), retention.plainHandleDays(),
-				true, retention.expiredRevokedDays());
+				true, retention.expiredRevokedDays(), true, retention.retentionRefreshDays());
 	}
 
 	@Override

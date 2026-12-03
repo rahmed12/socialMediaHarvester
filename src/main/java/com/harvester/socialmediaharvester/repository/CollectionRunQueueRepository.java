@@ -30,17 +30,25 @@ public class CollectionRunQueueRepository {
 
 	/**
 	 * Manual Runs ahead of scheduled ones, then most overdue first; each kind only while the Rate Limit has room for
-	 * it, and never a run of a Handle that has one running or is not active. {@code LIMIT NULL} is no limit.
+	 * it, and never a run of a Handle that has one running or is not active. A Retention Refresh has the room of a
+	 * scheduled run, and starts only once no Collection Run is waiting on the Platform. {@code LIMIT NULL} is no
+	 * limit.
 	 */
 	private static final String CLAIM = """
 			UPDATE collection_run SET status = 'RUNNING', started_at = :now, claimed_by = :claimer
 			WHERE id IN (
 			    SELECT r.id FROM collection_run r JOIN handle h ON h.id = r.handle_id
 			    WHERE r.status = 'QUEUED' AND r.due_at <= :now AND h.platform_key = :platform AND h.status = 'ACTIVE'
-			      AND (r.kind = 'MANUAL' AND :manualMayStart OR r.kind = 'SCHEDULED' AND :scheduledMayStart)
+			      AND (r.kind = 'MANUAL' AND :manualMayStart OR r.kind = 'SCHEDULED' AND :scheduledMayStart
+			           OR r.kind = 'RETENTION_REFRESH' AND :scheduledMayStart
+			              AND NOT EXISTS (SELECT 1 FROM collection_run waiting
+			                              JOIN handle wh ON wh.id = waiting.handle_id
+			                              WHERE waiting.status = 'QUEUED' AND waiting.due_at <= :now
+			                                AND waiting.kind <> 'RETENTION_REFRESH' AND wh.platform_key = :platform
+			                                AND wh.status = 'ACTIVE'))
 			      AND NOT EXISTS (SELECT 1 FROM collection_run running
 			                      WHERE running.handle_id = r.handle_id AND running.status = 'RUNNING')
-			    ORDER BY r.kind = 'MANUAL' DESC, r.due_at, r.id
+			    ORDER BY r.kind = 'MANUAL' DESC, r.kind = 'RETENTION_REFRESH', r.due_at, r.id
 			    LIMIT CASE WHEN CAST(:maxRunning AS INT) IS NULL THEN NULL
 			               ELSE GREATEST(CAST(:maxRunning AS INT) - (
 			                   SELECT count(*) FROM collection_run running JOIN handle rh ON rh.id = running.handle_id
@@ -94,6 +102,39 @@ public class CollectionRunQueueRepository {
 				.bind("due", dueAt);
 		queue = overrideDays == null ? queue.bindNull("override", Integer.class) : queue.bind("override", overrideDays);
 		return queue.map(CollectionRunQueueRepository::run).one();
+	}
+
+	/**
+	 * Queues a Retention Refresh, due now, for each active Handle of the Platform with an Active Authorization and a
+	 * Frozen Post last fetched before {@code lastFetchedBefore}. Frozen means published before the Handle's own
+	 * Tracking Window, or {@code platformDefaultDays}, counted back from now. A Handle whose last Retention Refresh
+	 * started less than a day ago gets none, so a Post that stays due (one the Platform leaves out without saying
+	 * it is gone) costs at most one refresh a day. Emits how many were queued.
+	 */
+	public Mono<Long> queueRetentionRefreshes(String platformKey, int platformDefaultDays, Instant lastFetchedBefore,
+			Instant now) {
+		return database.sql("""
+				INSERT INTO collection_run (handle_id, kind, status, tracking_window_days, due_at)
+				SELECT h.id, 'RETENTION_REFRESH', 'QUEUED', COALESCE(h.tracking_window_days, :defaultDays), :now
+				FROM handle h
+				WHERE h.platform_key = :platform AND h.status = 'ACTIVE'
+				  AND EXISTS (SELECT 1 FROM handle_authorization a WHERE a.handle_id = h.id AND a.state = 'ACTIVE')
+				  AND EXISTS (SELECT 1 FROM post p
+				              WHERE p.handle_id = h.id AND p.unavailable_at IS NULL
+				                AND p.last_seen_at < :lastFetchedBefore
+				                AND p.published_at < CAST(:now AS TIMESTAMPTZ)
+				                    - make_interval(days => COALESCE(h.tracking_window_days, :defaultDays)))
+				  AND NOT EXISTS (SELECT 1 FROM collection_run r
+				                  WHERE r.handle_id = h.id AND r.kind = 'RETENTION_REFRESH'
+				                    AND (r.status IN ('QUEUED', 'RUNNING')
+				                         OR r.started_at > CAST(:now AS TIMESTAMPTZ) - INTERVAL '1 day'))
+				ON CONFLICT (handle_id) WHERE status = 'QUEUED' AND kind = 'RETENTION_REFRESH' DO NOTHING
+				""")
+				.bind("platform", platformKey)
+				.bind("defaultDays", platformDefaultDays)
+				.bind("lastFetchedBefore", lastFetchedBefore)
+				.bind("now", now)
+				.fetch().rowsUpdated();
 	}
 
 	/**

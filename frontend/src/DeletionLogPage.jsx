@@ -4,13 +4,16 @@ import { getJson, send } from './api.js'
 const number = new Intl.NumberFormat('en-US')
 
 const STATUSES = { RUNNING: 'Running', SUCCEEDED: 'Succeeded', FAILED: 'Failed', MISSED: 'Missed' }
-const SCOPES = { PLATFORM: 'Every Handle', PLAIN_HANDLES: 'Plain Handles' }
+const SCOPES = {
+  PLATFORM: 'Every Handle', PLAIN_HANDLES: 'Plain Handles', REVOKED_AUTHORIZATIONS: 'Revoked Authorizations',
+}
 const REASONS = {
   RAW_PAYLOAD_AGE: 'Raw Payload age',
   NORMALIZED_DATA_AGE: 'Normalized data cap',
   PLAIN_HANDLE_AGE: 'Plain Handle cap',
   UNAVAILABLE_POSTS: 'Unavailable Posts',
   WHOLE_PLATFORM_PURGE: 'Whole-Platform purge',
+  REVOKED_AUTHORIZATION: 'Revoked Authorization',
 }
 
 function when(instant) {

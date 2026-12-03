@@ -97,8 +97,9 @@ public class CollectionRunService {
 		});
 	}
 
+	/** A partial Retention Refresh is not re-queued: the scheduler queues another while Posts are still due. */
 	private Mono<CollectionRun> queueFreshRunIfPartial(CollectionRun ended, Platform platform) {
-		if (ended.status() != CollectionRunStatus.PARTIAL) {
+		if (ended.status() != CollectionRunStatus.PARTIAL || ended.kind() == CollectionRunKind.RETENTION_REFRESH) {
 			return Mono.just(ended);
 		}
 		return Mono.defer(() -> {
@@ -130,9 +131,11 @@ public class CollectionRunService {
 		return authorizations.accessForRun(handle, platform)
 				.map(Optional::of)
 				.defaultIfEmpty(Optional.empty())
-				.flatMap(access -> posts.findTrackedPostIds(handle.id(), run.trackingWindowStart())
-						.collectList()
-						.flatMap(tracked -> harvest(run, handle, platform, tracked, access.orElse(null))))
+				.flatMap(access -> postsToFetch(run, handle, platform, access.isPresent())
+						.flatMap(tracked -> run.kind() == CollectionRunKind.RETENTION_REFRESH && tracked.isEmpty()
+								? Mono.fromSupplier(() -> run.ended(CollectionRunStatus.COMPLETED, 0, 0,
+										clock.instant()))
+								: harvest(run, handle, platform, tracked, access.orElse(null))))
 				.onErrorResume(PlatformAccountNotFoundException.class, failure -> {
 					log.warn("Collection Run {} on Handle {} failed and the Handle is stopped: {}", run.id(),
 							handle.id(), failure.getMessage());
@@ -145,10 +148,32 @@ public class CollectionRunService {
 				.flatMap(runs::save);
 	}
 
-	/** {@code access} is {@code null} for a plain Handle. */
+	/**
+	 * The Posts the Harvester re-fetches besides those it finds in the window: a Collection Run's Tracked Posts, or a
+	 * Retention Refresh's Frozen Posts whose last fetch is old enough. A Retention Refresh of a Handle no longer
+	 * Authorized re-fetches nothing: a plain Handle's Frozen Posts are deleted, not refreshed (ADR 0009).
+	 */
+	private Mono<List<String>> postsToFetch(CollectionRun run, Handle handle, Platform platform,
+			boolean authorized) {
+		if (run.kind() != CollectionRunKind.RETENTION_REFRESH) {
+			return posts.findTrackedPostIds(handle.id(), run.trackingWindowStart()).collectList();
+		}
+		return Mono.justOrEmpty(platform.retention().retentionRefreshAge())
+				.filter(age -> authorized)
+				.flatMap(age -> posts.findRetentionRefreshDue(handle.id(), run.trackingWindowStart(),
+						run.startedAt().minus(age)).collectList())
+				.defaultIfEmpty(List.of());
+	}
+
+	/**
+	 * {@code access} is {@code null} for a plain Handle. A Retention Refresh's window starts when it starts, so it
+	 * collects no new Post, only the Frozen ones it re-fetches.
+	 */
 	private Mono<CollectionRun> harvest(CollectionRun run, Handle handle, Platform platform,
 			List<String> trackedPostIds, OwnerAccess access) {
-		HarvestRequest request = new HarvestRequest(handle.platformAccountId(), run.trackingWindowStart(),
+		Instant windowStart = run.kind() == CollectionRunKind.RETENTION_REFRESH ? run.startedAt()
+				: run.trackingWindowStart();
+		HarvestRequest request = new HarvestRequest(handle.platformAccountId(), windowStart,
 				trackedPostIds, handle.name(), access == null ? null : access.accessToken());
 		Long authorizationId = access == null ? null : access.authorizationId();
 		return platform.harvester().harvest(request, rateLimits.counterFor(platform, run.kind()))

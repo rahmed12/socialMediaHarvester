@@ -3,7 +3,7 @@
 export const RUN_STATUS_LABELS = {
   QUEUED: 'Queued', RUNNING: 'Running', COMPLETED: 'Completed', PARTIAL: 'Partial', FAILED: 'Failed',
 }
-export const RUN_KIND_LABELS = { SCHEDULED: 'Scheduled', MANUAL: 'Manual' }
+export const RUN_KIND_LABELS = { SCHEDULED: 'Scheduled', MANUAL: 'Manual', RETENTION_REFRESH: 'Retention Refresh' }
 
 // The days a run reads, marked when a Tracking Window Override set them.
 export function windowOf(run) {

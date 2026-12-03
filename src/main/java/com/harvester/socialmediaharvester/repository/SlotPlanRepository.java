@@ -50,6 +50,7 @@ public class SlotPlanRepository {
 				SELECT s.handle_id, h.status, CAST(s.times AS TEXT[]) AS times,
 				       (SELECT r.cost FROM collection_run r
 				        WHERE r.handle_id = s.handle_id AND r.status = 'COMPLETED' AND r.cost IS NOT NULL
+				          AND r.kind <> 'RETENTION_REFRESH'
 				        ORDER BY r.ended_at DESC LIMIT 1) AS last_completed_cost
 				FROM collection_schedule s JOIN handle h ON h.id = s.handle_id
 				WHERE h.platform_key = :platform AND h.status <> 'REMOVED'
