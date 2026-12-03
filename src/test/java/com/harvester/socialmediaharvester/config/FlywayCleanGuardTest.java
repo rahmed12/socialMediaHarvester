@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.config;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
+import java.util.stream.Stream;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
@@ -30,8 +31,7 @@ class FlywayCleanGuardTest {
 	private static final FlywayMigrationStrategy MIGRATE_NOTHING = flyway -> {
 	};
 
-	private static final String[] FLYWAY_CONNECTION = { "spring.flyway.url", "spring.flyway.user",
-			"spring.flyway.password" };
+	private static final String[] FLYWAY_CONNECTION = { "spring.flyway.url", "spring.flyway.user" };
 
 	@Test
 	void cleanIsRefusedInTheDevProfileEvenWhenConfiguredOn() {
@@ -51,8 +51,10 @@ class FlywayCleanGuardTest {
 		StandardEnvironment testProfile = new StandardEnvironment();
 		ConfigDataEnvironmentPostProcessor.applyTo(testProfile, new DefaultResourceLoader(),
 				new DefaultBootstrapContext(), "test");
-		return Arrays.stream(FLYWAY_CONNECTION)
-				.map(key -> key + "=" + testProfile.getRequiredProperty(key))
-				.toArray(String[]::new);
+		// Only Flyway's auto-configuration runs here, not DatabaseLoginConfig, so the password goes in directly.
+		String password = "spring.flyway.password="
+				+ testProfile.getRequiredProperty(DatabaseProperties.PREFIX + ".password");
+		return Stream.concat(Arrays.stream(FLYWAY_CONNECTION).map(key -> key + "=" + testProfile.getRequiredProperty(key)),
+				Stream.of(password)).toArray(String[]::new);
 	}
 }

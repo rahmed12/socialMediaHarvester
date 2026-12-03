@@ -6,16 +6,16 @@ spring:
 
   # Database: host, port, name and login come from the active profile (harvester.db.*).
   # Each profile reads its own login variables, and PostgreSQL lets that login open only its database.
+  # The password is no spring.* property: both connections read it from harvester.db.password, held as a
+  # Secret (config.DatabaseLoginConfig).
   r2dbc:
     url: r2dbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
     username: ${harvester.db.username}
-    password: ${harvester.db.password}
 
   # Flyway migrates over JDBC at startup (the only JDBC use, ADR 0010).
   flyway:
     url: jdbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
     user: ${harvester.db.username}
-    password: ${harvester.db.password}
     clean-disabled: true
 
 # The first Admin's email and password come from HARVESTER_FIRST_ADMIN_EMAIL /

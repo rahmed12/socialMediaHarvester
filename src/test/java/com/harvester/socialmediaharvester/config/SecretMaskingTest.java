@@ -43,7 +43,7 @@ class SecretMaskingTest {
 	@ValueSource(strings = { PLATFORM_SECRET_VARIABLE, "harvester.masking-example.client",
 			"harvester.masking-example.webhook-url", "harvester.masking-example.api-token",
 			"harvester.masking-example.client-secret", "harvester.masking-example.signing-key",
-			"DB_PASSWORD_HARVEST_TEST", "harvester.db.password", "spring.r2dbc.password", "spring.flyway.password" })
+			"DB_PASSWORD_HARVEST_TEST", "harvester.db.password" })
 	void envShowsSecretsMasked(String key) {
 		admin().get().uri("/actuator/env/{key}", key).exchange()
 				.expectStatus().isOk()
