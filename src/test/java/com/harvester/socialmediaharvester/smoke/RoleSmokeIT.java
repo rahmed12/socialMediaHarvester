@@ -1,0 +1,126 @@
+package com.harvester.socialmediaharvester.smoke;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.support.ApiSession;
+import com.harvester.socialmediaharvester.support.AppFromJar;
+import com.harvester.socialmediaharvester.support.TestClock;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The browser smoke tests: starts the packaged app from its jar against {@code harvester_test}, collects one YouTube
+ * Handle from the recorded responses, adds a Viewer and an Operator, then runs the Playwright tests in
+ * {@code smoke/}, which sign in as each role. Run by {@code ./mvnw verify -Psmoke} (README), never by the plain
+ * build: it needs the jar and a browser. A ticket adding a screen adds its rows to {@code smoke/tests/roles.js}, and
+ * here only the data its checks need.
+ */
+class RoleSmokeIT {
+
+	private static final String MEMBER_PASSWORD = "smoke-test-member-password";
+	private static final String TOP_PLAYS = "Xq8VlTnD2aA";
+
+	private static final Pattern TIMESTAMP = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z");
+
+	private static AppFromJar app;
+
+	@BeforeAll
+	static void startTheAppFromItsJar() throws IOException {
+		Path work = Files.createDirectories(Path.of(System.getProperty("smoke.work", "target/smoke")));
+		app = AppFromJar.start(Path.of(System.getProperty("smoke.jar")), work);
+	}
+
+	@AfterAll
+	static void stopTheApp() {
+		if (app != null) {
+			app.close();
+		}
+	}
+
+	@Test
+	void eachRoleSeesTheRightApp() throws Exception {
+		String seed = JsonMapper.builder().build().writeValueAsString(seedData());
+
+		Path smoke = Path.of(System.getProperty("smoke.dir", "smoke"));
+		Path report = app.log().resolveSibling("playwright.log");
+		// Not inheritIO: the test JVM's own standard streams are Maven's channel to it.
+		ProcessBuilder playwright = new ProcessBuilder(System.getProperty("smoke.node", "node"),
+				"node_modules/@playwright/test/cli.js", "test").directory(smoke.toFile())
+				.redirectErrorStream(true).redirectOutput(report.toFile());
+		playwright.environment().put("HARVESTER_SMOKE_SEED", seed);
+
+		int exitCode = playwright.start().waitFor();
+		System.out.println(Files.readString(report));
+		assertThat(exitCode).as("Playwright exit code (output: %s, the app's: %s)", report, app.log()).isZero();
+	}
+
+	/** One Brand with one collected YouTube Handle, and an account for each role. */
+	private Map<String, Object> seedData() {
+		FirstAdminProperties firstAdmin = app.firstAdmin();
+		ApiSession admin = ApiSession.signIn(app.baseUrl(), firstAdmin.email(), firstAdmin.password());
+
+		JsonNode brand = admin.create("/api/brands", Map.of("name", "NBA"));
+		app.platformApi().enqueueRecorded("youtube/channels-for-handle-known.json");
+		JsonNode handle = admin.create("/api/brands/" + brand.get("id").asLong() + "/handles",
+				Map.of("platform", "youtube", "name", "@NBA"));
+		for (String recording : List.of("channels-by-id.json", "playlist-items-page-1.json",
+				"playlist-items-page-2.json", "videos.json")) {
+			app.platformApi().enqueueRecorded("youtube/" + recording, RoleSmokeIT::asIfRecordedToday);
+		}
+		admin.create("/api/handles/" + handle.get("id").asLong() + "/runs", Map.of());
+		JsonNode post = postWithId(admin.get("/api/posts"), TOP_PLAYS);
+
+		Map<String, Object> accounts = new LinkedHashMap<>();
+		accounts.put("ADMIN", account(firstAdmin.email(), firstAdmin.password()));
+		for (String role : List.of("VIEWER", "OPERATOR")) {
+			String email = role.toLowerCase() + ".smoke@harvester.test";
+			admin.create("/api/users", Map.of("email", email, "temporaryPassword", MEMBER_PASSWORD, "role", role));
+			accounts.put(role, account(email, MEMBER_PASSWORD));
+		}
+
+		return Map.of("baseUrl", app.baseUrl(), "accounts", accounts,
+				"brand", Map.of("id", brand.get("id").asLong(), "name", brand.get("name").stringValue()),
+				"handle", Map.of("id", handle.get("id").asLong(), "name", handle.get("name").stringValue()),
+				"post", Map.of("id", post.get("id").asLong(), "title", post.get("title").stringValue(),
+						"platformPostId", TOP_PLAYS));
+	}
+
+	/**
+	 * The recordings' dates are around {@link TestClock#START}, but the jar runs on the real clock: moved by the
+	 * days in between, the Posts are inside the Tracking Window today as they were then.
+	 */
+	private static String asIfRecordedToday(String recording) {
+		long days = ChronoUnit.DAYS.between(TestClock.START, Instant.now());
+		return TIMESTAMP.matcher(recording)
+				.replaceAll(match -> Instant.parse(match.group()).plus(days, ChronoUnit.DAYS).toString());
+	}
+
+	private static JsonNode postWithId(JsonNode posts, String platformPostId) {
+		for (JsonNode post : posts) {
+			if (platformPostId.equals(post.get("platformPostId").stringValue())) {
+				return post;
+			}
+		}
+		throw new IllegalStateException("The run collected no Post " + platformPostId);
+	}
+
+	private static Map<String, String> account(String email, String password) {
+		return Map.of("email", email, "password", password);
+	}
+}
