@@ -11,7 +11,9 @@ import com.harvester.socialmediaharvester.config.ConnectProperties;
 import com.harvester.socialmediaharvester.exception.ConnectLinkNotFoundException;
 import com.harvester.socialmediaharvester.exception.ConnectLinkNotUsableException;
 import com.harvester.socialmediaharvester.model.ConnectLink;
+import com.harvester.socialmediaharvester.model.ConnectLinkOfBrand;
 import com.harvester.socialmediaharvester.model.ConnectLinkState;
+import com.harvester.socialmediaharvester.repository.ConnectLinkListRepository;
 import com.harvester.socialmediaharvester.repository.ConnectLinkRepository;
 
 import reactor.core.publisher.Flux;
@@ -27,32 +29,42 @@ public class ConnectLinkService {
 	private static final int TOKEN_BYTES = 32;
 
 	private final ConnectLinkRepository links;
+	private final ConnectLinkListRepository linkLists;
 	private final BrandService brands;
 	private final ConnectProperties settings;
 	private final Clock clock;
 	private final SecureRandom random = new SecureRandom();
 
-	public ConnectLinkService(ConnectLinkRepository links, BrandService brands, ConnectProperties settings,
-			Clock clock) {
+	public ConnectLinkService(ConnectLinkRepository links, ConnectLinkListRepository linkLists, BrandService brands,
+			ConnectProperties settings, Clock clock) {
 		this.links = links;
+		this.linkLists = linkLists;
 		this.brands = brands;
 		this.settings = settings;
 		this.clock = clock;
 	}
 
 	/** Fails with {@code BrandNotFoundException}. */
-	public Mono<ConnectLink> create(long brandId) {
+	public Mono<ConnectLinkOfBrand> create(long brandId) {
 		return brands.find(brandId)
 				.flatMap(brand -> {
 					Instant now = clock.instant();
 					return links.save(new ConnectLink(null, newToken(), brand.id(), now,
-							now.plus(settings.linkLifetime()), null));
+							now.plus(settings.linkLifetime()), null))
+							.map(link -> new ConnectLinkOfBrand(link, brand.name()));
 				});
 	}
 
 	/** The Brand's Connect Links, newest first. Fails with {@code BrandNotFoundException}. */
-	public Flux<ConnectLink> findAllOfBrand(long brandId) {
-		return brands.find(brandId).thenMany(links.findAllOfBrand(brandId));
+	public Flux<ConnectLinkOfBrand> findAllOfBrand(long brandId) {
+		return brands.find(brandId)
+				.flatMapMany(brand -> links.findAllOfBrand(brandId)
+						.map(link -> new ConnectLinkOfBrand(link, brand.name())));
+	}
+
+	/** Every Brand's Connect Links, newest first, for the Authorizations & Connect Links screen. */
+	public Flux<ConnectLinkOfBrand> findAll() {
+		return linkLists.findAll();
 	}
 
 	/** Stops the link working; cancelling it again changes nothing. Fails with {@link ConnectLinkNotFoundException}. */

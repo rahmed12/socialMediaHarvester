@@ -34,4 +34,11 @@ public interface PlatformLogin {
 	 * be asked.
 	 */
 	Mono<OwnerTokens> refresh(Secret refreshToken);
+
+	/**
+	 * Withdraws the grant behind this token at the Platform (ADR 0005: a Revoked Authorization's tokens are revoked
+	 * at the Platform), so the token stops working there too. A token the Platform no longer accepts counts as
+	 * revoked. Fails with {@code PlatformCallFailedException} when the Platform can't be asked.
+	 */
+	Mono<Void> revoke(Secret token);
 }

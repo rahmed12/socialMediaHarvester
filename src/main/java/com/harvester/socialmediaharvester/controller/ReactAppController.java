@@ -19,7 +19,7 @@ public class ReactAppController {
 	private static final Resource INDEX = new ClassPathResource("static/index.html");
 
 	@GetMapping({ "/users", "/brands", "/brands/{id}", "/handles", "/handles/{id}", "/posts", "/rate-limits",
-			"/collection-runs", "/deletion-log", "/alerts" })
+			"/collection-runs", "/deletion-log", "/alerts", "/authorizations" })
 	Mono<ResponseEntity<Resource>> page() {
 		return Mono.just(ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(INDEX));
 	}

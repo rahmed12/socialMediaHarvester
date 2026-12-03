@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.BodyInserters;
@@ -38,6 +40,8 @@ import reactor.core.publisher.Mono;
  */
 @Component
 public class YouTubeLogin implements PlatformLogin {
+
+	private static final Logger log = LoggerFactory.getLogger(YouTubeLogin.class);
 
 	/** Each scope an Authorization needs, worded as Google's consent page shows it. */
 	private static final Map<String, String> REQUIRED_PERMISSIONS = requiredPermissions();
@@ -113,6 +117,29 @@ public class YouTubeLogin implements PlatformLogin {
 						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
 	}
 
+	/**
+	 * Google's revocation endpoint, with the token in the form body rather than the address. Revoking a refresh
+	 * token withdraws the whole grant; Google answers a token it no longer accepts with 400 {@code invalid_token},
+	 * which counts as revoked.
+	 */
+	@Override
+	public Mono<Void> revoke(Secret token) {
+		return google.post()
+				.uri(settings.revokeUrl())
+				.body(BodyInserters.fromFormData("token", token.reveal()))
+				.retrieve()
+				.toBodilessEntity()
+				.then()
+				.onErrorResume(YouTubeLogin::isInvalidToken, alreadyRevoked -> Mono.empty())
+				.onErrorMap(WebClientException.class,
+						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
+	}
+
+	private static boolean isInvalidToken(Throwable failure) {
+		return failure instanceof WebClientResponseException.BadRequest badRequest
+				&& badRequest.getResponseBodyAsString().contains("\"invalid_token\"");
+	}
+
 	/** Google answers a revoked or expired refresh token with 400 {@code {"error": "invalid_grant"}}. */
 	private static boolean isInvalidGrant(Throwable failure) {
 		return failure instanceof WebClientResponseException.BadRequest badRequest
@@ -144,7 +171,22 @@ public class YouTubeLogin implements PlatformLogin {
 				.filter(permission -> !granted.contains(permission.getKey()))
 				.map(Map.Entry::getValue)
 				.toList();
-		return missing.isEmpty() ? Mono.just(tokens) : Mono.error(new MissingPermissionsException(missing));
+		if (missing.isEmpty()) {
+			return Mono.just(tokens);
+		}
+		return withdrawn(tokens).then(Mono.error(new MissingPermissionsException(missing)));
+	}
+
+	/**
+	 * A grant refused for missing permissions becomes no Authorization, so Google is asked to withdraw it: the owner
+	 * isn't left with a half grant listed under their Google account. If Google can't be asked, the refusal stands.
+	 */
+	private Mono<Void> withdrawn(TokenResponse tokens) {
+		String token = tokens.refreshToken() != null ? tokens.refreshToken() : tokens.accessToken();
+		return revoke(new Secret(token)).onErrorResume(PlatformCallFailedException.class, failure -> {
+			log.warn("Could not withdraw a YouTube grant refused for missing permissions: {}", failure.getMessage());
+			return Mono.empty();
+		});
 	}
 
 	private Mono<PlatformUser> grantedBy(TokenResponse tokens) {

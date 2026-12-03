@@ -10,7 +10,8 @@ public enum AlertKind {
 	STALE_HANDLE("a Handle is stale", false),
 	RATE_LIMIT_PRESSURE("Rate Limit pressure", false),
 	PURGE_FAILED("the daily purge failed", true),
-	PURGE_MISSED("the daily purge didn't run", true);
+	PURGE_MISSED("the daily purge didn't run", true),
+	EXPIRED_AUTHORIZATION("an Authorization is Expired", false);
 
 	private final String title;
 	private final boolean emailsAdmins;

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
+import AuthorizationBadge from './AuthorizationBadge.jsx'
+import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './authorizations.js'
 import { HandleCharts } from './Charts.jsx'
 import ManualRunForm from './ManualRunForm.jsx'
 import ScheduleTab from './ScheduleTab.jsx'
@@ -7,7 +9,6 @@ import PostsBrowser from './PostsBrowser.jsx'
 import { shown } from './posts.js'
 import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.js'
 
-const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOKED: 'Revoked', REPLACED: 'Replaced' }
 const TABS = ['Runs', 'Posts', 'Charts', 'Schedule', 'Authorization']
 
 // One Handle, with its Runs, Posts, Charts, Schedule and Authorization tabs. Operators and Admins (canStartRuns)
@@ -52,7 +53,7 @@ export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads =
       {handle && (
         <p>
           {handle.platformName} Handle of <a href={`/brands/${handle.brandId}`}>{handle.brandName}</a>
-          {handle.authorized && <span className="chip authorized">Authorized</span>}
+          <AuthorizationBadge handle={handle} />
         </p>
       )}
       {error && <p role="alert" className="error">{error}</p>}
@@ -115,12 +116,13 @@ function RunsTable({ runs }) {
   )
 }
 
+// The Handle's Active or Expired Authorization, with the countdown from Expired to Revoked, and the past ones.
 function AuthorizationTab({ authorizations }) {
-  const active = authorizations.find((authorization) => authorization.state === 'ACTIVE')
-  const past = authorizations.filter((authorization) => authorization !== active)
+  const current = authorizations.find((authorization) => ['ACTIVE', 'EXPIRED'].includes(authorization.state))
+  const past = authorizations.filter((authorization) => authorization !== current)
   return (
     <>
-      {active ? <CurrentAuthorization authorization={active} /> : <p>No Active Authorization: Public Data only.</p>}
+      {current ? <CurrentAuthorization authorization={current} /> : <p>No Active Authorization: Public Data only.</p>}
       {past.length > 0 && (
         <>
           <h2>Past Authorizations</h2>
@@ -156,6 +158,13 @@ function CurrentAuthorization({ authorization }) {
         Last verified by a Collection Run:{' '}
         {authorization.lastVerifiedAt ? when(authorization.lastVerifiedAt) : 'not yet'}.
       </p>
+      {authorization.state === 'EXPIRED' && (
+        <p role="note" className="notice">
+          Expired {when(authorization.endedAt)}: the owner&apos;s token stopped working, so only Public Data is
+          collected. Becomes Revoked {revokedIn(authorization.revokesAt)} unless the owner reconnects through a new
+          Connect Link.
+        </p>
+      )}
       {authorization.keptUnderAnotherBrand && (
         <p role="note" className="notice">
           Granted through a Connect Link for {authorization.linkBrandName}; the Handle stays under its own Brand.
@@ -165,10 +174,3 @@ function CurrentAuthorization({ authorization }) {
   )
 }
 
-function grantedBy(authorization) {
-  return `${authorization.grantedByName} (${authorization.grantedByUserId})`
-}
-
-function when(instant) {
-  return instant ? new Date(instant).toLocaleString() : '—'
-}

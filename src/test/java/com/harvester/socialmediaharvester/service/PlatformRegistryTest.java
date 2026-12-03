@@ -46,7 +46,7 @@ class PlatformRegistryTest {
 
 		@Override
 		public Retention retention() {
-			return new Retention(30, 730, null, false);
+			return new Retention(30, 730, null, false, 30);
 		}
 
 		@Override

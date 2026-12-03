@@ -11,10 +11,12 @@ import jakarta.validation.constraints.Positive;
  *
  * @param rawPayloadDays days a Raw Payload is kept after its fetch, unless it is the latest of its Post or Handle
  * @param normalizedDataDays days Posts, Metric Snapshots and Handle Snapshots are kept after collection
+ * @param expiredRevokedDays days an Expired Authorization stays reconnectable before it becomes Revoked (Meta: 30)
  */
 @ConfigurationProperties(InstagramRetentionSettings.PREFIX)
 @Validated
-public record InstagramRetentionSettings(@Positive int rawPayloadDays, @Positive int normalizedDataDays) {
+public record InstagramRetentionSettings(@Positive int rawPayloadDays, @Positive int normalizedDataDays,
+		@Positive int expiredRevokedDays) {
 
 	public static final String PREFIX = InstagramSettings.PREFIX + ".retention";
 }

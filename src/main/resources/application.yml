@@ -73,9 +73,12 @@ harvester:
   token-encryption:
     key: ${PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY:}
   # Every Collection Run of an Authorized Handle checks its Authorization (config.AuthorizationProperties): it
-  # refreshes the owner's access token first when it expires within this margin.
+  # refreshes the owner's access token first when it expires within this margin. Every expiry-check-interval, an
+  # Expired Authorization not reconnected within its Platform's expired-revoked-days becomes Revoked.
   authorizations:
     refresh-margin: 5m
+    expiry-check-interval: 1h
+    expiry-timer-enabled: true
 
 server:
   port: ${PORT:8080}

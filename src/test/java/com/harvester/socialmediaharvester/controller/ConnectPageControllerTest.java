@@ -25,6 +25,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
 import com.harvester.socialmediaharvester.security.TokenEncryptor;
+import com.harvester.socialmediaharvester.service.AlertService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.AuthorizationRows.StoredTokens;
@@ -64,6 +65,9 @@ class ConnectPageControllerTest {
 
 	@Autowired
 	TokenEncryptor encryptor;
+
+	@Autowired
+	AlertService alerts;
 
 	@Test
 	void theLinkOffersConnectYouTubeAsAFormCarryingTheCsrfToken() {
@@ -149,6 +153,7 @@ class ConnectPageControllerTest {
 		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "NBA")));
 		owner.startYouTube();
 		platformApi.enqueueRecorded("youtube/oauth-token-without-analytics.json");
+		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
 
 		String page = owner.callback("code=code-from-google&state=" + owner.state)
 				.expectStatus().isBadRequest()
@@ -215,6 +220,44 @@ class ConnectPageControllerTest {
 	}
 
 	@Test
+	void aGrantOnAHandleWhoseAuthorizationExpiredReconnectsItAndClosesItsAlert() {
+		WebTestClient admin = admin();
+		String link = linkPath(admin, addBrand(admin, "NBA"));
+		OwnerBrowser first = new OwnerBrowser(link);
+		first.startYouTube();
+		first.comeBackFromGoogle();
+		first.pick(NBA_CHANNEL);
+		long handle = onlyHandleId(admin);
+		long expired = authorizationIdsOfHandle(admin, handle).getFirst();
+		authorizationRows.expire(expired, TestClock.START);
+		alerts.check().block();
+		clock.advance(Duration.ofDays(3));
+		OwnerBrowser reconnect = new OwnerBrowser(linkPath(admin, addBrand(admin, "Basketball")));
+		reconnect.startYouTube();
+		reconnect.comeBackFromGoogle();
+
+		reconnect.pick(NBA_CHANNEL);
+
+		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(2)
+				.jsonPath("$[0].state").isEqualTo("ACTIVE")
+				.jsonPath("$[1].id").isEqualTo(expired)
+				.jsonPath("$[1].state").isEqualTo("REPLACED")
+				.jsonPath("$[1].endedAt").isEqualTo("2026-01-01T00:00:00Z")
+				.jsonPath("$[1].revokesAt").doesNotExist();
+		List<StoredTokens> stored = authorizationRows.tokensOfHandle(handle).block();
+		assertThat(stored.getFirst().accessToken() == null && stored.getFirst().refreshToken() == null)
+				.as("the Replaced Authorization's tokens are wiped").isTrue();
+		admin.get().uri("/api/handles/{id}", handle).exchange()
+				.expectBody().jsonPath("$.authorization").isEqualTo("AUTHORIZED");
+		alerts.check().block();
+		admin.get().uri("/api/alerts").exchange()
+				.expectBody()
+				.jsonPath("$[?(@.kind == 'EXPIRED_AUTHORIZATION')].state").isEqualTo("CLOSED");
+	}
+
+	@Test
 	void pickingNothingStoresNothing() {
 		WebTestClient admin = admin();
 		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "NBA")));
@@ -272,6 +315,12 @@ class ConnectPageControllerTest {
 		List<?> handles = admin.get().uri("/api/handles").exchange()
 				.expectBody(List.class).returnResult().getResponseBody();
 		return ((Number) ((Map<?, ?>) handles.getFirst()).get("id")).longValue();
+	}
+
+	private static List<Long> authorizationIdsOfHandle(WebTestClient admin, long handle) {
+		List<?> authorizations = admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
+				.expectBody(List.class).returnResult().getResponseBody();
+		return authorizations.stream().map(item -> ((Number) ((Map<?, ?>) item).get("id")).longValue()).toList();
 	}
 
 	private static String decoded(String value) {

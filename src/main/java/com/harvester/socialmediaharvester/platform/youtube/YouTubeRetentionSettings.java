@@ -13,11 +13,13 @@ import jakarta.validation.constraints.Positive;
  * @param normalizedDataDays days Posts, Metric Snapshots and Handle Snapshots are kept after collection
  * @param plainHandleDays days all data of a plain Handle is kept after its last fetch, the latest Raw Payload
  *        included: YouTube's 30-day cap, which an audited use case could raise
+ * @param expiredRevokedDays days an Expired Authorization stays reconnectable before it becomes Revoked: 21, so the
+ *        next purge deletes its Private Data within YouTube's 30-day deadline
  */
 @ConfigurationProperties(YouTubeRetentionSettings.PREFIX)
 @Validated
 public record YouTubeRetentionSettings(@Positive int rawPayloadDays, @Positive int normalizedDataDays,
-		@NotNull @Positive Integer plainHandleDays) {
+		@NotNull @Positive Integer plainHandleDays, @Positive int expiredRevokedDays) {
 
 	public static final String PREFIX = YouTubeSettings.PREFIX + ".retention";
 }

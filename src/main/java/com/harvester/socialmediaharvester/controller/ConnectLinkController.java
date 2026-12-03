@@ -10,12 +10,16 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.harvester.socialmediaharvester.dto.ConnectLinkResponse;
 import com.harvester.socialmediaharvester.model.ConnectLink;
+import com.harvester.socialmediaharvester.model.ConnectLinkOfBrand;
 import com.harvester.socialmediaharvester.service.ConnectLinkService;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/** A Brand's Connect Links tab ({@code /api/brands/{id}/connect-links}); Admins only (SecurityConfig). */
+/**
+ * A Brand's Connect Links tab ({@code /api/brands/{id}/connect-links}) and every Brand's Connect Links on the
+ * Authorizations & Connect Links screen ({@code /api/connect-links}); Admins only (SecurityConfig).
+ */
 @RestController
 public class ConnectLinkController {
 
@@ -30,6 +34,11 @@ public class ConnectLinkController {
 		return links.findAllOfBrand(brandId).map(this::toResponse);
 	}
 
+	@GetMapping("/api/connect-links")
+	Flux<ConnectLinkResponse> list() {
+		return links.findAll().map(this::toResponse);
+	}
+
 	@PostMapping("/api/brands/{brandId}/connect-links")
 	@ResponseStatus(HttpStatus.CREATED)
 	Mono<ConnectLinkResponse> create(@PathVariable long brandId) {
@@ -42,8 +51,9 @@ public class ConnectLinkController {
 		return links.cancel(id);
 	}
 
-	private ConnectLinkResponse toResponse(ConnectLink link) {
-		return new ConnectLinkResponse(link.id(), link.brandId(), ConnectPageController.pathOf(link), link.createdAt(),
-				link.expiresAt(), links.stateOf(link));
+	private ConnectLinkResponse toResponse(ConnectLinkOfBrand linkOfBrand) {
+		ConnectLink link = linkOfBrand.link();
+		return new ConnectLinkResponse(link.id(), link.brandId(), linkOfBrand.brandName(),
+				ConnectPageController.pathOf(link), link.createdAt(), link.expiresAt(), links.stateOf(link));
 	}
 }

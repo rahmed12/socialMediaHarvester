@@ -1,47 +1,63 @@
 import { useState } from 'react'
 import { send } from './api.js'
+import AuthorizationBadge from './AuthorizationBadge.jsx'
 import ManualRunForm from './ManualRunForm.jsx'
 
 const STATUS_LABELS = { ACTIVE: 'Active', STOPPED: 'Stopped', REMOVED: 'Removed' }
 
 // A table of Handles. Admins (canChange) fix a Handle's name or remove it; Operators and Admins (canRestart) restart
 // a Stopped Handle and, where the table offers it (canStartRuns), start a Manual Run on an active one. `change` runs
-// the call and reloads.
+// the call and reloads. Each Handle shows its Authorization badge; "Needs reconnect only" keeps the Handles whose
+// Authorization is Expired.
 export default function HandlesTable({ handles, showBrand, canChange, canRestart, canStartRuns = false, change }) {
+  const [needsReconnectOnly, setNeedsReconnectOnly] = useState(false)
+  const shownHandles = needsReconnectOnly
+    ? handles.filter((handle) => handle.authorization === 'NEEDS_RECONNECT')
+    : handles
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Handle</th>
-          {showBrand && <th>Brand</th>}
-          <th>Platform</th>
-          <th>Status</th>
-          {canStartRuns && <th>Manual Run</th>}
-          {canChange && <th>Actions</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {handles.map((handle) => (
-          <tr key={handle.id}>
-            <td>
-              <a href={`/handles/${handle.id}`}>{handle.name}</a>
-              {handle.authorized && <span className="chip authorized">Authorized</span>}
-            </td>
-            {showBrand && <td><a href={`/brands/${handle.brandId}`}>{handle.brandName}</a></td>}
-            <td>{handle.platformName}</td>
-            <td><HandleStatus handle={handle} canRestart={canRestart} change={change} /></td>
-            {canStartRuns && (
-              <td>
-                {handle.status === 'ACTIVE' && (
-                  <ManualRunForm label={`Run ${handle.name}`} scope={{ handleId: handle.id }} />
-                )}
-              </td>
-            )}
-            {canChange && <td><HandleActions handle={handle} change={change} /></td>}
+    <>
+      <label>
+        <input
+          type="checkbox"
+          checked={needsReconnectOnly}
+          onChange={(event) => setNeedsReconnectOnly(event.target.checked)}
+        />
+        Needs reconnect only
+      </label>
+      <table>
+        <thead>
+          <tr>
+            <th>Handle</th>
+            {showBrand && <th>Brand</th>}
+            <th>Platform</th>
+            <th>Status</th>
+            {canStartRuns && <th>Manual Run</th>}
+            {canChange && <th>Actions</th>}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {shownHandles.map((handle) => (
+            <tr key={handle.id}>
+              <td>
+                <a href={`/handles/${handle.id}`}>{handle.name}</a>
+                <AuthorizationBadge handle={handle} />
+              </td>
+              {showBrand && <td><a href={`/brands/${handle.brandId}`}>{handle.brandName}</a></td>}
+              <td>{handle.platformName}</td>
+              <td><HandleStatus handle={handle} canRestart={canRestart} change={change} /></td>
+              {canStartRuns && (
+                <td>
+                  {handle.status === 'ACTIVE' && (
+                    <ManualRunForm label={`Run ${handle.name}`} scope={{ handleId: handle.id }} />
+                  )}
+                </td>
+              )}
+              {canChange && <td><HandleActions handle={handle} change={change} /></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   )
 }
 

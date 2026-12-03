@@ -121,7 +121,7 @@ public class YouTubePlatform implements Platform {
 	@Override
 	public Retention retention() {
 		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), retention.plainHandleDays(),
-				true);
+				true, retention.expiredRevokedDays());
 	}
 
 	@Override

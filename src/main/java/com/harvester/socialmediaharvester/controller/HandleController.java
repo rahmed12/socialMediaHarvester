@@ -84,6 +84,6 @@ public class HandleController {
 	private HandleResponse toResponse(HandleInBrand handle) {
 		return new HandleResponse(handle.id(), handle.brandId(), handle.brandName(), handle.platformKey(),
 				platforms.displayName(handle.platformKey()), handle.platformAccountId(), handle.name(), handle.status(),
-				handle.authorized());
+				handle.authorized(), handle.authorization());
 	}
 }

@@ -137,7 +137,8 @@ public class FacebookPlatform implements Platform {
 	/** Meta caps neither plain Handles nor Unavailable Posts below the normalized-data cap. */
 	@Override
 	public Retention retention() {
-		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), null, false);
+		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), null, false,
+				retention.expiredRevokedDays());
 	}
 
 	@Override

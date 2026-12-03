@@ -9,6 +9,7 @@ import PostsPage from './PostsPage.jsx'
 import RateLimitsPage from './RateLimitsPage.jsx'
 import DeletionLogPage from './DeletionLogPage.jsx'
 import AlertsPage from './AlertsPage.jsx'
+import AuthorizationsPage from './AuthorizationsPage.jsx'
 import CollectionRunsPage from './CollectionRunsPage.jsx'
 import { canUse } from './roles.js'
 
@@ -47,6 +48,7 @@ const PAGES = [
   { path: /^\/alerts$/, role: 'OPERATOR', render: () => <AlertsPage /> },
   { path: /^\/collection-runs$/, role: 'OPERATOR', render: () => <CollectionRunsPage /> },
   { path: /^\/deletion-log$/, role: 'ADMIN', render: () => <DeletionLogPage /> },
+  { path: /^\/authorizations$/, role: 'ADMIN', render: () => <AuthorizationsPage /> },
 ]
 
 export default function App() {

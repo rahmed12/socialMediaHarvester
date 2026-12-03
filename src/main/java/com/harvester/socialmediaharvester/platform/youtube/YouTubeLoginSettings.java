@@ -17,11 +17,12 @@ import jakarta.validation.constraints.NotBlank;
  * @param consentPageUrl Google's consent page, where the owner signs in and grants permissions
  * @param tokenUrl Google's token endpoint, where the code the owner comes back with becomes tokens
  * @param userInfoUrl Google's OpenID Connect user info endpoint: who granted the Authorization
+ * @param revokeUrl Google's revocation endpoint, where a Revoked Authorization's grant is withdrawn
  */
 @ConfigurationProperties(YouTubeLoginSettings.PREFIX)
 @Validated
 public record YouTubeLoginSettings(String clientId, Secret clientSecret, @NotBlank String consentPageUrl,
-		@NotBlank String tokenUrl, @NotBlank String userInfoUrl) {
+		@NotBlank String tokenUrl, @NotBlank String userInfoUrl, @NotBlank String revokeUrl) {
 
 	public static final String PREFIX = YouTubeSettings.PREFIX + ".login";
 
