@@ -52,6 +52,14 @@ enum EnvironmentProfile {
 		return disposableDatabase.filter(disposable -> disposable.equals(databaseName)).isPresent();
 	}
 
+	/**
+	 * Whether a schema of the disposable database may be wiped: only a test run's own {@code test_<random id>}
+	 * schema, never {@code public} (ADR 0013).
+	 */
+	boolean isDisposableSchema(String schemaName) {
+		return disposableDatabase.isPresent() && TestRunSchemaName.parse(schemaName).isPresent();
+	}
+
 	/** The profile, if exactly one environment profile is active. */
 	static Optional<EnvironmentProfile> theOnlyActive(Environment environment) {
 		String[] active = environment.getActiveProfiles();

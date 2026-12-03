@@ -11,15 +11,22 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.bootstrap.DefaultBootstrapContext;
 import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.DefaultResourceLoader;
 
 /**
  * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when
- * configured on. The connection is the test profile's, so a broken guard can only wipe harvester_test.
+ * configured on. The connection is the test profile's and the schema a fresh random one no run uses, so a broken
+ * guard can wipe nothing another test, or another run, relies on.
  */
 class FlywayCleanGuardTest {
+
+	private static final String UNUSED_TEST_SCHEMA = TestRunSchemaName.random().value();
+	/** Startup would otherwise migrate, creating the unused schema and leaving it behind. */
+	private static final FlywayMigrationStrategy MIGRATE_NOTHING = flyway -> {
+	};
 
 	private static final String[] FLYWAY_CONNECTION = { "spring.flyway.url", "spring.flyway.user",
 			"spring.flyway.password" };
@@ -29,9 +36,10 @@ class FlywayCleanGuardTest {
 		new ApplicationContextRunner()
 				.withConfiguration(AutoConfigurations.of(FlywayAutoConfiguration.class))
 				.withBean(FlywayCleanGuard.class)
+				.withBean(FlywayMigrationStrategy.class, () -> MIGRATE_NOTHING)
 				.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"))
 				.withPropertyValues(testDatabaseConnection())
-				.withPropertyValues("spring.flyway.clean-disabled=false")
+				.withPropertyValues("spring.flyway.clean-disabled=false", "spring.flyway.schemas=" + UNUSED_TEST_SCHEMA)
 				.run(context -> assertThatThrownBy(context.getBean(Flyway.class)::clean)
 						.isInstanceOf(FlywayException.class)
 						.hasMessageContaining("clean"));

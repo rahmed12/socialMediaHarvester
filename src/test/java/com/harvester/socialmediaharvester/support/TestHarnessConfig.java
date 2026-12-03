@@ -1,5 +1,6 @@
 package com.harvester.socialmediaharvester.support;
 
+import java.time.Clock;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
@@ -14,17 +15,19 @@ import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 @TestConfiguration(proxyBeanMethods = false)
 public class TestHarnessConfig {
 
-	/** Static so it outlives each test context: the database is wiped once per test run, not once per context. */
-	private static final AtomicBoolean CLEANED = new AtomicBoolean();
+	/** Static so it outlives each test context: the schema is opened once per test run, not once per context. */
+	private static final AtomicBoolean RUN_SCHEMA_OPENED_AND_CLEANED = new AtomicBoolean();
 
 	/**
-	 * Wipes harvester_test and rebuilds it from the migrations when the first test context starts.
-	 * Later contexts only migrate, so they never wipe data under a context that is still cached.
+	 * Creates this run's own schema and builds it from the migrations when the first test context starts. Clean
+	 * empties only that schema, Flyway's only one. Later contexts only migrate, so they never wipe data under a
+	 * context that is still cached. Schema ages are wall-clock time shared with other runs, not the TestClock.
 	 */
 	@Bean
-	FlywayMigrationStrategy cleanOnceThenMigrate() {
+	FlywayMigrationStrategy openRunSchemaOnceThenMigrate() {
 		return flyway -> {
-			if (CLEANED.compareAndSet(false, true)) {
+			if (RUN_SCHEMA_OPENED_AND_CLEANED.compareAndSet(false, true)) {
+				TestSchema.openThisRun(flyway.getConfiguration().getDataSource(), Clock.systemUTC());
 				flyway.clean();
 			}
 			flyway.migrate();
