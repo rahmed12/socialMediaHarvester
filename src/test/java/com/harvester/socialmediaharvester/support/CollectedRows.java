@@ -88,6 +88,28 @@ public final class CollectedRows {
 	}
 
 	/**
+	 * Every Metric Snapshot of the Post with its label and reach, by Collection Run, as {@code "run=<id> <label>
+	 * views=<n> reach=<n> likes=<n> authorization=<id>"}.
+	 */
+	public List<String> reachSnapshotsOfPost(String platformPostId) {
+		// Read on the JUnit thread, after the request has ended.
+		return database.sql("""
+				SELECT m.collection_run_id, m.label, m.views, m.reach, m.likes, m.authorization_id
+				FROM metric_snapshot m JOIN post p ON p.id = m.post_id
+				WHERE p.platform_post_id = :post
+				ORDER BY m.collection_run_id, m.label
+				""")
+				.bind("post", platformPostId)
+				.map(row -> "run=%s %s views=%s reach=%s likes=%s authorization=%s".formatted(
+						row.get("collection_run_id", Long.class), row.get("label", String.class),
+						row.get("views", Long.class), row.get("reach", Long.class), row.get("likes", Long.class),
+						row.get("authorization_id", Long.class)))
+				.all()
+				.collectList()
+				.block();
+	}
+
+	/**
 	 * Every Metric Snapshot of the Post, by Collection Run, as {@code "run=<id> views=<n> likes=<n>"}; the Posts tab
 	 * shows only the latest.
 	 */

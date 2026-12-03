@@ -65,6 +65,10 @@ harvester:
       app-secret: meta-app-secret-for-tests
       calls:
         first-backoff: 1ms
+      login:
+        app-id: meta-app-id-for-tests
+        config-id: ""
+        consent-page-url: https://www.facebook.test/v27.0/dialog/oauth
 
 spring:
   flyway:

@@ -23,6 +23,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.harvester.socialmediaharvester.platform.facebook.FacebookLoginSettings;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
 import com.harvester.socialmediaharvester.security.TokenEncryptor;
@@ -48,6 +49,8 @@ class ConnectPageControllerTest {
 	private static final String REFRESH_TOKEN = "1//fixture-owner-refresh-token";
 	private static final String INSTAGRAM_NBA = "17841401441775531";
 	private static final String NBA_PAGE_TOKEN = "EAAfixture-page-token-of-nba";
+	private static final String FACEBOOK_TEST_PAGE = "109876543210987";
+	private static final String TEST_PAGE_TOKEN = "page-token-for-harvester-test-page";
 
 	@Autowired
 	WebTestClient client;
@@ -66,6 +69,9 @@ class ConnectPageControllerTest {
 
 	@Autowired
 	InstagramLoginSettings instagramLogin;
+
+	@Autowired
+	FacebookLoginSettings facebookLogin;
 
 	@Autowired
 	AuthorizationRows authorizationRows;
@@ -388,6 +394,84 @@ class ConnectPageControllerTest {
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
+	@Test
+	void theLinkOffersConnectFacebookAsItsOwnOption() {
+		WebTestClient admin = admin();
+		String link = linkPath(admin, addBrand(admin, "Harvester"));
+
+		String page = client.get().uri(link).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).returnResult().getResponseBody();
+
+		assertThat(page).contains("Connect Facebook").contains("action=\"" + link + "/facebook\"")
+				.contains("Connect Instagram").contains("Connect YouTube");
+	}
+
+	@Test
+	void connectFacebookSendsTheOwnerToMetasLoginDialogWithThePagePermissions() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "Harvester")));
+
+		URI consent = owner.start("facebook");
+
+		assertThat(consent.getHost()).isEqualTo("www.facebook.test");
+		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
+		assertThat(query.getFirst("client_id")).isEqualTo(facebookLogin.appId());
+		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo("http://harvester.test/connect/callback/facebook");
+		assertThat(decoded(query.getFirst("scope"))).contains("pages_show_list", "pages_read_engagement",
+				"read_insights").doesNotContain("instagram");
+	}
+
+	@Test
+	void eachPickedFacebookPageBecomesAnAuthorizationHoldingItsPageTokenAndNotTheUserToken() {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "Harvester");
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, brand));
+		owner.start("facebook");
+
+		String pick = owner.comeBackFromMetaForFacebook();
+		assertThat(pick).contains("@harvestertestpage").contains("Harvester Second Page").contains("Jane Owner");
+		String done = owner.pickOn("facebook", FACEBOOK_TEST_PAGE);
+
+		assertThat(done).contains("Facebook accounts connected").contains("@harvestertestpage")
+				.doesNotContain("Harvester Second Page");
+		admin.get().uri("/api/handles").exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].platform").isEqualTo("facebook")
+				.jsonPath("$[0].name").isEqualTo("@harvestertestpage")
+				.jsonPath("$[0].platformAccountId").isEqualTo(FACEBOOK_TEST_PAGE)
+				.jsonPath("$[0].authorized").isEqualTo(true);
+		long handle = onlyHandleId(admin);
+		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
+				.expectBody()
+				.jsonPath("$[0].state").isEqualTo("ACTIVE")
+				.jsonPath("$[0].grantedByUserId").isEqualTo("10161234567890123")
+				.jsonPath("$[0].grantedByName").isEqualTo("Jane Owner");
+		StoredTokens stored = authorizationRows.tokensOfHandle(handle).block().getFirst();
+		assertThat(TEST_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
+				.as("the Authorization holds the Page token").isTrue();
+		assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+	}
+
+	@Test
+	void aFacebookLoginWithoutTheInsightsPermissionIsRefusedAndStoresNothing() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "Harvester")));
+		owner.start("facebook");
+		platformApi.enqueueRecorded("meta/oauth-access-token.json");
+		platformApi.enqueueRecorded("meta/oauth-long-lived-token.json");
+		platformApi.enqueueRecorded("meta/permissions-facebook-without-insights.json");
+
+		String page = owner.callback("facebook", "code=code-from-meta&state=" + owner.state)
+				.expectStatus().isBadRequest()
+				.expectBody(String.class).returnResult().getResponseBody();
+
+		assertThat(page).contains("Please grant these permissions")
+				.contains("Read Insights of your Page and its posts");
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
+	}
+
 	private WebTestClient admin() {
 		return signIn.asFirstAdmin().mutateWith(csrf());
 	}
@@ -458,6 +542,18 @@ class ConnectPageControllerTest {
 			platformApi.enqueueRecorded("meta/me.json");
 			platformApi.enqueueRecorded("instagram/me-accounts-with-instagram.json");
 			return callback("instagram", "code=code-from-meta&state=" + state)
+					.expectStatus().isOk()
+					.expectBody(String.class).returnResult().getResponseBody();
+		}
+
+		/** Meta sends the owner back after they granted every Facebook Page permission. */
+		String comeBackFromMetaForFacebook() {
+			platformApi.enqueueRecorded("meta/oauth-access-token.json");
+			platformApi.enqueueRecorded("meta/oauth-long-lived-token.json");
+			platformApi.enqueueRecorded("meta/permissions-facebook-granted.json");
+			platformApi.enqueueRecorded("meta/me.json");
+			platformApi.enqueueRecorded("facebook/me-accounts.json");
+			return callback("facebook", "code=code-from-meta&state=" + state)
 					.expectStatus().isOk()
 					.expectBody(String.class).returnResult().getResponseBody();
 		}
