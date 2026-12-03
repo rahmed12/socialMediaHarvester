@@ -11,7 +11,7 @@ const GROUPS = [
       { label: 'Posts', href: '/posts', role: 'VIEWER' },
     ],
   },
-  { name: 'Operate', role: 'OPERATOR', items: [] },
+  { name: 'Operate', role: 'OPERATOR', items: [{ label: 'Rate Limits', href: '/rate-limits', role: 'OPERATOR' }] },
   { name: 'Admin', role: 'ADMIN', items: [{ label: 'Users', href: '/users', role: 'ADMIN' }] },
 ]
 

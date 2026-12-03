@@ -9,6 +9,11 @@ harvester:
       api-key: ${PLATFORM_SEC_YT_API_KEY}
       # How many days back a Collection Run looks (the Tracking Window).
       default-tracking-window-days: 14
+      # YouTube's daily units, counted in the app's own ledger from midnight Pacific. Scheduled runs stop short of
+      # the reserve, a share of the cap held back for Manual Runs.
+      rate-limit:
+        daily-cap: 10000
+        reserve-percent: 10
       # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
       # is one YouTube doesn't give, stored as not given. Post Type, permalink and duration come from code
       # (YouTubePlatform.derivePostFields).

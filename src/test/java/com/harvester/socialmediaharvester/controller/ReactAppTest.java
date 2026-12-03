@@ -48,4 +48,11 @@ class ReactAppTest {
 				.expectStatus().isOk()
 				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
 	}
+
+	@Test
+	void anOperatorOpensTheRateLimitsPage() {
+		signIn.asA(Role.OPERATOR).get().uri("/rate-limits").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+	}
 }

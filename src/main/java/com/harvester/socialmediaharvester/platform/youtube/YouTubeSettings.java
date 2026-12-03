@@ -6,6 +6,9 @@ import org.springframework.validation.annotation.Validated;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.Secret;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -18,11 +21,20 @@ import jakarta.validation.constraints.Positive;
  * @param apiKey the System Credential for Public Data, from {@code PLATFORM_SEC_YT_API_KEY}
  * @param defaultTrackingWindowDays how many days back a Collection Run looks
  * @param normalizer where the Normalizer finds each fixed field in YouTube's Raw Payloads
+ * @param rateLimit YouTube's daily units and the share of them held back for Manual Runs
  */
 @ConfigurationProperties(YouTubeSettings.PREFIX)
 @Validated
 public record YouTubeSettings(boolean enabled, @NotBlank String baseUrl, @NotNull Secret apiKey,
-		@Positive int defaultTrackingWindowDays, @NotNull NormalizerMapping normalizer) {
+		@Positive int defaultTrackingWindowDays, @NotNull NormalizerMapping normalizer,
+		@NotNull @Valid RateLimit rateLimit) {
 
 	public static final String PREFIX = "harvester.platforms.youtube";
+
+	/**
+	 * @param dailyCap the units YouTube allows the project per day
+	 * @param reservePercent the share of the daily cap only Manual Runs may use
+	 */
+	public record RateLimit(@Positive int dailyCap, @Min(0) @Max(100) int reservePercent) {
+	}
 }

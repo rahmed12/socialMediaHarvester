@@ -6,6 +6,7 @@ import BrandPage from './BrandPage.jsx'
 import HandlesPage from './HandlesPage.jsx'
 import HandlePage from './HandlePage.jsx'
 import PostsPage from './PostsPage.jsx'
+import RateLimitsPage from './RateLimitsPage.jsx'
 import { canUse } from './roles.js'
 
 // The React app's own pages, matched on the path, and the role each needs; the server checks the same roles.
@@ -27,6 +28,7 @@ const PAGES = [
     ),
   },
   { path: /^\/posts$/, role: 'VIEWER', render: ({ role }) => <PostsPage canSeeRawPayloads={role === 'ADMIN'} /> },
+  { path: /^\/rate-limits$/, role: 'OPERATOR', render: () => <RateLimitsPage /> },
 ]
 
 export default function App() {

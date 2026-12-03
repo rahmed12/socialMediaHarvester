@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.platform.youtube;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PostType;
@@ -29,6 +31,8 @@ public class YouTubePlatform implements Platform {
 
 	private static final Logger log = LoggerFactory.getLogger(YouTubePlatform.class);
 	private static final String WATCH_URL = "https://www.youtube.com/watch?v=";
+	private static final String QUOTA_BUCKET = "data-api";
+	private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
 
 	private final YouTubeSettings settings;
 	private final YouTubeDataApi dataApi;
@@ -68,6 +72,13 @@ public class YouTubePlatform implements Platform {
 	public Mono<String> lookUpAccountId(String handleName) {
 		return dataApi.list("channels", Map.of("part", "id", "forHandle", handleName), ChannelListResponse.class)
 				.flatMap(response -> Mono.justOrEmpty(response.firstChannelId()));
+	}
+
+	/** The Data API's units, one quota bucket per Google Cloud project, which YouTube resets at midnight Pacific. */
+	@Override
+	public Optional<CountedRateLimit> countedRateLimit() {
+		return Optional.of(new CountedRateLimit(QUOTA_BUCKET, settings.rateLimit().dailyCap(),
+				settings.rateLimit().reservePercent(), PACIFIC));
 	}
 
 	@Override
