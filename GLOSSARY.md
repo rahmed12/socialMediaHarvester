@@ -89,6 +89,10 @@ _Avoid_: Profile stats, account stats
 The record of what the harvester deleted and why (a retention rule, a Revoked Authorization, a deletion request, a whole-Platform purge): the scope, when it was requested and completed, and how much was removed, never the deleted content itself.
 _Avoid_: Audit trail, purge history
 
+**Whole-Platform purge**:
+An Admin's request, confirmed by typing the Platform's name, to delete everything collected from one Platform (its Posts, Metric Snapshots, Handle Snapshots and Raw Payloads), for when we lose or give up its access. The next daily purge carries it out and records it in the Deletion Log. Handles, Brands and Authorizations stay.
+_Avoid_: Platform wipe, platform reset
+
 ### Collection
 
 **Harvester**:

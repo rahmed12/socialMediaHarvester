@@ -15,16 +15,19 @@ import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.config.PurgeProperties;
+import com.harvester.socialmediaharvester.exception.PlatformPurgeNotConfirmedException;
 import com.harvester.socialmediaharvester.model.DeletedRows;
 import com.harvester.socialmediaharvester.model.DeletionLogEntry;
 import com.harvester.socialmediaharvester.model.DeletionReason;
 import com.harvester.socialmediaharvester.model.DeletionScope;
+import com.harvester.socialmediaharvester.model.PlatformPurge;
 import com.harvester.socialmediaharvester.model.PurgeOverview;
 import com.harvester.socialmediaharvester.model.PurgeRun;
 import com.harvester.socialmediaharvester.model.PurgeRunStatus;
 import com.harvester.socialmediaharvester.model.PurgeSchedule;
 import com.harvester.socialmediaharvester.model.Retention;
 import com.harvester.socialmediaharvester.repository.DeletionLogRepository;
+import com.harvester.socialmediaharvester.repository.PlatformPurgeRepository;
 import com.harvester.socialmediaharvester.repository.PurgeRunRepository;
 import com.harvester.socialmediaharvester.repository.RetentionRepository;
 
@@ -33,8 +36,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * The daily purge (ADR 0009): once a day at the configured UTC hour it applies each Platform's retention rules in
- * batches and writes one Deletion Log entry per rule. Each due time gets a purge run row, Succeeded, Failed or
- * Missed, for the alerts module.
+ * batches and writes one Deletion Log entry per rule. It also carries out the whole-Platform purges Admins asked for
+ * since. Each due time gets a purge run row, Succeeded, Failed or Missed, for the alerts module.
  */
 @Service
 public class PurgeService {
@@ -45,16 +48,19 @@ public class PurgeService {
 	private final RetentionRepository deletions;
 	private final PurgeRunRepository purgeRuns;
 	private final DeletionLogRepository deletionLog;
+	private final PlatformPurgeRepository platformPurges;
 	private final PlatformRegistry platforms;
 	private final PurgeProperties settings;
 	private final PurgeSchedule schedule;
 	private final Clock clock;
 
 	public PurgeService(RetentionRepository deletions, PurgeRunRepository purgeRuns,
-			DeletionLogRepository deletionLog, PlatformRegistry platforms, PurgeProperties settings, Clock clock) {
+			DeletionLogRepository deletionLog, PlatformPurgeRepository platformPurges, PlatformRegistry platforms,
+			PurgeProperties settings, Clock clock) {
 		this.deletions = deletions;
 		this.purgeRuns = purgeRuns;
 		this.deletionLog = deletionLog;
+		this.platformPurges = platformPurges;
 		this.platforms = platforms;
 		this.settings = settings;
 		this.schedule = new PurgeSchedule(settings.hourUtc());
@@ -80,16 +86,34 @@ public class PurgeService {
 		});
 	}
 
-	/** The last and next purge and the latest due times. */
+	/** The last and next purge, the latest due times and the whole-Platform purges waiting for the next purge. */
 	public Mono<PurgeOverview> overview() {
-		return purgeRuns.findLatest(RECENT_RUNS).collectList().map(recent -> {
-			Instant due = schedule.latestDueAt(clock.instant());
-			boolean dueTimeHandled = !recent.isEmpty() && !recent.getFirst().scheduledFor().isBefore(due);
-			PurgeRun lastPurge = recent.stream()
-					.filter(run -> run.status() != PurgeRunStatus.MISSED)
-					.findFirst()
-					.orElse(null);
-			return new PurgeOverview(lastPurge, dueTimeHandled ? schedule.dueAfter(due) : due, recent);
+		return Mono.zip(purgeRuns.findLatest(RECENT_RUNS).collectList(), platformPurges.findPending().collectList())
+				.map(found -> {
+					List<PurgeRun> recent = found.getT1();
+					Instant due = schedule.latestDueAt(clock.instant());
+					boolean dueTimeHandled = !recent.isEmpty() && !recent.getFirst().scheduledFor().isBefore(due);
+					PurgeRun lastPurge = recent.stream()
+							.filter(run -> run.status() != PurgeRunStatus.MISSED)
+							.findFirst()
+							.orElse(null);
+					return new PurgeOverview(lastPurge, dueTimeHandled ? schedule.dueAfter(due) : due, recent,
+							found.getT2());
+				});
+	}
+
+	/**
+	 * Asks for a whole-Platform purge, which the next daily purge carries out (ADR 0009: deletions on demand wait
+	 * for it). The confirmation must be the Platform's name; a Platform switched off can be purged too. Emits the
+	 * request waiting, the one already waiting for the Platform if there is one.
+	 */
+	public Mono<PlatformPurge> requestPlatformPurge(String platformKey, String confirmation) {
+		return Mono.defer(() -> {
+			Platform platform = platforms.known(platformKey);
+			if (confirmation == null || !platform.displayName().equals(confirmation.strip())) {
+				return Mono.error(new PlatformPurgeNotConfirmedException(platform.displayName()));
+			}
+			return platformPurges.request(platform.key(), clock.instant());
 		});
 	}
 
@@ -109,8 +133,11 @@ public class PurgeService {
 		return missed;
 	}
 
+	/** Whole-Platform purges first, then each Platform's retention rules. */
 	private Mono<PurgeRun> purge(PurgeRun run) {
-		return Flux.fromIterable(platforms.all())
+		return platformPurges.findPending()
+				.concatMap(request -> purgeWholePlatform(request, run))
+				.thenMany(Flux.fromIterable(platforms.all()))
 				.concatMap(platform -> applyRetention(platform, run))
 				.then(Mono.defer(() -> purgeRuns.end(run.id(), PurgeRunStatus.SUCCEEDED, clock.instant(), null)))
 				.onErrorResume(failure -> {
@@ -130,16 +157,33 @@ public class PurgeService {
 		Instant now = run.startedAt();
 		List<Mono<Void>> steps = new ArrayList<>();
 		if (rules.unavailablePostsDeleted()) {
-			steps.add(logged(platform, run, DeletionScope.PLATFORM, DeletionReason.UNAVAILABLE_POSTS,
+			steps.add(logged(key, run, now, DeletionScope.PLATFORM, DeletionReason.UNAVAILABLE_POSTS,
 					inBatches(batch -> deletions.deleteUnavailablePosts(key, batch), DeletedRows::posts)));
 		}
-		rules.plainHandleAge().ifPresent(age -> steps.add(logged(platform, run, DeletionScope.PLAIN_HANDLES,
+		rules.plainHandleAge().ifPresent(age -> steps.add(logged(key, run, now, DeletionScope.PLAIN_HANDLES,
 				DeletionReason.PLAIN_HANDLE_AGE, everythingFetchedBefore(key, now.minus(age), true))));
-		steps.add(logged(platform, run, DeletionScope.PLATFORM, DeletionReason.NORMALIZED_DATA_AGE,
+		steps.add(logged(key, run, now, DeletionScope.PLATFORM, DeletionReason.NORMALIZED_DATA_AGE,
 				everythingFetchedBefore(key, now.minus(rules.normalizedDataAge()), false)));
-		steps.add(logged(platform, run, DeletionScope.PLATFORM, DeletionReason.RAW_PAYLOAD_AGE,
+		steps.add(logged(key, run, now, DeletionScope.PLATFORM, DeletionReason.RAW_PAYLOAD_AGE,
 				rawPayloadsFetchedBefore(key, now.minus(rules.rawPayloadAge()), false, true)));
 		return Flux.concat(steps);
+	}
+
+	/**
+	 * Everything collected from the Platform: Posts with their Metric Snapshots and Raw Payloads, then Handle
+	 * Snapshots, then the Raw Payloads left (the Handles' own). Handles, Brands and Authorizations stay. Logged with
+	 * the time the Admin asked, then marked done; a purge that fails leaves the request waiting for the next one.
+	 */
+	private Mono<Void> purgeWholePlatform(PlatformPurge request, PurgeRun run) {
+		String key = request.platformKey();
+		Mono<DeletedRows> deletion = Flux.concat(
+				inBatches(batch -> deletions.deleteEveryPost(key, batch), DeletedRows::posts),
+				inBatches(batch -> deletions.deleteEveryHandleSnapshot(key, batch), DeletedRows::handleSnapshots),
+				inBatches(batch -> deletions.deleteEveryRawPayload(key, batch), DeletedRows::rawPayloads))
+				.reduce(DeletedRows.NONE, DeletedRows::plus);
+		return logged(key, run, request.requestedAt(), DeletionScope.PLATFORM, DeletionReason.WHOLE_PLATFORM_PURGE,
+				deletion)
+				.then(Mono.defer(() -> platformPurges.complete(request.id(), run.id(), clock.instant())));
 	}
 
 	/**
@@ -175,14 +219,15 @@ public class PurgeService {
 				.reduce(DeletedRows.NONE, DeletedRows::plus);
 	}
 
-	private Mono<Void> logged(Platform platform, PurgeRun run, DeletionScope scope, DeletionReason reason,
-			Mono<DeletedRows> deletion) {
+	/** Runs the deletion and logs it, as requested at {@code requestedAt}: the purge's start, or an Admin's request. */
+	private Mono<Void> logged(String platformKey, PurgeRun run, Instant requestedAt, DeletionScope scope,
+			DeletionReason reason, Mono<DeletedRows> deletion) {
 		return deletion.flatMap(deleted -> {
 			Instant completedAt = clock.instant();
-			log.info("Purge due at {}: {} {} {} deleted {} rows in {}", run.scheduledFor(), platform.key(), scope,
+			log.info("Purge due at {}: {} {} {} deleted {} rows in {}", run.scheduledFor(), platformKey, scope,
 					reason, deleted.total(), Duration.between(run.startedAt(), completedAt));
-			return deletionLog.save(new DeletionLogEntry(null, run.id(), platform.key(), scope, reason,
-					run.startedAt(), completedAt, deleted, null));
+			return deletionLog.save(new DeletionLogEntry(null, run.id(), platformKey, scope, reason, requestedAt,
+					completedAt, deleted, null));
 		});
 	}
 }
