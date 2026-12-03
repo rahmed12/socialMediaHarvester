@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
 import HandlesTable from './HandlesTable.jsx'
+import ConnectLinksTab from './ConnectLinksTab.jsx'
 
-// One Brand, with its Handles tab. Admins rename or remove the Brand and add, fix or remove its Handles.
+// One Brand, with its Handles tab. Admins rename or remove the Brand and add, fix or remove its Handles, and
+// have a Connect Links tab for sending account owners a Connect Link.
 export default function BrandPage({ brandId, canChange }) {
   const [brand, setBrand] = useState(null)
   const [handles, setHandles] = useState([])
   const [removed, setRemoved] = useState(false)
+  const [tab, setTab] = useState('handles')
   const [error, setError] = useState(null)
 
   const load = useCallback(() => Promise.all([
@@ -49,14 +52,24 @@ export default function BrandPage({ brandId, canChange }) {
         </>
       )}
       <div role="tablist" aria-label="Brand tabs">
-        <button type="button" role="tab" aria-selected="true">Handles</button>
-      </div>
-      <div role="tabpanel" aria-label="Handles">
+        <button type="button" role="tab" aria-selected={tab === 'handles'} onClick={() => setTab('handles')}>
+          Handles
+        </button>
         {canChange && (
-          <AddHandleForm onAdd={(handle) => change(() => send('POST', `/api/brands/${brandId}/handles`, handle))} />
+          <button type="button" role="tab" aria-selected={tab === 'links'} onClick={() => setTab('links')}>
+            Connect Links
+          </button>
         )}
-        <HandlesTable handles={handles} canChange={canChange} change={changeQuietly} />
       </div>
+      {tab === 'handles' && (
+        <div role="tabpanel" aria-label="Handles">
+          {canChange && (
+            <AddHandleForm onAdd={(handle) => change(() => send('POST', `/api/brands/${brandId}/handles`, handle))} />
+          )}
+          <HandlesTable handles={handles} canChange={canChange} change={changeQuietly} />
+        </div>
+      )}
+      {canChange && tab === 'links' && <ConnectLinksTab brandId={brandId} />}
     </section>
   )
 }

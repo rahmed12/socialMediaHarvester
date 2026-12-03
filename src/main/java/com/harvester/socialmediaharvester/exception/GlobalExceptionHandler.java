@@ -70,6 +70,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);
 	}
 
+	@ExceptionHandler(ConnectLinkNotFoundException.class)
+	Mono<ResponseEntity<Object>> connectLinkNotFound(ConnectLinkNotFoundException failure,
+			ServerWebExchange exchange) {
+		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);
+	}
+
 	@ExceptionHandler(BrandNameInUseException.class)
 	Mono<ResponseEntity<Object>> brandNameInUse(BrandNameInUseException failure, ServerWebExchange exchange) {
 		return withDetail(failure, HttpStatus.CONFLICT, "A Brand with this name already exists", exchange);

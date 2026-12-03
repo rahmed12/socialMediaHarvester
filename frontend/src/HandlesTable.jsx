@@ -19,7 +19,10 @@ export default function HandlesTable({ handles, showBrand, canChange, change }) 
       <tbody>
         {handles.map((handle) => (
           <tr key={handle.id}>
-            <td>{handle.name}</td>
+            <td>
+              <a href={`/handles/${handle.id}`}>{handle.name}</a>
+              {handle.authorized && <span className="chip authorized">Authorized</span>}
+            </td>
             {showBrand && <td><a href={`/brands/${handle.brandId}`}>{handle.brandName}</a></td>}
             <td>{handle.platformName}</td>
             <td>{STATUS_LABELS[handle.status] ?? handle.status}</td>

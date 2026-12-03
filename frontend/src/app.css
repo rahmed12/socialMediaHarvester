@@ -8,3 +8,5 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 .platform-counts { list-style: none; margin: 0; padding: 0; }
 .chip { margin-left: 0.5rem; padding: 0 0.4rem; border-radius: 0.6rem; font-size: 0.8rem; }
 .chip.problem { background: #fde2e1; color: #8a1c13; }
+.chip.authorized { background: #e1f5e4; color: #1b5e20; }
+.notice { background: #fff4d6; padding: 0.5rem; }

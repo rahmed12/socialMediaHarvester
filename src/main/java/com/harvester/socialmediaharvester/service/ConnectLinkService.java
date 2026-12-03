@@ -1,0 +1,83 @@
+package com.harvester.socialmediaharvester.service;
+
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Base64;
+
+import org.springframework.stereotype.Service;
+
+import com.harvester.socialmediaharvester.config.ConnectProperties;
+import com.harvester.socialmediaharvester.exception.ConnectLinkNotFoundException;
+import com.harvester.socialmediaharvester.exception.ConnectLinkNotUsableException;
+import com.harvester.socialmediaharvester.model.ConnectLink;
+import com.harvester.socialmediaharvester.model.ConnectLinkState;
+import com.harvester.socialmediaharvester.repository.ConnectLinkRepository;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+/**
+ * Connect Links: created by an Admin for one Brand, usable by anyone holding the address until they expire
+ * ({@code harvester.connect.link-lifetime}) or are cancelled, for as many Platform Logins as the owner runs.
+ */
+@Service
+public class ConnectLinkService {
+
+	private static final int TOKEN_BYTES = 32;
+
+	private final ConnectLinkRepository links;
+	private final BrandService brands;
+	private final ConnectProperties settings;
+	private final Clock clock;
+	private final SecureRandom random = new SecureRandom();
+
+	public ConnectLinkService(ConnectLinkRepository links, BrandService brands, ConnectProperties settings,
+			Clock clock) {
+		this.links = links;
+		this.brands = brands;
+		this.settings = settings;
+		this.clock = clock;
+	}
+
+	/** Fails with {@code BrandNotFoundException}. */
+	public Mono<ConnectLink> create(long brandId) {
+		return brands.find(brandId)
+				.flatMap(brand -> {
+					Instant now = clock.instant();
+					return links.save(new ConnectLink(null, newToken(), brand.id(), now,
+							now.plus(settings.linkLifetime()), null));
+				});
+	}
+
+	/** The Brand's Connect Links, newest first. Fails with {@code BrandNotFoundException}. */
+	public Flux<ConnectLink> findAllOfBrand(long brandId) {
+		return brands.find(brandId).thenMany(links.findAllOfBrand(brandId));
+	}
+
+	/** Stops the link working; cancelling it again changes nothing. Fails with {@link ConnectLinkNotFoundException}. */
+	public Mono<Void> cancel(long id) {
+		return links.findById(id)
+				.switchIfEmpty(Mono.error(ConnectLinkNotFoundException::new))
+				.map(link -> link.cancelledAt(clock.instant()))
+				.flatMap(links::save)
+				.then();
+	}
+
+	/** The link with this token while it works. Fails with {@link ConnectLinkNotUsableException}. */
+	public Mono<ConnectLink> findUsable(String token) {
+		return links.findByToken(token)
+				.filter(link -> link.stateAt(clock.instant()) == ConnectLinkState.USABLE)
+				.switchIfEmpty(Mono.error(ConnectLinkNotUsableException::new));
+	}
+
+	public ConnectLinkState stateOf(ConnectLink link) {
+		return link.stateAt(clock.instant());
+	}
+
+	private String newToken() {
+		byte[] bytes = new byte[TOKEN_BYTES];
+		random.nextBytes(bytes);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+	}
+}

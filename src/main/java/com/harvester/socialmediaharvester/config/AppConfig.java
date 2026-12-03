@@ -11,9 +11,11 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.harvester.socialmediaharvester.security.SecretSanitizingFunction;
+import com.harvester.socialmediaharvester.security.TokenEncryptor;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({ FirstAdminProperties.class, DatabaseProperties.class })
+@EnableConfigurationProperties({ FirstAdminProperties.class, DatabaseProperties.class, ConnectProperties.class,
+		TokenEncryptionProperties.class })
 public class AppConfig {
 
 	/** The one source of "now"; tests replace it to move time. */
@@ -32,5 +34,11 @@ public class AppConfig {
 	@Bean
 	SanitizingFunction secretSanitizingFunction(ConfigurableEnvironment environment) {
 		return new SecretSanitizingFunction(environment);
+	}
+
+	/** Owner tokens are stored AES-GCM encrypted; a supplied key that is not 32 bytes stops startup. */
+	@Bean
+	TokenEncryptor tokenEncryptor(TokenEncryptionProperties settings) {
+		return new TokenEncryptor(settings);
 	}
 }

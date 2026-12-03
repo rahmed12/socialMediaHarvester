@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.PlatformDescription;
@@ -49,6 +50,22 @@ public class PlatformRegistry {
 			throw new PlatformSwitchedOffException(platform.displayName());
 		}
 		return platform;
+	}
+
+	/** The switched-on Platforms an owner can grant Authorizations on: one Connect option each, by name. */
+	public List<PlatformDescription> withLogin() {
+		return describeAll().stream()
+				.filter(PlatformDescription::enabled)
+				.filter(platform -> platformsByKey.get(platform.key()).login().isPresent())
+				.toList();
+	}
+
+	/**
+	 * The Platform Login of a switched-on Platform. Fails like {@link #switchedOn}, and with
+	 * {@link UnknownPlatformException} when the Platform has no Platform Login.
+	 */
+	public PlatformLogin loginFor(String key) {
+		return switchedOn(key).login().orElseThrow(UnknownPlatformException::new);
 	}
 
 	/** The Platform's name, or its key when no plug-in has it any more. */

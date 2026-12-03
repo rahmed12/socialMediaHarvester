@@ -10,6 +10,7 @@ import com.harvester.socialmediaharvester.exception.HandleNameOfAnotherAccountEx
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.exception.UnknownHandleNameException;
 import com.harvester.socialmediaharvester.model.Brand;
+import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.HandleInBrand;
 import com.harvester.socialmediaharvester.model.HandleStatus;
@@ -84,6 +85,24 @@ public class HandleService {
 						.thenReturn(handle.withName(trimmedName)))
 				.flatMap(handles::save)
 				.flatMap(this::inBrand);
+	}
+
+	/**
+	 * The Handle for an account an owner connected through a Connect Link of this Brand: a new Handle under that
+	 * Brand, a removed one brought back under it, or the tracked one, which keeps its own Brand.
+	 */
+	public Mono<Handle> forConnectedAccount(long linkBrandId, String platformKey, GrantableAccount account) {
+		return handles.findByPlatformKeyAndPlatformAccountId(platformKey, account.accountId())
+				.flatMap(existing -> existing.isRemoved()
+						? handles.save(existing.addedAgain(linkBrandId, account.name()))
+						: Mono.just(existing))
+				.switchIfEmpty(Mono.defer(() -> handles.save(new Handle(null, linkBrandId, platformKey,
+						account.accountId(), account.name(), HandleStatus.ACTIVE, clock.instant()))));
+	}
+
+	/** Fails with {@link HandleNotFoundException}. */
+	public Mono<HandleInBrand> findOne(long id) {
+		return find(id).flatMap(this::inBrand);
 	}
 
 	/** Stops collecting the Handle and hides it; its data stays. Fails with {@link HandleNotFoundException}. */

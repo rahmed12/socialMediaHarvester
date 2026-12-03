@@ -1,0 +1,33 @@
+{
+  "kind": "youtube#channelListResponse",
+  "etag": "Hq3wXy0pY2vQfSWlJmKbYb0n6p8",
+  "pageInfo": {
+    "totalResults": 2,
+    "resultsPerPage": 50
+  },
+  "items": [
+    {
+      "kind": "youtube#channel",
+      "etag": "c2c0VbqYzLp4m3s8e4cU0m1Rk7Q",
+      "id": "UCWJ2lWNubArHWmf3FIHbfcQ",
+      "snippet": {
+        "title": "NBA",
+        "description": "The official NBA channel.",
+        "customUrl": "@nba",
+        "publishedAt": "2005-11-21T21:52:46Z",
+        "country": "US"
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "etag": "pV3m1yQe2b5r9TtN4uXh8sZ0aLk",
+      "id": "UCoh_z6QB0AGB1oxWufvbDUg",
+      "snippet": {
+        "title": "NBA History",
+        "description": "Classic games and moments.",
+        "customUrl": "@nbahistory",
+        "publishedAt": "2010-03-02T18:11:09Z"
+      }
+    }
+  ]
+}

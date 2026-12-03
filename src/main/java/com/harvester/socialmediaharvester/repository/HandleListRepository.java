@@ -19,7 +19,9 @@ import reactor.core.publisher.Mono;
 public class HandleListRepository {
 
 	private static final String HANDLES_IN_BRANDS = """
-			SELECT h.id, h.brand_id, b.name AS brand_name, h.platform_key, h.platform_account_id, h.name, h.status
+			SELECT h.id, h.brand_id, b.name AS brand_name, h.platform_key, h.platform_account_id, h.name, h.status,
+			       EXISTS (SELECT 1 FROM handle_authorization a WHERE a.handle_id = h.id AND a.state = 'ACTIVE')
+			           AS authorized
 			FROM handle h JOIN brand b ON b.id = h.brand_id
 			WHERE h.status <> 'REMOVED'
 			""";
@@ -52,15 +54,17 @@ public class HandleListRepository {
 				.all();
 	}
 
-	/** No Authorizations exist yet (they arrive with the Connect Link, #44), so none is counted as Authorized. */
+	/** Authorized Handles are those with an Active Authorization. */
 	public Flux<BrandPlatformCount> countPerBrandAndPlatform() {
 		return database.sql("""
-				SELECT brand_id, platform_key, count(*) AS handles, 0 AS authorized,
-				       count(*) FILTER (WHERE status = 'STOPPED') AS stopped
-				FROM handle
-				WHERE status <> 'REMOVED'
-				GROUP BY brand_id, platform_key
-				ORDER BY brand_id, platform_key
+				SELECT h.brand_id, h.platform_key, count(*) AS handles,
+				       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM handle_authorization a
+				                                      WHERE a.handle_id = h.id AND a.state = 'ACTIVE')) AS authorized,
+				       count(*) FILTER (WHERE h.status = 'STOPPED') AS stopped
+				FROM handle h
+				WHERE h.status <> 'REMOVED'
+				GROUP BY h.brand_id, h.platform_key
+				ORDER BY h.brand_id, h.platform_key
 				""")
 				.map(row -> new BrandPlatformCount(longOf(row, "brand_id"), row.get("platform_key", String.class),
 						longOf(row, "handles"), longOf(row, "authorized"), longOf(row, "stopped")))
@@ -70,7 +74,8 @@ public class HandleListRepository {
 	private static HandleInBrand handleInBrand(Readable row) {
 		return new HandleInBrand(longOf(row, "id"), longOf(row, "brand_id"), row.get("brand_name", String.class),
 				row.get("platform_key", String.class), row.get("platform_account_id", String.class),
-				row.get("name", String.class), HandleStatus.valueOf(row.get("status", String.class)));
+				row.get("name", String.class), HandleStatus.valueOf(row.get("status", String.class)),
+				Boolean.TRUE.equals(row.get("authorized", Boolean.class)));
 	}
 
 	private static long longOf(Readable row, String column) {
