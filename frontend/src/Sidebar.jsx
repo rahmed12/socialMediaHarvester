@@ -2,7 +2,14 @@ import { canUse } from './roles.js'
 
 // The sidebar groups and the role each item needs. Later tickets add items.
 const GROUPS = [
-  { name: 'Data', role: 'VIEWER', items: [] },
+  {
+    name: 'Data',
+    role: 'VIEWER',
+    items: [
+      { label: 'Brands', href: '/brands', role: 'VIEWER' },
+      { label: 'Handles', href: '/handles', role: 'VIEWER' },
+    ],
+  },
   { name: 'Operate', role: 'OPERATOR', items: [] },
   { name: 'Admin', role: 'ADMIN', items: [{ label: 'Users', href: '/users', role: 'ADMIN' }] },
 ]

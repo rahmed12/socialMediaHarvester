@@ -75,6 +75,19 @@ public class ApiProblems {
 		return withStatus(status, exchange);
 	}
 
+	/**
+	 * A problem with the status's standard title and app-chosen wording as its detail, naming the failing request
+	 * path. The wording is written by the app, never taken from an exception message. A 401 stays
+	 * {@link #signInRequired}.
+	 */
+	public ProblemDetail build(HttpStatusCode status, String detail, ServerWebExchange exchange) {
+		ProblemDetail problem = build(status, exchange);
+		if (status.value() != HttpStatus.UNAUTHORIZED.value()) {
+			problem.setDetail(detail);
+		}
+		return problem;
+	}
+
 	/** 401 "Sign in": the React app sends the person to the sign-in page. Every 401 is this one. */
 	public ProblemDetail signInRequired(ServerWebExchange exchange) {
 		ProblemDetail problem = withStatus(HttpStatus.UNAUTHORIZED, exchange);

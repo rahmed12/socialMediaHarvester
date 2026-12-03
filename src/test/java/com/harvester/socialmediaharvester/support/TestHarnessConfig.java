@@ -11,6 +11,7 @@ import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.service.UserAccountService;
 
 @TestConfiguration(proxyBeanMethods = false)
 public class TestHarnessConfig {
@@ -40,18 +41,18 @@ public class TestHarnessConfig {
 		return new TestClock();
 	}
 
-	@Bean(destroyMethod = "close")
-	PlatformApiStub platformApiStub() {
-		return new PlatformApiStub();
-	}
-
 	@Bean
 	UserAccountRows userAccountRows(DatabaseClient database) {
 		return new UserAccountRows(database);
 	}
 
 	@Bean
-	SignIn signIn(WebTestClient client, FirstAdminProperties firstAdmin) {
-		return new SignIn(client, firstAdmin);
+	HandleRows handleRows(DatabaseClient database) {
+		return new HandleRows(database);
+	}
+
+	@Bean
+	SignIn signIn(WebTestClient client, FirstAdminProperties firstAdmin, UserAccountService accounts) {
+		return new SignIn(client, firstAdmin, accounts);
 	}
 }

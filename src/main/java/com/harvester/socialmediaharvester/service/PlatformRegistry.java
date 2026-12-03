@@ -1,0 +1,58 @@
+package com.harvester.socialmediaharvester.service;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+
+import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
+import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
+import com.harvester.socialmediaharvester.model.PlatformDescription;
+
+/**
+ * Every Platform plug-in, found by its string key ({@code youtube}). Platforms are Spring beans, not an enum: a new
+ * one plugs in as its own package without a change here (ADR 0004).
+ */
+@Service
+public class PlatformRegistry {
+
+	private final Map<String, Platform> platformsByKey;
+
+	public PlatformRegistry(List<Platform> platforms) {
+		this.platformsByKey = platforms.stream().collect(Collectors.toUnmodifiableMap(Platform::key, Function.identity()));
+	}
+
+	/** Every Platform, switched on or off, by name. */
+	public List<PlatformDescription> describeAll() {
+		return platformsByKey.values().stream()
+				.map(platform -> new PlatformDescription(platform.key(), platform.displayName(), platform.enabled()))
+				.sorted(Comparator.comparing(PlatformDescription::name))
+				.toList();
+	}
+
+	private Optional<Platform> find(String key) {
+		return Optional.ofNullable(platformsByKey.get(key));
+	}
+
+	/**
+	 * The Platform to collect from or look up on. Fails with {@link UnknownPlatformException} or, when its settings
+	 * file switches it off, {@link PlatformSwitchedOffException}.
+	 */
+	public Platform switchedOn(String key) {
+		Platform platform = find(key).orElseThrow(UnknownPlatformException::new);
+		if (!platform.enabled()) {
+			throw new PlatformSwitchedOffException(platform.displayName());
+		}
+		return platform;
+	}
+
+	/** The Platform's name, or its key when no plug-in has it any more. */
+	public String displayName(String key) {
+		return find(key).map(Platform::displayName).orElse(key);
+	}
+}

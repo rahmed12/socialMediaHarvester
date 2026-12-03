@@ -1,0 +1,79 @@
+package com.harvester.socialmediaharvester.repository;
+
+import org.springframework.r2dbc.core.DatabaseClient;
+import org.springframework.stereotype.Repository;
+
+import com.harvester.socialmediaharvester.model.BrandPlatformCount;
+import com.harvester.socialmediaharvester.model.HandleInBrand;
+import com.harvester.socialmediaharvester.model.HandleStatus;
+
+import io.r2dbc.spi.Readable;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+/**
+ * The read-only lists of Handles: with their Brand, and counted per Brand and Platform. Rows are mapped here by hand,
+ * because Spring Data's projections read class files on first use, which blocks the event loop.
+ */
+@Repository
+public class HandleListRepository {
+
+	private static final String HANDLES_IN_BRANDS = """
+			SELECT h.id, h.brand_id, b.name AS brand_name, h.platform_key, h.platform_account_id, h.name, h.status
+			FROM handle h JOIN brand b ON b.id = h.brand_id
+			WHERE h.status <> 'REMOVED'
+			""";
+
+	private final DatabaseClient database;
+
+	public HandleListRepository(DatabaseClient database) {
+		this.database = database;
+	}
+
+	public Mono<HandleInBrand> findInBrand(long handleId) {
+		return database.sql(HANDLES_IN_BRANDS + " AND h.id = :id")
+				.bind("id", handleId)
+				.map(HandleListRepository::handleInBrand)
+				.one();
+	}
+
+	/** Every Handle not removed, by Brand, Platform and name. */
+	public Flux<HandleInBrand> findAll() {
+		return database.sql(HANDLES_IN_BRANDS + " ORDER BY lower(b.name), h.platform_key, lower(h.name), h.id")
+				.map(HandleListRepository::handleInBrand)
+				.all();
+	}
+
+	/** The Brand's Handles not removed, by Platform and name. */
+	public Flux<HandleInBrand> findAllOfBrand(long brandId) {
+		return database.sql(HANDLES_IN_BRANDS + " AND h.brand_id = :brandId ORDER BY h.platform_key, lower(h.name), h.id")
+				.bind("brandId", brandId)
+				.map(HandleListRepository::handleInBrand)
+				.all();
+	}
+
+	/** No Authorizations exist yet (they arrive with the Connect Link, #44), so none is counted as Authorized. */
+	public Flux<BrandPlatformCount> countPerBrandAndPlatform() {
+		return database.sql("""
+				SELECT brand_id, platform_key, count(*) AS handles, 0 AS authorized,
+				       count(*) FILTER (WHERE status = 'STOPPED') AS stopped
+				FROM handle
+				WHERE status <> 'REMOVED'
+				GROUP BY brand_id, platform_key
+				ORDER BY brand_id, platform_key
+				""")
+				.map(row -> new BrandPlatformCount(longOf(row, "brand_id"), row.get("platform_key", String.class),
+						longOf(row, "handles"), longOf(row, "authorized"), longOf(row, "stopped")))
+				.all();
+	}
+
+	private static HandleInBrand handleInBrand(Readable row) {
+		return new HandleInBrand(longOf(row, "id"), longOf(row, "brand_id"), row.get("brand_name", String.class),
+				row.get("platform_key", String.class), row.get("platform_account_id", String.class),
+				row.get("name", String.class), HandleStatus.valueOf(row.get("status", String.class)));
+	}
+
+	private static long longOf(Readable row, String column) {
+		return row.get(column, Number.class).longValue();
+	}
+}

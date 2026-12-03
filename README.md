@@ -21,6 +21,7 @@ Environment variables:
 | --- | --- | --- |
 | The active profile's login variables (above) | always | Database login for both R2DBC and Flyway; startup names a missing one |
 | `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD` | when the database has no user accounts | The first Admin, created at startup |
+| `PLATFORM_SEC_YT_API_KEY` | always (bound by `platforms/youtube.yml`) | YouTube Data API key, the System Credential for Public Data; held as a `Secret` and never logged |
 | `PORT` | no (8080) | HTTP port |
 | `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT` | no (`1m`) | How long startup waits for the first Admin to be saved |
 | `APP_LOG_LEVEL` | no (INFO; DEBUG in `local`) | Log level of the application's own code |
@@ -37,7 +38,7 @@ The `Dockerfile` builds one image: a JDK stage runs the Maven build (React app i
 docker build -t social-media-harvester .
 docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
   -e SPRING_PROFILES_ACTIVE=prod -e DB_USER_HARVEST_PROD -e DB_PASSWORD_HARVEST_PROD \
-  -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD \
+  -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD -e PLATFORM_SEC_YT_API_KEY \
   social-media-harvester
 ```
 
