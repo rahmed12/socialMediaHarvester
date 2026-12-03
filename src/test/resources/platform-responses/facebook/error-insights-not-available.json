@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "(#100) The object does not have insights available",
+    "type": "OAuthException",
+    "code": 100,
+    "fbtrace_id": "Qw3Er4Ty5Ui6Op7As8Df9Gh"
+  }
+}

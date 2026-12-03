@@ -4,10 +4,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.harvester.socialmediaharvester.client.MetaGraphApi;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
@@ -15,6 +20,7 @@ import com.harvester.socialmediaharvester.client.MetaGraphApi.Error;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
+import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.model.CallCost;
 import com.harvester.socialmediaharvester.model.DataLabel;
@@ -23,17 +29,23 @@ import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.HarvestedPayload;
 import com.harvester.socialmediaharvester.model.Secret;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 /**
  * Facebook's Harvester. It first picks the token to read the Page with: the Page token the System User holds for one
  * of our own Pages, or, for any other Page while {@code facebook.public-pages-enabled} is on, the System User token
- * itself. The reading doesn't depend on which token it got: the Page's counts, then its feed since the Tracking
- * Window's start, then its Reels newest first until one is older than the window, a page at a time with Meta's
- * cursors. Every call's reported usage is passed on to the Rate Limit counter, Meta's, shared with Instagram.
+ * itself. An Authorized Handle's Page is read with the owner's Page token instead, and each listed Post's lifetime
+ * Insights are added as Private Data; when Meta refuses that token, the Harvest starts over with the System User and
+ * reports the token rejected. The reading doesn't depend on which token it got: the Page's counts, then its feed
+ * since the Tracking Window's start, then its Reels newest first until one is older than the window, a page at a
+ * time with Meta's cursors. Every call's reported usage is passed on to the Rate Limit counter, Meta's, shared with
+ * Instagram.
  */
 class FacebookHarvester implements PlatformHarvester {
+
+	private static final Logger log = LoggerFactory.getLogger(FacebookHarvester.class);
 
 	/** Meta's Rate Limit is reported, not counted in units; each call is charged as one. */
 	static final int CALL_COST = 1;
@@ -51,12 +63,52 @@ class FacebookHarvester implements PlatformHarvester {
 	@Override
 	public Mono<Harvest> harvest(HarvestRequest request, RateLimitCounter rateLimit) {
 		return Mono.defer(() -> {
-			HarvestInProgress harvest = new HarvestInProgress(rateLimit);
 			String pageId = request.platformAccountId();
-			return tokenFor(pageId, null, harvest)
+			HarvestInProgress harvest = new HarvestInProgress(rateLimit, pageId);
+			Mono<Harvest> publicHarvest = Mono.defer(() -> tokenFor(pageId, null, harvest)
 					.flatMap(token -> read(pageId, request.trackingWindowStart(), token, harvest))
-					.then(Mono.fromSupplier(() -> harvest.finish(request.trackedPostIds())));
+					.then(Mono.fromSupplier(() -> harvest.finish(request.trackedPostIds()))));
+			if (!request.authorized()) {
+				return publicHarvest;
+			}
+			return ownersHarvest(request, harvest)
+					.onErrorResume(AuthorizationRejectedException.class, rejected -> {
+						harvest.startOverWithoutTheOwnersToken();
+						return publicHarvest;
+					});
 		});
+	}
+
+	/**
+	 * The Page read with the owner's Page token, no System User call needed, then each listed Post's lifetime
+	 * Insights as Private Data. Fails with {@link AuthorizationRejectedException} as soon as Meta refuses the token.
+	 */
+	private Mono<Harvest> ownersHarvest(HarvestRequest request, HarvestInProgress harvest) {
+		Secret token = request.ownerToken();
+		harvest.withOwnerToken = true;
+		return read(request.platformAccountId(), request.trackingWindowStart(), token, harvest)
+				.thenMany(Flux.defer(() -> Flux.fromIterable(List.copyOf(harvest.insightsOf.entrySet()))))
+				.concatMap(post -> insights(post.getKey(), post.getValue(), token, harvest))
+				.then(Mono.fromSupplier(() -> harvest.finish(request.trackedPostIds())));
+	}
+
+	/**
+	 * One Post's lifetime Insights, as Private Data. Meta refusing them for this Post alone (a Page under 100 likes,
+	 * or a Post too old, for example) leaves the Post without Private Data; a refused token fails the owner's read.
+	 */
+	private Mono<Void> insights(String postId, String pagePostId, Secret token, HarvestInProgress harvest) {
+		return harvest.answer(FacebookGraphApi.INSIGHTS, () -> api.insights(pagePostId, token))
+				.flatMap(answer -> {
+					if (answer.refused() && !answer.error().isTokenInvalid()) {
+						log.warn("Facebook gave no Insights for Post {}: error code {}, subcode {}", postId,
+								answer.error().code(), answer.error().subcode());
+						return Mono.empty();
+					}
+					return harvest.read(answer);
+				})
+				.doOnNext(insights -> harvest.posts.add(
+						harvest.payload(postId, FacebookGraphApi.INSIGHTS, DataLabel.PRIVATE, insights)))
+				.then();
 	}
 
 	/**
@@ -139,23 +191,38 @@ class FacebookHarvester implements PlatformHarvester {
 	private final class HarvestInProgress {
 
 		private final RateLimitCounter rateLimit;
+		private final String pageId;
 		private final List<CallCost> calls = new ArrayList<>();
 		private final List<HarvestedPayload> posts = new ArrayList<>();
+		/** Each listed Post's id and the Page Post whose Insights are its Private Data, in listing order. */
+		private final Map<String, String> insightsOf = new LinkedHashMap<>();
 		private HarvestedPayload account;
 		private boolean stoppedAtRateLimit;
 		private boolean feedListed;
 		private boolean reelsListed;
+		private boolean withOwnerToken;
+		private boolean ownerTokenRejected;
 
-		HarvestInProgress(RateLimitCounter rateLimit) {
+		HarvestInProgress(RateLimitCounter rateLimit, String pageId) {
 			this.rateLimit = rateLimit;
+			this.pageId = pageId;
+		}
+
+		/**
+		 * Makes the call and reads its answer: a Page Meta doesn't know fails with
+		 * {@link PlatformAccountNotFoundException}, the owner's token refused with
+		 * {@link AuthorizationRejectedException}, and any other refusal fails the Harvest.
+		 */
+		Mono<JsonNode> call(String endpoint, Supplier<Mono<Answer>> request) {
+			return answer(endpoint, request).flatMap(this::read);
 		}
 
 		/**
 		 * Makes the call if the Rate Limit allows it and passes Meta's reported usage on. Once refused, by the
-		 * counter or by Meta itself, makes no call at all and stays empty. A Page Meta doesn't know fails with
-		 * {@link PlatformAccountNotFoundException}; any other refusal fails the Harvest.
+		 * counter or by Meta itself, makes no call at all and stays empty. Any other answer, refused or not, is the
+		 * caller's to read.
 		 */
-		Mono<JsonNode> call(String endpoint, Supplier<Mono<Answer>> request) {
+		Mono<Answer> answer(String endpoint, Supplier<Mono<Answer>> request) {
 			return Mono.defer(() -> {
 				if (stoppedAtRateLimit) {
 					return Mono.empty();
@@ -167,26 +234,33 @@ class FacebookHarvester implements PlatformHarvester {
 								return Mono.empty();
 							}
 							calls.add(new CallCost(endpoint, CALL_COST));
-							return request.get().flatMap(this::read);
+							return request.get().flatMap(this::reported);
 						});
 			});
 		}
 
-		private Mono<JsonNode> read(Answer answer) {
+		private Mono<Answer> reported(Answer answer) {
 			Mono<Void> reported = answer.usage() == null ? Mono.empty() : rateLimit.reportUsage(answer.usage());
+			if (!answer.refused() || !answer.error().isRateLimit()) {
+				return reported.thenReturn(answer);
+			}
+			stoppedAtRateLimit = true;
+			return reported.then(answer.error().isApplicationRequestLimit() ? rateLimit.reportLimitReached()
+					: Mono.empty()).then(Mono.empty());
+		}
+
+		Mono<JsonNode> read(Answer answer) {
 			if (!answer.refused()) {
-				return reported.then(Mono.justOrEmpty(answer.body()));
+				return Mono.justOrEmpty(answer.body());
 			}
 			Error error = answer.error();
-			if (error.isRateLimit()) {
-				stoppedAtRateLimit = true;
-				return reported.then(error.isApplicationRequestLimit() ? rateLimit.reportLimitReached()
-						: Mono.empty()).then(Mono.empty());
+			if (withOwnerToken && error.isCredentialRefused()) {
+				return Mono.error(new AuthorizationRejectedException(FacebookGraphApi.DISPLAY_NAME));
 			}
 			if (FacebookGraphApi.isUnknownPage(error)) {
-				return reported.then(Mono.error(new PlatformAccountNotFoundException(FacebookGraphApi.DISPLAY_NAME)));
+				return Mono.error(new PlatformAccountNotFoundException(FacebookGraphApi.DISPLAY_NAME));
 			}
-			return reported.then(Mono.error(error.failure(FacebookGraphApi.DISPLAY_NAME)));
+			return Mono.error(error.failure(FacebookGraphApi.DISPLAY_NAME));
 		}
 
 		/** Keeps the page's Posts inside the window; whether the listing is complete, so no next page is read. */
@@ -196,14 +270,40 @@ class FacebookHarvester implements PlatformHarvester {
 				if (publishedBefore(post, windowStart)) {
 					return true;
 				}
-				text(post.path("id")).ifPresent(id -> posts.add(payload(id, endpoint, post)));
+				text(post.path("id")).ifPresent(id -> {
+					posts.add(payload(id, endpoint, post));
+					pagePostOf(id, endpoint, post).ifPresent(pagePost -> insightsOf.putIfAbsent(id, pagePost));
+				});
 			}
 			return data.isEmpty() || nextCursor(answer).isEmpty();
 		}
 
+		/** A feed Post is a Page Post itself; a Reel names its Page Post in {@code post_id}. */
+		private Optional<String> pagePostOf(String id, String endpoint, JsonNode post) {
+			if (!FacebookGraphApi.REELS.equals(endpoint)) {
+				return Optional.of(id);
+			}
+			return text(post.path("post_id")).map(postId -> pageId + "_" + postId);
+		}
+
 		HarvestedPayload payload(String platformPostId, String endpoint, JsonNode content) {
-			return new HarvestedPayload(platformPostId, DataLabel.PUBLIC, endpoint, api.version(), clock.instant(),
-					content.toString());
+			return payload(platformPostId, endpoint, DataLabel.PUBLIC, content);
+		}
+
+		HarvestedPayload payload(String platformPostId, String endpoint, DataLabel label, JsonNode content) {
+			return new HarvestedPayload(platformPostId, label, endpoint, api.version(), clock.instant(),
+					content.toString(), withOwnerToken);
+		}
+
+		/** Meta refused the owner's token: what it read is dropped, the calls made stay counted. */
+		void startOverWithoutTheOwnersToken() {
+			ownerTokenRejected = true;
+			withOwnerToken = false;
+			account = null;
+			posts.clear();
+			insightsOf.clear();
+			feedListed = false;
+			reelsListed = false;
 		}
 
 		/**
@@ -217,7 +317,7 @@ class FacebookHarvester implements PlatformHarvester {
 				posts.forEach(post -> listed.add(post.platformPostId()));
 				gone = trackedPostIds.stream().filter(id -> !listed.contains(id)).toList();
 			}
-			return new Harvest(account, posts, calls, stoppedAtRateLimit, gone);
+			return new Harvest(account, posts, calls, stoppedAtRateLimit, gone, ownerTokenRejected);
 		}
 	}
 }

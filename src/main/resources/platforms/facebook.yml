@@ -17,6 +17,16 @@ harvester:
       # Page Public Content Access (#15, #24); while off, only our own Pages work and adding any other is refused.
       # The Rate Limits screen shows its state.
       public-pages-enabled: false
+      # Connect Facebook, the Platform Login (Facebook Login for Business through the shared Meta login), bound to
+      # platform.facebook.FacebookLoginSettings. The Meta app (app-id, and app-secret above) is needed only once an
+      # owner connects; register <harvester.connect.public-url>/connect/callback/facebook as a valid OAuth redirect
+      # URI. With a Facebook Login for Business configuration (config-id) its permissions are the ones asked for; it
+      # must include pages_show_list, pages_read_engagement and read_insights, or the Authorization is refused.
+      # Without one, those permissions are asked for by name. Each picked Page's Authorization holds its Page token.
+      login:
+        app-id: ${META_APP_ID:}
+        config-id: ${FACEBOOK_LOGIN_CONFIG_ID:}
+        consent-page-url: https://www.facebook.com/${harvester.platforms.facebook.api-version}/dialog/oauth
       # Posts per feed or Reels call; Meta allows at most 100.
       page-size: 25
       # How many days back a Collection Run looks (the Tracking Window).
@@ -70,6 +80,14 @@ harvester:
           comments: /comments/summary/total_count
           # Meta leaves shares out when no one shared the Post: stored as not given, never as zero.
           shares: /shares/count
+        # One Post's lifetime Insights (Post Insights), read for Authorized Handles with the owner's Page token; a
+        # Reel's are its Page Post's (post_id). The metrics are asked for in this order
+        # (platform.facebook.FacebookGraphApi.INSIGHTS_METRICS), and Meta answers in it.
+        private-metrics:
+          # post_media_view
+          views: /data/0/values/0/value
+          # post_total_media_view_unique
+          reach: /data/1/values/0/value
         # The Page.
         handle:
           followers: /followers_count

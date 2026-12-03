@@ -29,6 +29,7 @@ class FacebookGraphApi {
 	static final String PAGE = "page";
 	static final String FEED = "feed";
 	static final String REELS = "video_reels";
+	static final String INSIGHTS = "post.insights";
 
 	/** The Page's counts; {@code fan_count} is its likes, {@code followers_count} its followers. */
 	static final String PAGE_FIELDS = "id,name,username,link,followers_count,fan_count";
@@ -45,8 +46,16 @@ class FacebookGraphApi {
 	/** {@code shares} is left out of the answer when no one shared the Post. */
 	static final String FEED_FIELDS = "id,message,created_time,permalink_url,full_picture,status_type,shares,"
 			+ COMMENTS + "," + REACTIONS;
-	static final String REELS_FIELDS = "id,description,created_time,permalink_url,length,picture," + COMMENTS + ","
-			+ REACTIONS;
+	/** {@code post_id} is the Reel's Page Post, whose Insights an Authorized Handle reads. */
+	static final String REELS_FIELDS = "id,description,created_time,permalink_url,length,picture,post_id," + COMMENTS
+			+ "," + REACTIONS;
+
+	/**
+	 * A Post's lifetime Insights, in this order: Meta answers in the order asked, and the Normalizer's
+	 * {@code private-metrics} paths in {@code platforms/facebook.yml} count on it. {@code post_media_view} (views)
+	 * and {@code post_total_media_view_unique} (reach) replaced the impressions metrics in 2025.
+	 */
+	static final String INSIGHTS_METRICS = "post_media_view,post_total_media_view_unique";
 
 	/** A Page username (letters, digits, periods, hyphens) or a numeric Page id; nothing else reaches the URL. */
 	private static final Pattern PAGE_NAME = Pattern.compile("[A-Za-z0-9.\\-]{1,100}");
@@ -68,6 +77,10 @@ class FacebookGraphApi {
 
 	String version() {
 		return graph.version();
+	}
+
+	MetaGraphApi graph() {
+		return graph;
 	}
 
 	/** The System User token, for a Page we don't own; fails when it isn't set. */
@@ -108,6 +121,14 @@ class FacebookGraphApi {
 	/** One page of the Page's Reels, newest first. */
 	Mono<Answer> reels(String pageId, String afterCursor, Secret token) {
 		return graph.get(pageId + "/" + REELS, edgeQuery(REELS_FIELDS, afterCursor), token);
+	}
+
+	/** One Page Post's lifetime Insights, read with the owner's Page token. */
+	Mono<Answer> insights(String pagePostId, Secret token) {
+		Map<String, String> query = new LinkedHashMap<>();
+		query.put("metric", INSIGHTS_METRICS);
+		query.put("period", "lifetime");
+		return graph.get(pagePostId + "/insights", query, token);
 	}
 
 	private Map<String, String> edgeQuery(String fields, String afterCursor) {
