@@ -13,6 +13,6 @@ import com.harvester.socialmediaharvester.model.PostType;
  */
 public record PostDetailResponse(long id, String platformPostId, Instant publishedAt, String permalink, String title,
 		String text, String thumbnailUrl, String mediaUrl, BigDecimal durationSeconds, PostType postType,
-		String nativeType, PostState state, Instant unavailableSince, long handleId, String handleName, long brandId,
+		String nativeType, PostState state, Instant unavailableAt, long handleId, String handleName, long brandId,
 		String brandName, String platform, String platformName, List<MetricsResponse> metricSnapshots) {
 }

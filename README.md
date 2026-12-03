@@ -23,7 +23,8 @@ Environment variables:
 | `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD` | when the database has no user accounts | The first Admin, created at startup |
 | `PLATFORM_SEC_YT_API_KEY` | always (bound by `platforms/youtube.yml`) | YouTube Data API key, the System Credential for Public Data; held as a `Secret` and never logged |
 | `PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY` | once an owner grants an Authorization | AES-GCM key owner tokens are stored with: 32 random bytes, base64 (`openssl rand -base64 32`). A supplied key of the wrong size stops startup. Losing it means every Authorization must be granted again; keep it in the password manager |
-| `PLATFORM_SEC_YT_CLIENT_ID`, `PLATFORM_SEC_YT_CLIENT_SECRET` | to Connect YouTube | Google OAuth client (Web application) for YouTube's Platform Login. Register `<HARVESTER_PUBLIC_URL>/connect/callback/youtube` as an authorized redirect URI |
+| `PLATFORM_SEC_YT_CLIENT_SECRET` | to Connect YouTube | Google OAuth client secret for YouTube's Platform Login; held as a `Secret` and never logged |
+| `GOOGLE_OAUTH_CLIENT_ID` | no (the project's own client, in `platforms/youtube.yml`) | Google OAuth client id (Web application) for YouTube's Platform Login; not a secret. Register `<HARVESTER_PUBLIC_URL>/connect/callback/youtube` as an authorized redirect URI of that client |
 | `HARVESTER_PUBLIC_URL` | no (`http://localhost:<PORT>`) | The app's address as account owners reach it; Connect YouTube sends them back to it |
 | `PORT` | no (8080) | HTTP port |
 | `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT` | no (`1m`) | How long startup waits for the first Admin to be saved |
@@ -42,7 +43,7 @@ docker build -t social-media-harvester .
 docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
   -e SPRING_PROFILES_ACTIVE=prod -e DB_USER_HARVEST_PROD -e DB_PASSWORD_HARVEST_PROD \
   -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD -e PLATFORM_SEC_YT_API_KEY \
-  -e PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY -e PLATFORM_SEC_YT_CLIENT_ID -e PLATFORM_SEC_YT_CLIENT_SECRET \
+  -e PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY -e PLATFORM_SEC_YT_CLIENT_SECRET \
   -e HARVESTER_PUBLIC_URL \
   social-media-harvester
 ```

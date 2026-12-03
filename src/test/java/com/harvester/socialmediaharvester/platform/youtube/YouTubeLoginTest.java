@@ -1,6 +1,7 @@
 package com.harvester.socialmediaharvester.platform.youtube;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.net.URLDecoder;
@@ -38,7 +39,8 @@ class YouTubeLoginTest {
 	private final PlatformApiStub google = new PlatformApiStub();
 
 	private final YouTubeLogin login = new YouTubeLogin(
-			new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null, null),
+			new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
+					YouTubeHarvesterContractTest.CALLS, null),
 			loginSettings(google),
 			WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -122,6 +124,20 @@ class YouTubeLoginTest {
 		StepVerifier.create(login.finish("used-code", RETURN_ADDRESS))
 				.expectError(PlatformCallFailedException.class)
 				.verify();
+	}
+
+	@Test
+	void withoutAClientIdConnectingNamesTheClientIdVariable() {
+		YouTubeLogin withoutClientId = new YouTubeLogin(
+				new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
+						YouTubeHarvesterContractTest.CALLS, null),
+				new YouTubeLoginSettings(" ", new Secret(CLIENT_SECRET), "https://accounts.google.test/auth",
+						google.baseUrl() + "/google/token", google.baseUrl() + "/google/userinfo"),
+				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
+
+		assertThatThrownBy(() -> withoutClientId.consentPage(RETURN_ADDRESS, "state-123"))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("GOOGLE_OAUTH_CLIENT_ID");
 	}
 
 	private static String decoded(UriComponents uri, String name) {

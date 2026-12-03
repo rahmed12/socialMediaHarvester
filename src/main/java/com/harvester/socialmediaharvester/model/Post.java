@@ -31,6 +31,11 @@ public record Post(@Id Long id, long handleId, String platformKey, String platfo
 				payload.id());
 	}
 
+	/** An Unavailable Post: the Platform said it is gone. It gets no new Metric Snapshots. */
+	public boolean isUnavailable() {
+		return unavailableAt != null;
+	}
+
 	/** The same Post re-derived from its latest Raw Payload, which stays its latest. */
 	public Post rederived(PostContent content) {
 		return new Post(id, handleId, platformKey, platformPostId, content.publishedAt(), content.permalink(),
