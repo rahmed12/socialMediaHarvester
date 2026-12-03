@@ -134,6 +134,7 @@ public final class TestSchema implements AutoCloseable {
 				try {
 					drop(connection, name);
 					dropped.add(name);
+					log.info("Dropped stale test schema {}", name);
 				}
 				catch (SQLException failure) {
 					log.warn("Could not drop stale test schema {}", name, failure);

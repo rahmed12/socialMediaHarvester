@@ -123,7 +123,9 @@ class TestSchemaTest {
 				now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
 		killedLongAgo.abandon();
 
-		assertThat(TestSchema.dropStale(dataSource(), now)).contains(killedLongAgo.name());
+		TestSchema.dropStale(dataSource(), now);
+
+		// Gone, not "this call dropped it": another run's sweep may drop it first.
 		assertThat(schemaExists(killedLongAgo.name())).isFalse();
 	}
 
