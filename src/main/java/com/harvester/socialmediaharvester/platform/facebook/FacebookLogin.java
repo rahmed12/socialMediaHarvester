@@ -69,6 +69,11 @@ class FacebookLogin implements PlatformLogin {
 		return Mono.empty();
 	}
 
+	@Override
+	public Optional<String> signedCallbackUser(String signedRequest) {
+		return meta.signedCallbackUser(signedRequest);
+	}
+
 	/** One account per Page that came with its Page token, named {@code @username}, else by the Page's name. */
 	private static List<GrantableAccount> facebookPages(List<JsonNode> pages) {
 		return pages.stream()

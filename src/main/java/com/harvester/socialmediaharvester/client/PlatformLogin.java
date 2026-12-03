@@ -1,6 +1,7 @@
 package com.harvester.socialmediaharvester.client;
 
 import java.net.URI;
+import java.util.Optional;
 
 import com.harvester.socialmediaharvester.model.OwnerTokens;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
@@ -41,4 +42,13 @@ public interface PlatformLogin {
 	 * revoked. Fails with {@code PlatformCallFailedException} when the Platform can't be asked.
 	 */
 	Mono<Void> revoke(Secret token);
+
+	/**
+	 * The Platform user a callback from the Platform is about (Meta's deauthorize and Data Deletion Request
+	 * callbacks), when the Platform signed it for our app; empty when the signature doesn't check out, or when the
+	 * Platform sends no such callbacks. The id is the one this login records as who granted an Authorization.
+	 */
+	default Optional<String> signedCallbackUser(String signedRequest) {
+		return Optional.empty();
+	}
 }

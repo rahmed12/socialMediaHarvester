@@ -20,6 +20,9 @@ harvester:
       # URI. With a Facebook Login for Business configuration (config-id) its permissions are the ones asked for; it
       # must include instagram_basic, instagram_manage_insights, pages_show_list and pages_read_engagement, or the
       # Authorization is refused. Without one, those permissions are asked for by name.
+      # Meta's callbacks, checked with app-secret: register <harvester.connect.public-url>/api/meta/deauthorize as
+      # the Deauthorize Callback URL and <harvester.connect.public-url>/api/meta/data-deletion as the Data Deletion
+      # Request URL.
       login:
         app-id: ${META_APP_ID:}
         config-id: ${INSTAGRAM_LOGIN_CONFIG_ID:}

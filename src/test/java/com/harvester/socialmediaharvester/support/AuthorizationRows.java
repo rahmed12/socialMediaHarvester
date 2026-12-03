@@ -87,6 +87,17 @@ public final class AuthorizationRows {
 				.block();
 	}
 
+	/** Records another Platform user as who granted the Authorization. */
+	public void grantedBy(long authorizationId, String platformUserId) {
+		// Test setup, on the JUnit thread.
+		database.sql("UPDATE handle_authorization SET granted_by_user_id = :user WHERE id = :id")
+				.bind("id", authorizationId)
+				.bind("user", platformUserId)
+				.fetch()
+				.rowsUpdated()
+				.block();
+	}
+
 	/** Whether the Handle's Active Authorization now holds this access token; a boolean, so no token is printed. */
 	public boolean activeAccessTokenIs(long handleId, String accessToken) {
 		// Read on the JUnit thread, after the request has ended.

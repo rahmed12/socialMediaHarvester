@@ -1,0 +1,245 @@
+package com.harvester.socialmediaharvester.controller;
+
+import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.web.reactive.function.BodyInserters;
+
+import com.harvester.socialmediaharvester.exception.InvalidSignedRequestException;
+import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
+import com.harvester.socialmediaharvester.service.PurgeService;
+import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.AuthorizationRows;
+import com.harvester.socialmediaharvester.support.AuthorizationRows.StoredTokens;
+import com.harvester.socialmediaharvester.support.CollectedRows;
+import com.harvester.socialmediaharvester.support.ManualRuns;
+import com.harvester.socialmediaharvester.support.MetaSignedRequests;
+import com.harvester.socialmediaharvester.support.PlatformApiStub;
+import com.harvester.socialmediaharvester.support.SignIn;
+import com.harvester.socialmediaharvester.support.TestClock;
+
+import reactor.test.StepVerifier;
+
+/**
+ * Meta's deauthorize and Data Deletion Request callbacks, public but verified by Meta's signed request: the person's
+ * Meta Authorizations become Revoked, and a Data Deletion Request has the next purge delete the Private Data fetched
+ * under them, recorded in the Deletion Log with the confirmation code its status page shows.
+ */
+@AppTest
+class MetaCallbackTest {
+
+	/** The Meta user {@link AuthorizationRows#authorize} records as who granted an Authorization. */
+	private static final String OWNER = "110248495921238986420";
+	private static final String SOMEONE_ELSE = "220000000000000000001";
+	private static final String BUZZER_BEATER = "18047712345678901";
+	private static final String PAGE_TOKEN = "owner-page-token-for-meta-callback-test";
+
+	@Autowired
+	WebTestClient client;
+
+	@Autowired
+	SignIn signIn;
+
+	@Autowired
+	PlatformApiStub platformApi;
+
+	@Autowired
+	AuthorizationRows authorizationRows;
+
+	@Autowired
+	CollectedRows collectedRows;
+
+	@Autowired
+	ManualRuns manualRuns;
+
+	@Autowired
+	PurgeService purges;
+
+	@Autowired
+	InstagramSettings instagram;
+
+	@Autowired
+	TestClock clock;
+
+	private WebTestClient admin;
+
+	@Test
+	void aDeauthorizeCallbackRevokesThePersonsMetaAuthorizationsAndWipesTheirTokens() {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long brand = addBrand(admin, "NBA");
+		long nba = instagramHandle(brand, "nba", "17841401441775531");
+		long wnba = instagramHandle(brand, "wnba", "17841401441775599");
+		long youTube = HandleControllerTest.addYouTubeHandle(admin, platformApi, brand, "@NBA");
+		authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+		authorizationRows.grantedBy(authorizationRows.authorize(wnba, PAGE_TOKEN, null, null), SOMEONE_ELSE);
+		authorizationRows.authorize(youTube, "youtube-access", "youtube-refresh", TestClock.START.plusSeconds(3600));
+		platformApi.reset();
+
+		post("/api/meta/deauthorize", signedAbout(OWNER)).expectStatus().isOk();
+
+		assertThat(stateOf(nba)).isEqualTo("REVOKED");
+		assertThat(tokensWiped(nba)).isTrue();
+		assertThat(stateOf(wnba)).as("another person's grant").isEqualTo("ACTIVE");
+		assertThat(stateOf(youTube)).as("Google's Authorization, though the user id matches").isEqualTo("ACTIVE");
+		assertThat(platformApi.requestsReceived()).as("Meta is not asked to revoke anything").isZero();
+	}
+
+	@Test
+	void unsignedOrWronglySignedCallbacksAreRejectedAndChangeNothing() {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long nba = instagramHandle(addBrand(admin, "NBA"), "nba", "17841401441775531");
+		authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+		String wronglySigned = MetaSignedRequests.aboutUser(OWNER, "not-our-app-secret");
+
+		for (String path : List.of("/api/meta/deauthorize", "/api/meta/data-deletion")) {
+			post(path, wronglySigned).expectStatus().isBadRequest()
+					.expectHeader().contentType(MediaType.APPLICATION_PROBLEM_JSON)
+					.expectBody().jsonPath("$.detail").isEqualTo("The request is not signed by Meta for this app");
+			client.post().uri(path).contentType(MediaType.APPLICATION_FORM_URLENCODED).exchange()
+					.expectStatus().isBadRequest();
+		}
+
+		assertThat(stateOf(nba)).isEqualTo("ACTIVE");
+		String refusal = post("/api/meta/data-deletion", wronglySigned)
+				.expectBody(String.class).returnResult().getResponseBody();
+		assertThat(refusal.contains(instagram.appSecret().reveal())).as("the app secret stays out").isFalse();
+		assertThat(new InvalidSignedRequestException().getMessage().contains(wronglySigned)).isFalse();
+	}
+
+	@Test
+	void aDataDeletionRequestRevokesThePersonsAuthorizationsAndAnswersWithACodeAndStatusUrl() {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long nba = instagramHandle(addBrand(admin, "NBA"), "nba", "17841401441775531");
+		authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+
+		Map<?, ?> answer = post("/api/meta/data-deletion", signedAbout(OWNER)).expectStatus().isOk()
+				.expectHeader().contentType(MediaType.APPLICATION_JSON)
+				.expectBody(Map.class).returnResult().getResponseBody();
+
+		String code = (String) answer.get("confirmation_code");
+		assertThat(code).matches("[A-Za-z0-9_-]{16,}");
+		assertThat(answer.get("url")).isEqualTo("http://harvester.test/data-deletion/" + code);
+		assertThat(stateOf(nba)).isEqualTo("REVOKED");
+		assertThat(tokensWiped(nba)).isTrue();
+		assertThat(statusPage(code)).contains(code).contains("Waiting for the next daily purge");
+	}
+
+	@Test
+	void theNextPurgeDeletesOnlyThePrivateDataFetchedUnderThePersonsAuthorizationsAndLogsTheCode() {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long nba = instagramHandle(addBrand(admin, "NBA"), "nba", "17841401441775531");
+		long authorization = authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+		queueTheOwnersHarvest();
+		long run = manualRuns.run(admin, nba).id();
+		List<String> rawPayloads = collectedRows.authorizationsOfRawPayloads(run);
+		String code = (String) post("/api/meta/data-deletion", signedAbout(OWNER)).expectStatus().isOk()
+				.expectBody(Map.class).returnResult().getResponseBody().get("confirmation_code");
+
+		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
+		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
+
+		assertThat(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER)).singleElement().asString()
+				.contains(" PUBLIC ");
+		assertThat(collectedRows.authorizationsOfRawPayloads(run))
+				.hasSize(rawPayloads.size() - 4)
+				.noneMatch(payload -> payload.startsWith("PRIVATE"))
+				.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization));
+		admin.get().uri("/api/handles/{id}/posts", nba).exchange()
+				.expectBody().jsonPath("$.length()").isEqualTo(4);
+		admin.get().uri("/api/deletion-log").exchange()
+				.expectBody()
+				// One entry per Meta Platform, Facebook's deleting nothing here; newest first.
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].platform")
+				.isEqualTo(List.of("instagram", "facebook"))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].scope")
+				.isEqualTo(List.of("PERSONS_AUTHORIZATIONS", "PERSONS_AUTHORIZATIONS"))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].confirmationCode").isEqualTo(List.of(code, code))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].metricSnapshots").isEqualTo(List.of(4, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].rawPayloads").isEqualTo(List.of(4, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].requestedAt")
+				.isEqualTo(List.of("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"));
+		assertThat(statusPage(code)).contains("Completed");
+	}
+
+	@Test
+	void aLaterGrantByTheSamePersonIsNotPurgedForAnEarlierRequest() {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long nba = instagramHandle(addBrand(admin, "NBA"), "nba", "17841401441775531");
+		authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+		post("/api/meta/data-deletion", signedAbout(OWNER)).expectStatus().isOk();
+		long reconnected = authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+		queueTheOwnersHarvest();
+		long run = manualRuns.run(admin, nba).id();
+
+		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
+		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
+
+		assertThat(collectedRows.authorizationsOfRawPayloads(run))
+				.filteredOn(payload -> payload.startsWith("PRIVATE")).hasSize(4)
+				.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + reconnected));
+	}
+
+	@Test
+	void anUnknownConfirmationCodeHasNoStatusPage() {
+		client.get().uri("/data-deletion/{code}", "no-such-code").exchange()
+				.expectStatus().isNotFound()
+				.expectBody(String.class).value(page -> assertThat(page).contains("No deletion request"));
+	}
+
+	private WebTestClient.ResponseSpec post(String path, String signedRequest) {
+		return client.post().uri(path)
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(BodyInserters.fromFormData("signed_request", signedRequest))
+				.exchange();
+	}
+
+	private String signedAbout(String metaUser) {
+		return MetaSignedRequests.aboutUser(metaUser, instagram.appSecret().reveal());
+	}
+
+	private String statusPage(String code) {
+		return client.get().uri("/data-deletion/{code}", code).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).returnResult().getResponseBody();
+	}
+
+	private String stateOf(long handle) {
+		return authorizationRows.tokensOfHandle(handle).block().getFirst().state();
+	}
+
+	private boolean tokensWiped(long handle) {
+		StoredTokens tokens = authorizationRows.tokensOfHandle(handle).block().getFirst();
+		return tokens.accessToken() == null && tokens.refreshToken() == null;
+	}
+
+	private long instagramHandle(long brand, String username, String accountId) {
+		platformApi.enqueueRecorded("instagram/business-discovery-lookup-known.json",
+				recording -> recording.replace("17841401441775531", accountId)
+						.replace("\"nba\"", '"' + username + '"'));
+		Map<?, ?> added = admin.post().uri("/api/brands/{id}/handles", brand)
+				.contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("platform", "instagram", "name", "@" + username)).exchange()
+				.expectStatus().isCreated()
+				.expectBody(Map.class).returnResult().getResponseBody();
+		platformApi.reset();
+		return ((Number) added.get("id")).longValue();
+	}
+
+	private void queueTheOwnersHarvest() {
+		platformApi.enqueueRecorded("instagram/owner-account.json");
+		platformApi.enqueueRecorded("instagram/owner-media-page-1.json");
+		platformApi.enqueueRecorded("instagram/owner-media-page-2.json");
+		for (int post = 0; post < 4; post++) {
+			platformApi.enqueueRecorded("instagram/media-insights.json");
+		}
+	}
+}

@@ -36,7 +36,16 @@ public class RetentionRepository {
 			%1$s.authorization_id IN (SELECT a.id FROM handle_authorization a WHERE a.state = 'REVOKED')
 			AND (%1$s.label = 'PRIVATE' OR %1$s.%2$s < :cutoff)""";
 
-	private static final String DELETE_POSTS = """
+	/**
+	 * Private rows fetched under an Authorization a Data Deletion Request covers, given the row's alias; Public Data
+	 * stays (#50).
+	 */
+	private static final String PRIVATE_UNDER_DELETION_REQUEST = """
+			%1$s.label = 'PRIVATE'
+			AND %1$s.authorization_id IN (SELECT d.authorization_id FROM data_deletion_request_authorization d
+			                              WHERE d.data_deletion_request_id = :request)""";
+
+	private static final String DELETE_POSTS ="""
 			WITH doomed AS (
 			    SELECT p.id, p.platform_key, p.platform_post_id FROM post p
 			    WHERE p.platform_key = :platform AND (%s) AND %s
@@ -198,6 +207,33 @@ public class RetentionRepository {
 		return deleted(database.sql(sql)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
+				.bind("batch", batch));
+	}
+
+	/**
+	 * Deletes up to {@code batch} Private Metric Snapshots of the Platform's Posts fetched under an Authorization the
+	 * Data Deletion Request covers.
+	 */
+	public Mono<DeletedRows> deletePrivateMetricSnapshotsOfDeletionRequest(String platformKey, long requestId,
+			int batch) {
+		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(
+				PRIVATE_UNDER_DELETION_REQUEST.formatted("m"), ANY_HANDLE))
+				.bind("platform", platformKey)
+				.bind("request", requestId)
+				.bind("batch", batch));
+	}
+
+	/**
+	 * Deletes up to {@code batch} of the Platform's Private Raw Payloads fetched under an Authorization the Data
+	 * Deletion Request covers.
+	 */
+	public Mono<DeletedRows> deletePrivateRawPayloadsOfDeletionRequest(String platformKey, long requestId,
+			int batch) {
+		String sql = DELETE_RAW_PAYLOADS.formatted(PRIVATE_UNDER_DELETION_REQUEST.formatted("r"), ANY_HANDLE,
+				ANY_HANDLE);
+		return deleted(database.sql(sql)
+				.bind("platform", platformKey)
+				.bind("request", requestId)
 				.bind("batch", batch));
 	}
 

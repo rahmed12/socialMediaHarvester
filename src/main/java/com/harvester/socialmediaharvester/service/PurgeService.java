@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.config.PurgeProperties;
 import com.harvester.socialmediaharvester.exception.PlatformPurgeNotConfirmedException;
+import com.harvester.socialmediaharvester.model.DataDeletionRequest;
 import com.harvester.socialmediaharvester.model.DeletedRows;
 import com.harvester.socialmediaharvester.model.DeletionLogEntry;
 import com.harvester.socialmediaharvester.model.DeletionReason;
@@ -26,6 +27,7 @@ import com.harvester.socialmediaharvester.model.PurgeRun;
 import com.harvester.socialmediaharvester.model.PurgeRunStatus;
 import com.harvester.socialmediaharvester.model.PurgeSchedule;
 import com.harvester.socialmediaharvester.model.Retention;
+import com.harvester.socialmediaharvester.repository.DataDeletionRequestRepository;
 import com.harvester.socialmediaharvester.repository.DeletionLogRepository;
 import com.harvester.socialmediaharvester.repository.PlatformPurgeRepository;
 import com.harvester.socialmediaharvester.repository.PurgeRunRepository;
@@ -49,18 +51,21 @@ public class PurgeService {
 	private final PurgeRunRepository purgeRuns;
 	private final DeletionLogRepository deletionLog;
 	private final PlatformPurgeRepository platformPurges;
+	private final DataDeletionRequestRepository deletionRequests;
 	private final PlatformRegistry platforms;
 	private final PurgeProperties settings;
 	private final PurgeSchedule schedule;
 	private final Clock clock;
 
 	public PurgeService(RetentionRepository deletions, PurgeRunRepository purgeRuns,
-			DeletionLogRepository deletionLog, PlatformPurgeRepository platformPurges, PlatformRegistry platforms,
-			PurgeProperties settings, Clock clock) {
+			DeletionLogRepository deletionLog, PlatformPurgeRepository platformPurges,
+			DataDeletionRequestRepository deletionRequests, PlatformRegistry platforms, PurgeProperties settings,
+			Clock clock) {
 		this.deletions = deletions;
 		this.purgeRuns = purgeRuns;
 		this.deletionLog = deletionLog;
 		this.platformPurges = platformPurges;
+		this.deletionRequests = deletionRequests;
 		this.platforms = platforms;
 		this.settings = settings;
 		this.schedule = new PurgeSchedule(settings.hourUtc());
@@ -133,10 +138,12 @@ public class PurgeService {
 		return missed;
 	}
 
-	/** Whole-Platform purges first, then each Platform's retention rules. */
+	/** Whole-Platform purges first, then Data Deletion Requests, then each Platform's retention rules. */
 	private Mono<PurgeRun> purge(PurgeRun run) {
 		return platformPurges.findPending()
 				.concatMap(request -> purgeWholePlatform(request, run))
+				.thenMany(deletionRequests.findPending())
+				.concatMap(request -> carryOut(request, run))
 				.thenMany(Flux.fromIterable(platforms.all()))
 				.concatMap(platform -> applyRetention(platform, run))
 				.then(Mono.defer(() -> purgeRuns.end(run.id(), PurgeRunStatus.SUCCEEDED, clock.instant(), null)))
@@ -192,6 +199,23 @@ public class PurgeService {
 	}
 
 	/**
+	 * The Private Data fetched under the Authorizations a Data Deletion Request covers, Metric Snapshots then Raw
+	 * Payloads, logged per Platform with the request's time and confirmation code, then the request marked done.
+	 * Public Data stays (#50).
+	 */
+	private Mono<Void> carryOut(DataDeletionRequest request, PurgeRun run) {
+		return Flux.fromIterable(request.platformKeys())
+				.concatMap(key -> logged(key, run, request.requestedAt(), DeletionScope.PERSONS_AUTHORIZATIONS,
+						DeletionReason.DATA_DELETION_REQUEST, request.confirmationCode(), Flux.concat(
+								inBatches(batch -> deletions.deletePrivateMetricSnapshotsOfDeletionRequest(key,
+										request.id(), batch), DeletedRows::metricSnapshots),
+								inBatches(batch -> deletions.deletePrivateRawPayloadsOfDeletionRequest(key,
+										request.id(), batch), DeletedRows::rawPayloads))
+								.reduce(DeletedRows.NONE, DeletedRows::plus)))
+				.then(Mono.defer(() -> deletionRequests.complete(request.id(), run.id(), clock.instant())));
+	}
+
+	/**
 	 * Posts last fetched before the cutoff with all their rows, then the snapshots and Raw Payloads from before it,
 	 * Handles' latest Raw Payloads included.
 	 */
@@ -241,12 +265,18 @@ public class PurgeService {
 	/** Runs the deletion and logs it, as requested at {@code requestedAt}: the purge's start, or an Admin's request. */
 	private Mono<Void> logged(String platformKey, PurgeRun run, Instant requestedAt, DeletionScope scope,
 			DeletionReason reason, Mono<DeletedRows> deletion) {
+		return logged(platformKey, run, requestedAt, scope, reason, null, deletion);
+	}
+
+	/** Like the other, with the confirmation code a Meta Data Deletion Request was answered with. */
+	private Mono<Void> logged(String platformKey, PurgeRun run, Instant requestedAt, DeletionScope scope,
+			DeletionReason reason, String confirmationCode, Mono<DeletedRows> deletion) {
 		return deletion.flatMap(deleted -> {
 			Instant completedAt = clock.instant();
 			log.info("Purge due at {}: {} {} {} deleted {} rows in {}", run.scheduledFor(), platformKey, scope,
 					reason, deleted.total(), Duration.between(run.startedAt(), completedAt));
 			return deletionLog.save(new DeletionLogEntry(null, run.id(), platformKey, scope, reason, requestedAt,
-					completedAt, deleted, null));
+					completedAt, deleted, confirmationCode));
 		});
 	}
 }
