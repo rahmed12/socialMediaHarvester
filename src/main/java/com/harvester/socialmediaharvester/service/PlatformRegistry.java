@@ -68,6 +68,14 @@ public class PlatformRegistry {
 				.toList();
 	}
 
+	/** The Platforms, switched on or off, whose Rate Limit the app counts in its ledger, by name. */
+	public List<Platform> withCountedRateLimit() {
+		return platformsByKey.values().stream()
+				.filter(platform -> platform.countedRateLimit().isPresent())
+				.sorted(Comparator.comparing(Platform::displayName))
+				.toList();
+	}
+
 	/**
 	 * The Platform Login of a switched-on Platform. Fails like {@link #switchedOn}, and with
 	 * {@link UnknownPlatformException} when the Platform has no Platform Login.
