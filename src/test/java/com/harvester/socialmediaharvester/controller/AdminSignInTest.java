@@ -8,7 +8,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
-import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -19,21 +18,21 @@ class AdminSignInTest {
 	WebTestClient client;
 
 	@Autowired
-	FirstAdminProperties firstAdmin;
+	SignIn signIn;
 
 	@Test
 	void firstAdminSignsInWithEmailAndPassword() {
-		SignIn.as(client, firstAdmin.email(), firstAdmin.password())
+		signIn.asFirstAdmin()
 				.get().uri("/api/me").exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$.email").isEqualTo(firstAdmin.email())
+				.jsonPath("$.email").isEqualTo(signIn.firstAdminEmail())
 				.jsonPath("$.role").isEqualTo("ADMIN");
 	}
 
 	@Test
 	void signingInLeadsToTheReactApp() {
-		ResponseCookie session = SignIn.submit(client, firstAdmin.email(), firstAdmin.password())
+		ResponseCookie session = signIn.submitAsFirstAdmin()
 				.expectStatus().isFound()
 				.expectHeader().location("/")
 				.returnResult(Void.class)
@@ -48,22 +47,30 @@ class AdminSignInTest {
 
 	@Test
 	void emailIsMatchedIgnoringCase() {
-		SignIn.as(client, firstAdmin.email().toUpperCase(), firstAdmin.password())
+		signIn.as(signIn.firstAdminEmail().toUpperCase(), signIn.firstAdminPassword())
 				.get().uri("/api/me").exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.email").isEqualTo(firstAdmin.email());
+				.expectBody().jsonPath("$.email").isEqualTo(signIn.firstAdminEmail());
+	}
+
+	@Test
+	void spacesAroundTheEmailAreIgnored() {
+		signIn.as("  " + signIn.firstAdminEmail().toUpperCase() + " ", signIn.firstAdminPassword())
+				.get().uri("/api/me").exchange()
+				.expectStatus().isOk()
+				.expectBody().jsonPath("$.email").isEqualTo(signIn.firstAdminEmail());
 	}
 
 	@Test
 	void wrongPasswordIsRefused() {
-		SignIn.submit(client, firstAdmin.email(), "not-the-password")
+		signIn.submit(signIn.firstAdminEmail(), "not-the-password")
 				.expectStatus().isFound()
 				.expectHeader().location("/login?error");
 	}
 
 	@Test
 	void unknownEmailIsRefused() {
-		SignIn.submit(client, "nobody@harvester.test", firstAdmin.password())
+		signIn.submit("nobody@harvester.test", signIn.firstAdminPassword())
 				.expectStatus().isFound()
 				.expectHeader().location("/login?error");
 	}

@@ -13,7 +13,6 @@ import org.springframework.stereotype.Component;
 class FlywayCleanGuard implements FlywayConfigurationCustomizer {
 
 	private static final String FLYWAY_URL_PROPERTY = "spring.flyway.url";
-	private static final String DISPOSABLE_DATABASE = "harvester_test";
 
 	private final Environment environment;
 
@@ -23,14 +22,17 @@ class FlywayCleanGuard implements FlywayConfigurationCustomizer {
 
 	@Override
 	public void customize(FluentConfiguration configuration) {
-		if (!EnvironmentProfile.TEST.isTheOnlyActiveProfile(environment) || !targetsDisposableDatabase()) {
+		if (!targetsDisposableDatabase()) {
 			configuration.cleanDisabled(true);
 		}
 	}
 
+	/** Exactly one profile is active and it says Flyway's target database may be wiped. */
 	private boolean targetsDisposableDatabase() {
-		String flywayUrl = environment.getProperty(FLYWAY_URL_PROPERTY, "");
-		return databaseName(flywayUrl).equals(DISPOSABLE_DATABASE);
+		String flywayTarget = databaseName(environment.getProperty(FLYWAY_URL_PROPERTY, ""));
+		return EnvironmentProfile.theOnlyActive(environment)
+				.map(profile -> profile.isDisposable(flywayTarget))
+				.orElse(false);
 	}
 
 	private static String databaseName(String jdbcUrl) {

@@ -8,7 +8,6 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.reactive.function.BodyInserters;
 
-import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -20,7 +19,7 @@ class SignInControllerTest {
 	WebTestClient client;
 
 	@Autowired
-	FirstAdminProperties firstAdmin;
+	SignIn signIn;
 
 	@Test
 	void aFailedSignInShowsOneMessageForAnyWrongEmailOrPassword() {
@@ -46,7 +45,7 @@ class SignInControllerTest {
 	@Test
 	void signingInWithoutTheCsrfTokenIsRefused() {
 		client.post().uri("/login")
-				.body(BodyInserters.fromFormData("username", firstAdmin.email()).with("password", firstAdmin.password()))
+				.body(BodyInserters.fromFormData("username", signIn.firstAdminEmail()).with("password", signIn.firstAdminPassword()))
 				.exchange()
 				.expectStatus().isForbidden();
 	}
@@ -61,7 +60,7 @@ class SignInControllerTest {
 
 	@Test
 	void theSessionCookieIsHiddenFromScriptsAndOtherSites() {
-		ResponseCookie session = SignIn.submit(client, firstAdmin.email(), firstAdmin.password())
+		ResponseCookie session = signIn.submitAsFirstAdmin()
 				.returnResult(Void.class).getResponseCookies().getFirst("SESSION");
 
 		assertThat(session).isNotNull();

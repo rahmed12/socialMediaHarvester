@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
-import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -22,11 +21,11 @@ class ReactAppTest {
 	WebTestClient client;
 
 	@Autowired
-	FirstAdminProperties firstAdmin;
+	SignIn signIn;
 
 	@Test
 	void loggedInUserGetsTheReactAppWithItsAssetsReachable() {
-		String page = SignIn.as(client, firstAdmin.email(), firstAdmin.password())
+		String page = signIn.asFirstAdmin()
 				.get().uri("/").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectBody(String.class).returnResult().getResponseBody();

@@ -2,21 +2,32 @@ package com.harvester.socialmediaharvester.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseCookie;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.FluxExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.SignIn;
 
 @AppTest
 class AccessTest {
 
+	private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+
 	@Autowired
 	WebTestClient client;
+
+	@Autowired
+	SignIn signIn;
 
 	@Test
 	void healthIsReachableWithoutSigningIn() {
@@ -71,13 +82,30 @@ class AccessTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { MediaType.APPLICATION_JSON_VALUE, MediaType.TEXT_HTML_VALUE, MediaType.ALL_VALUE })
-	void apiRefusalIsAProblemDetailWhateverTheRequestAccepts(String accept) {
+	void apiRefusalSaysSignInWhateverTheRequestAccepts(String accept) {
 		client.get().uri("/api/me").header("Accept", accept).exchange()
 				.expectStatus().isUnauthorized()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-				.expectBody()
-				.jsonPath("$.status").isEqualTo(401)
-				.jsonPath("$.title").isEqualTo("Unauthorized")
-				.jsonPath("$.instance").isEqualTo("/api/me");
+				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
+	}
+
+	@Test
+	void aRefusedApiRequestKeepsTheSessionOfSomeoneNotSignedIn() {
+		EntityExchangeResult<String> page = client.get().uri("/login").exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).returnResult();
+		ResponseCookie session = page.getResponseCookies().getFirst("SESSION");
+		assertThat(session).as("loading the sign-in page starts a session").isNotNull();
+		Matcher csrf = CSRF_FIELD.matcher(page.getResponseBody());
+		assertThat(csrf.find()).as("the sign-in page carries a CSRF token").isTrue();
+
+		client.get().uri("/api/me").cookie(session.getName(), session.getValue()).exchange()
+				.expectStatus().isUnauthorized()
+				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
+
+		// The CSRF token lives in the session, so signing in with it proves the session survived.
+		signIn.submit(session, csrf.group(1), signIn.firstAdminEmail(), signIn.firstAdminPassword())
+				.expectStatus().isFound()
+				.expectHeader().location("/");
 	}
 }

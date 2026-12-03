@@ -10,9 +10,8 @@ import org.springframework.security.web.server.DelegatingServerAuthenticationEnt
 import org.springframework.security.web.server.DelegatingServerAuthenticationEntryPoint.DelegateEntry;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationEntryPoint;
-import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 
-import com.harvester.socialmediaharvester.exception.ProblemDetailWriter;
+import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.security.ProblemDetailAuthenticationEntryPoint;
 
 /**
@@ -25,8 +24,8 @@ import com.harvester.socialmediaharvester.security.ProblemDetailAuthenticationEn
 public class SecurityConfig {
 
 	@Bean
-	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ProblemDetailWriter problems) {
-		DelegateEntry apiRefused = new DelegateEntry(ServerWebExchangeMatchers.pathMatchers("/api/**"),
+	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems) {
+		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(),
 				new ProblemDetailAuthenticationEntryPoint(problems));
 		DelegatingServerAuthenticationEntryPoint entryPoint = new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
 		entryPoint.setDefaultEntryPoint(new RedirectServerAuthenticationEntryPoint("/login"));

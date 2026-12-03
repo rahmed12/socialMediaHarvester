@@ -1,3 +1,2 @@
 org.springframework.boot.EnvironmentPostProcessor=\
-com.harvester.socialmediaharvester.config.ActiveProfileCheck,\
-com.harvester.socialmediaharvester.config.DatabaseCredentialsCheck
+com.harvester.socialmediaharvester.config.EnvironmentProfileCheck

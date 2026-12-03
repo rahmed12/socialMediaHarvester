@@ -6,6 +6,7 @@ import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predica
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
@@ -20,6 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.WebExceptionHandler;
 
 import com.harvester.socialmediaharvester.SocialMediaHarvesterApplication;
+import com.harvester.socialmediaharvester.repository.UserAccountRepository;
+import com.harvester.socialmediaharvester.service.UserAccountService;
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -58,6 +62,20 @@ class LayerBoundariesTest {
 			.whereLayer("exception").mayOnlyAccessLayers("dto", "model")
 			.whereLayer("client").mayOnlyAccessLayers("model", "exception", "config")
 			.whereLayer("security").mayOnlyAccessLayers("model", "exception", "config");
+
+	@ArchTest
+	static final ArchRule onlyRepositoriesReachTheDatabase = noClasses()
+			.that().resideOutsideOfPackages(ROOT + ".repository..", ROOT + ".config..")
+			.should().dependOnClassesThat().resideInAnyPackage(
+					"org.springframework.r2dbc..", "io.r2dbc..", "org.springframework.data.r2dbc.core..")
+			.because("database access goes through a repository; config only wires the connection");
+
+	@ArchTest
+	static final ArchRule packagesDoNotDependOnEachOtherInALoop = slices()
+			.matching(ROOT + ".(*)..")
+			.that(DescribedPredicate.describe("are not config", slice -> !"config".equals(slice.getNamePart(1))))
+			.should().beFreeOfCycles()
+			.because("a loop ties packages together so neither can change alone; config wires them all, so it is left out");
 
 	@ArchTest
 	static final ArchRule everyClassSitsInAKnownPackage = classes()
@@ -120,6 +138,13 @@ class LayerBoundariesTest {
 	static final ArchRule tablesLiveInModel = classes()
 			.that().areAnnotatedWith(Table.class)
 			.should().resideInAPackage(ROOT + ".model..");
+
+	@ArchTest
+	static final ArchRule onlyTheUserAccountModuleUsesItsRepository = noClasses()
+			.that().doNotHaveFullyQualifiedName(UserAccountService.class.getName())
+			.and().doNotHaveFullyQualifiedName(UserAccountRepository.class.getName())
+			.should().dependOnClassesThat().areAssignableTo(UserAccountRepository.class)
+			.because("the user-account module owns the account rules (email, password hashing, duplicates)");
 
 	@ArchTest
 	static final ArchRule springDataRepositoriesLiveInRepository = classes()
