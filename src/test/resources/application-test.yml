@@ -1,5 +1,6 @@
-# Deterministic settings for tests using @ActiveProfiles("test"). Only harvester_test,
-# which the harness wipes and migrates, so Flyway clean is allowed here.
+# Deterministic settings for tests using @ActiveProfiles("test"). Only harvester_test, and in it only
+# this run's own schema (support.TestSchema, ADR 0013), which the harness empties and migrates,
+# so Flyway clean is allowed here.
 harvester:
   db:
     host: host.docker.internal
@@ -15,8 +16,13 @@ harvester:
 spring:
   flyway:
     clean-disabled: false
-  # Few connections per test context: the PostgreSQL server is shared.
+    # Flyway migrates, and cleans, only this run's schema; @AppTest supplies its name.
+    schemas: ${harvester.test-schema}
   r2dbc:
+    # Every connection's search_path is this run's schema.
+    properties:
+      schema: ${harvester.test-schema}
+    # Few connections per test context: the PostgreSQL server is shared.
     pool:
       initial-size: 1
       max-size: 3

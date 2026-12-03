@@ -14,17 +14,19 @@ import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 @TestConfiguration(proxyBeanMethods = false)
 public class TestHarnessConfig {
 
-	/** Static so it outlives each test context: the database is wiped once per test run, not once per context. */
+	/** Static so it outlives each test context: the schema is wiped once per test run, not once per context. */
 	private static final AtomicBoolean CLEANED = new AtomicBoolean();
 
 	/**
-	 * Wipes harvester_test and rebuilds it from the migrations when the first test context starts.
-	 * Later contexts only migrate, so they never wipe data under a context that is still cached.
+	 * Creates this run's own schema and builds it from the migrations when the first test context starts. Clean
+	 * empties only that schema, Flyway's only one. Later contexts only migrate, so they never wipe data under a
+	 * context that is still cached.
 	 */
 	@Bean
 	FlywayMigrationStrategy cleanOnceThenMigrate() {
 		return flyway -> {
 			if (CLEANED.compareAndSet(false, true)) {
+				TestSchema.openThisRun(flyway.getConfiguration().getDataSource());
 				flyway.clean();
 			}
 			flyway.migrate();
