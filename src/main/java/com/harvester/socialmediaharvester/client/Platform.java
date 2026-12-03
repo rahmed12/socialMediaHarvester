@@ -5,6 +5,7 @@ import java.util.Optional;
 import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.Retention;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -48,6 +49,9 @@ public interface Platform {
 
 	/** How many days back a Collection Run looks when nothing else is set, from the settings file. */
 	int defaultTrackingWindowDays();
+
+	/** How long the Platform's data is kept, from the settings file; the daily purge applies it (ADR 0009). */
+	Retention retention();
 
 	/** Where the Normalizer finds each fixed field in this Platform's Raw Payloads, from the settings file. */
 	NormalizerMapping normalizerMapping();

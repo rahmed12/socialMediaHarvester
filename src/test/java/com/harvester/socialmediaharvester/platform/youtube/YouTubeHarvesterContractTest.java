@@ -24,6 +24,7 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	/** Three retries without the wait, and a timeout short enough for a test to reach. */
 	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
+	static final YouTubeRetentionSettings RETENTION = new YouTubeRetentionSettings(30, 730, 30);
 
 	@Override
 	protected Platform platform(Clock clock) {
@@ -33,7 +34,8 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock) {
 		YouTubeSettings settings = settingsFor(stub.baseUrl());
 		return new YouTubePlatform(settings, WebClient.builder(), clock,
-				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock));
+				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock),
+				RETENTION);
 	}
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {

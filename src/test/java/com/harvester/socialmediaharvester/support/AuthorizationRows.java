@@ -1,12 +1,16 @@
 package com.harvester.socialmediaharvester.support;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.springframework.r2dbc.core.DatabaseClient;
 
 import reactor.core.publisher.Mono;
 
-/** Reads the stored form of Authorizations' tokens, which no API shows, to check how they are kept. */
+/**
+ * Reads the stored form of Authorizations' tokens, which no API shows, to check how they are kept, and writes an
+ * Active Authorization without its Platform Login when a test needs only an Authorized Handle.
+ */
 public final class AuthorizationRows {
 
 	private final DatabaseClient database;
@@ -35,5 +39,16 @@ public final class AuthorizationRows {
 						row.get("refresh_token", byte[].class)))
 				.all()
 				.collectList();
+	}
+
+	/** Makes the Handle an Authorized Handle: an Active Authorization without tokens, as no Platform Login grants. */
+	public Mono<Void> insertActive(long handleId, Instant grantedAt) {
+		return database.sql("""
+				INSERT INTO handle_authorization (handle_id, state, granted_by_user_id, granted_by_name, granted_at)
+				VALUES (:handleId, 'ACTIVE', 'owner-for-tests', 'Owner for tests', :grantedAt)
+				""")
+				.bind("handleId", handleId)
+				.bind("grantedAt", grantedAt)
+				.then();
 	}
 }

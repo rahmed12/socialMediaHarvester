@@ -20,6 +20,16 @@ harvester:
       rate-limit:
         daily-cap: 10000
         reserve-percent: 10
+      # How long YouTube data is kept, applied by the daily purge (ADR 0002, 0006, 0009), bound to
+      # platform.youtube.YouTubeRetentionSettings. Raw Payloads go raw-payload-days after their fetch, except the
+      # latest per Post and Handle; Posts, Metric Snapshots and Handle Snapshots go normalized-data-days after
+      # collection. YouTube's Developer Policies cap Public Data of plain Handles (no Active Authorization) at 30 days:
+      # all of it, the latest Raw Payloads included, goes plain-handle-days after its last fetch, so Frozen Posts are
+      # deleted rather than refreshed. Unavailable Posts are deleted by the next purge.
+      retention:
+        raw-payload-days: 30
+        normalized-data-days: 730
+        plain-handle-days: 30
       # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
       # is one YouTube doesn't give, stored as not given. Post Type, permalink and duration come from code
       # (YouTubePlatform.derivePostFields).

@@ -36,6 +36,13 @@ public class PlatformRegistry {
 				.toList();
 	}
 
+	/** Every Platform, switched on or off, by name: retention applies to data already collected either way. */
+	public List<Platform> all() {
+		return platformsByKey.values().stream()
+				.sorted(Comparator.comparing(Platform::displayName))
+				.toList();
+	}
+
 	private Optional<Platform> find(String key) {
 		return Optional.ofNullable(platformsByKey.get(key));
 	}

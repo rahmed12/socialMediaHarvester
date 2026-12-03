@@ -1,0 +1,13 @@
+package com.harvester.socialmediaharvester.model;
+
+/** Why the harvester deleted something, as the Deletion Log records it. */
+public enum DeletionReason {
+	/** Raw Payloads past their Platform's age, except the latest per Post and Handle (ADR 0006). */
+	RAW_PAYLOAD_AGE,
+	/** Posts with their Metric Snapshots, and Handle Snapshots, past the Platform's normalized-data cap (ADR 0006). */
+	NORMALIZED_DATA_AGE,
+	/** A Platform's own cap for plain Handles, such as YouTube's 30 days (ADR 0002). */
+	PLAIN_HANDLE_AGE,
+	/** Unavailable Posts of a Platform whose rules don't let us keep them (YouTube, ADR 0009). */
+	UNAVAILABLE_POSTS
+}

@@ -35,6 +35,15 @@ harvester:
   post-list:
     default-page-size: 50
     max-page-size: 200
+  # The daily purge (ADR 0009, config.PurgeProperties): due once a day at hour-utc; each Platform's retention numbers
+  # are in its settings file. A delete statement removes at most batch-size rows. The timer checks every
+  # check-interval whether the purge is due; a due time that passes with the app down is recorded as missed.
+  purge:
+    hour-utc: 3
+    batch-size: 1000
+    check-interval: 1m
+    timer-enabled: true
+    shown-log-entries: 200
   # Owner tokens are stored AES-GCM encrypted with this key (32 random bytes, base64). Needed only once an owner
   # grants an Authorization; losing it means every Authorization must be granted again.
   token-encryption:

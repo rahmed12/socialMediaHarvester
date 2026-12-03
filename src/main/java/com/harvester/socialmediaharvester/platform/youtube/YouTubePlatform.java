@@ -21,6 +21,7 @@ import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PostType;
+import com.harvester.socialmediaharvester.model.Retention;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -38,9 +39,12 @@ public class YouTubePlatform implements Platform {
 	private final YouTubeDataApi dataApi;
 	private final YouTubeHarvester harvester;
 	private final YouTubeLogin login;
+	private final YouTubeRetentionSettings retention;
 
-	public YouTubePlatform(YouTubeSettings settings, WebClient.Builder webClients, Clock clock, YouTubeLogin login) {
+	public YouTubePlatform(YouTubeSettings settings, WebClient.Builder webClients, Clock clock, YouTubeLogin login,
+			YouTubeRetentionSettings retention) {
 		this.settings = settings;
+		this.retention = retention;
 		this.dataApi = new YouTubeDataApi(settings, webClients);
 		this.harvester = new YouTubeHarvester(dataApi, clock);
 		this.login = login;
@@ -89,6 +93,13 @@ public class YouTubePlatform implements Platform {
 	@Override
 	public int defaultTrackingWindowDays() {
 		return settings.defaultTrackingWindowDays();
+	}
+
+	/** Plain Handles' data goes 30 days after its last fetch, and Unavailable Posts at once (ADR 0002, 0009). */
+	@Override
+	public Retention retention() {
+		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), retention.plainHandleDays(),
+				true);
 	}
 
 	@Override
