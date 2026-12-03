@@ -43,7 +43,7 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 			2, Duration.ofMinutes(10));
 
 	/** Three feed Posts of the first page, one of the second (the other is the Reel's own feed entry), one Reel. */
-	static final FacebookRetentionSettings RETENTION = new FacebookRetentionSettings(30, 730);
+	static final FacebookRetentionSettings RETENTION = new FacebookRetentionSettings(30, 730, 30);
 
 	static final Set<String> TEST_PAGE_POSTS_IN_WINDOW = Set.of("109876543210987_122100000000000003",
 			"109876543210987_122100000000000002", "109876543210987_122100000000000001",

@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.config.AuthorizationProperties;
+import com.harvester.socialmediaharvester.exception.AuthorizationEndedException;
+import com.harvester.socialmediaharvester.exception.AuthorizationNotFoundException;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.model.Authorization;
@@ -34,8 +36,9 @@ import reactor.core.publisher.Mono;
 
 /**
  * Authorizations (ADR 0005): each grant is a new Active Authorization recording who granted it and when, with its
- * tokens encrypted. A new grant on a Handle makes its previous Active Authorization Replaced: tokens wiped, nothing
- * deleted.
+ * tokens encrypted. A new grant on a Handle makes its previous Active or Expired Authorization Replaced: tokens
+ * wiped, nothing deleted; for an Expired one that is the Reconnect. An Admin's Disconnect, and the end of an Expired
+ * one's days without a Reconnect, make it Revoked ({@link AuthorizationRevoker}).
  */
 @Service
 public class AuthorizationService {
@@ -45,13 +48,18 @@ public class AuthorizationService {
 	private final AuthorizationRepository authorizations;
 	private final AuthorizationListRepository authorizationLists;
 	private final HandleService handles;
+	private final AuthorizationRevoker revoker;
+	private final PlatformRegistry platforms;
 	private final TokenEncryptor encryptor;
 	private final AuthorizationProperties settings;
 	private final Clock clock;
 
 	public AuthorizationService(AuthorizationRepository authorizations, AuthorizationListRepository authorizationLists,
-			HandleService handles, TokenEncryptor encryptor, AuthorizationProperties settings, Clock clock) {
+			HandleService handles, AuthorizationRevoker revoker, PlatformRegistry platforms, TokenEncryptor encryptor,
+			AuthorizationProperties settings, Clock clock) {
 		this.authorizations = authorizations;
+		this.revoker = revoker;
+		this.platforms = platforms;
 		this.authorizationLists = authorizationLists;
 		this.handles = handles;
 		this.encryptor = encryptor;
@@ -78,13 +86,13 @@ public class AuthorizationService {
 
 	private Mono<Authorization> authorize(Handle handle, ConnectLink link, PlatformGrant grant, Instant now) {
 		OwnerTokens tokens = grant.tokens();
-		return authorizations.findActive(handle.id())
-				.flatMap(previous -> authorizations.save(previous.replacedAt(now)))
+		return authorizations.findLive(handle.id())
+				.concatMap(previous -> authorizations.save(previous.replacedAt(now)))
 				.then(Mono.fromCallable(() -> new Authorization(null, handle.id(), AuthorizationState.ACTIVE,
 						grant.grantedBy().id(), grant.grantedBy().name(), now, null, link.id(),
 						encryptor.encrypt(tokens.accessToken()),
 						tokens.refreshToken() == null ? null : encryptor.encrypt(tokens.refreshToken()),
-						tokens.accessTokenExpiresAt(), null)))
+						tokens.accessTokenExpiresAt(), null, null)))
 				.flatMap(authorizations::save);
 	}
 
@@ -155,5 +163,53 @@ public class AuthorizationService {
 	/** The Handle's Authorizations, newest first. Fails with {@code HandleNotFoundException}. */
 	public Flux<AuthorizationRecord> findAllOfHandle(long handleId) {
 		return handles.findOne(handleId).thenMany(authorizationLists.findAllOfHandle(handleId));
+	}
+
+	/** Every Authorization, newest first, for the Authorizations & Connect Links screen. */
+	public Flux<AuthorizationRecord> findAll() {
+		return authorizationLists.findAll();
+	}
+
+	/** Every Expired Authorization, the longest Expired first. */
+	public Flux<AuthorizationRecord> findExpired() {
+		return authorizationLists.findExpired();
+	}
+
+	/**
+	 * When an Expired Authorization becomes Revoked unless it is reconnected first: its Platform's set number of days
+	 * after it expired. {@code null} for any other state.
+	 */
+	public Instant revokesAt(AuthorizationRecord authorization) {
+		if (authorization.state() != AuthorizationState.EXPIRED) {
+			return null;
+		}
+		return authorization.endedAt()
+				.plus(platforms.known(authorization.platformKey()).retention().expiredRevokedAge());
+	}
+
+	/**
+	 * An Admin's Disconnect: the Active or Expired Authorization becomes Revoked, its tokens wiped and revoked at the
+	 * Platform. Fails with {@link AuthorizationNotFoundException}, and with {@link AuthorizationEndedException} once
+	 * it is Revoked or Replaced.
+	 */
+	public Mono<Void> disconnect(long id) {
+		return authorizations.findById(id)
+				.switchIfEmpty(Mono.error(() -> new AuthorizationNotFoundException(id)))
+				.filter(Authorization::isLive)
+				.switchIfEmpty(Mono.error(() -> new AuthorizationEndedException(id)))
+				.flatMap(revoker::revoke);
+	}
+
+	/**
+	 * Makes Revoked every Expired Authorization not reconnected within its Platform's set number of days (YouTube
+	 * 21, Meta 30), so the Platform's deletion deadline is met. Gives how many became Revoked.
+	 */
+	public Mono<Long> revokeLongExpired() {
+		Instant now = clock.instant();
+		return Flux.fromIterable(platforms.all())
+				.concatMap(platform -> authorizations.findExpiredOfPlatform(platform.key(),
+						now.minus(platform.retention().expiredRevokedAge())))
+				.concatMap(authorization -> revoker.revoke(authorization).thenReturn(authorization))
+				.count();
 	}
 }

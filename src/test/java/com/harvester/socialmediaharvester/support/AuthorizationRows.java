@@ -12,7 +12,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * Reads the stored form of Authorizations' tokens, which no API shows, to check how they are kept, and writes an
- * Active Authorization directly for tests about what Collection Runs do with one.
+ * Active Authorization directly for tests about what Collection Runs do with one, or makes it Expired.
  */
 public final class AuthorizationRows {
 
@@ -66,6 +66,20 @@ public final class AuthorizationRows {
 				.bind("expiresAt", accessTokenExpiresAt)
 				.map(row -> row.get("id", Long.class))
 				.one()
+				.block();
+	}
+
+	/**
+	 * Makes the Authorization Expired at this time, as a Collection Run whose token the Platform refused would; its
+	 * tokens are kept.
+	 */
+	public void expire(long authorizationId, Instant at) {
+		// Test setup, on the JUnit thread.
+		database.sql("UPDATE handle_authorization SET state = 'EXPIRED', ended_at = :at WHERE id = :id")
+				.bind("id", authorizationId)
+				.bind("at", at)
+				.fetch()
+				.rowsUpdated()
 				.block();
 	}
 

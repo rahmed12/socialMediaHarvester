@@ -3,6 +3,8 @@ package com.harvester.socialmediaharvester.repository;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
 
+import com.harvester.socialmediaharvester.model.AuthorizationBadge;
+import com.harvester.socialmediaharvester.model.AuthorizationState;
 import com.harvester.socialmediaharvester.model.BrandPlatformCount;
 import com.harvester.socialmediaharvester.model.HandleInBrand;
 import com.harvester.socialmediaharvester.model.HandleStatus;
@@ -21,7 +23,9 @@ public class HandleListRepository {
 	private static final String HANDLES_IN_BRANDS = """
 			SELECT h.id, h.brand_id, b.name AS brand_name, h.platform_key, h.platform_account_id, h.name, h.status,
 			       EXISTS (SELECT 1 FROM handle_authorization a WHERE a.handle_id = h.id AND a.state = 'ACTIVE')
-			           AS authorized
+			           AS authorized,
+			       (SELECT a.state FROM handle_authorization a WHERE a.handle_id = h.id
+			        ORDER BY a.granted_at DESC, a.id DESC LIMIT 1) AS latest_authorization_state
 			FROM handle h JOIN brand b ON b.id = h.brand_id
 			WHERE h.status <> 'REMOVED'
 			""";
@@ -75,7 +79,12 @@ public class HandleListRepository {
 		return new HandleInBrand(longOf(row, "id"), longOf(row, "brand_id"), row.get("brand_name", String.class),
 				row.get("platform_key", String.class), row.get("platform_account_id", String.class),
 				row.get("name", String.class), HandleStatus.valueOf(row.get("status", String.class)),
-				Boolean.TRUE.equals(row.get("authorized", Boolean.class)));
+				Boolean.TRUE.equals(row.get("authorized", Boolean.class)),
+				AuthorizationBadge.ofLatest(stateOf(row.get("latest_authorization_state", String.class))));
+	}
+
+	private static AuthorizationState stateOf(String state) {
+		return state == null ? null : AuthorizationState.valueOf(state);
 	}
 
 	private static long longOf(Readable row, String column) {

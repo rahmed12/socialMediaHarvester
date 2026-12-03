@@ -60,7 +60,8 @@ public class SecurityConfig {
 								"/api/manual-runs/estimate", "/api/collection-runs").hasRole(OPERATOR)
 						// Viewers don't see alerts (#43).
 						.pathMatchers("/api/alerts", "/api/alerts/**", "/alerts").hasRole(OPERATOR)
-						.pathMatchers("/api/users", "/api/users/**", "/users", "/deletion-log").hasRole(ADMIN)
+						.pathMatchers("/api/users", "/api/users/**", "/users", "/deletion-log", "/authorizations")
+								.hasRole(ADMIN)
 						// An API endpoint without a rule above is Admin-only until it is given one.
 						.pathMatchers("/api/**").hasRole(ADMIN)
 						.anyExchange().authenticated())

@@ -32,7 +32,7 @@ class OwnerTokenMaskingTest {
 	@Test
 	void anAuthorizationPrintsNoTokenEvenWhenRefreshed() {
 		Authorization authorization = new Authorization(1L, 7, AuthorizationState.ACTIVE, "1102", "Jane Owner",
-				Instant.EPOCH, null, null, TOKEN.getBytes(), TOKEN.getBytes(), Instant.EPOCH, null)
+				Instant.EPOCH, null, null, TOKEN.getBytes(), TOKEN.getBytes(), Instant.EPOCH, null, null)
 				.refreshedAt(Instant.EPOCH, TOKEN.getBytes(), Instant.EPOCH);
 
 		assertThat(authorization.toString().contains(TOKEN)).as("the token is not printed").isFalse();

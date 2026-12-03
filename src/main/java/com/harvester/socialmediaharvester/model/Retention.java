@@ -13,9 +13,10 @@ import java.util.Optional;
  *        fetch; {@code null} when the Platform has no such cap
  * @param unavailablePostsDeleted whether the next purge deletes Unavailable Posts (YouTube) rather than keeping them
  *        until the normalized-data cap (Meta)
+ * @param expiredRevokedDays days an Expired Authorization stays reconnectable before it becomes Revoked (ADR 0005)
  */
 public record Retention(int rawPayloadDays, int normalizedDataDays, Integer plainHandleDays,
-		boolean unavailablePostsDeleted) {
+		boolean unavailablePostsDeleted, int expiredRevokedDays) {
 
 	public Duration rawPayloadAge() {
 		return Duration.ofDays(rawPayloadDays);
@@ -23,6 +24,10 @@ public record Retention(int rawPayloadDays, int normalizedDataDays, Integer plai
 
 	public Duration normalizedDataAge() {
 		return Duration.ofDays(normalizedDataDays);
+	}
+
+	public Duration expiredRevokedAge() {
+		return Duration.ofDays(expiredRevokedDays);
 	}
 
 	public Optional<Duration> plainHandleAge() {

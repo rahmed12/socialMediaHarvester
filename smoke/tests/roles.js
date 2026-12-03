@@ -19,6 +19,7 @@ export const PAGES = [
   { path: () => '/alerts', heading: 'Alerts', role: 'OPERATOR', sidebar: 'Alerts' },
   { path: () => '/users', heading: 'Users', role: 'ADMIN', sidebar: 'Users' },
   { path: () => '/deletion-log', heading: 'Deletion Log & purge', role: 'ADMIN', sidebar: 'Deletion Log & purge' },
+  { path: () => '/authorizations', heading: 'Authorizations & Connect Links', role: 'ADMIN', sidebar: 'Authorizations & Connect Links' },
 ]
 
 // Controls only some roles get: the page they are on, the control's accessible role and name, and the lowest role

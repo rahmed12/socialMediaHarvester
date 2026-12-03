@@ -33,11 +33,14 @@ public class HandleService {
 	private final BrandService brands;
 	private final PlatformRegistry platforms;
 	private final CollectionScheduleService schedules;
+	private final AuthorizationRevoker revoker;
 	private final Clock clock;
 
 	public HandleService(HandleRepository handles, HandleListRepository handleLists, BrandService brands,
-			PlatformRegistry platforms, CollectionScheduleService schedules, Clock clock) {
+			PlatformRegistry platforms, CollectionScheduleService schedules, AuthorizationRevoker revoker,
+			Clock clock) {
 		this.handles = handles;
+		this.revoker = revoker;
 		this.schedules = schedules;
 		this.handleLists = handleLists;
 		this.brands = brands;
@@ -114,9 +117,12 @@ public class HandleService {
 		return find(id).flatMap(this::inBrand);
 	}
 
-	/** Stops collecting the Handle and hides it; its data stays. Fails with {@link HandleNotFoundException}. */
+	/**
+	 * Stops collecting the Handle and hides it, and revokes its Authorization (ADR 0005), so the Platform's
+	 * revocation rule applies; its other data stays. Fails with {@link HandleNotFoundException}.
+	 */
 	public Mono<Void> remove(long id) {
-		return find(id).map(Handle::removed).flatMap(handles::save).then();
+		return find(id).map(Handle::removed).flatMap(handles::save).then(revoker.revokeAllOfHandle(id));
 	}
 
 	/**

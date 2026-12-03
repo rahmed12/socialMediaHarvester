@@ -140,6 +140,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return withDetail(failure, HttpStatus.CONFLICT, "This alert is closed: its problem has cleared", exchange);
 	}
 
+	@ExceptionHandler(AuthorizationNotFoundException.class)
+	Mono<ResponseEntity<Object>> authorizationNotFound(AuthorizationNotFoundException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.NOT_FOUND, "Authorization not found", exchange);
+	}
+
+	@ExceptionHandler(AuthorizationEndedException.class)
+	Mono<ResponseEntity<Object>> authorizationEnded(AuthorizationEndedException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT, "This Authorization has already ended.", exchange);
+	}
+
 	@ExceptionHandler(HandleStoppedException.class)
 	Mono<ResponseEntity<Object>> handleStopped(HandleStoppedException failure, ServerWebExchange exchange) {
 		return withDetail(failure, HttpStatus.CONFLICT, "This Handle is stopped; restart it first", exchange);

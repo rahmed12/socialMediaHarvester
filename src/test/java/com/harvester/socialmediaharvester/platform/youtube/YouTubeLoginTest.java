@@ -37,6 +37,7 @@ class YouTubeLoginTest {
 	private static final URI RETURN_ADDRESS = URI.create("http://harvester.test/connect/callback/youtube");
 	private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 	private static final String REFRESH_TOKEN = "1//refresh-token-for-login-test";
+	private static final String FIXTURE_REFRESH_TOKEN = "1//fixture-owner-refresh-token";
 
 	private final PlatformApiStub google = new PlatformApiStub();
 
@@ -48,7 +49,8 @@ class YouTubeLoginTest {
 
 	static YouTubeLoginSettings loginSettings(PlatformApiStub stub) {
 		return new YouTubeLoginSettings(CLIENT_ID, new Secret(CLIENT_SECRET), "https://accounts.google.test/auth",
-				stub.baseUrl() + "/google/token", stub.baseUrl() + "/google/userinfo");
+				stub.baseUrl() + "/google/token", stub.baseUrl() + "/google/userinfo",
+				stub.baseUrl() + "/google/revoke");
 	}
 
 	@AfterEach
@@ -109,12 +111,75 @@ class YouTubeLoginTest {
 	@Test
 	void aLoginWithoutTheAnalyticsPermissionIsRefusedNamingIt() {
 		google.enqueueRecorded("youtube/oauth-token-without-analytics.json");
+		google.enqueueRecorded("youtube/oauth-revoked.json");
 
 		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS))
 				.expectErrorSatisfies(failure -> assertThat(failure)
 						.isInstanceOfSatisfying(MissingPermissionsException.class, missing -> assertThat(
 								missing.missingPermissions()).isEqualTo(
 										List.of("View YouTube Analytics reports for your YouTube content"))))
+				.verify();
+	}
+
+	@Test
+	void aLoginWithoutEveryPermissionRevokesTheGrantAtGoogle() throws InterruptedException {
+		google.enqueueRecorded("youtube/oauth-token-without-analytics.json");
+		google.enqueueRecorded("youtube/oauth-revoked.json");
+
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS))
+				.expectError(MissingPermissionsException.class)
+				.verify();
+
+		google.takeRequest();
+		RecordedRequest revoke = google.takeRequest();
+		assertThat(revoke.getUrl().encodedPath()).isEqualTo("/google/revoke");
+		assertThat(revoke.getBody().utf8().contains("token=" + FIXTURE_REFRESH_TOKEN.replace("/", "%2F")))
+				.as("the refresh token Google handed over is revoked").isTrue();
+	}
+
+	@Test
+	void aLoginWithoutEveryPermissionIsRefusedEvenWhenGoogleCannotRevoke() {
+		google.enqueueRecorded("youtube/oauth-token-without-analytics.json");
+		google.enqueue(new MockResponse.Builder().code(503).build());
+
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS))
+				.expectError(MissingPermissionsException.class)
+				.verify();
+	}
+
+	@Test
+	void revokingSendsTheTokenInTheFormBodyNotTheAddress() throws InterruptedException {
+		google.enqueueRecorded("youtube/oauth-revoked.json");
+
+		StepVerifier.create(login.revoke(new Secret(REFRESH_TOKEN))).verifyComplete();
+
+		RecordedRequest revoke = google.takeRequest();
+		assertThat(revoke.getMethod()).isEqualTo("POST");
+		assertThat(revoke.getUrl().encodedPath()).isEqualTo("/google/revoke");
+		assertThat(revoke.getUrl().toString().contains("token")).as("no token in the address").isFalse();
+		assertThat(revoke.getBody().utf8().contains("token=" + REFRESH_TOKEN.replace("/", "%2F")))
+				.as("the token is sent in the body").isTrue();
+	}
+
+	@Test
+	void revokingATokenGoogleNoLongerAcceptsIsDone() {
+		google.enqueueRecordedError("youtube/oauth-revoke-invalid-token.json", 400);
+
+		StepVerifier.create(login.revoke(new Secret(REFRESH_TOKEN))).verifyComplete();
+	}
+
+	@Test
+	void aRevocationGoogleCannotAnswerIsAFailedPlatformCallNamingNoToken() {
+		google.enqueue(new MockResponse.Builder().code(503).build());
+
+		StepVerifier.create(login.revoke(new Secret(REFRESH_TOKEN)))
+				.expectErrorSatisfies(failure -> {
+					assertThat(failure).isInstanceOf(PlatformCallFailedException.class);
+					assertThat(failure.toString().contains(REFRESH_TOKEN)).as("the token is not in the message")
+							.isFalse();
+					assertThat(String.valueOf(failure.getCause()).contains(REFRESH_TOKEN))
+							.as("nor in its cause").isFalse();
+				})
 				.verify();
 	}
 
@@ -175,7 +240,8 @@ class YouTubeLoginTest {
 				new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
 						YouTubeHarvesterContractTest.CALLS, null),
 				new YouTubeLoginSettings(" ", new Secret(CLIENT_SECRET), "https://accounts.google.test/auth",
-						google.baseUrl() + "/google/token", google.baseUrl() + "/google/userinfo"),
+						google.baseUrl() + "/google/token", google.baseUrl() + "/google/userinfo",
+						google.baseUrl() + "/google/revoke"),
 				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
 
 		assertThatThrownBy(() -> withoutClientId.consentPage(RETURN_ADDRESS, "state-123"))

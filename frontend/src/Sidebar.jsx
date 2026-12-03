@@ -26,6 +26,7 @@ const GROUPS = [
     items: [
       { label: 'Users', href: '/users', role: 'ADMIN' },
       { label: 'Deletion Log & purge', href: '/deletion-log', role: 'ADMIN' },
+      { label: 'Authorizations & Connect Links', href: '/authorizations', role: 'ADMIN' },
     ],
   },
 ]

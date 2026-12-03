@@ -92,7 +92,8 @@ public class InstagramPlatform implements Platform {
 	/** No plain-Handle cap, and Unavailable Posts stay until the normalized-data cap (ADR 0009). */
 	@Override
 	public Retention retention() {
-		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), null, false);
+		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), null, false,
+				retention.expiredRevokedDays());
 	}
 
 	@Override

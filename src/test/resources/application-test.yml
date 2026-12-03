@@ -25,6 +25,9 @@ harvester:
   alerts:
     timer-enabled: false
     mail-from: harvester@harvester.test
+  # Tests make long-Expired Authorizations Revoked themselves (AuthorizationService.revokeLongExpired).
+  authorizations:
+    expiry-timer-enabled: false
   # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerTicks).
   scheduler:
     enabled: false
@@ -44,6 +47,7 @@ harvester:
         consent-page-url: https://accounts.google.test/o/oauth2/v2/auth
         token-url: ${harvester.platform-api-stub.base-url}/google/token
         user-info-url: ${harvester.platform-api-stub.base-url}/google/userinfo
+        revoke-url: ${harvester.platform-api-stub.base-url}/google/revoke
     instagram:
       base-url: ${harvester.platform-api-stub.base-url}/facebook-graph
       discovery-account-id: "17841400000000001"
