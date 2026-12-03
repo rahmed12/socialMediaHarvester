@@ -17,6 +17,7 @@ class FlywayCleanGuardProfilesTest {
 
 	private static final String TEST_DATABASE_URL = "jdbc:postgresql://localhost:5432/harvester_test";
 	private static final String RUN_SCHEMA = "test_0123456789ab";
+	private static final String OTHER_RUN_SCHEMA = "test_ba9876543210";
 
 	@ParameterizedTest
 	@ValueSource(strings = { "prod,test", "test,prod", "dev,test", "test,local", "dev", "prod", "local", "" })
@@ -44,6 +45,19 @@ class FlywayCleanGuardProfilesTest {
 	}
 
 	@Test
+	void cleanIsRefusedInTheTestProfileWhenFlywayTargetsAnotherRunsSchema() {
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, OTHER_RUN_SCHEMA, null)).isTrue();
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, RUN_SCHEMA + "," + OTHER_RUN_SCHEMA, null)).isTrue();
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, RUN_SCHEMA, OTHER_RUN_SCHEMA)).isTrue();
+	}
+
+	@Test
+	void cleanIsRefusedInTheTestProfileWhenThisRunsSchemaIsUnknown() {
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, RUN_SCHEMA, null, null)).isTrue();
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, "public", null, "public")).isTrue();
+	}
+
+	@Test
 	void cleanIsLeftAsConfiguredInTheTestProfileAgainstATestRunSchemaOfTheTestDatabase() {
 		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL)).isFalse();
 		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL + "?sslmode=disable")).isFalse();
@@ -56,7 +70,15 @@ class FlywayCleanGuardProfilesTest {
 
 	private static boolean cleanDisabledWith(String activeProfiles, String flywayUrl, String schemas,
 			String defaultSchema) {
+		return cleanDisabledWith(activeProfiles, flywayUrl, schemas, defaultSchema, RUN_SCHEMA);
+	}
+
+	private static boolean cleanDisabledWith(String activeProfiles, String flywayUrl, String schemas,
+			String defaultSchema, String thisRunsSchema) {
 		MockEnvironment environment = new MockEnvironment().withProperty("spring.flyway.url", flywayUrl);
+		if (thisRunsSchema != null) {
+			environment.setProperty("harvester.test-schema", thisRunsSchema);
+		}
 		environment.setActiveProfiles(StringUtils.commaDelimitedListToStringArray(activeProfiles));
 		FluentConfiguration configuration = new FluentConfiguration().cleanDisabled(false)
 				.schemas(StringUtils.commaDelimitedListToStringArray(schemas))

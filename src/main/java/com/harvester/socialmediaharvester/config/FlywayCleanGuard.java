@@ -31,17 +31,21 @@ class FlywayCleanGuard implements FlywayConfigurationCustomizer {
 		}
 	}
 
-	/**
-	 * Exactly one profile is active and it says Flyway's target database, and every schema clean would empty, may
-	 * be wiped. With no schemas named, clean would empty the connection's own schema, usually {@code public}.
-	 */
+	/** A profile alone can be mis-wired, so Flyway's database and schemas are checked too: ADR 0013. */
 	private boolean targetsDisposableSchemas(Configuration configuration) {
 		String flywayTarget = databaseName(environment.getProperty(FLYWAY_URL_PROPERTY, ""));
 		return EnvironmentProfile.theOnlyActive(environment)
 				.filter(profile -> profile.isDisposable(flywayTarget))
-				.filter(profile -> configuration.getSchemas().length > 0)
-				.filter(profile -> schemasCleanWouldEmpty(configuration).allMatch(profile::isDisposableSchema))
+				.filter(profile -> emptiesOnlyThisRunsSchema(profile, configuration))
 				.isPresent();
+	}
+
+	/** With no schemas named, clean would empty the connection's own schema, usually {@code public}. */
+	private boolean emptiesOnlyThisRunsSchema(EnvironmentProfile profile, Configuration configuration) {
+		String thisRunsSchema = environment.getProperty(TestRunSchemaName.PROPERTY);
+		return profile.isDisposableSchema(thisRunsSchema)
+				&& configuration.getSchemas().length > 0
+				&& schemasCleanWouldEmpty(configuration).allMatch(schema -> schema.equals(thisRunsSchema));
 	}
 
 	private static Stream<String> schemasCleanWouldEmpty(Configuration configuration) {

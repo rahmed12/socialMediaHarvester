@@ -33,7 +33,6 @@ enum EnvironmentProfile {
 	private static final List<String> LOGIN_KEYS =
 			List.of(DatabaseProperties.PREFIX + ".username", DatabaseProperties.PREFIX + ".password");
 	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}:]+)}");
-	private static final Pattern TEST_RUN_SCHEMA = Pattern.compile("test_[a-z0-9]+");
 
 	private final String profileName;
 	/** The one database this profile may wipe, if any. */
@@ -58,7 +57,7 @@ enum EnvironmentProfile {
 	 * schema, never {@code public} (ADR 0013).
 	 */
 	boolean isDisposableSchema(String schemaName) {
-		return disposableDatabase.isPresent() && schemaName != null && TEST_RUN_SCHEMA.matcher(schemaName).matches();
+		return disposableDatabase.isPresent() && TestRunSchemaName.parse(schemaName).isPresent();
 	}
 
 	/** The profile, if exactly one environment profile is active. */
