@@ -9,10 +9,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.StringUtils;
 
-/** Clean stays allowed only when {@code test} is the one and only active profile and Flyway targets harvester_test. */
+/**
+ * Clean stays allowed only when {@code test} is the one and only active profile and Flyway targets only a test run's
+ * own schema in harvester_test.
+ */
 class FlywayCleanGuardProfilesTest {
 
 	private static final String TEST_DATABASE_URL = "jdbc:postgresql://localhost:5432/harvester_test";
+	private static final String RUN_SCHEMA = "test_0123456789ab";
 
 	@ParameterizedTest
 	@ValueSource(strings = { "prod,test", "test,prod", "dev,test", "test,local", "dev", "prod", "local", "" })
@@ -28,16 +32,35 @@ class FlywayCleanGuardProfilesTest {
 		assertThat(cleanDisabledWith("test", flywayUrl)).isTrue();
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = { "", "public", "test_0123456789ab,public", "harvester", "test_", "TEST_0123456789ab" })
+	void cleanIsRefusedInTheTestProfileUnlessFlywayTargetsOnlyTestRunSchemas(String schemas) {
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, schemas, null)).isTrue();
+	}
+
 	@Test
-	void cleanIsLeftAsConfiguredInTheTestProfileAgainstTheTestDatabase() {
+	void cleanIsRefusedInTheTestProfileWhenFlywaysDefaultSchemaIsNotATestRunSchema() {
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, RUN_SCHEMA, "public")).isTrue();
+	}
+
+	@Test
+	void cleanIsLeftAsConfiguredInTheTestProfileAgainstATestRunSchemaOfTheTestDatabase() {
 		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL)).isFalse();
 		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL + "?sslmode=disable")).isFalse();
+		assertThat(cleanDisabledWith("test", TEST_DATABASE_URL, RUN_SCHEMA, RUN_SCHEMA)).isFalse();
 	}
 
 	private static boolean cleanDisabledWith(String activeProfiles, String flywayUrl) {
+		return cleanDisabledWith(activeProfiles, flywayUrl, RUN_SCHEMA, null);
+	}
+
+	private static boolean cleanDisabledWith(String activeProfiles, String flywayUrl, String schemas,
+			String defaultSchema) {
 		MockEnvironment environment = new MockEnvironment().withProperty("spring.flyway.url", flywayUrl);
 		environment.setActiveProfiles(StringUtils.commaDelimitedListToStringArray(activeProfiles));
-		FluentConfiguration configuration = new FluentConfiguration().cleanDisabled(false);
+		FluentConfiguration configuration = new FluentConfiguration().cleanDisabled(false)
+				.schemas(StringUtils.commaDelimitedListToStringArray(schemas))
+				.defaultSchema(defaultSchema);
 
 		new FlywayCleanGuard(environment).customize(configuration);
 

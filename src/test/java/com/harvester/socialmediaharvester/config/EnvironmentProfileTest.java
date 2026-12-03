@@ -184,6 +184,23 @@ class EnvironmentProfileTest {
 	}
 
 	@Test
+	void theTestProfileMayWipeATestRunsOwnSchema() {
+		assertThat(EnvironmentProfile.TEST.isDisposableSchema("test_0123456789ab")).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "public", "test_", "TEST_0123456789ab", "test_0123;drop", "harvester", "" })
+	void theTestProfileMayWipeNoOtherSchema(String schema) {
+		assertThat(EnvironmentProfile.TEST.isDisposableSchema(schema)).isFalse();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = EnvironmentProfile.class, names = "TEST", mode = EnumSource.Mode.EXCLUDE)
+	void onlyTheTestProfileHasDisposableSchemas(EnvironmentProfile profile) {
+		assertThat(profile.isDisposableSchema("test_0123456789ab")).isFalse();
+	}
+
+	@Test
 	void theOnlyActiveProfileIsFoundOnlyWhenExactlyOneKnownProfileIsActive() {
 		assertThat(EnvironmentProfile.theOnlyActive(active("test"))).contains(EnvironmentProfile.TEST);
 		assertThat(EnvironmentProfile.theOnlyActive(active())).isEmpty();

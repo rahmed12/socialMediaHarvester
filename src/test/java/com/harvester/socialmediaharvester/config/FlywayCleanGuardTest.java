@@ -17,9 +17,12 @@ import org.springframework.core.io.DefaultResourceLoader;
 
 /**
  * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when
- * configured on. The connection is the test profile's, so a broken guard can only wipe harvester_test.
+ * configured on. The connection is the test profile's and the schema one no run uses, so a broken guard can
+ * wipe nothing another test relies on.
  */
 class FlywayCleanGuardTest {
+
+	private static final String UNUSED_TEST_SCHEMA = "test_cleanguard";
 
 	private static final String[] FLYWAY_CONNECTION = { "spring.flyway.url", "spring.flyway.user",
 			"spring.flyway.password" };
@@ -31,7 +34,7 @@ class FlywayCleanGuardTest {
 				.withBean(FlywayCleanGuard.class)
 				.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"))
 				.withPropertyValues(testDatabaseConnection())
-				.withPropertyValues("spring.flyway.clean-disabled=false")
+				.withPropertyValues("spring.flyway.clean-disabled=false", "spring.flyway.schemas=" + UNUSED_TEST_SCHEMA)
 				.run(context -> assertThatThrownBy(context.getBean(Flyway.class)::clean)
 						.isInstanceOf(FlywayException.class)
 						.hasMessageContaining("clean"));
