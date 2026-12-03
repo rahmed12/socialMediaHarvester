@@ -16,6 +16,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
@@ -45,6 +46,9 @@ class PlatformPurgeTest {
 
 	@Autowired
 	CollectedRows collected;
+
+	@Autowired
+	ManualRuns manualRuns;
 
 	private WebTestClient admin;
 
@@ -179,9 +183,6 @@ class PlatformPurgeTest {
 		for (String recording : recordings) {
 			platformApi.enqueueRecorded(recording);
 		}
-		Map<?, ?> run = admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody(Map.class).returnResult().getResponseBody();
-		return ((Number) run.get("id")).longValue();
+		return manualRuns.run(admin, handle).id();
 	}
 }
