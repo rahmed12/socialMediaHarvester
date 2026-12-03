@@ -40,7 +40,7 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	static final FacebookSchedulingSettings SCHEDULING = new FacebookSchedulingSettings(
 			new FacebookSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(11, 0)), DayRuleKind.EVERY_DAY, null,
 					null, null, null),
-			2);
+			2, Duration.ofMinutes(10));
 
 	/** Three feed Posts of the first page, one of the second (the other is the Reel's own feed entry), one Reel. */
 	static final FacebookRetentionSettings RETENTION = new FacebookRetentionSettings(30, 730);

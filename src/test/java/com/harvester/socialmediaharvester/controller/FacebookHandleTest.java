@@ -17,10 +17,14 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
+import com.harvester.socialmediaharvester.support.SchedulerTicks;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /**
@@ -44,6 +48,12 @@ class FacebookHandleTest {
 
 	@Autowired
 	CollectedRows collectedRows;
+
+	@Autowired
+	ManualRuns manualRuns;
+
+	@Autowired
+	SchedulerTicks scheduler;
 
 	@Test
 	void anAdminAddsOurOwnTestPage() {
@@ -75,12 +85,13 @@ class FacebookHandleTest {
 		long handle = testPageHandle(admin);
 		queueTheTestPage();
 
-		Map<?, ?> run = admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectStatus().isCreated()
-				.expectBody(Map.class).returnResult().getResponseBody();
-		assertThat(run.get("status")).isEqualTo("COMPLETED");
-		assertThat(run.get("postsCollected")).isEqualTo(5);
-		assertThat(run.get("followers")).isEqualTo(1842);
+		CollectionRun run = manualRuns.run(admin, handle);
+		assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED);
+		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
+				.expectBody()
+				.jsonPath("$[0].status").isEqualTo("COMPLETED")
+				.jsonPath("$[0].postsCollected").isEqualTo(5)
+				.jsonPath("$[0].followers").isEqualTo(1842);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectStatus().isOk()
@@ -109,7 +120,7 @@ class FacebookHandleTest {
 				.jsonPath("$[3].latestMetrics.shares").isEqualTo(1)
 				.jsonPath("$[4].postType").isEqualTo("VIDEO");
 
-		long runId = ((Number) run.get("id")).longValue();
+		long runId = run.id();
 		assertThat(collectedRows.rawPayloadsOfRun(runId)).extracting(payload -> payload.split(" ")[2])
 				.containsExactlyInAnyOrder("page", "feed", "feed", "feed", "feed", "video_reels");
 		List<?> posts = admin.get().uri("/api/handles/{id}/posts", handle).exchange()
@@ -134,14 +145,12 @@ class FacebookHandleTest {
 		long facebook = testPageHandle(admin);
 		platformApi.enqueueRecorded("instagram/error-application-request-limit.json", 403, Map.of());
 
-		admin.post().uri("/api/handles/{id}/runs", instagram).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("PARTIAL");
+		assertThat(manualRuns.run(admin, instagram).status()).isEqualTo(CollectionRunStatus.PARTIAL);
 		int requestsBefore = platformApi.requestsReceived();
 
-		admin.post().uri("/api/handles/{id}/runs", facebook).exchange()
-				.expectStatus().isCreated()
-				.expectBody().jsonPath("$.status").isEqualTo("PARTIAL");
+		ManualRuns.start(admin, Map.of("handleId", facebook));
+		assertThat(scheduler.tick()).as("the Facebook Manual Run waits while Meta's Rate Limit is paused")
+				.isEmpty();
 		assertThat(platformApi.requestsReceived()).as("no Facebook call while Meta's Rate Limit is paused")
 				.isEqualTo(requestsBefore);
 	}
