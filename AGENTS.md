@@ -5,7 +5,7 @@
 Run these checks in this order:
 
 1. `./mvnw test -Dtest=LayerBoundariesTest -Dskip.npm`: layer boundaries, the Java `lint:boundaries`. Fast, needs no database.
-2. While iterating, after each change: `./mvnw test -Dtest=<Class> -Dskip.npm`, only the test class for the code being changed. After deleting or renaming a file, add `clean`: Maven leaves the old copy of a resource (a YAML file, a template, a migration) in `target/classes`, so tests still see it.
+2. While iterating, after each change: `./mvnw test -Dtest=<Class> -Dskip.npm`, only the test class for the code being changed. After deleting or renaming a file, add `clean`: Maven leaves the old copy of a resource (a YAML file, a template, a migration) in `target/classes`, so tests still see it. If compile errors appear in files you didn't touch, rerun with `clean`: they usually come from stale classes left in `target/` by an earlier build.
 3. Once, at the end, before you report the change as complete: `./mvnw clean verify`, which compiles, builds the React app, and runs every Java and frontend test with BlockHound. Run it without `-q`, then read the pass/fail counts with `scripts/test-summary`.
 
 
