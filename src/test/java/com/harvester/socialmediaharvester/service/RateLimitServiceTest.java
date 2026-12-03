@@ -94,9 +94,15 @@ class RateLimitServiceTest {
 				.assertNext(usage -> {
 					assertThat(usage.platformKey()).isEqualTo("youtube");
 					assertThat(usage.platformName()).isEqualTo("YouTube");
+					assertThat(usage.bucket()).isEqualTo("data-api");
 					assertThat(usage.used()).isEqualTo(42);
 					assertThat(usage.cap()).isEqualTo(cap());
 					assertThat(usage.reserve()).isEqualTo(reserve());
+					assertThat(usage.resetsAt()).isEqualTo(NEXT_PACIFIC_MIDNIGHT);
+				})
+				.assertNext(usage -> {
+					assertThat(usage.bucket()).as("the Analytics API's own quota").isEqualTo("analytics-api");
+					assertThat(usage.used()).as("a Data API charge is not an Analytics one").isZero();
 					assertThat(usage.resetsAt()).isEqualTo(NEXT_PACIFIC_MIDNIGHT);
 				})
 				.verifyComplete();
