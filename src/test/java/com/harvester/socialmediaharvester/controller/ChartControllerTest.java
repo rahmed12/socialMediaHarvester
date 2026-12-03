@@ -1,7 +1,6 @@
 package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
-import static com.harvester.socialmediaharvester.controller.CollectionRunControllerTest.startRun;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
@@ -17,6 +16,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -35,6 +35,9 @@ class ChartControllerTest {
 	SignIn signIn;
 
 	@Autowired
+	ManualRuns manualRuns;
+
+	@Autowired
 	PlatformApiStub platformApi;
 
 	@Autowired
@@ -48,13 +51,13 @@ class ChartControllerTest {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		// Four days later the buzzer-beater video is past the 14-day Tracking Window: Frozen, no new snapshot.
 		clock.advance(Duration.ofDays(4).plusHours(9));
 		queueHarvest(channel -> channel.replace("\"subscriberCount\": \"23400000\"",
 				"\"subscriberCount\": \"23500000\""), videos -> withoutBuzzerBeaters(videos)
 						.replace("\"viewCount\": \"1523004\"", "\"viewCount\": \"1600000\""));
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$[2].platformPostId").isEqualTo(BUZZER_BEATERS)
@@ -88,11 +91,11 @@ class ChartControllerTest {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		clock.advance(Duration.ofHours(17));
 		queueHarvest(UnaryOperator.identity(),
 				videos -> videos.replace("\"viewCount\": \"1523004\"", "\"viewCount\": \"1600000\""));
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 
 		signedInAs(Role.VIEWER).get().uri("/api/handles/{id}/charts", handle).exchange()
 				.expectStatus().isOk()
@@ -128,10 +131,10 @@ class ChartControllerTest {
 		UnaryOperator<String> asNbaTv = NbaTv::rename;
 		long nbaTv = addYouTubeHandle(admin, brand, "@NBATV", asNbaTv);
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
-		startRun(admin, nba);
+		manualRuns.run(admin, nba);
 		clock.advance(Duration.ofDays(1));
 		queueHarvest(asNbaTv, asNbaTv);
-		startRun(admin, nbaTv);
+		manualRuns.run(admin, nbaTv);
 		handleRows.markStopped(nbaTv).block();
 
 		signedInAs(Role.VIEWER).get().uri("/api/brands/{id}/charts", brand).exchange()
@@ -160,7 +163,7 @@ class ChartControllerTest {
 		long brand = addBrand(admin, "NBA");
 		long nba = addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
-		startRun(admin, nba);
+		manualRuns.run(admin, nba);
 		admin.delete().uri("/api/handles/{id}", nba).exchange().expectStatus().isNoContent();
 
 		signedInAs(Role.VIEWER).get().uri("/api/brands/{id}/charts", brand).exchange()

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson } from './api.js'
 import HandlesTable from './HandlesTable.jsx'
+import { WholePlatformManualRun } from './ManualRunForm.jsx'
 
-// The Handles screen: every Handle with its Brand and Platform. Every role sees it; Operators and Admins restart
-// Stopped Handles; Admins also change Handles.
+// The Handles screen: every Handle with its Brand and Platform. Every role sees it; Operators and Admins
+// (canRestart) restart Stopped Handles and start Manual Runs on one Handle or a whole Platform; Admins also change
+// Handles.
 export default function HandlesPage({ canChange, canRestart }) {
   const [handles, setHandles] = useState([])
   const [error, setError] = useState(null)
@@ -23,7 +25,15 @@ export default function HandlesPage({ canChange, canRestart }) {
     <section aria-labelledby="handles-heading">
       <h1 id="handles-heading">Handles</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      <HandlesTable handles={handles} showBrand canChange={canChange} canRestart={canRestart} change={change} />
+      {canRestart && <WholePlatformManualRun />}
+      <HandlesTable
+        handles={handles}
+        showBrand
+        canChange={canChange}
+        canRestart={canRestart}
+        canStartRuns={canRestart}
+        change={change}
+      />
     </section>
   )
 }

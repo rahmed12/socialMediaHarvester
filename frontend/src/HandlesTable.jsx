@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { send } from './api.js'
+import ManualRunForm from './ManualRunForm.jsx'
 
 const STATUS_LABELS = { ACTIVE: 'Active', STOPPED: 'Stopped', REMOVED: 'Removed' }
 
 // A table of Handles. Admins (canChange) fix a Handle's name or remove it; Operators and Admins (canRestart) restart
-// a Stopped Handle. `change` runs the call and reloads.
-export default function HandlesTable({ handles, showBrand, canChange, canRestart, change }) {
+// a Stopped Handle and, where the table offers it (canStartRuns), start a Manual Run on an active one. `change` runs
+// the call and reloads.
+export default function HandlesTable({ handles, showBrand, canChange, canRestart, canStartRuns = false, change }) {
   return (
     <table>
       <thead>
@@ -14,6 +16,7 @@ export default function HandlesTable({ handles, showBrand, canChange, canRestart
           {showBrand && <th>Brand</th>}
           <th>Platform</th>
           <th>Status</th>
+          {canStartRuns && <th>Manual Run</th>}
           {canChange && <th>Actions</th>}
         </tr>
       </thead>
@@ -27,6 +30,13 @@ export default function HandlesTable({ handles, showBrand, canChange, canRestart
             {showBrand && <td><a href={`/brands/${handle.brandId}`}>{handle.brandName}</a></td>}
             <td>{handle.platformName}</td>
             <td><HandleStatus handle={handle} canRestart={canRestart} change={change} /></td>
+            {canStartRuns && (
+              <td>
+                {handle.status === 'ACTIVE' && (
+                  <ManualRunForm label={`Run ${handle.name}`} scope={{ handleId: handle.id }} />
+                )}
+              </td>
+            )}
             {canChange && <td><HandleActions handle={handle} change={change} /></td>}
           </tr>
         ))}

@@ -1,6 +1,7 @@
 package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
@@ -13,8 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
@@ -41,6 +45,9 @@ class UnavailablePostTest {
 	SignIn signIn;
 
 	@Autowired
+	ManualRuns manualRuns;
+
+	@Autowired
 	PlatformApiStub platformApi;
 
 	@Autowired
@@ -55,7 +62,7 @@ class UnavailablePostTest {
 		admin = signIn.asA(Role.ADMIN).mutateWith(csrf());
 		handle = HandleControllerTest.addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
 		queueAHarvest(UnaryOperator.identity(), UnaryOperator.identity());
-		CollectionRunControllerTest.startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		clock.advance(Duration.ofHours(6));
 	}
 
@@ -63,10 +70,10 @@ class UnavailablePostTest {
 	void aTrackedPostYouTubeNoLongerReturnsBecomesUnavailableAndGetsNoNewSnapshot() {
 		queueAHarvest(withoutPlaylistItem(TOP_PLAYS), withoutVideo(TOP_PLAYS));
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectBody()
-				.jsonPath("$.status").isEqualTo("COMPLETED")
-				.jsonPath("$.postsCollected").isEqualTo(2);
+		CollectionRun run = manualRuns.run(admin, handle);
+
+		assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED);
+		assertThat(run.postsCollected()).isEqualTo(2);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
@@ -81,8 +88,7 @@ class UnavailablePostTest {
 	void aTrackedPostMissingFromTheUploadsPlaylistIsStillFetchedAndStaysAvailable() {
 		queueAHarvest(withoutPlaylistItem(TOP_PLAYS), UnaryOperator.identity());
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectBody().jsonPath("$.postsCollected").isEqualTo(3);
+		assertThat(manualRuns.run(admin, handle).postsCollected()).isEqualTo(3);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
@@ -99,8 +105,7 @@ class UnavailablePostTest {
 		platformApi.enqueue(new MockResponse.Builder().code(403).addHeader("Content-Type", "application/json")
 				.body("{\"error\": {\"code\": 403, \"errors\": [{\"reason\": \"quotaExceeded\"}]}}").build());
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectBody().jsonPath("$.status").isEqualTo("PARTIAL");
+		assertThat(manualRuns.run(admin, handle).status()).isEqualTo(CollectionRunStatus.PARTIAL);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
@@ -111,12 +116,11 @@ class UnavailablePostTest {
 	@Test
 	void anUnavailablePostReturnedAgainStaysUnavailableWithoutANewSnapshot() {
 		queueAHarvest(withoutPlaylistItem(TOP_PLAYS), withoutVideo(TOP_PLAYS));
-		CollectionRunControllerTest.startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		clock.advance(Duration.ofHours(6));
 		queueAHarvest(UnaryOperator.identity(), UnaryOperator.identity());
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectBody().jsonPath("$.postsCollected").isEqualTo(2);
+		assertThat(manualRuns.run(admin, handle).postsCollected()).isEqualTo(2);
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
@@ -129,8 +133,7 @@ class UnavailablePostTest {
 	void anUpcomingPremiereOrScheduledStreamIsSkippedUntilItIsPublishedOrLive() {
 		queueAHarvest(UnaryOperator.identity(), upcoming(POSTGAME_SHOW));
 
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectBody().jsonPath("$.postsCollected").isEqualTo(2);
+		assertThat(manualRuns.run(admin, handle).postsCollected()).isEqualTo(2);
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$[1].platformPostId").isEqualTo(POSTGAME_SHOW)
@@ -138,8 +141,7 @@ class UnavailablePostTest {
 				.jsonPath("$[1].unavailableAt").value(nullValue());
 
 		queueAHarvest(UnaryOperator.identity(), UnaryOperator.identity());
-		admin.post().uri("/api/handles/{id}/runs", handle).exchange()
-				.expectBody().jsonPath("$.postsCollected").isEqualTo(3);
+		assertThat(manualRuns.run(admin, handle).postsCollected()).isEqualTo(3);
 	}
 
 	private void queueAHarvest(UnaryOperator<String> playlistPage1, UnaryOperator<String> videos) {

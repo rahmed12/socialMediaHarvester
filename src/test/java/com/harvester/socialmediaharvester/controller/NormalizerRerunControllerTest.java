@@ -1,7 +1,6 @@
 package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
-import static com.harvester.socialmediaharvester.controller.CollectionRunControllerTest.startRun;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
@@ -33,6 +32,7 @@ import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubePlatform;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -53,6 +53,9 @@ class NormalizerRerunControllerTest {
 
 	@Autowired
 	SignIn signIn;
+
+	@Autowired
+	ManualRuns manualRuns;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -76,7 +79,7 @@ class NormalizerRerunControllerTest {
 		long handle = nbaHandle();
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		queueTheHarvest(UnaryOperator.identity());
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		mapping.change(youTube -> new NormalizerMapping(
 				new NormalizerMapping.PostFields(youTube.post().publishedAt(), "/snippet/channelTitle",
 						youTube.post().text(), youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),
@@ -111,10 +114,10 @@ class NormalizerRerunControllerTest {
 		long handle = nbaHandle();
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		queueTheHarvest(UnaryOperator.identity());
-		long firstRun = startRun(admin, handle);
+		long firstRun = manualRuns.run(admin, handle).id();
 		clock.advance(Duration.ofHours(6));
 		queueTheHarvest(videos -> videos.replace("\"viewCount\": \"1523004\"", "\"viewCount\": \"1600000\""));
-		long secondRun = startRun(admin, handle);
+		long secondRun = manualRuns.run(admin, handle).id();
 		mapping.change(youTube -> new NormalizerMapping(youTube.post(),
 				new NormalizerMapping.MetricFields(youTube.metrics().views(), "/statistics/viewCount",
 						youTube.metrics().comments(), null, null, null, null, null),
@@ -135,10 +138,10 @@ class NormalizerRerunControllerTest {
 		long handle = nbaHandle();
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		queueTheHarvest(UnaryOperator.identity());
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		clock.advance(Duration.ofHours(6));
 		queueTheHarvest(videos -> videos.replace("Top 10 Plays of the Night", "Top 10 Plays (updated)"));
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		mapping.change(youTube -> new NormalizerMapping(
 				new NormalizerMapping.PostFields(youTube.post().publishedAt(), youTube.post().title(),
 						"/snippet/title", youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),
@@ -161,7 +164,7 @@ class NormalizerRerunControllerTest {
 		long handle = nbaHandle();
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		queueTheHarvest(UnaryOperator.identity());
-		startRun(admin, handle);
+		manualRuns.run(admin, handle);
 		mapping.change(youTube -> new NormalizerMapping(youTube.post(),
 				new NormalizerMapping.MetricFields(youTube.metrics().views(), "/statistics/viewCount",
 						youTube.metrics().comments(), null, null, null, null, null),
@@ -184,9 +187,9 @@ class NormalizerRerunControllerTest {
 		long nba = nbaHandle();
 		long wnba = wnbaHandle();
 		queueTheHarvest(UnaryOperator.identity());
-		startRun(admin, nba);
+		manualRuns.run(admin, nba);
 		queueTheWnbaHarvest();
-		startRun(admin, wnba);
+		manualRuns.run(admin, wnba);
 		mapping.change(youTube -> new NormalizerMapping(
 				new NormalizerMapping.PostFields(youTube.post().publishedAt(), "/snippet/channelTitle",
 						youTube.post().text(), youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),
@@ -209,9 +212,9 @@ class NormalizerRerunControllerTest {
 		long nba = nbaHandle();
 		long wnba = wnbaHandle();
 		queueTheHarvest(UnaryOperator.identity());
-		startRun(admin, nba);
+		manualRuns.run(admin, nba);
 		queueTheWnbaHarvest();
-		startRun(admin, wnba);
+		manualRuns.run(admin, wnba);
 		mapping.change(youTube -> new NormalizerMapping(
 				new NormalizerMapping.PostFields(youTube.post().publishedAt(), "/snippet/channelTitle",
 						youTube.post().text(), youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),

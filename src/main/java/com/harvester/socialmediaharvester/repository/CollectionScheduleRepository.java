@@ -103,7 +103,7 @@ public class CollectionScheduleRepository {
 				.map(row -> new Handle(row.get("id", Long.class), row.get("brand_id", Long.class),
 						row.get("platform_key", String.class), row.get("platform_account_id", String.class),
 						row.get("name", String.class), HandleStatus.valueOf(row.get("status", String.class)),
-						row.get("created_at", Instant.class)))
+						row.get("created_at", Instant.class), row.get("tracking_window_days", Integer.class)))
 				.all();
 	}
 

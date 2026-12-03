@@ -19,8 +19,9 @@ import com.harvester.socialmediaharvester.repository.HandleRepository;
 import reactor.core.publisher.Mono;
 
 /**
- * Each Handle's own Collection Schedule (ADR 0008): a new Handle gets its Platform's default one, and Admins edit it.
- * The next run time is anchored to the clock: it is the schedule's first time after now.
+ * Each Handle's own Collection Schedule (ADR 0008): a new Handle gets its Platform's default one, and Admins edit it,
+ * along with the Handle's Tracking Window. The next run time is anchored to the clock: it is the schedule's first
+ * time after now.
  */
 @Service
 public class CollectionScheduleService {
@@ -64,6 +65,16 @@ public class CollectionScheduleService {
 				.then(overviewOf(handleId));
 	}
 
+	/**
+	 * Sets the Handle's own Tracking Window, which its later runs read unless a Manual Run's Tracking Window Override
+	 * replaces it. Fails with {@link HandleNotFoundException}.
+	 */
+	public Mono<ScheduleOverview> setTrackingWindow(long handleId, int days) {
+		return findHandle(handleId)
+				.flatMap(handle -> handles.save(handle.withTrackingWindow(days)))
+				.then(overviewOf(handleId));
+	}
+
 	private Instant nextRunTime(CollectionSchedule schedule) {
 		return schedule.nextAfter(clock.instant())
 				.orElseThrow(() -> new InvalidScheduleException("This schedule never runs"));
@@ -72,8 +83,8 @@ public class CollectionScheduleService {
 	private ScheduleOverview overview(Handle handle, HandleSchedule stored) {
 		Platform platform = platforms.known(handle.platformKey());
 		Instant nextRunAt = handle.status() == HandleStatus.ACTIVE ? stored.nextRunAt() : null;
-		return new ScheduleOverview(stored.schedule(), platform.defaultTrackingWindowDays(), nextRunAt,
-				stored.schedule().longestGapFrom(clock.instant()));
+		return new ScheduleOverview(stored.schedule(), handle.trackingWindowOr(platform.defaultTrackingWindowDays()),
+				nextRunAt, stored.schedule().longestGapFrom(clock.instant()));
 	}
 
 	private Mono<Handle> findHandle(long handleId) {

@@ -134,9 +134,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.getMessage(), exchange);
 	}
 
-	@ExceptionHandler(RunAlreadyRunningException.class)
-	Mono<ResponseEntity<Object>> runAlreadyRunning(RunAlreadyRunningException failure, ServerWebExchange exchange) {
-		return withDetail(failure, HttpStatus.CONFLICT, failure.getMessage(), exchange);
+	@ExceptionHandler(InvalidManualRunScopeException.class)
+	Mono<ResponseEntity<Object>> invalidManualRunScope(InvalidManualRunScopeException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.getMessage(), exchange);
 	}
 
 	/** A Platform's API failing is not our failure: 502, so the person knows to try again later. */

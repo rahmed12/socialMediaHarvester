@@ -73,6 +73,11 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
+	ManualRuns manualRuns(SchedulerTicks scheduler) {
+		return new ManualRuns(scheduler);
+	}
+
+	@Bean
 	SignIn signIn(WebTestClient client, FirstAdminProperties firstAdmin, UserAccountService accounts) {
 		return new SignIn(client, firstAdmin, accounts);
 	}

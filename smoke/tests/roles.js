@@ -14,6 +14,7 @@ export const PAGES = [
   { path: () => '/posts', heading: 'Posts', role: 'VIEWER', sidebar: 'Posts' },
   { path: (seed) => `/brands/${seed.brand.id}`, heading: (seed) => seed.brand.name, role: 'VIEWER' },
   { path: (seed) => `/handles/${seed.handle.id}`, heading: (seed) => seed.handle.name, role: 'VIEWER' },
+  { path: () => '/collection-runs', heading: 'Collection Runs', role: 'OPERATOR', sidebar: 'Collection Runs' },
   { path: () => '/rate-limits', heading: 'Rate Limits', role: 'OPERATOR', sidebar: 'Rate Limits' },
   { path: () => '/users', heading: 'Users', role: 'ADMIN', sidebar: 'Users' },
 ]
@@ -24,10 +25,17 @@ export const ACTIONS = [
   { page: () => '/brands', control: 'button', name: () => 'Add Brand', role: 'ADMIN' },
   { page: (seed) => `/brands/${seed.brand.id}`, control: 'button', name: () => 'Remove Brand and its Handles', role: 'ADMIN' },
   { page: (seed) => `/brands/${seed.brand.id}`, control: 'tab', name: () => 'Connect Links', role: 'ADMIN' },
+  { page: (seed) => `/brands/${seed.brand.id}`, control: 'button', name: () => 'Start Manual Run for this Brand', role: 'OPERATOR' },
   { page: () => '/handles', control: 'button', name: (seed) => `Remove ${seed.handle.name}`, role: 'ADMIN' },
+  { page: () => '/handles', control: 'button', name: (seed) => `Run ${seed.handle.name}`, role: 'OPERATOR' },
+  { page: () => '/handles', control: 'button', name: () => 'Start Manual Run for a whole Platform', role: 'OPERATOR' },
   { page: (seed) => `/handles/${seed.handle.id}`, control: 'button', name: () => 'Start Manual Run', role: 'OPERATOR' },
   {
     page: (seed) => `/handles/${seed.handle.id}`, tab: 'Schedule', ready: 'Next run',
     control: 'button', name: () => 'Save schedule', role: 'ADMIN',
+  },
+  {
+    page: (seed) => `/handles/${seed.handle.id}`, tab: 'Schedule', ready: 'Next run',
+    control: 'button', name: () => 'Save Tracking Window', role: 'ADMIN',
   },
 ]

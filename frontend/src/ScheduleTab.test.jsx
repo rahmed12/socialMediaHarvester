@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ScheduleTab from './ScheduleTab.jsx'
 import { forgetCsrfToken } from './api.js'
@@ -25,6 +25,10 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
     if (url === '/api/csrf') return json(CSRF)
     if (url === '/api/handles/7/schedule' && (options.method ?? 'GET') === 'GET') return json(DAILY)
+    if (url === '/api/handles/7/tracking-window' && options.method === 'PUT') {
+      saved = JSON.parse(options.body)
+      return json({ ...DAILY, trackingWindowDays: saved.days })
+    }
     if (url === '/api/handles/7/schedule' && options.method === 'PUT') {
       saved = JSON.parse(options.body)
       return json(EVERY_30_DAYS)
@@ -59,4 +63,22 @@ test('an Admin saves every N days and is warned when the gap is longer than the 
     'The longest gap between runs (30 days) is longer than the Tracking Window (14 days)')
   expect(screen.getByText('Every 30 days from 2026-01-01')).toBeInTheDocument()
   expect(saved).toEqual({ times: ['09:00'], dayRule: 'EVERY_N_DAYS', everyDays: 30, startDate: '2026-01-01' })
+})
+
+test("an Admin sets the Handle's own Tracking Window", async () => {
+  render(<ScheduleTab handleId="7" canChange />)
+
+  const form = await screen.findByRole('form', { name: 'Edit Tracking Window' })
+  fireEvent.change(within(form).getByLabelText('Tracking Window in days'), { target: { value: '30' } })
+  fireEvent.click(within(form).getByRole('button', { name: 'Save Tracking Window' }))
+
+  expect(await screen.findByText('30 days')).toBeInTheDocument()
+  expect(saved).toEqual({ days: 30 })
+})
+
+test('a Viewer cannot change the Tracking Window', async () => {
+  render(<ScheduleTab handleId="7" canChange={false} />)
+
+  expect(await screen.findByText('14 days')).toBeInTheDocument()
+  expect(screen.queryByRole('form', { name: 'Edit Tracking Window' })).not.toBeInTheDocument()
 })

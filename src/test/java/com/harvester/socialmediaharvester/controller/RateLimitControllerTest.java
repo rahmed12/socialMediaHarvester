@@ -14,6 +14,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -23,6 +24,9 @@ class RateLimitControllerTest {
 
 	@Autowired
 	SignIn signIn;
+
+	@Autowired
+	ManualRuns manualRuns;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -61,6 +65,6 @@ class RateLimitControllerTest {
 				"playlist-items-page-2.json", "videos.json")) {
 			platformApi.enqueueRecorded("youtube/" + recording);
 		}
-		CollectionRunControllerTest.startRun(admin, handle);
+		manualRuns.run(admin, handle);
 	}
 }

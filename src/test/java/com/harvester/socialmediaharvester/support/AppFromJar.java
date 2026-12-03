@@ -27,6 +27,7 @@ import org.springframework.core.io.ClassPathResource;
 
 import com.harvester.socialmediaharvester.config.DatabaseProperties;
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.config.SchedulerProperties;
 import com.harvester.socialmediaharvester.config.TestRunSchemaName;
 
 /**
@@ -126,7 +127,10 @@ public final class AppFromJar implements AutoCloseable {
 		Map.of("spring.profiles.active", "test",
 				TestRunSchemaName.PROPERTY, TestSchema.thisRunName().value(),
 				PlatformApiStubInitializer.BASE_URL, platformApi.baseUrl(),
-				"server.port", String.valueOf(port))
+				"server.port", String.valueOf(port),
+				// Manual Runs wait in the queue for the scheduler, which the test profile switches off.
+				SchedulerProperties.PREFIX + ".enabled", "true",
+				SchedulerProperties.PREFIX + ".tick-interval", "1s")
 				.forEach((key, value) -> command.add("--" + key + "=" + value));
 		return command;
 	}

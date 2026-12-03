@@ -15,6 +15,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.model.HandleSnapshot;
 import com.harvester.socialmediaharvester.model.MetricSnapshot;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -29,6 +30,9 @@ class SnapshotUniquenessTest {
 
 	@Autowired
 	SignIn signIn;
+
+	@Autowired
+	ManualRuns manualRuns;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -54,7 +58,7 @@ class SnapshotUniquenessTest {
 				"playlist-items-page-2.json", "videos.json")) {
 			platformApi.enqueueRecorded("youtube/" + recording);
 		}
-		admin.post().uri("/api/handles/{id}/runs", handle.get("id")).exchange().expectStatus().isCreated();
+		manualRuns.run(admin, ((Number) handle.get("id")).longValue());
 	}
 
 	@Test

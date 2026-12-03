@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
 import HandlesTable from './HandlesTable.jsx'
 import ConnectLinksTab from './ConnectLinksTab.jsx'
+import ManualRunForm from './ManualRunForm.jsx'
 import { BrandCharts } from './Charts.jsx'
 
 // One Brand, with its Handles and Charts tabs. Admins rename or remove the Brand and add, fix or remove its
 // Handles, and have a Connect Links tab for sending account owners a Connect Link. Operators and Admins
-// (canRestart) restart its Stopped Handles.
+// (canRestart) restart its Stopped Handles and start a Manual Run on the Brand, on one Platform or all of them.
 export default function BrandPage({ brandId, canChange, canRestart }) {
   const [brand, setBrand] = useState(null)
   const [handles, setHandles] = useState([])
@@ -53,6 +54,14 @@ export default function BrandPage({ brandId, canChange, canRestart }) {
           <button type="button" onClick={remove}>Remove Brand and its Handles</button>
         </>
       )}
+      {canRestart && brand && (
+        <ManualRunForm
+          label="Start Manual Run for this Brand"
+          scope={{ brandId: Number(brandId) }}
+          platforms={platformsOf(handles)}
+          allPlatforms
+        />
+      )}
       <div role="tablist" aria-label="Brand tabs">
         <button type="button" role="tab" aria-selected={tab === 'handles'} onClick={() => setTab('handles')}>
           Handles
@@ -82,6 +91,12 @@ export default function BrandPage({ brandId, canChange, canRestart }) {
       {canChange && tab === 'links' && <ConnectLinksTab brandId={brandId} />}
     </section>
   )
+}
+
+// The Platforms the Brand has Handles on, each once.
+function platformsOf(handles) {
+  const byKey = new Map(handles.map((handle) => [handle.platform, { key: handle.platform, name: handle.platformName }]))
+  return [...byKey.values()]
 }
 
 function RenameBrandForm({ brand, onRename }) {

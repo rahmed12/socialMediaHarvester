@@ -58,7 +58,7 @@ public class HandleService {
 				.flatMap(accountId -> handles.findByPlatformKeyAndPlatformAccountId(platformKey, accountId)
 						.flatMap(existing -> addedAgain(existing, brandId, trimmedName))
 						.switchIfEmpty(Mono.defer(() -> handles.save(new Handle(null, brandId, platformKey, accountId,
-								trimmedName, HandleStatus.ACTIVE, clock.instant())))))
+								trimmedName, HandleStatus.ACTIVE, clock.instant(), null)))))
 				.flatMap(this::withSchedule)
 				.flatMap(this::inBrand);
 	}
@@ -100,7 +100,7 @@ public class HandleService {
 						? handles.save(existing.addedAgain(linkBrandId, account.name()))
 						: Mono.just(existing))
 				.switchIfEmpty(Mono.defer(() -> handles.save(new Handle(null, linkBrandId, platformKey,
-						account.accountId(), account.name(), HandleStatus.ACTIVE, clock.instant()))))
+						account.accountId(), account.name(), HandleStatus.ACTIVE, clock.instant(), null))))
 				.flatMap(this::withSchedule);
 	}
 

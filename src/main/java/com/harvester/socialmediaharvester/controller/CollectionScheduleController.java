@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.harvester.socialmediaharvester.dto.ScheduleRequest;
 import com.harvester.socialmediaharvester.dto.ScheduleResponse;
+import com.harvester.socialmediaharvester.dto.TrackingWindowRequest;
 import com.harvester.socialmediaharvester.exception.InvalidScheduleException;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
 import com.harvester.socialmediaharvester.model.DayRule;
@@ -21,8 +22,8 @@ import jakarta.validation.Valid;
 import reactor.core.publisher.Mono;
 
 /**
- * A Handle's Schedule tab ({@code /api/handles/{id}/schedule}): every role reads it, only Admins change it
- * (SecurityConfig).
+ * A Handle's Schedule tab ({@code /api/handles/{id}/schedule}) with its Tracking Window: every role reads it, only
+ * Admins change the schedule or the Tracking Window ({@code /api/handles/{id}/tracking-window}, SecurityConfig).
  */
 @RestController
 public class CollectionScheduleController {
@@ -46,6 +47,12 @@ public class CollectionScheduleController {
 						invalid -> new InvalidScheduleException(invalid.getMessage()))
 				.flatMap(schedule -> schedules.save(handleId, schedule))
 				.map(CollectionScheduleController::toResponse);
+	}
+
+	@PutMapping("/api/handles/{handleId}/tracking-window")
+	Mono<ScheduleResponse> setTrackingWindow(@PathVariable long handleId,
+			@Valid @RequestBody TrackingWindowRequest request) {
+		return schedules.setTrackingWindow(handleId, request.days()).map(CollectionScheduleController::toResponse);
 	}
 
 	private static CollectionSchedule toSchedule(ScheduleRequest request) {

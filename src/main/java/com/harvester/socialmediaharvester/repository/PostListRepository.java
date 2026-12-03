@@ -87,19 +87,25 @@ public class PostListRepository {
 				.one();
 	}
 
-	/** The select with each Platform's Tracking Window start bound as a parameter of the state's CASE. */
+	/**
+	 * The select with the state's CASE: each Platform's default Tracking Window is bound as a parameter, and a
+	 * Handle's own window replaces it. A Platform without a default (no plug-in any more) has no window at all.
+	 */
 	private static String listedPosts(TrackingWindows windows, Map<String, Object> parameters) {
 		List<String> whens = new ArrayList<>();
-		for (Map.Entry<String, Instant> window : windows.startByPlatform().entrySet()) {
+		for (Map.Entry<String, Integer> window : windows.defaultDaysByPlatform().entrySet()) {
 			int index = whens.size();
-			whens.add("WHEN :platform" + index + " THEN :windowStart" + index);
+			whens.add("WHEN :platform" + index + " THEN CAST(:defaultDays" + index + " AS INT)");
 			parameters.put("platform" + index, window.getKey());
-			parameters.put("windowStart" + index, window.getValue());
+			parameters.put("defaultDays" + index, window.getValue());
 		}
-		String windowStart = whens.isEmpty()
-				? "CAST(NULL AS timestamptz)"
+		parameters.put("now", windows.now());
+		String defaultDays = whens.isEmpty()
+				? "CAST(NULL AS INT)"
 				: "(CASE p.platform_key " + String.join(" ", whens) + " END)";
-		return LISTED_POSTS.formatted(windowStart);
+		String windowDays = "CASE WHEN %1$s IS NULL THEN NULL ELSE COALESCE(h.tracking_window_days, %1$s) END"
+				.formatted(defaultDays);
+		return LISTED_POSTS.formatted("CAST(:now AS timestamptz) - make_interval(days => " + windowDays + ")");
 	}
 
 	private static void addFilters(PostFilter filter, StringBuilder sql, Map<String, Object> parameters) {

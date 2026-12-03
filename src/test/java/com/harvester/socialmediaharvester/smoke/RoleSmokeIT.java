@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -70,8 +71,22 @@ class RoleSmokeIT {
 		assertThat(exitCode).as("Playwright exit code (output: %s, the app's: %s)", report, app.log()).isZero();
 	}
 
+	/** Waits until the scheduler has run the Handle's queued Manual Run to its end. */
+	private static void awaitRunsEnded(ApiSession admin, long handleId) throws InterruptedException {
+		Instant giveUp = Instant.now().plus(Duration.ofSeconds(60));
+		while (Instant.now().isBefore(giveUp)) {
+			JsonNode latest = admin.get("/api/handles/" + handleId + "/runs").get(0);
+			String status = latest.get("status").stringValue();
+			if (!"QUEUED".equals(status) && !"RUNNING".equals(status)) {
+				return;
+			}
+			Thread.sleep(500);
+		}
+		throw new IllegalStateException("The seeded Manual Run did not end within 60 seconds");
+	}
+
 	/** One Brand with one collected YouTube Handle, and an account for each role. */
-	private Map<String, Object> seedData() {
+	private Map<String, Object> seedData() throws InterruptedException {
 		FirstAdminProperties firstAdmin = app.firstAdmin();
 		ApiSession admin = ApiSession.signIn(app.baseUrl(), firstAdmin.email(), firstAdmin.password());
 
@@ -83,7 +98,8 @@ class RoleSmokeIT {
 				"playlist-items-page-2.json", "videos.json")) {
 			app.platformApi().enqueueRecorded("youtube/" + recording, RoleSmokeIT::asIfRecordedToday);
 		}
-		admin.create("/api/handles/" + handle.get("id").asLong() + "/runs", Map.of());
+		admin.post("/api/manual-runs", Map.of("handleId", handle.get("id").asLong()), 202);
+		awaitRunsEnded(admin, handle.get("id").asLong());
 		JsonNode post = postWithId(admin.get("/api/posts"), TOP_PLAYS);
 
 		Map<String, Object> accounts = new LinkedHashMap<>();
