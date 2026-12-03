@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
 import { HandleCharts } from './Charts.jsx'
+import ScheduleTab from './ScheduleTab.jsx'
 
 const RUN_STATUS_LABELS = {
   QUEUED: 'Queued', RUNNING: 'Running', COMPLETED: 'Completed', PARTIAL: 'Partial', FAILED: 'Failed',
@@ -10,7 +11,7 @@ const METRICS = [
   ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'],
 ]
 const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOKED: 'Revoked', REPLACED: 'Replaced' }
-const TABS = ['Runs', 'Posts', 'Charts', 'Authorization']
+const TABS = ['Runs', 'Posts', 'Charts', 'Schedule', 'Authorization']
 
 // A value the Platform didn't give is shown as a dash, never as 0.
 const NOT_GIVEN = '—'
@@ -19,8 +20,9 @@ function shown(value) {
   return value === null || value === undefined ? NOT_GIVEN : String(value)
 }
 
-// One Handle, with its Runs, Posts, Charts and Authorization tabs. Operators and Admins (canStartRuns) start a Manual Run.
-export default function HandlePage({ handleId, canStartRuns }) {
+// One Handle, with its Runs, Posts, Charts, Schedule and Authorization tabs. Operators and Admins (canStartRuns) start a
+// Manual Run; Admins (canChangeSchedule) edit the Collection Schedule.
+export default function HandlePage({ handleId, canStartRuns, canChangeSchedule }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
   const [posts, setPosts] = useState([])
@@ -83,6 +85,7 @@ export default function HandlePage({ handleId, canStartRuns }) {
         {tab === 'Runs' && <RunsTable runs={runs} />}
         {tab === 'Posts' && <PostsTable posts={posts} />}
         {tab === 'Charts' && <HandleCharts handleId={handleId} />}
+        {tab === 'Schedule' && <ScheduleTab handleId={handleId} canChange={canChangeSchedule} />}
         {tab === 'Authorization' && <AuthorizationTab authorizations={authorizations} />}
       </div>
     </section>
@@ -105,7 +108,7 @@ function RunsTable({ runs }) {
       <tbody>
         {runs.map((run) => (
           <tr key={run.id}>
-            <td>{run.startedAt}</td>
+            <td>{run.startedAt ?? `Waiting, due ${run.dueAt}`}</td>
             <td>{shown(run.endedAt)}</td>
             <td>{RUN_KIND_LABELS[run.kind] ?? run.kind}</td>
             <td>{RUN_STATUS_LABELS[run.status] ?? run.status}</td>

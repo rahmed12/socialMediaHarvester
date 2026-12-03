@@ -28,7 +28,8 @@ class YouTubePlatformTest {
 
 	private final YouTubePlatform youTube = new YouTubePlatform(settings, WebClient.builder(), Clock.systemUTC(),
 			new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(youTubeApi), WebClient.builder(),
-					Clock.systemUTC()));
+					Clock.systemUTC()),
+			YouTubeHarvesterContractTest.SCHEDULING);
 
 	@AfterEach
 	void stopStub() {
