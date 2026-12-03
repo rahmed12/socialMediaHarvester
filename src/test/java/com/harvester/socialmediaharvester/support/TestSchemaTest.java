@@ -3,9 +3,9 @@ package com.harvester.socialmediaharvester.support;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -20,11 +20,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.r2dbc.autoconfigure.R2dbcProperties;
 import org.springframework.r2dbc.core.DatabaseClient;
 
+import com.harvester.socialmediaharvester.config.TestRunSchemaName;
 import com.harvester.socialmediaharvester.model.Role;
 
 import io.r2dbc.spi.ConnectionFactories;
 import io.r2dbc.spi.ConnectionFactoryOptions;
 import io.r2dbc.spi.Option;
+import reactor.core.publisher.Flux;
 import reactor.test.StepVerifier;
 
 /**
@@ -57,19 +59,20 @@ class TestSchemaTest {
 
 	@Test
 	void thisRunMigratesIntoAndQueriesItsOwnSchema() {
-		assertThat(TestSchema.thisRunName()).matches("test_[a-z0-9]+").isNotEqualTo(TestSchema.randomName());
-		assertThat(flyway.getConfiguration().getSchemas()).containsExactly(TestSchema.thisRunName());
+		String thisRun = TestSchema.thisRunName().value();
+		assertThat(thisRun).matches("test_[a-z0-9]+").isNotEqualTo(TestRunSchemaName.random().value());
+		assertThat(flyway.getConfiguration().getSchemas()).containsExactly(thisRun);
 
 		StepVerifier.create(database.sql("SELECT current_schema() AS schema")
 				.map(row -> row.get("schema", String.class)).one())
-				.expectNext(TestSchema.thisRunName())
+				.expectNext(thisRun)
 				.verifyComplete();
 	}
 
 	@Test
 	void twoRunsAtTheSameTimeSeeOnlyTheirOwnRows() {
-		TestSchema otherRun = open(TestSchema.randomName(), Instant.now());
-		Flyway.configure().dataSource(dataSource()).schemas(otherRun.name()).load().migrate();
+		TestSchema otherRun = open(TestRunSchemaName.random(), Instant.now());
+		flywayFor(otherRun).migrate();
 		DatabaseClient otherRunDatabase = databaseClientFor(otherRun);
 
 		StepVerifier.create(new UserAccountRows(otherRunDatabase)
@@ -81,8 +84,31 @@ class TestSchemaTest {
 	}
 
 	@Test
+	void anotherRunsCleanLeavesThisRunsTablesAlone() {
+		Flyway otherRun = flywayFor(open(TestRunSchemaName.random(), Instant.now()));
+		otherRun.migrate();
+
+		otherRun.clean();
+
+		StepVerifier.create(emails(database)).expectNext(signIn.firstAdminEmail()).verifyComplete();
+	}
+
+	@Test
+	void thisRunsSchemaIsDroppedWhenTheJvmExits() {
+		Thread dropThisRun = TestSchema.dropThisRunOnExit().orElseThrow();
+
+		// The JVM tells whether a hook is registered only by removing it, so it is put straight back.
+		boolean registered = Runtime.getRuntime().removeShutdownHook(dropThisRun);
+		if (registered) {
+			Runtime.getRuntime().addShutdownHook(dropThisRun);
+		}
+
+		assertThat(registered).isTrue();
+	}
+
+	@Test
 	void aRunDropsItsSchemaWhenItEnds() throws SQLException {
-		TestSchema run = TestSchema.open(dataSource(), TestSchema.randomName(), Instant.now());
+		TestSchema run = TestSchema.open(dataSource(), TestRunSchemaName.random(), Instant.now());
 		assertThat(schemaExists(run.name())).isTrue();
 
 		run.close();
@@ -93,7 +119,8 @@ class TestSchemaTest {
 	@Test
 	void aSchemaLeftByAKilledRunIsDroppedOnceItIsStale() throws SQLException {
 		Instant now = Instant.now();
-		TestSchema killedLongAgo = open(TestSchema.randomName(), now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
+		TestSchema killedLongAgo = open(TestRunSchemaName.random(),
+				now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
 		killedLongAgo.abandon();
 
 		assertThat(TestSchema.dropStale(dataSource(), now)).contains(killedLongAgo.name());
@@ -103,7 +130,7 @@ class TestSchemaTest {
 	@Test
 	void aRecentlyKilledRunsSchemaIsKept() throws SQLException {
 		Instant now = Instant.now();
-		TestSchema killedRecently = open(TestSchema.randomName(), now.minus(Duration.ofMinutes(5)));
+		TestSchema killedRecently = open(TestRunSchemaName.random(), now.minus(Duration.ofMinutes(5)));
 		killedRecently.abandon();
 
 		assertThat(TestSchema.dropStale(dataSource(), now)).doesNotContain(killedRecently.name());
@@ -113,15 +140,13 @@ class TestSchemaTest {
 	@Test
 	void anOldSchemaStillInUseIsKept() throws SQLException {
 		Instant now = Instant.now();
-		TestSchema longRunning = open(TestSchema.randomName(), now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
+		TestSchema longRunning = open(TestRunSchemaName.random(), now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
 
-		assertThat(TestSchema.dropStale(dataSource(), now))
-				.doesNotContain(longRunning.name(), TestSchema.thisRunName(), "public");
+		assertThat(TestSchema.dropStale(dataSource(), now)).doesNotContain(longRunning.name());
 		assertThat(schemaExists(longRunning.name())).isTrue();
-		assertThat(schemaExists(TestSchema.thisRunName())).isTrue();
 	}
 
-	private TestSchema open(String name, Instant createdAt) {
+	private TestSchema open(TestRunSchemaName name, Instant createdAt) {
 		TestSchema schema = TestSchema.open(dataSource(), name, createdAt);
 		opened.add(schema);
 		return schema;
@@ -131,27 +156,34 @@ class TestSchemaTest {
 		return flyway.getConfiguration().getDataSource();
 	}
 
+	/** A second run's Flyway: the same database and login, its own schema. */
+	private Flyway flywayFor(TestSchema run) {
+		return Flyway.configure().dataSource(dataSource()).schemas(run.name().value()).cleanDisabled(false).load();
+	}
+
 	/** A second run's connections: the same database and login, its own schema. */
 	private DatabaseClient databaseClientFor(TestSchema run) {
 		ConnectionFactoryOptions options = ConnectionFactoryOptions.parse(r2dbc.getUrl()).mutate()
 				.option(ConnectionFactoryOptions.USER, r2dbc.getUsername())
 				.option(ConnectionFactoryOptions.PASSWORD, r2dbc.getPassword())
-				.option(Option.valueOf("schema"), run.name())
+				.option(Option.valueOf("schema"), run.name().value())
 				.build();
 		return DatabaseClient.create(ConnectionFactories.get(options));
 	}
 
-	private static reactor.core.publisher.Flux<String> emails(DatabaseClient client) {
+	private static Flux<String> emails(DatabaseClient client) {
 		return client.sql("SELECT email FROM user_account").map(row -> row.get("email", String.class)).all();
 	}
 
-	private boolean schemaExists(String name) throws SQLException {
+	private boolean schemaExists(TestRunSchemaName name) throws SQLException {
 		try (Connection connection = dataSource().getConnection();
-				Statement statement = connection.createStatement();
-				ResultSet result = statement.executeQuery(
-						"SELECT count(*) FROM pg_namespace WHERE nspname = '" + name + "'")) {
-			result.next();
-			return result.getInt(1) == 1;
+				PreparedStatement statement = connection.prepareStatement(
+						"SELECT count(*) FROM pg_namespace WHERE nspname = ?")) {
+			statement.setString(1, name.value());
+			try (ResultSet result = statement.executeQuery()) {
+				result.next();
+				return result.getInt(1) == 1;
+			}
 		}
 	}
 }

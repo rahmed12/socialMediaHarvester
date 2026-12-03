@@ -18,12 +18,12 @@ import org.springframework.core.io.DefaultResourceLoader;
 
 /**
  * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when
- * configured on. The connection is the test profile's and the schema one no run uses, so a broken guard can
- * wipe nothing another test relies on.
+ * configured on. The connection is the test profile's and the schema a fresh random one no run uses, so a broken
+ * guard can wipe nothing another test, or another run, relies on.
  */
 class FlywayCleanGuardTest {
 
-	private static final String UNUSED_TEST_SCHEMA = "test_cleanguard";
+	private static final String UNUSED_TEST_SCHEMA = TestRunSchemaName.random().value();
 	/** Startup would otherwise migrate, creating the unused schema and leaving it behind. */
 	private static final FlywayMigrationStrategy MIGRATE_NOTHING = flyway -> {
 	};

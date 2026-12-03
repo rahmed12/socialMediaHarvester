@@ -77,7 +77,7 @@ class FlywayCleanGuardProfilesTest {
 			String defaultSchema, String thisRunsSchema) {
 		MockEnvironment environment = new MockEnvironment().withProperty("spring.flyway.url", flywayUrl);
 		if (thisRunsSchema != null) {
-			environment.setProperty("harvester.test-schema", thisRunsSchema);
+			environment.setProperty(TestRunSchemaName.PROPERTY, thisRunsSchema);
 		}
 		environment.setActiveProfiles(StringUtils.commaDelimitedListToStringArray(activeProfiles));
 		FluentConfiguration configuration = new FluentConfiguration().cleanDisabled(false)
