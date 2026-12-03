@@ -39,7 +39,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	static final InstagramSchedulingSettings SCHEDULING = new InstagramSchedulingSettings(
 			new InstagramSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(10, 0)), DayRuleKind.EVERY_DAY, null,
 					null, null, null),
-			2);
+			2, Duration.ofMinutes(10));
 
 	static final Set<String> NBA_POSTS_IN_WINDOW =
 			Set.of("18047712345678901", "18047712345678902", "18047712345678903", "18047712345678904");
