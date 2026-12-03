@@ -71,6 +71,11 @@ class InstagramLogin implements PlatformLogin {
 		return Mono.empty();
 	}
 
+	@Override
+	public Optional<String> signedCallbackUser(String signedRequest) {
+		return meta.signedCallbackUser(signedRequest);
+	}
+
 	/** One account per Page with a linked Instagram professional account, named by its {@code @username}. */
 	private static List<GrantableAccount> instagramAccounts(List<JsonNode> pages) {
 		return pages.stream()

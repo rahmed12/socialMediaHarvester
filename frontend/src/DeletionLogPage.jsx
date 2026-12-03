@@ -6,6 +6,7 @@ const number = new Intl.NumberFormat('en-US')
 const STATUSES = { RUNNING: 'Running', SUCCEEDED: 'Succeeded', FAILED: 'Failed', MISSED: 'Missed' }
 const SCOPES = {
   PLATFORM: 'Every Handle', PLAIN_HANDLES: 'Plain Handles', REVOKED_AUTHORIZATIONS: 'Revoked Authorizations',
+  PERSONS_AUTHORIZATIONS: 'One person\'s Authorizations',
 }
 const REASONS = {
   RAW_PAYLOAD_AGE: 'Raw Payload age',
@@ -14,6 +15,7 @@ const REASONS = {
   UNAVAILABLE_POSTS: 'Unavailable Posts',
   WHOLE_PLATFORM_PURGE: 'Whole-Platform purge',
   REVOKED_AUTHORIZATION: 'Revoked Authorization',
+  DATA_DELETION_REQUEST: 'Meta Data Deletion Request',
 }
 
 function when(instant) {
@@ -148,6 +150,7 @@ export default function DeletionLogPage() {
             <th>Posts</th>
             <th>Metric Snapshots</th>
             <th>Handle Snapshots</th>
+            <th>Confirmation code</th>
           </tr>
         </thead>
         <tbody>
@@ -162,6 +165,7 @@ export default function DeletionLogPage() {
               <td>{number.format(entry.posts)}</td>
               <td>{number.format(entry.metricSnapshots)}</td>
               <td>{number.format(entry.handleSnapshots)}</td>
+              <td>{entry.confirmationCode ?? ''}</td>
             </tr>
           ))}
         </tbody>

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
@@ -118,6 +119,14 @@ public class MetaLogin {
 			}
 			return pagesAfter(userToken, fields, next, pages);
 		});
+	}
+
+	/**
+	 * The Meta user a deauthorize or Data Deletion Request callback is about, when Meta signed it with our app secret
+	 * ({@link MetaSignedRequest}); the same id {@link #finish} records as who granted.
+	 */
+	public Optional<String> signedCallbackUser(String signedRequest) {
+		return MetaSignedRequest.userOf(signedRequest, appSecret);
 	}
 
 	private Mono<Void> withEveryPermission(Secret userToken, Map<String, String> requiredPermissions) {

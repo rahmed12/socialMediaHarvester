@@ -30,6 +30,10 @@ const LOG = [{
   id: 7, platform: 'youtube', platformName: 'YouTube', scope: 'PLAIN_HANDLES', reason: 'PLAIN_HANDLE_AGE',
   requestedAt: '2026-02-01T03:00:10Z', completedAt: '2026-02-01T03:00:40Z', rawPayloads: 1234, posts: 3,
   metricSnapshots: 45, handleSnapshots: 1, confirmationCode: null,
+}, {
+  id: 8, platform: 'instagram', platformName: 'Instagram', scope: 'PERSONS_AUTHORIZATIONS',
+  reason: 'DATA_DELETION_REQUEST', requestedAt: '2026-02-01T01:00:00Z', completedAt: '2026-02-01T03:00:20Z',
+  rawPayloads: 4, posts: 0, metricSnapshots: 4, handleSnapshots: 0, confirmationCode: 'Q2hhbmdlZEJ5TWV0YQ',
 }]
 
 const PLATFORMS = [
@@ -86,9 +90,19 @@ test('lists the Deletion Log with scope, reason and row counts', async () => {
   expect(within(row).getByText('1,234')).toBeInTheDocument()
   expect(within(row).getByText('45')).toBeInTheDocument()
   for (const column of ['Platform', 'Scope', 'Reason', 'Requested', 'Completed', 'Raw Payloads', 'Posts',
-    'Metric Snapshots', 'Handle Snapshots']) {
+    'Metric Snapshots', 'Handle Snapshots', 'Confirmation code']) {
     expect(within(log).getByRole('columnheader', { name: column })).toBeInTheDocument()
   }
+})
+
+test('a Meta Data Deletion Request\'s entry shows its confirmation code', async () => {
+  render(<DeletionLogPage />)
+
+  const log = await screen.findByRole('table', { name: 'Deletion Log' })
+  const row = await within(log).findByRole('row', { name: /Instagram/ })
+  expect(row).toHaveTextContent('One person\'s Authorizations')
+  expect(row).toHaveTextContent('Meta Data Deletion Request')
+  expect(row).toHaveTextContent('Q2hhbmdlZEJ5TWV0YQ')
 })
 
 test('a whole-Platform purge is asked for only once the Platform\'s name is typed', async () => {

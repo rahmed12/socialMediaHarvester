@@ -151,6 +151,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return withDetail(failure, HttpStatus.CONFLICT, "This Authorization has already ended.", exchange);
 	}
 
+	@ExceptionHandler(InvalidSignedRequestException.class)
+	Mono<ResponseEntity<Object>> invalidSignedRequest(InvalidSignedRequestException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST, "The request is not signed by Meta for this app", exchange);
+	}
+
 	@ExceptionHandler(HandleStoppedException.class)
 	Mono<ResponseEntity<Object>> handleStopped(HandleStoppedException failure, ServerWebExchange exchange) {
 		return withDetail(failure, HttpStatus.CONFLICT, "This Handle is stopped; restart it first", exchange);
