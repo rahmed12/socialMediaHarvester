@@ -29,6 +29,20 @@ Environment variables:
 SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
 
+### Docker image
+
+The `Dockerfile` builds one image: a JDK stage runs the Maven build (React app included), and a JRE stage runs the jar, which serves the React app and the API. PostgreSQL stays outside the container. The image holds no secret: the profile, the profile's login variables and the first-Admin settings are passed at `docker run`.
+
+```sh
+docker build -t social-media-harvester .
+docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
+  -e SPRING_PROFILES_ACTIVE=prod -e DB_USER_HARVEST_PROD -e DB_PASSWORD_HARVEST_PROD \
+  -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD \
+  social-media-harvester
+```
+
+`-e NAME` with no value copies the variable from your shell, so values stay off the command line. The profiles reach PostgreSQL at `host.docker.internal:35432`; `--add-host` makes that name work on Linux. To reach a server elsewhere, set `HARVESTER_DB_HOST` / `HARVESTER_DB_PORT`. The image's `HEALTHCHECK` calls `/actuator/health`, which needs no sign-in. The dev container has no Docker, so build and run the image wherever Docker is available.
+
 Tests: `./mvnw clean test` (runs the frontend tests too; needs `DB_USER_HARVEST_TEST` / `DB_PASSWORD_HARVEST_TEST` and touches only `harvester_test`).
 
 ## Before letting an agent work on this project

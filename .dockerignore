@@ -1,0 +1,13 @@
+# Keep env files, local build output and editor state out of the build context.
+.env
+**/.env*
+*.env
+.git/
+.claude/
+.agents/
+.idea/
+.vscode/
+target/
+frontend/node_modules/
+frontend/node/
+frontend/dist/
