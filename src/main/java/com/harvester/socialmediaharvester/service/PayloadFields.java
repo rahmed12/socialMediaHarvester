@@ -2,6 +2,8 @@ package com.harvester.socialmediaharvester.service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 
 import org.slf4j.Logger;
@@ -16,6 +18,8 @@ import tools.jackson.databind.JsonNode;
 final class PayloadFields {
 
 	private static final Logger log = LoggerFactory.getLogger(Normalizer.class);
+	private static final DateTimeFormatter OFFSET_WITHOUT_COLON =
+			DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXX");
 
 	private final JsonNode content;
 	private final String source;
@@ -76,7 +80,10 @@ final class PayloadFields {
 		return unreadable(path, node, "number");
 	}
 
-	/** An ISO-8601 instant, such as {@code 2025-12-31T18:00:05Z}. */
+	/**
+	 * An ISO-8601 instant, such as {@code 2025-12-31T18:00:05Z}, or one with its offset written without a colon, as
+	 * Meta writes it: {@code 2025-12-31T18:00:05+0000}.
+	 */
 	Instant instant(String path) {
 		JsonNode node = given(path);
 		if (node == null) {
@@ -87,7 +94,12 @@ final class PayloadFields {
 				return Instant.parse(node.stringValue());
 			}
 			catch (DateTimeParseException ex) {
-				return unreadable(path, node, "time");
+				try {
+					return OffsetDateTime.parse(node.stringValue(), OFFSET_WITHOUT_COLON).toInstant();
+				}
+				catch (DateTimeParseException alsoNot) {
+					return unreadable(path, node, "time");
+				}
 			}
 		}
 		return unreadable(path, node, "time");

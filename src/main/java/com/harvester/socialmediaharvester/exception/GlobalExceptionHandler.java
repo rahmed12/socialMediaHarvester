@@ -128,6 +128,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return withDetail(failure, HttpStatus.CONFLICT, "This Handle is stopped; restart it first", exchange);
 	}
 
+	/** Our own credential failing is a Platform outage an Admin must fix, not a problem with the Handle asked for. */
+	@ExceptionHandler(SystemCredentialFailedException.class)
+	Mono<ResponseEntity<Object>> systemCredentialFailed(SystemCredentialFailedException failure,
+			ServerWebExchange exchange) {
+		log.warn(failure.getMessage());
+		return withDetail(failure, HttpStatus.BAD_GATEWAY, failure.platformName()
+				+ "'s System Credential failed; an Admin must fix it before anything can be read there",
+				exchange);
+	}
+
 	/** A Platform's API failing is not our failure: 502, so the person knows to try again later. */
 	@ExceptionHandler(PlatformCallFailedException.class)
 	Mono<ResponseEntity<Object>> platformCallFailed(PlatformCallFailedException failure, ServerWebExchange exchange) {

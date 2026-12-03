@@ -93,7 +93,8 @@ public class CollectionRunService {
 	private Mono<CollectionRun> collect(CollectionRun run, Handle handle, Platform platform) {
 		return posts.findTrackedPostIds(handle.id(), run.trackingWindowStart())
 				.collectList()
-				.map(tracked -> new HarvestRequest(handle.platformAccountId(), run.trackingWindowStart(), tracked))
+				.map(tracked -> new HarvestRequest(handle.platformAccountId(), run.trackingWindowStart(), tracked,
+						handle.name()))
 				.flatMap(request -> platform.harvester().harvest(request, rateLimits.counterFor(platform, run.kind())))
 				.flatMap(harvest -> store(run, handle, platform, harvest)
 						.flatMap(postsCollected -> markGone(handle, harvest).thenReturn(postsCollected))

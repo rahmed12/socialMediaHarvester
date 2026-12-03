@@ -3,6 +3,8 @@ package com.harvester.socialmediaharvester.service;
 import java.time.Clock;
 import java.time.Instant;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.client.Platform;
@@ -10,7 +12,10 @@ import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.RateLimitUsage;
+import com.harvester.socialmediaharvester.model.ReportedRateLimit;
+import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.repository.RateLimitLedgerRepository;
+import com.harvester.socialmediaharvester.repository.ReportedRateLimitRepository;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -18,29 +23,41 @@ import reactor.core.publisher.Mono;
 /**
  * The core's hold on each Platform's Rate Limit: Harvesters charge the ledger through the counter they're given,
  * and a charge that would take the day past the limit is refused. Scheduled runs stop short of the reserve; Manual
- * Runs may use it, up to the daily cap.
+ * Runs may use it, up to the daily cap. A Platform that reports its own usage instead (Meta) pauses scheduled runs
+ * at a lower reported share than Manual Runs, and every run for a while after it refused a call for its Rate Limit.
  */
 @Service
 public class RateLimitService {
 
+	private static final Logger log = LoggerFactory.getLogger(RateLimitService.class);
 	private static final RateLimitCounter NOT_COUNTED = units -> Mono.just(true);
 
 	private final RateLimitLedgerRepository ledger;
+	private final ReportedRateLimitRepository reported;
 	private final PlatformRegistry platforms;
 	private final Clock clock;
 
-	public RateLimitService(RateLimitLedgerRepository ledger, PlatformRegistry platforms, Clock clock) {
+	public RateLimitService(RateLimitLedgerRepository ledger, ReportedRateLimitRepository reported,
+			PlatformRegistry platforms, Clock clock) {
 		this.ledger = ledger;
+		this.reported = reported;
 		this.platforms = platforms;
 		this.clock = clock;
 	}
 
-	/** The counter a run of this kind on this Platform charges; it allows every call if the app doesn't count. */
+	/**
+	 * The counter a run of this kind on this Platform charges; it allows every call if the Platform's Rate Limit is
+	 * neither counted nor reported.
+	 */
 	public RateLimitCounter counterFor(Platform platform, CollectionRunKind kind) {
-		return platform.countedRateLimit()
+		RateLimitCounter counted = platform.countedRateLimit()
 				.<RateLimitCounter>map(rateLimit -> units -> Mono.defer(() -> ledger.charge(platform.key(),
 						rateLimit.bucket(), rateLimit.dayOf(clock.instant()), units, rateLimit.limitFor(kind))))
 				.orElse(NOT_COUNTED);
+		return platform.reportedRateLimit()
+				.<RateLimitCounter>map(rateLimit -> new ReportedRateLimitCounter(platform.key(), rateLimit, kind,
+						counted))
+				.orElse(counted);
 	}
 
 	/** Used, cap and reserve of the current day for every Platform whose Rate Limit the app counts. */
@@ -56,5 +73,46 @@ public class RateLimitService {
 					.map(used -> new RateLimitUsage(platform.key(), platform.displayName(), rateLimit.bucket(), used,
 							rateLimit.dailyCap(), rateLimit.reserve(), rateLimit.nextResetAfter(now)));
 		});
+	}
+
+	/**
+	 * Refuses a call while the Platform is paused, or while its last report is at the kind's threshold, before
+	 * charging {@code counted}; keeps every report the Harvester passes on.
+	 */
+	private final class ReportedRateLimitCounter implements RateLimitCounter {
+
+		private final String platformKey;
+		private final ReportedRateLimit rateLimit;
+		private final CollectionRunKind kind;
+		private final RateLimitCounter counted;
+
+		ReportedRateLimitCounter(String platformKey, ReportedRateLimit rateLimit, CollectionRunKind kind,
+				RateLimitCounter counted) {
+			this.platformKey = platformKey;
+			this.rateLimit = rateLimit;
+			this.kind = kind;
+			this.counted = counted;
+		}
+
+		@Override
+		public Mono<Boolean> charge(int units) {
+			return reported.find(platformKey)
+					.flatMap(state -> state.allowsACall(rateLimit, kind, clock.instant()) ? counted.charge(units)
+							: Mono.just(false));
+		}
+
+		@Override
+		public Mono<Void> reportUsage(ReportedUsage usage) {
+			return Mono.defer(() -> reported.saveUsage(platformKey, usage, clock.instant()));
+		}
+
+		@Override
+		public Mono<Void> reportLimitReached() {
+			return Mono.defer(() -> {
+				Instant until = clock.instant().plus(rateLimit.pauseWhenReached());
+				log.warn("{} refused a call for its Rate Limit; every run on it pauses until {}", platformKey, until);
+				return reported.pauseUntil(platformKey, until);
+			});
+		}
 	}
 }
