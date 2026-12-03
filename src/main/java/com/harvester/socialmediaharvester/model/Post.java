@@ -30,4 +30,11 @@ public record Post(@Id Long id, long handleId, String platformKey, String platfo
 				content.postType(), content.nativeType(), firstSeenAt, payload.fetchedAt(), unavailableAt,
 				payload.id());
 	}
+
+	/** The same Post re-derived from its latest Raw Payload, which stays its latest. */
+	public Post rederived(PostContent content) {
+		return new Post(id, handleId, platformKey, platformPostId, content.publishedAt(), content.permalink(),
+				content.title(), content.text(), content.thumbnailUrl(), content.mediaUrl(), content.durationSeconds(),
+				content.postType(), content.nativeType(), firstSeenAt, lastSeenAt, unavailableAt, latestRawPayloadId);
+	}
 }

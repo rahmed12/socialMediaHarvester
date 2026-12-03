@@ -10,4 +10,7 @@ import reactor.core.publisher.Mono;
 public interface PostRepository extends ReactiveCrudRepository<Post, Long> {
 
 	Mono<Post> findByPlatformKeyAndPlatformPostId(String platformKey, String platformPostId);
+
+	/** The Post whose latest Raw Payload this is, if any. */
+	Mono<Post> findByLatestRawPayloadId(long rawPayloadId);
 }
