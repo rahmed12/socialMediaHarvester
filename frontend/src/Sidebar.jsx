@@ -8,6 +8,7 @@ const GROUPS = [
     items: [
       { label: 'Brands', href: '/brands', role: 'VIEWER' },
       { label: 'Handles', href: '/handles', role: 'VIEWER' },
+      { label: 'Posts', href: '/posts', role: 'VIEWER' },
     ],
   },
   { name: 'Operate', role: 'OPERATOR', items: [] },

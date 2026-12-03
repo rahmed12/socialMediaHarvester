@@ -43,6 +43,7 @@ test('a Viewer sees only what a Viewer can use', async () => {
   const data = within(sidebar).getByRole('region', { name: 'Data' })
   expect(within(data).getByRole('link', { name: 'Brands' })).toHaveAttribute('href', '/brands')
   expect(within(data).getByRole('link', { name: 'Handles' })).toHaveAttribute('href', '/handles')
+  expect(within(data).getByRole('link', { name: 'Posts' })).toHaveAttribute('href', '/posts')
   expect(within(sidebar).queryByRole('region', { name: 'Operate' })).not.toBeInTheDocument()
   expect(within(sidebar).queryByRole('region', { name: 'Admin' })).not.toBeInTheDocument()
   expect(within(sidebar).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()

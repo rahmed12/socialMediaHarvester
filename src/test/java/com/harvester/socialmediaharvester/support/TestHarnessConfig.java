@@ -52,6 +52,11 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
+	PostRows postRows(DatabaseClient database) {
+		return new PostRows(database);
+	}
+
+	@Bean
 	AuthorizationRows authorizationRows(DatabaseClient database) {
 		return new AuthorizationRows(database);
 	}

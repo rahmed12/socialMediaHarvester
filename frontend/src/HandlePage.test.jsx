@@ -76,9 +76,8 @@ test('the Posts tab shows each Post with its latest metrics and a dash for a val
   fireEvent.click(await screen.findByRole('tab', { name: 'Posts' }))
 
   const postsTab = await screen.findByRole('tabpanel', { name: 'Posts' })
-  const link = await within(postsTab).findByRole('link', { name: 'NBA Christmas Day Postgame Show' })
-  expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=Lw3pQmZ7cFo')
-  const row = link.closest('tr')
+  const opener = await within(postsTab).findByRole('button', { name: 'NBA Christmas Day Postgame Show' })
+  const row = opener.closest('tr')
   expect(within(row).getByText('live')).toBeInTheDocument()
   expect(within(row).getByText('88412')).toBeInTheDocument()
   expect(within(row).getAllByText('—').length).toBeGreaterThan(0)

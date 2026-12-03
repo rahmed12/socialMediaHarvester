@@ -1,9 +1,12 @@
 package com.harvester.socialmediaharvester.repository;
 
+import java.time.Instant;
+
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.r2dbc.core.Parameter;
 import org.springframework.stereotype.Repository;
 
+import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.RawPayload;
 
 import reactor.core.publisher.Mono;
@@ -39,5 +42,22 @@ public class RawPayloadRepository {
 				.map(row -> row.get("id", Long.class))
 				.one()
 				.map(payload::withId);
+	}
+
+	/** The Raw Payload the Post was last derived from. */
+	public Mono<RawPayload> findLatestOfPost(long postId) {
+		return database.sql("""
+				SELECT r.id, r.collection_run_id, r.handle_id, r.platform_key, r.platform_post_id, r.label,
+				       r.endpoint, r.api_version, r.fetched_at, CAST(r.content AS text) AS content
+				FROM post p JOIN raw_payload r ON r.id = p.latest_raw_payload_id
+				WHERE p.id = :post
+				""")
+				.bind("post", postId)
+				.map(row -> new RawPayload(row.get("id", Long.class), row.get("collection_run_id", Long.class),
+						row.get("handle_id", Long.class), row.get("platform_key", String.class),
+						row.get("platform_post_id", String.class), DataLabel.valueOf(row.get("label", String.class)),
+						row.get("endpoint", String.class), row.get("api_version", String.class),
+						row.get("fetched_at", Instant.class), row.get("content", String.class)))
+				.one();
 	}
 }

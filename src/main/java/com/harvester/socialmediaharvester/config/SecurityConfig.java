@@ -51,8 +51,10 @@ public class SecurityConfig {
 						.pathMatchers("/actuator", "/actuator/**").hasRole(ADMIN)
 						.pathMatchers(HttpMethod.GET, "/api/me", "/api/csrf").authenticated()
 						.pathMatchers("/api/brands/*/connect-links").hasRole(ADMIN)
-						.pathMatchers(HttpMethod.GET, "/api/brands", "/api/brands/**", "/api/handles", "/api/handles/**",
-								"/api/platforms").hasRole(VIEWER)
+						// Raw Payload content is for Admins only (#33).
+						.pathMatchers("/api/posts/*/raw-payload").hasRole(ADMIN)
+						.pathMatchers(HttpMethod.GET, "/api/brands", "/api/brands/**", "/api/handles",
+								"/api/handles/**", "/api/posts", "/api/posts/*", "/api/platforms").hasRole(VIEWER)
 						.pathMatchers(HttpMethod.POST, "/api/handles/*/runs").hasRole(OPERATOR)
 						.pathMatchers("/api/users", "/api/users/**", "/users").hasRole(ADMIN)
 						// An API endpoint without a rule above is Admin-only until it is given one.
