@@ -1,5 +1,9 @@
 package com.harvester.socialmediaharvester.platform.facebook;
 
+import static com.harvester.socialmediaharvester.platform.facebook.FacebookHarvesterContractTest.OWNER_PAGE_TOKEN;
+import static com.harvester.socialmediaharvester.platform.facebook.FacebookHarvesterContractTest.queueTheOwnersTestPageHarvest;
+import static com.harvester.socialmediaharvester.platform.facebook.FacebookHarvesterContractTest.testPageRequestWithOwnerToken;
+import static com.harvester.socialmediaharvester.platform.facebook.FacebookHarvesterContractTest.LOGIN;
 import static com.harvester.socialmediaharvester.platform.facebook.FacebookHarvesterContractTest.SYSTEM_USER_TOKEN;
 import static com.harvester.socialmediaharvester.platform.facebook.FacebookHarvesterContractTest.TEST_PAGE;
 import static com.harvester.socialmediaharvester.platform.facebook.FacebookHarvesterContractTest.TEST_PAGE_POSTS_IN_WINDOW;
@@ -27,6 +31,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
+import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.HarvestedPayload;
@@ -113,6 +118,51 @@ class FacebookHarvesterTest {
 				.contains("reactions.summary(total_count).limit(0)")
 				.contains("reactions.type(LOVE).summary(total_count).limit(0).as(reactions_love)")
 				.contains("shares");
+	}
+
+	@Test
+	void anAuthorizedPageIsReadWithTheOwnersPageTokenInTheHeaderAndItsPostsLifetimeInsightsAsked()
+			throws InterruptedException {
+		queueTheOwnersTestPageHarvest(graphApi);
+
+		harvest(ownPagesOnly, testPageRequestWithOwnerToken());
+
+		List<RecordedRequest> requests = takeRequests(4 + TEST_PAGE_POSTS_IN_WINDOW.size());
+		assertThat(requests.get(0).getUrl().encodedPath()).as("no System User call for the Page token")
+				.isEqualTo("/facebook-graph/v27.0/" + TEST_PAGE);
+		for (RecordedRequest read : requests) {
+			// Compared as booleans, so a failure never prints a token.
+			assertThat(("Bearer " + OWNER_PAGE_TOKEN).equals(read.getHeaders().get("Authorization")))
+					.as(read.getUrl().encodedPath() + " is read with the owner's Page token").isTrue();
+			assertThat(read.getUrl().toString().contains(OWNER_PAGE_TOKEN)).as("the token is in the URL").isFalse();
+		}
+		List<RecordedRequest> insights = requests.subList(4, requests.size());
+		assertThat(insights).extracting(request -> request.getUrl().encodedPath()).containsExactly(
+				"/facebook-graph/v27.0/109876543210987_122100000000000003/insights",
+				"/facebook-graph/v27.0/109876543210987_122100000000000002/insights",
+				"/facebook-graph/v27.0/109876543210987_122100000000000001/insights",
+				"/facebook-graph/v27.0/109876543210987_122099999999999999/insights",
+				"/facebook-graph/v27.0/109876543210987_122100000000000010/insights");
+		assertThat(insights.get(0).getUrl().queryParameter("metric"))
+				.isEqualTo("post_media_view,post_total_media_view_unique");
+		assertThat(insights.get(0).getUrl().queryParameter("period")).isEqualTo("lifetime");
+	}
+
+	@Test
+	void insightsMetaWontGiveForOnePostLeaveThatPostWithoutPrivateData() {
+		queueTheTestPageReadWithItsToken(graphApi);
+		graphApi.enqueueRecorded("facebook/error-insights-not-available.json", 400, Map.of());
+		for (int post = 1; post < TEST_PAGE_POSTS_IN_WINDOW.size(); post++) {
+			graphApi.enqueueRecorded("facebook/post-insights.json");
+		}
+
+		Harvest harvest = harvest(ownPagesOnly, testPageRequestWithOwnerToken());
+
+		assertThat(harvest.ownerTokenRejected()).isFalse();
+		assertThat(harvest.posts()).filteredOn(payload -> payload.label() == DataLabel.PRIVATE)
+				.extracting(HarvestedPayload::platformPostId)
+				.hasSize(TEST_PAGE_POSTS_IN_WINDOW.size() - 1)
+				.doesNotContain("109876543210987_122100000000000003");
 	}
 
 	@Test
@@ -226,7 +276,7 @@ class FacebookHarvesterTest {
 
 	@Test
 	void aMissingSystemUserTokenIsAFailedSystemCredentialWithoutAsking() {
-		FacebookPlatform withoutToken = new FacebookPlatform(settingsFor(graphApi.baseUrl(), "", false),
+		FacebookPlatform withoutToken = new FacebookPlatform(settingsFor(graphApi.baseUrl(), "", false), LOGIN,
 				WebClient.builder(), clock,
 				FacebookHarvesterContractTest.SCHEDULING, FacebookHarvesterContractTest.RETENTION);
 

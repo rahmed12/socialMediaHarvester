@@ -30,6 +30,12 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	static final String SYSTEM_USER_TOKEN = "system-user-token-for-facebook-contract-test";
 	static final String TEST_PAGE_TOKEN = "page-token-for-harvester-test-page";
 	static final String APP_SECRET = "app-secret-for-facebook-contract-test";
+	static final String OWNER_PAGE_TOKEN = "owner-page-token-for-facebook-contract-test";
+	static final String META_APP_ID = "meta-app-id-for-facebook-contract-test";
+
+	/** Facebook Login for Business by its permissions, without a login configuration. */
+	static final FacebookLoginSettings LOGIN =
+			new FacebookLoginSettings(META_APP_ID, null, "https://www.facebook.test/v27.0/dialog/oauth");
 
 	/** Three retries without the wait, and a timeout short enough for a test to reach. */
 	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
@@ -55,7 +61,7 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static FacebookPlatform platformFor(PlatformApiStub stub, Clock clock, boolean publicPagesEnabled) {
-		return new FacebookPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN, publicPagesEnabled),
+		return new FacebookPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN, publicPagesEnabled), LOGIN,
 				WebClient.builder(), clock, SCHEDULING, RETENTION);
 	}
 
@@ -87,6 +93,42 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	protected Scenario queueAHandleWhosePostsReachPastTheTrackingWindow() {
 		queueTheTestPage(platformApi);
 		return new Scenario(testPageRequest(List.of()), TEST_PAGE_POSTS_IN_WINDOW, 5);
+	}
+
+	/**
+	 * Read with the owner's Page token, without asking the System User for one: the Page's counts, the feed and the
+	 * Reels as for any Page, then each Post's lifetime Insights. The Insights recording is transcribed from Meta's
+	 * documented Post Insights answer, not recorded.
+	 */
+	@Override
+	protected Scenario queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow() {
+		queueTheOwnersTestPageHarvest(platformApi);
+		return new Scenario(testPageRequestWithOwnerToken(), TEST_PAGE_POSTS_IN_WINDOW,
+				4 + TEST_PAGE_POSTS_IN_WINDOW.size());
+	}
+
+	/**
+	 * Meta refuses the owner's Page token (OAuthException 190) on the Page's counts; the Harvest starts over with the
+	 * Page token the System User holds for our own Page.
+	 */
+	@Override
+	protected Scenario queueAnAuthorizedHandleWhoseOwnerTokenIsRejected() {
+		platformApi.enqueueRecorded("facebook/error-invalid-access-token.json", 400, Map.of());
+		queueTheTestPage(platformApi);
+		return new Scenario(testPageRequestWithOwnerToken(), TEST_PAGE_POSTS_IN_WINDOW, 6);
+	}
+
+	static HarvestRequest testPageRequestWithOwnerToken() {
+		return new HarvestRequest(TEST_PAGE, NOW.minus(Duration.ofDays(14)), List.of(), "@harvestertestpage",
+				new Secret(OWNER_PAGE_TOKEN));
+	}
+
+	/** The Page read with the owner's token, then one Insights answer per Post in the window. */
+	static void queueTheOwnersTestPageHarvest(PlatformApiStub stub) {
+		queueTheTestPageReadWithItsToken(stub);
+		for (int post = 0; post < TEST_PAGE_POSTS_IN_WINDOW.size(); post++) {
+			stub.enqueueRecorded("facebook/post-insights.json");
+		}
 	}
 
 	/**

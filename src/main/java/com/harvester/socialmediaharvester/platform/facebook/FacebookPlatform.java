@@ -7,8 +7,10 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
+import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
@@ -24,8 +26,9 @@ import tools.jackson.databind.JsonNode;
 /**
  * The Facebook plug-in: Pages read with the System User (a System Credential). Our own Pages are read with the Page
  * token the System User holds for them; other Pages only once Meta approves Page Public Content Access and
- * {@code facebook.public-pages-enabled} is switched on. Calls count against Meta's reported Rate Limit, which
- * Instagram shares.
+ * {@code facebook.public-pages-enabled} is switched on. An Authorized Handle, a Page its owner connected, is read with
+ * the owner's Page token, its Posts' Insights as Private Data included. Calls count against Meta's reported Rate
+ * Limit, which Instagram shares.
  */
 @Component
 public class FacebookPlatform implements Platform {
@@ -42,14 +45,24 @@ public class FacebookPlatform implements Platform {
 	private final FacebookHarvester harvester;
 	private final PlatformScheduling scheduling;
 	private final FacebookRetentionSettings retention;
+	private final FacebookLogin login;
 
-	public FacebookPlatform(FacebookSettings settings, WebClient.Builder webClients, Clock clock,
-			FacebookSchedulingSettings scheduling, FacebookRetentionSettings retention) {
+	public FacebookPlatform(FacebookSettings settings, FacebookLoginSettings loginSettings,
+			WebClient.Builder webClients, Clock clock, FacebookSchedulingSettings scheduling,
+			FacebookRetentionSettings retention) {
 		this.settings = settings;
 		this.scheduling = scheduling.toScheduling();
 		this.retention = retention;
 		this.graphApi = new FacebookGraphApi(settings, webClients);
 		this.harvester = new FacebookHarvester(graphApi, settings.publicPagesEnabled(), clock);
+		this.login = new FacebookLogin(new MetaLogin(graphApi.graph(), FacebookGraphApi.DISPLAY_NAME,
+				loginSettings.appId(), settings.appSecret(), loginSettings.consentPageUrl(), loginSettings.configId()));
+	}
+
+	/** Connect Facebook: Facebook Login for Business, then the Pages the owner manages. */
+	@Override
+	public Optional<PlatformLogin> login() {
+		return Optional.of(login);
 	}
 
 	@Override

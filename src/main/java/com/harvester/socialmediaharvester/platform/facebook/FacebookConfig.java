@@ -5,7 +5,7 @@ import org.springframework.context.annotation.Configuration;
 
 /** Binds Facebook's settings inside its own plug-in package, so the core's config never names Facebook. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({ FacebookSettings.class, FacebookSchedulingSettings.class,
+@EnableConfigurationProperties({ FacebookSettings.class, FacebookLoginSettings.class, FacebookSchedulingSettings.class,
 		FacebookRetentionSettings.class })
 public class FacebookConfig {
 }
