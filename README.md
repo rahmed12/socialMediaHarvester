@@ -28,6 +28,8 @@ Environment variables:
 | `INSTAGRAM_DISCOVERY_ACCOUNT_ID`, `PLATFORM_SEC_FB_SYSTEM_USER_TOKEN` | to add or collect Instagram Handles | Instagram's System Credential: the id of our own Instagram professional account, through which Business Discovery looks up other accounts (not a secret), and the Meta System User token (held as a `Secret` and never logged). Until both are set, adding or running an Instagram Handle fails as a System Credential failure naming them |
 | `PLATFORM_SEC_FB_APP_SECRET` | no | The Meta app secret; when set, every Graph API call carries Meta's `appsecret_proof`. Held as a `Secret` and never logged |
 | `HARVESTER_PUBLIC_URL` | no (`http://localhost:<PORT>`) | The app's address as account owners reach it; Connect YouTube sends them back to it |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | to email Admins | The SMTP server that emails every Admin about a failed or missed daily purge. Without a host the alert is still raised on the Alerts page, and the email is tried again at each check. The password is masked in Actuator |
+| `HARVESTER_MAIL_FROM` | no (`harvester@localhost`) | The sender of those emails |
 | `PORT` | no (8080) | HTTP port |
 | `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT` | no (`1m`) | How long startup waits for the first Admin to be saved |
 | `APP_LOG_LEVEL` | no (INFO; DEBUG in `local`) | Log level of the application's own code |
@@ -47,7 +49,8 @@ docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
   -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD -e PLATFORM_SEC_YT_API_KEY \
   -e PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY -e PLATFORM_SEC_YT_CLIENT_SECRET \
   -e HARVESTER_PUBLIC_URL -e INSTAGRAM_DISCOVERY_ACCOUNT_ID -e PLATFORM_SEC_FB_SYSTEM_USER_TOKEN \
-  -e PLATFORM_SEC_FB_APP_SECRET \
+  -e PLATFORM_SEC_FB_APP_SECRET -e SPRING_MAIL_HOST -e SPRING_MAIL_PORT -e SPRING_MAIL_USERNAME \
+  -e SPRING_MAIL_PASSWORD -e HARVESTER_MAIL_FROM \
   social-media-harvester
 ```
 

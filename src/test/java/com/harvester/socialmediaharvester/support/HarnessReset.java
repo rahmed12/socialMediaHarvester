@@ -37,6 +37,7 @@ public class HarnessReset implements TestExecutionListener {
 		ApplicationContext context = testContext.getApplicationContext();
 		context.getBean(TestClock.class).setInstant(TestClock.START);
 		context.getBean(PlatformApiStub.class).reset();
+		context.getBean(RecordingMailSender.class).reset();
 		resetDatabase(context);
 	}
 

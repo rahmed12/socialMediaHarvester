@@ -44,6 +44,18 @@ harvester:
     check-interval: 1m
     timer-enabled: true
     shown-log-entries: 200
+  # Alerts (#43, config.AlertProperties): every check-interval the timer looks for problems, raises an alert for each
+  # new one and closes those whose problem cleared. A purge with no record of starting purge-overdue-after its due
+  # time counts as missed. The Alerts screen shows the latest shown-closed closed alerts. A failed or missed purge
+  # is also emailed to every Admin from mail-from, through the SMTP server in SPRING_MAIL_HOST (with
+  # SPRING_MAIL_PORT, SPRING_MAIL_USERNAME and SPRING_MAIL_PASSWORD as the server needs); without it the alert is
+  # still raised and the email waits.
+  alerts:
+    check-interval: 1m
+    timer-enabled: true
+    purge-overdue-after: 1h
+    shown-closed: 100
+    mail-from: ${HARVESTER_MAIL_FROM:harvester@localhost}
   # The Collection Runs screen (config.CollectionRunsScreenProperties): how many of the latest runs it lists.
   collection-runs-screen:
     recent-runs: 50
@@ -83,6 +95,11 @@ management:
     web:
       exposure:
         include: health, info, env, configprops, metrics, loggers, mappings, beans, conditions, scheduledtasks
+  # An SMTP server that can't be reached only delays the Admins' emails (they are retried), so it doesn't make the
+  # app unhealthy.
+  health:
+    mail:
+      enabled: false
   endpoint:
     health:
       show-details: never

@@ -1,0 +1,90 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import AlertsPage from './AlertsPage.jsx'
+import { forgetCsrfToken } from './api.js'
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+const STOPPED = {
+  id: 1, kind: 'STOPPED_HANDLE', state: 'OPEN', handleId: 7, handleName: '@NBA',
+  message: '@NBA is a Stopped Handle', raisedAt: '2026-01-01T00:00:00Z',
+}
+const PURGE = {
+  id: 2, kind: 'PURGE_FAILED', state: 'ACKNOWLEDGED', handleId: null, handleName: null,
+  message: 'The daily purge due at 2026-01-01T03:00:00Z failed', raisedAt: '2026-01-01T03:01:00Z',
+  acknowledgedAt: '2026-01-01T04:00:00Z', acknowledgedBy: 'operator@harvester.test',
+}
+const FAILED = {
+  id: 3, kind: 'FAILED_RUN', state: 'CLOSED', handleId: 8, handleName: '@WNBA',
+  message: 'Collection Run #4 of @WNBA failed', raisedAt: '2025-12-31T09:00:00Z', closedAt: '2025-12-31T10:00:00Z',
+}
+
+let alerts
+
+beforeEach(() => {
+  forgetCsrfToken()
+  alerts = [STOPPED, PURGE, FAILED]
+  vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+    if (url === '/api/csrf') {
+      return json({ headerName: 'X-XSRF-TOKEN', token: 'token' })
+    }
+    if (url === '/api/alerts') {
+      return json(alerts)
+    }
+    if (url === '/api/alerts/1/acknowledgement' && options?.method === 'POST') {
+      const acknowledged = { ...STOPPED, state: 'ACKNOWLEDGED', acknowledgedAt: '2026-01-01T00:05:00Z',
+        acknowledgedBy: 'operator@harvester.test' }
+      alerts = [acknowledged, PURGE, FAILED]
+      return json(acknowledged)
+    }
+    return json({ status: 404 }, 404)
+  }))
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+test('shows open, acknowledged and closed alerts apart', async () => {
+  render(<AlertsPage />)
+
+  expect(screen.getByRole('heading', { name: 'Alerts', level: 1 })).toBeInTheDocument()
+  const open = screen.getByRole('region', { name: 'Open' })
+  const stopped = await within(open).findByRole('row', { name: /Stopped Handle/ })
+  expect(within(stopped).getByRole('link', { name: '@NBA' })).toHaveAttribute('href', '/handles/7')
+  expect(within(stopped).getByText('@NBA is a Stopped Handle')).toBeInTheDocument()
+
+  const acknowledged = screen.getByRole('region', { name: 'Acknowledged' })
+  const purge = within(acknowledged).getByRole('row', { name: /Purge failed/ })
+  expect(within(purge).getByText(/by operator@harvester.test/)).toBeInTheDocument()
+  expect(within(acknowledged).queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument()
+
+  const closed = screen.getByRole('region', { name: 'Closed' })
+  expect(within(closed).getByRole('row', { name: /Failed run/ })).toBeInTheDocument()
+})
+
+test('acknowledging an open alert moves it to the acknowledged ones', async () => {
+  render(<AlertsPage />)
+  const open = screen.getByRole('region', { name: 'Open' })
+  const stopped = await within(open).findByRole('row', { name: /Stopped Handle/ })
+
+  fireEvent.click(within(stopped).getByRole('button', { name: 'Acknowledge' }))
+
+  expect(await within(open).findByText('No open alerts.')).toBeInTheDocument()
+  const acknowledged = screen.getByRole('region', { name: 'Acknowledged' })
+  expect(within(acknowledged).getByRole('row', { name: /Stopped Handle/ })).toBeInTheDocument()
+  expect(fetch).toHaveBeenCalledWith('/api/alerts/1/acknowledgement', expect.objectContaining({
+    method: 'POST',
+    headers: expect.objectContaining({ 'X-XSRF-TOKEN': 'token' }),
+  }))
+})
+
+test('says so when the alerts cannot be read', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => json({ status: 500, detail: 'Something went wrong' }, 500)))
+
+  render(<AlertsPage />)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong')
+})

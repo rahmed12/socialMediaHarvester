@@ -58,6 +58,7 @@ test('an Operator sees the Operate group but not the Admin one', async () => {
   const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
   const operate = within(sidebar).getByRole('region', { name: 'Operate' })
   expect(within(operate).getByRole('link', { name: 'Rate Limits' })).toHaveAttribute('href', '/rate-limits')
+  expect(within(operate).getByRole('link', { name: 'Alerts' })).toHaveAttribute('href', '/alerts')
   expect(within(operate).getByRole('link', { name: 'Collection Runs' }))
     .toHaveAttribute('href', '/collection-runs')
   expect(within(sidebar).queryByRole('region', { name: 'Admin' })).not.toBeInTheDocument()
@@ -65,6 +66,14 @@ test('an Operator sees the Operate group but not the Admin one', async () => {
 
 test('a Viewer opening /rate-limits is told it is not available to their role', async () => {
   signedInAs('VIEWER', '/rate-limits')
+
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+})
+
+test('a Viewer opening /alerts is told it is not available to their role', async () => {
+  signedInAs('VIEWER', '/alerts')
 
   render(<App />)
 

@@ -15,6 +15,7 @@ const GROUPS = [
     name: 'Operate',
     role: 'OPERATOR',
     items: [
+      { label: 'Alerts', href: '/alerts', role: 'OPERATOR' },
       { label: 'Collection Runs', href: '/collection-runs', role: 'OPERATOR' },
       { label: 'Rate Limits', href: '/rate-limits', role: 'OPERATOR' },
     ],

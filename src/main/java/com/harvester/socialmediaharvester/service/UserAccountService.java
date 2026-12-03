@@ -51,6 +51,13 @@ public class UserAccountService {
 		return accounts.findAllByOrderByIdAsc();
 	}
 
+	/** The emails of the Admins whose accounts aren't disabled. */
+	public Flux<String> adminEmails() {
+		return accounts.findAllByOrderByIdAsc()
+				.filter(account -> account.role() == Role.ADMIN && !account.disabled())
+				.map(UserAccount::email);
+	}
+
 	/** Fails with {@link UserAccountNotFoundException} when no account has this id. */
 	public Mono<UserAccount> changeRole(long id, Role role) {
 		return findById(id).map(account -> account.withRole(role)).flatMap(accounts::save);
