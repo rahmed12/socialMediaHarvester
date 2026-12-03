@@ -6,8 +6,10 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
+import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
@@ -20,7 +22,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * The Instagram plug-in: Public Data read through Business Discovery on our own professional account with the
- * System User token (a System Credential). Meta reports its app-wide hourly Rate Limit after every call.
+ * System User token (a System Credential), and, for an Authorized Handle, with the owner's Page token, Insights as
+ * Private Data included. Meta reports its app-wide hourly Rate Limit after every call.
  */
 @Component
 public class InstagramPlatform implements Platform {
@@ -30,14 +33,18 @@ public class InstagramPlatform implements Platform {
 	private final InstagramHarvester harvester;
 	private final PlatformScheduling scheduling;
 	private final InstagramRetentionSettings retention;
+	private final InstagramLogin login;
 
-	public InstagramPlatform(InstagramSettings settings, WebClient.Builder webClients, Clock clock,
-			InstagramSchedulingSettings scheduling, InstagramRetentionSettings retention) {
+	public InstagramPlatform(InstagramSettings settings, InstagramLoginSettings loginSettings,
+			WebClient.Builder webClients, Clock clock, InstagramSchedulingSettings scheduling,
+			InstagramRetentionSettings retention) {
 		this.settings = settings;
 		this.retention = retention;
 		this.scheduling = scheduling.toScheduling();
 		this.graphApi = new InstagramGraphApi(settings, webClients);
 		this.harvester = new InstagramHarvester(graphApi, settings.mediaPageSize(), clock);
+		this.login = new InstagramLogin(new MetaLogin(graphApi.graph(), InstagramGraphApi.DISPLAY_NAME,
+				loginSettings.appId(), settings.appSecret(), loginSettings.consentPageUrl(), loginSettings.configId()));
 	}
 
 	@Override
@@ -71,6 +78,12 @@ public class InstagramPlatform implements Platform {
 					return InstagramGraphApi.isUnknownUsername(answer.error()) ? Mono.empty()
 							: Mono.error(answer.error().failure(InstagramGraphApi.DISPLAY_NAME));
 				});
+	}
+
+	/** Connect Instagram: Facebook Login for Business, then the owner's Instagram accounts linked to their Pages. */
+	@Override
+	public Optional<PlatformLogin> login() {
+		return Optional.of(login);
 	}
 
 	/** Meta's app-wide hourly usage, read from {@code X-App-Usage} after every call. */

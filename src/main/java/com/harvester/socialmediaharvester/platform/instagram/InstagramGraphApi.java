@@ -9,6 +9,7 @@ import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Error;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
+import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
 
@@ -33,6 +34,11 @@ class InstagramGraphApi {
 				settings.calls(), webClients);
 	}
 
+	/** The shared Graph API calls, for the Platform Login. */
+	MetaGraphApi graph() {
+		return graph;
+	}
+
 	/** The Graph API version every call names, such as {@code v27.0}. */
 	String version() {
 		return graph.version();
@@ -52,6 +58,14 @@ class InstagramGraphApi {
 			}
 			return graph.get(settings.discoveryAccountId(), Map.of("fields", fields), settings.systemUserToken());
 		});
+	}
+
+	/**
+	 * {@code GET /<path>?<query>} with the owner's Page token, for an Authorized Handle. Fails with
+	 * {@link PlatformCallFailedException} when Meta can't be reached or keeps failing.
+	 */
+	Mono<Answer> withOwnerToken(String path, Map<String, String> query, Secret ownerToken) {
+		return graph.get(path, query, ownerToken);
 	}
 
 	/** Code 110 with subcode 2207013: no professional account has this username. */

@@ -23,6 +23,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
 import com.harvester.socialmediaharvester.security.TokenEncryptor;
 import com.harvester.socialmediaharvester.service.AlertService;
@@ -34,8 +35,9 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 /**
- * An account owner, not a user of the app, opens a Connect Link, uses Connect YouTube (Google OAuth, stubbed) and
- * picks channels; each pick becomes an Authorization the team then sees on the Handle.
+ * An account owner, not a user of the app, opens a Connect Link, uses Connect YouTube (Google OAuth, stubbed) or
+ * Connect Instagram (Meta's login, stubbed) and picks accounts; each pick becomes an Authorization the team then sees
+ * on the Handle.
  */
 @AppTest
 class ConnectPageControllerTest {
@@ -44,6 +46,8 @@ class ConnectPageControllerTest {
 	private static final String HISTORY_CHANNEL = "UCoh_z6QB0AGB1oxWufvbDUg";
 	private static final String ACCESS_TOKEN = "ya29.fixture-owner-access-token";
 	private static final String REFRESH_TOKEN = "1//fixture-owner-refresh-token";
+	private static final String INSTAGRAM_NBA = "17841401441775531";
+	private static final String NBA_PAGE_TOKEN = "EAAfixture-page-token-of-nba";
 
 	@Autowired
 	WebTestClient client;
@@ -59,6 +63,9 @@ class ConnectPageControllerTest {
 
 	@Autowired
 	YouTubeLoginSettings youTubeLogin;
+
+	@Autowired
+	InstagramLoginSettings instagramLogin;
 
 	@Autowired
 	AuthorizationRows authorizationRows;
@@ -303,6 +310,84 @@ class ConnectPageControllerTest {
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
+	@Test
+	void theLinkOffersConnectInstagramAsItsOwnOption() {
+		WebTestClient admin = admin();
+		String link = linkPath(admin, addBrand(admin, "NBA"));
+
+		String page = client.get().uri(link).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).returnResult().getResponseBody();
+
+		assertThat(page).contains("Connect Instagram").contains("action=\"" + link + "/instagram\"")
+				.contains("Connect YouTube");
+	}
+
+	@Test
+	void connectInstagramSendsTheOwnerToMetasLoginDialogWithTheInstagramPermissions() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "NBA")));
+
+		URI consent = owner.start("instagram");
+
+		assertThat(consent.getHost()).isEqualTo("www.facebook.test");
+		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
+		assertThat(query.getFirst("client_id")).isEqualTo(instagramLogin.appId());
+		assertThat(decoded(query.getFirst("redirect_uri")))
+				.isEqualTo("http://harvester.test/connect/callback/instagram");
+		assertThat(decoded(query.getFirst("scope"))).contains("instagram_basic", "instagram_manage_insights");
+	}
+
+	@Test
+	void eachPickedInstagramAccountBecomesAnAuthorizationHoldingItsPageTokenAndNotTheUserToken() {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "NBA");
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, brand));
+		owner.start("instagram");
+
+		String pick = owner.comeBackFromMetaForInstagram();
+		assertThat(pick).contains("@nba").contains("@nbahistory").contains("Jane Owner")
+				.doesNotContain("NBA Store");
+		String done = owner.pickOn("instagram", INSTAGRAM_NBA);
+
+		assertThat(done).contains("Instagram accounts connected").contains("@nba").doesNotContain("@nbahistory");
+		admin.get().uri("/api/handles").exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].platform").isEqualTo("instagram")
+				.jsonPath("$[0].name").isEqualTo("@nba")
+				.jsonPath("$[0].platformAccountId").isEqualTo(INSTAGRAM_NBA)
+				.jsonPath("$[0].authorized").isEqualTo(true);
+		long handle = onlyHandleId(admin);
+		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
+				.expectBody()
+				.jsonPath("$[0].state").isEqualTo("ACTIVE")
+				.jsonPath("$[0].grantedByUserId").isEqualTo("10161234567890123")
+				.jsonPath("$[0].grantedByName").isEqualTo("Jane Owner");
+		StoredTokens stored = authorizationRows.tokensOfHandle(handle).block().getFirst();
+		assertThat(NBA_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
+				.as("the Authorization holds the Page token").isTrue();
+		assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+	}
+
+	@Test
+	void anInstagramLoginWithoutTheInsightsPermissionIsRefusedAndStoresNothing() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "NBA")));
+		owner.start("instagram");
+		platformApi.enqueueRecorded("meta/oauth-access-token.json");
+		platformApi.enqueueRecorded("meta/oauth-long-lived-token.json");
+		platformApi.enqueueRecorded("meta/permissions-instagram-without-insights.json");
+
+		String page = owner.callback("instagram", "code=code-from-meta&state=" + owner.state)
+				.expectStatus().isBadRequest()
+				.expectBody(String.class).returnResult().getResponseBody();
+
+		assertThat(page).contains("Please grant these permissions")
+				.contains("View insights of the Instagram account connected to your Page");
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
+	}
+
 	private WebTestClient admin() {
 		return signIn.asFirstAdmin().mutateWith(csrf());
 	}
@@ -340,7 +425,11 @@ class ConnectPageControllerTest {
 		}
 
 		URI startYouTube() {
-			EntityExchangeResult<byte[]> started = client.mutateWith(csrf()).post().uri(link + "/youtube")
+			return start("youtube");
+		}
+
+		URI start(String platformKey) {
+			EntityExchangeResult<byte[]> started = client.mutateWith(csrf()).post().uri(link + "/" + platformKey)
 					.cookie(session.getName(), session.getValue())
 					.exchange()
 					.expectStatus().isSeeOther()
@@ -361,14 +450,34 @@ class ConnectPageControllerTest {
 					.expectBody(String.class).returnResult().getResponseBody();
 		}
 
+		/** Meta sends the owner back after they granted every Instagram permission. */
+		String comeBackFromMetaForInstagram() {
+			platformApi.enqueueRecorded("meta/oauth-access-token.json");
+			platformApi.enqueueRecorded("meta/oauth-long-lived-token.json");
+			platformApi.enqueueRecorded("meta/permissions-instagram-granted.json");
+			platformApi.enqueueRecorded("meta/me.json");
+			platformApi.enqueueRecorded("instagram/me-accounts-with-instagram.json");
+			return callback("instagram", "code=code-from-meta&state=" + state)
+					.expectStatus().isOk()
+					.expectBody(String.class).returnResult().getResponseBody();
+		}
+
 		WebTestClient.ResponseSpec callback(String query) {
-			return client.get().uri("/connect/callback/youtube?" + query)
+			return callback("youtube", query);
+		}
+
+		WebTestClient.ResponseSpec callback(String platformKey, String query) {
+			return client.get().uri("/connect/callback/" + platformKey + "?" + query)
 					.cookie(session.getName(), session.getValue())
 					.exchange();
 		}
 
 		String pick(String... channels) {
-			return post(link + "/youtube/accounts", channels)
+			return pickOn("youtube", channels);
+		}
+
+		String pickOn(String platformKey, String... accounts) {
+			return post(link + "/" + platformKey + "/accounts", accounts)
 					.expectStatus().isOk()
 					.expectBody(String.class).returnResult().getResponseBody();
 		}
