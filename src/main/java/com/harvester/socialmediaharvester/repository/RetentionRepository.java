@@ -46,7 +46,7 @@ public class RetentionRepository {
 	private static final String DELETE_METRIC_SNAPSHOTS = """
 			WITH doomed AS (
 			    SELECT m.id FROM metric_snapshot m JOIN post p ON p.id = m.post_id
-			    WHERE p.platform_key = :platform AND m.observed_at < :cutoff AND %s
+			    WHERE p.platform_key = :platform AND %s AND %s
 			    ORDER BY m.id LIMIT :batch
 			), deleted AS (
 			    DELETE FROM metric_snapshot WHERE id IN (SELECT id FROM doomed) RETURNING 1
@@ -58,7 +58,7 @@ public class RetentionRepository {
 	private static final String DELETE_HANDLE_SNAPSHOTS = """
 			WITH doomed AS (
 			    SELECT s.id FROM handle_snapshot s JOIN handle h ON h.id = s.handle_id
-			    WHERE h.platform_key = :platform AND s.observed_at < :cutoff AND %s
+			    WHERE h.platform_key = :platform AND %s AND %s
 			    ORDER BY s.id LIMIT :batch
 			), deleted AS (
 			    DELETE FROM handle_snapshot WHERE id IN (SELECT id FROM doomed) RETURNING 1
@@ -71,7 +71,7 @@ public class RetentionRepository {
 	private static final String DELETE_RAW_PAYLOADS = """
 			WITH doomed AS (
 			    SELECT r.id FROM raw_payload r
-			    WHERE r.platform_key = :platform AND r.fetched_at < :cutoff AND %s
+			    WHERE r.platform_key = :platform AND %s AND %s
 			      AND NOT EXISTS (SELECT 1 FROM post p WHERE p.latest_raw_payload_id = r.id)
 			      AND %s
 			    ORDER BY r.id LIMIT :batch
@@ -92,6 +92,9 @@ public class RetentionRepository {
 	private static final String NOT_LATEST_OF_HANDLE = """
 			(r.platform_post_id IS NOT NULL OR r.id <> (SELECT max(l.id) FROM raw_payload l
 			                                            WHERE l.handle_id = r.handle_id AND l.platform_post_id IS NULL))""";
+
+	/** A snapshot observed before the cutoff, given the snapshot's alias. */
+	private static final String OBSERVED_BEFORE = "%s.observed_at < :cutoff";
 
 	private final DatabaseClient database;
 
@@ -121,7 +124,8 @@ public class RetentionRepository {
 	/** Deletes up to {@code batch} Metric Snapshots of the Platform's Posts observed before the cutoff. */
 	public Mono<DeletedRows> deleteMetricSnapshotsObservedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, int batch) {
-		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(handles("p", plainHandlesOnly)))
+		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(OBSERVED_BEFORE.formatted("m"),
+				handles("p", plainHandlesOnly)))
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
 				.bind("batch", batch));
@@ -130,7 +134,8 @@ public class RetentionRepository {
 	/** Deletes up to {@code batch} Handle Snapshots of the Platform's Handles observed before the cutoff. */
 	public Mono<DeletedRows> deleteHandleSnapshotsObservedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, int batch) {
-		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(handles("s", plainHandlesOnly)))
+		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(OBSERVED_BEFORE.formatted("s"),
+				handles("s", plainHandlesOnly)))
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
 				.bind("batch", batch));
@@ -142,11 +147,35 @@ public class RetentionRepository {
 	 */
 	public Mono<DeletedRows> deleteRawPayloadsFetchedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, boolean keepLatestOfHandle, int batch) {
-		String sql = DELETE_RAW_PAYLOADS.formatted(handles("r", plainHandlesOnly),
+		String sql = DELETE_RAW_PAYLOADS.formatted("r.fetched_at < :cutoff", handles("r", plainHandlesOnly),
 				keepLatestOfHandle ? NOT_LATEST_OF_HANDLE : ANY_HANDLE);
 		return deleted(database.sql(sql)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
+				.bind("batch", batch));
+	}
+
+	/** Deletes up to {@code batch} of the Platform's Posts, however recent, with their snapshots and Raw Payloads. */
+	public Mono<DeletedRows> deleteEveryPost(String platformKey, int batch) {
+		return deleted(database.sql(DELETE_POSTS.formatted(ANY_HANDLE, ANY_HANDLE))
+				.bind("platform", platformKey)
+				.bind("batch", batch));
+	}
+
+	/** Deletes up to {@code batch} Handle Snapshots of the Platform's Handles, however recent. */
+	public Mono<DeletedRows> deleteEveryHandleSnapshot(String platformKey, int batch) {
+		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(ANY_HANDLE, ANY_HANDLE))
+				.bind("platform", platformKey)
+				.bind("batch", batch));
+	}
+
+	/**
+	 * Deletes up to {@code batch} of the Platform's Raw Payloads, however recent, Handles' latest included. A Post's
+	 * latest stays with its Post, so delete the Posts first.
+	 */
+	public Mono<DeletedRows> deleteEveryRawPayload(String platformKey, int batch) {
+		return deleted(database.sql(DELETE_RAW_PAYLOADS.formatted(ANY_HANDLE, ANY_HANDLE, ANY_HANDLE))
+				.bind("platform", platformKey)
 				.bind("batch", batch));
 	}
 

@@ -9,5 +9,7 @@ public enum DeletionReason {
 	/** A Platform's own cap for plain Handles, such as YouTube's 30 days (ADR 0002). */
 	PLAIN_HANDLE_AGE,
 	/** Unavailable Posts of a Platform whose rules don't let us keep them (YouTube, ADR 0009). */
-	UNAVAILABLE_POSTS
+	UNAVAILABLE_POSTS,
+	/** Everything collected from a Platform, at an Admin's request (a whole-Platform purge). */
+	WHOLE_PLATFORM_PURGE
 }

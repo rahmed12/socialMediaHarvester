@@ -157,6 +157,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.getMessage(), exchange);
 	}
 
+	@ExceptionHandler(PlatformPurgeNotConfirmedException.class)
+	Mono<ResponseEntity<Object>> platformPurgeNotConfirmed(PlatformPurgeNotConfirmedException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST,
+				"Type the Platform's name, " + failure.platformName() + ", to confirm the purge", exchange);
+	}
+
 	/** A Platform's API failing is not our failure: 502, so the person knows to try again later. */
 	@ExceptionHandler(PlatformCallFailedException.class)
 	Mono<ResponseEntity<Object>> platformCallFailed(PlatformCallFailedException failure, ServerWebExchange exchange) {

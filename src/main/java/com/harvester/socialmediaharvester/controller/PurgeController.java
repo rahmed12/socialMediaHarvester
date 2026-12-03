@@ -1,12 +1,20 @@
 package com.harvester.socialmediaharvester.controller;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.harvester.socialmediaharvester.dto.DeletionLogEntryResponse;
+import com.harvester.socialmediaharvester.dto.PlatformPurgeRequest;
+import com.harvester.socialmediaharvester.dto.PlatformPurgeResponse;
 import com.harvester.socialmediaharvester.dto.PurgeOverviewResponse;
 import com.harvester.socialmediaharvester.dto.PurgeRunResponse;
 import com.harvester.socialmediaharvester.model.DeletionLogEntry;
+import com.harvester.socialmediaharvester.model.PlatformPurge;
 import com.harvester.socialmediaharvester.model.PurgeOverview;
 import com.harvester.socialmediaharvester.model.PurgeRun;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
@@ -29,7 +37,7 @@ public class PurgeController {
 
 	@GetMapping("/api/purges")
 	Mono<PurgeOverviewResponse> overview() {
-		return purges.overview().map(PurgeController::toResponse);
+		return purges.overview().map(this::toResponse);
 	}
 
 	@GetMapping("/api/deletion-log")
@@ -37,9 +45,23 @@ public class PurgeController {
 		return purges.latestDeletions().map(this::toResponse);
 	}
 
-	private static PurgeOverviewResponse toResponse(PurgeOverview overview) {
+	/** Asks for a whole-Platform purge; the next daily purge carries it out, so this answers 202. */
+	@PostMapping("/api/platforms/{platformKey}/purges")
+	@ResponseStatus(HttpStatus.ACCEPTED)
+	Mono<PlatformPurgeResponse> requestPlatformPurge(@PathVariable String platformKey,
+			@RequestBody PlatformPurgeRequest request) {
+		return purges.requestPlatformPurge(platformKey, request.confirmation()).map(this::toResponse);
+	}
+
+	private PurgeOverviewResponse toResponse(PurgeOverview overview) {
 		return new PurgeOverviewResponse(overview.lastPurge() == null ? null : toResponse(overview.lastPurge()),
-				overview.nextPurgeAt(), overview.recentRuns().stream().map(PurgeController::toResponse).toList());
+				overview.nextPurgeAt(), overview.recentRuns().stream().map(PurgeController::toResponse).toList(),
+				overview.pendingPlatformPurges().stream().map(this::toResponse).toList());
+	}
+
+	private PlatformPurgeResponse toResponse(PlatformPurge request) {
+		return new PlatformPurgeResponse(request.platformKey(), platforms.displayName(request.platformKey()),
+				request.requestedAt());
 	}
 
 	private static PurgeRunResponse toResponse(PurgeRun run) {

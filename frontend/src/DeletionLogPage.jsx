@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson, send } from './api.js'
 
 const number = new Intl.NumberFormat('en-US')
 
@@ -10,17 +10,55 @@ const REASONS = {
   NORMALIZED_DATA_AGE: 'Normalized data cap',
   PLAIN_HANDLE_AGE: 'Plain Handle cap',
   UNAVAILABLE_POSTS: 'Unavailable Posts',
+  WHOLE_PLATFORM_PURGE: 'Whole-Platform purge',
 }
 
 function when(instant) {
   return instant ? new Date(instant).toLocaleString() : '—'
 }
 
+// Asks for a whole-Platform purge, which the next daily purge carries out. The button stays disabled until the
+// Platform's name is typed exactly; the server checks the same.
+function PlatformPurgeForm({ platforms, onRequest }) {
+  const [platformKey, setPlatformKey] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const platform = platforms.find((p) => p.key === platformKey) ?? platforms[0]
+  const confirmed = platform !== undefined && confirmation === platform.name
+
+  const submit = (event) => {
+    event.preventDefault()
+    if (!confirmed) return
+    onRequest(platform.key, confirmation).then(() => setConfirmation(''), () => {})
+  }
+
+  return (
+    <form aria-label="Purge a whole Platform" onSubmit={submit}>
+      <h2>Purge a whole Platform</h2>
+      <p>
+        Deletes every Post, Metric Snapshot, Handle Snapshot and Raw Payload collected from the Platform at the next
+        purge. Handles, Brands and Authorizations stay. This can&apos;t be undone.
+      </p>
+      <label>
+        Platform{' '}
+        <select value={platform?.key ?? ''} onChange={(e) => { setPlatformKey(e.target.value); setConfirmation('') }}>
+          {platforms.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+        </select>
+      </label>
+      <label>
+        Type the Platform&apos;s name to confirm{' '}
+        <input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} autoComplete="off" />
+      </label>
+      <button type="submit" disabled={!confirmed}>Request whole-Platform purge</button>
+    </form>
+  )
+}
+
 // The Deletion Log & purge screen (Admins): the daily purge's last and next run, how each recent due time went, and
-// what each purge deleted and why, as row counts only.
+// what each purge deleted and why, as row counts only. Admins ask here for a whole-Platform purge.
 export default function DeletionLogPage() {
   const [purges, setPurges] = useState(null)
   const [log, setLog] = useState([])
+  const [platforms, setPlatforms] = useState([])
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -30,7 +68,21 @@ export default function DeletionLogPage() {
         if (entries) setLog(entries)
       })
       .catch((failure) => setError(failure.message))
+    getJson('/api/platforms').then((body) => { if (body) setPlatforms(body) }).catch(() => setPlatforms([]))
   }, [])
+
+  const requestPurge = (platformKey, confirmation) => {
+    setError(null)
+    return send('POST', `/api/platforms/${platformKey}/purges`, { confirmation })
+      .then(() => getJson('/api/purges'))
+      .then((overview) => { if (overview) setPurges(overview) })
+      .catch((failure) => {
+        setError(failure.message)
+        throw failure
+      })
+  }
+
+  const pending = purges?.pendingPlatformPurges ?? []
 
   return (
     <section aria-labelledby="deletion-log-heading">
@@ -68,6 +120,19 @@ export default function DeletionLogPage() {
           </table>
         </>
       )}
+      {pending.length > 0 && (
+        <>
+          <h2 id="pending-platform-purges-heading">Waiting for the next purge</h2>
+          <ul aria-labelledby="pending-platform-purges-heading">
+            {pending.map((request) => (
+              <li key={request.platform}>
+                {request.platformName}: whole-Platform purge requested {when(request.requestedAt)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {platforms.length > 0 && <PlatformPurgeForm platforms={platforms} onRequest={requestPurge} />}
       <table aria-label="Deletion Log">
         <thead>
           <tr>

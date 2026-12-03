@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import DeletionLogPage from './DeletionLogPage.jsx'
+import { forgetCsrfToken } from './api.js'
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -31,10 +32,30 @@ const LOG = [{
   metricSnapshots: 45, handleSnapshots: 1, confirmationCode: null,
 }]
 
+const PLATFORMS = [
+  { key: 'instagram', name: 'Instagram', enabled: true },
+  { key: 'youtube', name: 'YouTube', enabled: false },
+]
+
+let requests
+let pending
+
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async (url) => {
-    if (url === '/api/purges') return json(PURGES)
+  forgetCsrfToken()
+  requests = []
+  pending = []
+  vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
+    const method = options.method ?? 'GET'
+    if (url === '/api/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'csrf-token' })
+    if (method === 'POST' && url === '/api/platforms/youtube/purges') {
+      requests.push({ url, body: JSON.parse(options.body) })
+      const request = { platform: 'youtube', platformName: 'YouTube', requestedAt: '2026-02-01T10:00:00Z' }
+      pending = [request]
+      return json(request, 202)
+    }
+    if (url === '/api/purges') return json({ ...PURGES, pendingPlatformPurges: pending })
     if (url === '/api/deletion-log') return json(LOG)
+    if (url === '/api/platforms') return json(PLATFORMS)
     return json({ status: 404 }, 404)
   }))
 })
@@ -68,6 +89,37 @@ test('lists the Deletion Log with scope, reason and row counts', async () => {
     'Metric Snapshots', 'Handle Snapshots']) {
     expect(within(log).getByRole('columnheader', { name: column })).toBeInTheDocument()
   }
+})
+
+test('a whole-Platform purge is asked for only once the Platform\'s name is typed', async () => {
+  render(<DeletionLogPage />)
+
+  const form = await screen.findByRole('form', { name: 'Purge a whole Platform' })
+  const platform = within(form).getByLabelText('Platform')
+  await within(form).findByRole('option', { name: 'YouTube' })
+  fireEvent.change(platform, { target: { value: 'youtube' } })
+  const confirmation = within(form).getByLabelText('Type the Platform\'s name to confirm')
+  const button = within(form).getByRole('button', { name: 'Request whole-Platform purge' })
+  expect(button).toBeDisabled()
+  fireEvent.change(confirmation, { target: { value: 'youtube' } })
+  expect(button).toBeDisabled()
+  fireEvent.change(confirmation, { target: { value: 'YouTube' } })
+  fireEvent.click(button)
+
+  const waiting = await screen.findByRole('list', { name: 'Waiting for the next purge' })
+  expect(within(waiting).getByText('YouTube', { exact: false })).toBeInTheDocument()
+  expect(requests).toEqual([{ url: '/api/platforms/youtube/purges', body: { confirmation: 'YouTube' } }])
+  expect(confirmation).toHaveValue('')
+})
+
+test('lists the whole-Platform purges waiting for the next purge', async () => {
+  pending = [{ platform: 'instagram', platformName: 'Instagram', requestedAt: '2026-02-01T10:00:00Z' }]
+
+  render(<DeletionLogPage />)
+
+  const waiting = await screen.findByRole('list', { name: 'Waiting for the next purge' })
+  expect(within(waiting).getByText('Instagram', { exact: false })).toHaveTextContent(
+    new Date('2026-02-01T10:00:00Z').toLocaleString())
 })
 
 test('says so when the purges cannot be read', async () => {
