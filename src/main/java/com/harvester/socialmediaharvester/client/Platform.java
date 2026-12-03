@@ -1,5 +1,7 @@
 package com.harvester.socialmediaharvester.client;
 
+import java.util.Optional;
+
 import reactor.core.publisher.Mono;
 
 /**
@@ -22,4 +24,9 @@ public interface Platform {
 	 * Handle. Fails with {@code PlatformCallFailedException} when the Platform can't be asked.
 	 */
 	Mono<String> lookUpAccountId(String handleName);
+
+	/** The Platform Login owners grant Authorizations through, when the Platform has one. */
+	default Optional<PlatformLogin> login() {
+		return Optional.empty();
+	}
 }

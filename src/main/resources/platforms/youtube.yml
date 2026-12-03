@@ -7,3 +7,12 @@ harvester:
       base-url: https://www.googleapis.com/youtube/v3
       # System Credential for Public Data; no default, so startup names the variable when it is missing.
       api-key: ${PLATFORM_SEC_YT_API_KEY}
+      # Connect YouTube, the Platform Login (Google OAuth), bound to platform.youtube.YouTubeLoginSettings. The OAuth
+      # client is needed only once an owner connects; register <harvester.connect.public-url>/connect/callback/youtube
+      # as its redirect URI.
+      login:
+        client-id: ${PLATFORM_SEC_YT_CLIENT_ID:}
+        client-secret: ${PLATFORM_SEC_YT_CLIENT_SECRET:}
+        consent-page-url: https://accounts.google.com/o/oauth2/v2/auth
+        token-url: https://oauth2.googleapis.com/token
+        user-info-url: https://openidconnect.googleapis.com/v1/userinfo

@@ -1,0 +1,72 @@
+package com.harvester.socialmediaharvester.service;
+
+import java.net.URI;
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+
+import com.harvester.socialmediaharvester.config.ConnectProperties;
+import com.harvester.socialmediaharvester.model.Brand;
+import com.harvester.socialmediaharvester.model.ConnectOffer;
+import com.harvester.socialmediaharvester.model.ConnectedAccount;
+import com.harvester.socialmediaharvester.model.PlatformGrant;
+
+import reactor.core.publisher.Mono;
+
+/**
+ * An account owner's way through a Connect Link: pick a Platform, run its Platform Login, then pick the accounts to
+ * connect. Every step needs the link to be usable still; each fails with {@code ConnectLinkNotUsableException}
+ * otherwise, and with {@code UnknownPlatformException} or {@code PlatformSwitchedOffException} for a Platform
+ * without a usable Platform Login.
+ */
+@Service
+public class ConnectService {
+
+	/** Where each Platform sends the owner back: this, then the Platform's key. */
+	public static final String CALLBACK_PATH = "/connect/callback/";
+
+	private final ConnectLinkService links;
+	private final BrandService brands;
+	private final PlatformRegistry platforms;
+	private final AuthorizationService authorizations;
+	private final ConnectProperties settings;
+
+	public ConnectService(ConnectLinkService links, BrandService brands, PlatformRegistry platforms,
+			AuthorizationService authorizations, ConnectProperties settings) {
+		this.links = links;
+		this.brands = brands;
+		this.platforms = platforms;
+		this.authorizations = authorizations;
+		this.settings = settings;
+	}
+
+	public Mono<ConnectOffer> offer(String linkToken) {
+		return links.findUsable(linkToken)
+				.flatMap(link -> brands.find(link.brandId()))
+				.map(Brand::name)
+				.map(brandName -> new ConnectOffer(brandName, platforms.withLogin()));
+	}
+
+	/** The Platform's consent page; the owner comes back to the callback with {@code state} unchanged. */
+	public Mono<URI> startLogin(String linkToken, String platformKey, String state) {
+		return links.findUsable(linkToken)
+				.map(link -> platforms.loginFor(platformKey).consentPage(returnAddress(platformKey), state));
+	}
+
+	/** Also fails with {@code MissingPermissionsException} and {@code PlatformCallFailedException}. */
+	public Mono<PlatformGrant> finishLogin(String linkToken, String platformKey, String code) {
+		return links.findUsable(linkToken)
+				.flatMap(link -> platforms.loginFor(platformKey).finish(code, returnAddress(platformKey)));
+	}
+
+	/** Makes each picked account of the grant an Authorized Handle; see {@link AuthorizationService#grant}. */
+	public Mono<List<ConnectedAccount>> connect(String linkToken, String platformKey, PlatformGrant grant,
+			List<String> pickedAccountIds) {
+		return links.findUsable(linkToken)
+				.flatMap(link -> authorizations.grant(link, platformKey, grant, pickedAccountIds));
+	}
+
+	private URI returnAddress(String platformKey) {
+		return URI.create(settings.publicUrl().replaceAll("/+$", "") + CALLBACK_PATH + platformKey);
+	}
+}

@@ -1,12 +1,14 @@
 package com.harvester.socialmediaharvester.platform.youtube;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 
 import reactor.core.publisher.Mono;
@@ -15,15 +17,17 @@ import reactor.core.publisher.Mono;
 @Component
 public class YouTubePlatform implements Platform {
 
-	private static final String DISPLAY_NAME = "YouTube";
+	static final String DISPLAY_NAME = "YouTube";
 	private static final String API_KEY_HEADER = "X-goog-api-key";
 
 	private final YouTubeSettings settings;
 	private final WebClient dataApi;
+	private final YouTubeLogin login;
 
-	public YouTubePlatform(YouTubeSettings settings, WebClient.Builder webClients) {
+	public YouTubePlatform(YouTubeSettings settings, WebClient.Builder webClients, YouTubeLogin login) {
 		this.settings = settings;
 		this.dataApi = webClients.clone().baseUrl(settings.baseUrl()).build();
+		this.login = login;
 	}
 
 	@Override
@@ -39,6 +43,12 @@ public class YouTubePlatform implements Platform {
 	@Override
 	public boolean enabled() {
 		return settings.enabled();
+	}
+
+	/** Connect YouTube. */
+	@Override
+	public Optional<PlatformLogin> login() {
+		return Optional.of(login);
 	}
 
 	/** {@code channels.list?forHandle}, 1 unit; YouTube accepts the name with or without its {@code @}. */

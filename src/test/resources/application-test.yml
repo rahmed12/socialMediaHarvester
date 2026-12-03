@@ -12,11 +12,22 @@ harvester:
   first-admin:
     email: first.admin@harvester.test
     password: first-admin-test-password
+  # A fixed key for tests only; it encrypts nothing outside harvester_test.
+  token-encryption:
+    key: dGVzdC1vbmx5LWtleS1mb3Itb3duZXItdG9rZW5zISE=
+  connect:
+    public-url: http://harvester.test
   # Platform APIs are the stub server (support.PlatformApiStub), which never sees a real key.
   platforms:
     youtube:
       base-url: ${harvester.platform-api-stub.base-url}/youtube/v3
       api-key: youtube-api-key-for-tests
+      login:
+        client-id: youtube-client-id-for-tests
+        client-secret: youtube-client-secret-for-tests
+        consent-page-url: https://accounts.google.test/o/oauth2/v2/auth
+        token-url: ${harvester.platform-api-stub.base-url}/google/token
+        user-info-url: ${harvester.platform-api-stub.base-url}/google/userinfo
 
 spring:
   flyway:

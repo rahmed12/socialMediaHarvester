@@ -52,6 +52,11 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
+	AuthorizationRows authorizationRows(DatabaseClient database) {
+		return new AuthorizationRows(database);
+	}
+
+	@Bean
 	SignIn signIn(WebTestClient client, FirstAdminProperties firstAdmin, UserAccountService accounts) {
 		return new SignIn(client, firstAdmin, accounts);
 	}

@@ -45,8 +45,11 @@ public class SecurityConfig {
 		return http
 				.authorizeExchange(exchanges -> exchanges
 						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**").permitAll()
+						// Account owners are not users of the app: a usable Connect Link is their only access.
+						.pathMatchers("/connect/**").permitAll()
 						.pathMatchers("/actuator", "/actuator/**").hasRole(ADMIN)
 						.pathMatchers(HttpMethod.GET, "/api/me", "/api/csrf").authenticated()
+						.pathMatchers("/api/brands/*/connect-links").hasRole(ADMIN)
 						.pathMatchers(HttpMethod.GET, "/api/brands", "/api/brands/**", "/api/handles", "/api/handles/**",
 								"/api/platforms").hasRole(VIEWER)
 						.pathMatchers("/api/users", "/api/users/**", "/users").hasRole(ADMIN)

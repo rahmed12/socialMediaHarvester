@@ -48,6 +48,11 @@ public class HandleController {
 		return handles.findAll().map(this::toResponse);
 	}
 
+	@GetMapping("/api/handles/{id}")
+	Mono<HandleResponse> find(@PathVariable long id) {
+		return handles.findOne(id).map(this::toResponse);
+	}
+
 	@GetMapping("/api/brands/{brandId}/handles")
 	Flux<HandleResponse> listOfBrand(@PathVariable long brandId) {
 		return handles.findAllOfBrand(brandId).map(this::toResponse);
@@ -72,6 +77,7 @@ public class HandleController {
 
 	private HandleResponse toResponse(HandleInBrand handle) {
 		return new HandleResponse(handle.id(), handle.brandId(), handle.brandName(), handle.platformKey(),
-				platforms.displayName(handle.platformKey()), handle.platformAccountId(), handle.name(), handle.status());
+				platforms.displayName(handle.platformKey()), handle.platformAccountId(), handle.name(), handle.status(),
+				handle.authorized());
 	}
 }

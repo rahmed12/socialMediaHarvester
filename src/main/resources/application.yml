@@ -26,6 +26,15 @@ spring:
 harvester:
   first-admin:
     startup-timeout: 1m
+  # Connect Links (config.ConnectProperties). public-url is the app's address as account owners reach it;
+  # each Platform sends the owner back to <public-url>/connect/callback/<platform key>.
+  connect:
+    link-lifetime: 1h
+    public-url: ${HARVESTER_PUBLIC_URL:http://localhost:${server.port}}
+  # Owner tokens are stored AES-GCM encrypted with this key (32 random bytes, base64). Needed only once an owner
+  # grants an Authorization; losing it means every Authorization must be granted again.
+  token-encryption:
+    key: ${PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY:}
 
 server:
   port: ${PORT:8080}

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Choose accounts to connect</title></head>
+<body>
+<main>
+<h1 th:text="'Choose ' + ${platformName} + ' accounts to connect'">Choose accounts to connect</h1>
+<p>Signed in as <span th:text="${grantedBy}">owner</span>. Only the accounts you tick are connected.</p>
+<p th:if="${accounts.isEmpty()}">This account manages nothing that can be connected.</p>
+<form method="post" th:action="${action}">
+<input type="hidden" th:if="${csrf != null}" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+<label th:each="account : ${accounts}">
+<input type="checkbox" name="account" th:value="${account.accountId()}"> <span th:text="${account.name()}">name</span>
+</label>
+<button type="submit">Connect the ticked accounts</button>
+</form>
+</main>
+</body>
+</html>
