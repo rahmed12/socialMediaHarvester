@@ -39,7 +39,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	static final InstagramSchedulingSettings SCHEDULING = new InstagramSchedulingSettings(
 			new InstagramSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(10, 0)), DayRuleKind.EVERY_DAY, null,
 					null, null, null),
-			2);
+			2, Duration.ofMinutes(10));
 
 	static final InstagramRetentionSettings RETENTION = new InstagramRetentionSettings(30, 730);
 
