@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
+import { HandleCharts } from './Charts.jsx'
 import PostsBrowser from './PostsBrowser.jsx'
 import { shown } from './posts.js'
 
@@ -8,10 +9,10 @@ const RUN_STATUS_LABELS = {
 }
 const RUN_KIND_LABELS = { SCHEDULED: 'Scheduled', MANUAL: 'Manual' }
 const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOKED: 'Revoked', REPLACED: 'Replaced' }
-const TABS = ['Runs', 'Posts', 'Authorization']
+const TABS = ['Runs', 'Posts', 'Charts', 'Authorization']
 
-// One Handle, with its Runs, Posts and Authorization tabs. Operators and Admins (canStartRuns) start a Manual Run;
-// Admins (canSeeRawPayloads) see a Post's latest Raw Payload.
+// One Handle, with its Runs, Posts, Charts and Authorization tabs. Operators and Admins (canStartRuns) start a
+// Manual Run; Admins (canSeeRawPayloads) see a Post's latest Raw Payload.
 export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads = false }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
@@ -72,6 +73,7 @@ export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads =
       <div role="tabpanel" aria-label={tab}>
         {tab === 'Runs' && <RunsTable runs={runs} />}
         {tab === 'Posts' && <PostsBrowser handleId={handleId} canSeeRawPayloads={canSeeRawPayloads} />}
+        {tab === 'Charts' && <HandleCharts handleId={handleId} />}
         {tab === 'Authorization' && <AuthorizationTab authorizations={authorizations} />}
       </div>
     </section>
