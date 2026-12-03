@@ -36,7 +36,8 @@ harvester:
       # client is needed only once an owner connects; register <harvester.connect.public-url>/connect/callback/youtube
       # as its redirect URI.
       login:
-        client-id: ${PLATFORM_SEC_YT_CLIENT_ID:}
+        # The client id is not a secret: the project's own client unless overridden.
+        client-id: ${GOOGLE_OAUTH_CLIENT_ID:805185395994-3p8eurjtp70773njleincgcpo9mfpqc0.apps.googleusercontent.com}
         client-secret: ${PLATFORM_SEC_YT_CLIENT_SECRET:}
         consent-page-url: https://accounts.google.com/o/oauth2/v2/auth
         token-url: https://oauth2.googleapis.com/token
