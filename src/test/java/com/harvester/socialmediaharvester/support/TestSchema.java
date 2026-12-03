@@ -30,7 +30,7 @@ public final class TestSchema implements AutoCloseable {
 	static final Duration STALE_AFTER = Duration.ofHours(3);
 
 	private static final Logger log = LoggerFactory.getLogger(TestSchema.class);
-	private static final TestRunSchemaName THIS_RUN_NAME = TestRunSchemaName.random();
+	private static final TestRunSchemaName THIS_RUN_NAME = TestRunSchemaNames.random();
 	private static final String NAME_THE_CONNECTION = "SELECT set_config('application_name', ?, false)";
 	private static final String UNHELD_SCHEMAS_OF_THIS_LOGIN = """
 			SELECT n.nspname, obj_description(n.oid, 'pg_namespace') AS created_at

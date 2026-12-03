@@ -16,6 +16,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.DefaultResourceLoader;
 
+import com.harvester.socialmediaharvester.support.TestRunSchemaNames;
+
 /**
  * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when
  * configured on. The connection is the test profile's and the schema a fresh random one no run uses, so a broken
@@ -23,7 +25,7 @@ import org.springframework.core.io.DefaultResourceLoader;
  */
 class FlywayCleanGuardTest {
 
-	private static final String UNUSED_TEST_SCHEMA = TestRunSchemaName.random().value();
+	private static final String UNUSED_TEST_SCHEMA = TestRunSchemaNames.random().value();
 	/** Startup would otherwise migrate, creating the unused schema and leaving it behind. */
 	private static final FlywayMigrationStrategy MIGRATE_NOTHING = flyway -> {
 	};

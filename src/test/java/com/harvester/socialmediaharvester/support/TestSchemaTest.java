@@ -60,7 +60,7 @@ class TestSchemaTest {
 	@Test
 	void thisRunMigratesIntoAndQueriesItsOwnSchema() {
 		String thisRun = TestSchema.thisRunName().value();
-		assertThat(thisRun).matches("test_[a-z0-9]+").isNotEqualTo(TestRunSchemaName.random().value());
+		assertThat(thisRun).matches("test_[a-z0-9]+").isNotEqualTo(TestRunSchemaNames.random().value());
 		assertThat(flyway.getConfiguration().getSchemas()).containsExactly(thisRun);
 
 		StepVerifier.create(database.sql("SELECT current_schema() AS schema")
@@ -71,7 +71,7 @@ class TestSchemaTest {
 
 	@Test
 	void twoRunsAtTheSameTimeSeeOnlyTheirOwnRows() {
-		TestSchema otherRun = open(TestRunSchemaName.random(), Instant.now());
+		TestSchema otherRun = open(TestRunSchemaNames.random(), Instant.now());
 		flywayFor(otherRun).migrate();
 		DatabaseClient otherRunDatabase = databaseClientFor(otherRun);
 
@@ -85,7 +85,7 @@ class TestSchemaTest {
 
 	@Test
 	void anotherRunsCleanLeavesThisRunsTablesAlone() {
-		Flyway otherRun = flywayFor(open(TestRunSchemaName.random(), Instant.now()));
+		Flyway otherRun = flywayFor(open(TestRunSchemaNames.random(), Instant.now()));
 		otherRun.migrate();
 
 		otherRun.clean();
@@ -108,7 +108,7 @@ class TestSchemaTest {
 
 	@Test
 	void aRunDropsItsSchemaWhenItEnds() throws SQLException {
-		TestSchema run = TestSchema.open(dataSource(), TestRunSchemaName.random(), Instant.now());
+		TestSchema run = TestSchema.open(dataSource(), TestRunSchemaNames.random(), Instant.now());
 		assertThat(schemaExists(run.name())).isTrue();
 
 		run.close();
@@ -119,7 +119,7 @@ class TestSchemaTest {
 	@Test
 	void aSchemaLeftByAKilledRunIsDroppedOnceItIsStale() throws SQLException {
 		Instant now = Instant.now();
-		TestSchema killedLongAgo = open(TestRunSchemaName.random(),
+		TestSchema killedLongAgo = open(TestRunSchemaNames.random(),
 				now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
 		killedLongAgo.abandon();
 
@@ -130,7 +130,7 @@ class TestSchemaTest {
 	@Test
 	void aRecentlyKilledRunsSchemaIsKept() throws SQLException {
 		Instant now = Instant.now();
-		TestSchema killedRecently = open(TestRunSchemaName.random(), now.minus(Duration.ofMinutes(5)));
+		TestSchema killedRecently = open(TestRunSchemaNames.random(), now.minus(Duration.ofMinutes(5)));
 		killedRecently.abandon();
 
 		assertThat(TestSchema.dropStale(dataSource(), now)).doesNotContain(killedRecently.name());
@@ -140,7 +140,7 @@ class TestSchemaTest {
 	@Test
 	void anOldSchemaStillInUseIsKept() throws SQLException {
 		Instant now = Instant.now();
-		TestSchema longRunning = open(TestRunSchemaName.random(), now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
+		TestSchema longRunning = open(TestRunSchemaNames.random(), now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
 
 		assertThat(TestSchema.dropStale(dataSource(), now)).doesNotContain(longRunning.name());
 		assertThat(schemaExists(longRunning.name())).isTrue();
