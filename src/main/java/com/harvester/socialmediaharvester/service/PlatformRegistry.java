@@ -84,6 +84,12 @@ public class PlatformRegistry {
 		return switchedOn(key).login().orElseThrow(UnknownPlatformException::new);
 	}
 
+	/** Every Platform's default Tracking Window in days, by key. */
+	public Map<String, Integer> defaultTrackingWindowDays() {
+		return platformsByKey.values().stream()
+				.collect(Collectors.toUnmodifiableMap(Platform::key, Platform::defaultTrackingWindowDays));
+	}
+
 	/** The Platform's name, or its key when no plug-in has it any more. */
 	public String displayName(String key) {
 		return find(key).map(Platform::displayName).orElse(key);

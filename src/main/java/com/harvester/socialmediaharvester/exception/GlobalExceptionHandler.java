@@ -70,6 +70,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);
 	}
 
+	@ExceptionHandler(PostNotFoundException.class)
+	Mono<ResponseEntity<Object>> postNotFound(PostNotFoundException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.NOT_FOUND, "Post not found", exchange);
+	}
+
+	@ExceptionHandler(PageSizeOutOfRangeException.class)
+	Mono<ResponseEntity<Object>> pageSizeOutOfRange(PageSizeOutOfRangeException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST,
+				"Page size must be between 1 and " + failure.maxPageSize() + ", and the page 0 or more", exchange);
+	}
+
 	@ExceptionHandler(ConnectLinkNotFoundException.class)
 	Mono<ResponseEntity<Object>> connectLinkNotFound(ConnectLinkNotFoundException failure,
 			ServerWebExchange exchange) {

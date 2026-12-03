@@ -1,29 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
 import { HandleCharts } from './Charts.jsx'
+import PostsBrowser from './PostsBrowser.jsx'
+import { shown } from './posts.js'
 
 const RUN_STATUS_LABELS = {
   QUEUED: 'Queued', RUNNING: 'Running', COMPLETED: 'Completed', PARTIAL: 'Partial', FAILED: 'Failed',
 }
 const RUN_KIND_LABELS = { SCHEDULED: 'Scheduled', MANUAL: 'Manual' }
-const METRICS = [
-  ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'],
-]
 const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOKED: 'Revoked', REPLACED: 'Replaced' }
 const TABS = ['Runs', 'Posts', 'Charts', 'Authorization']
 
-// A value the Platform didn't give is shown as a dash, never as 0.
-const NOT_GIVEN = '—'
-
-function shown(value) {
-  return value === null || value === undefined ? NOT_GIVEN : String(value)
-}
-
-// One Handle, with its Runs, Posts, Charts and Authorization tabs. Operators and Admins (canStartRuns) start a Manual Run.
-export default function HandlePage({ handleId, canStartRuns }) {
+// One Handle, with its Runs, Posts, Charts and Authorization tabs. Operators and Admins (canStartRuns) start a
+// Manual Run; Admins (canSeeRawPayloads) see a Post's latest Raw Payload.
+export default function HandlePage({ handleId, canStartRuns, canSeeRawPayloads = false }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
-  const [posts, setPosts] = useState([])
   const [authorizations, setAuthorizations] = useState([])
   const [tab, setTab] = useState('Runs')
   const [running, setRunning] = useState(false)
@@ -32,7 +24,6 @@ export default function HandlePage({ handleId, canStartRuns }) {
   const load = useCallback(() => Promise.all([
     getJson(`/api/handles/${handleId}`).then((body) => { if (body) setHandle(body) }),
     getJson(`/api/handles/${handleId}/runs`).then((body) => { if (body) setRuns(body) }),
-    getJson(`/api/handles/${handleId}/posts`).then((body) => { if (body) setPosts(body) }),
   ]), [handleId])
 
   useEffect(() => {
@@ -81,7 +72,7 @@ export default function HandlePage({ handleId, canStartRuns }) {
       </div>
       <div role="tabpanel" aria-label={tab}>
         {tab === 'Runs' && <RunsTable runs={runs} />}
-        {tab === 'Posts' && <PostsTable posts={posts} />}
+        {tab === 'Posts' && <PostsBrowser handleId={handleId} canSeeRawPayloads={canSeeRawPayloads} />}
         {tab === 'Charts' && <HandleCharts handleId={handleId} />}
         {tab === 'Authorization' && <AuthorizationTab authorizations={authorizations} />}
       </div>
@@ -111,35 +102,6 @@ function RunsTable({ runs }) {
             <td>{RUN_STATUS_LABELS[run.status] ?? run.status}</td>
             <td>{shown(run.cost)}</td>
             <td>{`${shown(run.postsCollected)} Posts, ${shown(run.followers)} followers`}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-function PostsTable({ posts }) {
-  return (
-    <table>
-      <thead>
-        <tr>
-          <th>Post</th>
-          <th>Published</th>
-          <th>Post Type</th>
-          {METRICS.map(([, label]) => <th key={label}>{label}</th>)}
-        </tr>
-      </thead>
-      <tbody>
-        {posts.map((post) => (
-          <tr key={post.id}>
-            <td>
-              {post.permalink
-                ? <a href={post.permalink} target="_blank" rel="noreferrer">{post.title ?? post.platformPostId}</a>
-                : post.title ?? post.platformPostId}
-            </td>
-            <td>{shown(post.publishedAt)}</td>
-            <td>{post.postType.toLowerCase()}</td>
-            {METRICS.map(([field, label]) => <td key={label}>{shown(post.latestMetrics?.[field])}</td>)}
           </tr>
         ))}
       </tbody>
