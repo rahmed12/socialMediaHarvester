@@ -129,7 +129,8 @@ class YouTubeLoginTest {
 	@Test
 	void withoutAClientIdConnectingNamesTheClientIdVariable() {
 		YouTubeLogin withoutClientId = new YouTubeLogin(
-				new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null, null),
+				new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
+						YouTubeHarvesterContractTest.CALLS, null),
 				new YouTubeLoginSettings(" ", new Secret(CLIENT_SECRET), "https://accounts.google.test/auth",
 						google.baseUrl() + "/google/token", google.baseUrl() + "/google/userinfo"),
 				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
