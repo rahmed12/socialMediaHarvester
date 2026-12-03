@@ -157,14 +157,16 @@ class MetaCallbackTest {
 				.expectBody().jsonPath("$.length()").isEqualTo(4);
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
-				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].platform").isEqualTo(List.of("instagram"))
+				// One entry per Meta Platform, Facebook's deleting nothing here; newest first.
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].platform")
+				.isEqualTo(List.of("instagram", "facebook"))
 				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].scope")
-				.isEqualTo(List.of("PERSONS_AUTHORIZATIONS"))
-				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].confirmationCode").isEqualTo(List.of(code))
-				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].metricSnapshots").isEqualTo(List.of(4))
-				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].rawPayloads").isEqualTo(List.of(4))
+				.isEqualTo(List.of("PERSONS_AUTHORIZATIONS", "PERSONS_AUTHORIZATIONS"))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].confirmationCode").isEqualTo(List.of(code, code))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].metricSnapshots").isEqualTo(List.of(4, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].rawPayloads").isEqualTo(List.of(4, 0))
 				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].requestedAt")
-				.isEqualTo(List.of("2026-01-01T00:00:00Z"));
+				.isEqualTo(List.of("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"));
 		assertThat(statusPage(code)).contains("Completed");
 	}
 
