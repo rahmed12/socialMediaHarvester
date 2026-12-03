@@ -43,10 +43,12 @@ public final class TestSchema implements AutoCloseable {
 
 	private static TestSchema thisRun;
 
+	private final DataSource dataSource;
 	private final String name;
 	private final Connection lease;
 
-	private TestSchema(String name, Connection lease) {
+	private TestSchema(DataSource dataSource, String name, Connection lease) {
+		this.dataSource = dataSource;
 		this.name = name;
 		this.lease = lease;
 	}
@@ -87,7 +89,7 @@ public final class TestSchema implements AutoCloseable {
 				lease.commit();
 				lease.setAutoCommit(true);
 			}
-			return new TestSchema(name, lease);
+			return new TestSchema(dataSource, name, lease);
 		}
 		catch (SQLException failure) {
 			throw new IllegalStateException("Could not create test schema " + name, failure);
@@ -108,13 +110,12 @@ public final class TestSchema implements AutoCloseable {
 		}
 	}
 
-	/** Drops the schema and everything in it, then lets go of the lease. */
+	/** Drops the schema and everything in it, then lets go of the lease, if it still holds it. */
 	@Override
 	public void close() {
-		try (Connection connection = lease; Statement statement = connection.createStatement()) {
-			if (!connection.isClosed()) {
-				statement.execute("DROP SCHEMA IF EXISTS " + name + " CASCADE");
-			}
+		try (Connection connection = lease.isClosed() ? dataSource.getConnection() : lease;
+				Statement statement = connection.createStatement()) {
+			statement.execute("DROP SCHEMA IF EXISTS " + name + " CASCADE");
 		}
 		catch (SQLException failure) {
 			log.warn("Could not drop test schema {}; a later run drops it once it is stale", name, failure);

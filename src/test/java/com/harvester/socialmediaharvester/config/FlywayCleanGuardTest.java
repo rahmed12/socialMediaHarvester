@@ -11,6 +11,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.bootstrap.DefaultBootstrapContext;
 import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.DefaultResourceLoader;
@@ -23,6 +24,9 @@ import org.springframework.core.io.DefaultResourceLoader;
 class FlywayCleanGuardTest {
 
 	private static final String UNUSED_TEST_SCHEMA = "test_cleanguard";
+	/** Startup would otherwise migrate, creating the unused schema and leaving it behind. */
+	private static final FlywayMigrationStrategy MIGRATE_NOTHING = flyway -> {
+	};
 
 	private static final String[] FLYWAY_CONNECTION = { "spring.flyway.url", "spring.flyway.user",
 			"spring.flyway.password" };
@@ -32,6 +36,7 @@ class FlywayCleanGuardTest {
 		new ApplicationContextRunner()
 				.withConfiguration(AutoConfigurations.of(FlywayAutoConfiguration.class))
 				.withBean(FlywayCleanGuard.class)
+				.withBean(FlywayMigrationStrategy.class, () -> MIGRATE_NOTHING)
 				.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"))
 				.withPropertyValues(testDatabaseConnection())
 				.withPropertyValues("spring.flyway.clean-disabled=false", "spring.flyway.schemas=" + UNUSED_TEST_SCHEMA)
