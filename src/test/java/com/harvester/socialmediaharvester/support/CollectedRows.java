@@ -7,7 +7,7 @@ import org.springframework.r2dbc.core.DatabaseClient;
 
 /**
  * Reads what a Collection Run stored that no API serves to the tests yet: its Raw Payloads, whose content only
- * Admins will see, in the Post side panel (#33).
+ * Admins will see, in the Post side panel (#33), and every Metric Snapshot of a Post.
  */
 public final class CollectedRows {
 
@@ -36,6 +36,26 @@ public final class CollectedRows {
 							row.get("api_version", String.class), row.get("fetched_at", Instant.class), postId,
 							postId == null ? "channel" : "video", row.get("content_id", String.class));
 				})
+				.all()
+				.collectList()
+				.block();
+	}
+
+	/**
+	 * Every Metric Snapshot of the Post, by Collection Run, as {@code "run=<id> views=<n> likes=<n>"}; the Posts tab
+	 * shows only the latest.
+	 */
+	public List<String> metricSnapshotsOfPost(String platformPostId) {
+		// Read on the JUnit thread, after the request has ended.
+		return database.sql("""
+				SELECT m.collection_run_id, m.views, m.likes
+				FROM metric_snapshot m JOIN post p ON p.id = m.post_id
+				WHERE p.platform_post_id = :post
+				ORDER BY m.collection_run_id
+				""")
+				.bind("post", platformPostId)
+				.map(row -> "run=%s views=%s likes=%s".formatted(row.get("collection_run_id", Long.class),
+						row.get("views", Long.class), row.get("likes", Long.class)))
 				.all()
 				.collectList()
 				.block();

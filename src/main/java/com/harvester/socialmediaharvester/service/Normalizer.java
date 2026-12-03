@@ -8,6 +8,7 @@ import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.HandleSnapshot;
 import com.harvester.socialmediaharvester.model.MetricSnapshot;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.NormalizerRerun;
 import com.harvester.socialmediaharvester.model.Post;
 import com.harvester.socialmediaharvester.model.PostContent;
 import com.harvester.socialmediaharvester.model.RawPayload;
@@ -16,12 +17,14 @@ import com.harvester.socialmediaharvester.repository.MetricSnapshotRepository;
 import com.harvester.socialmediaharvester.repository.PostRepository;
 
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Derives the fixed fields from a stored Raw Payload (ADR 0003): a Post, updated in place, plus a Metric Snapshot,
  * or a Handle Snapshot. It reads the Platform's YAML field mappings and calls the Platform's code hook for the rest.
- * A value it can't read is left not given, with a warning.
+ * A value it can't read is left not given, with a warning. It runs inline during a Collection Run, and again over
+ * the Raw Payloads that remain when an Admin re-runs it ({@link NormalizerRerunService}).
  */
 @Service
 public class Normalizer {
@@ -55,8 +58,7 @@ public class Normalizer {
 	public Mono<Post> normalizePost(RawPayload payload, Platform platform) {
 		return Mono.fromSupplier(() -> json.readTree(payload.content()))
 				.flatMap(content -> {
-					PayloadFields fields = new PayloadFields(content,
-							payload.platformKey() + " Post " + payload.platformPostId());
+					PayloadFields fields = postPayloadFields(payload, content);
 					PostContent postContent = postContent(fields, postFields(platform),
 							platform.derivePostFields(content));
 					return posts.findByPlatformKeyAndPlatformPostId(payload.platformKey(), payload.platformPostId())
@@ -64,7 +66,7 @@ public class Normalizer {
 							.switchIfEmpty(Mono.fromSupplier(() -> Post.firstSeen(payload, postContent)))
 							.filter(post -> !post.isUnavailable())
 							.flatMap(posts::save)
-							.flatMap(post -> metricSnapshots.save(metricSnapshot(post, payload, fields,
+							.flatMap(post -> metricSnapshots.save(metricSnapshot(null, post.id(), payload, fields,
 									metricFields(platform))).thenReturn(post));
 				});
 	}
@@ -73,14 +75,63 @@ public class Normalizer {
 	@Transactional
 	public Mono<HandleSnapshot> normalizeHandle(RawPayload payload, Platform platform) {
 		return Mono.fromSupplier(() -> json.readTree(payload.content()))
-				.map(content -> new PayloadFields(content, payload.platformKey() + " Handle " + payload.handleId()))
-				.map(fields -> {
-					NormalizerMapping.HandleFields paths = handleFields(platform);
-					return new HandleSnapshot(null, payload.handleId(), payload.collectionRunId(), payload.label(),
-							payload.id(), payload.fetchedAt(), fields.count(paths.followers()),
-							fields.count(paths.postCount()));
-				})
+				.map(content -> handleSnapshot(null, payload, handlePayloadFields(payload, content), platform))
 				.flatMap(handleSnapshots::save);
+	}
+
+	/**
+	 * Re-derives in place every row derived from the Raw Payload, with the Platform's current mapping: the Post whose
+	 * latest Raw Payload it is plus the Metric Snapshots it gave, or the Handle Snapshots it gave. Adds and removes
+	 * no row, so doing it twice gives the same rows.
+	 */
+	@Transactional
+	public Mono<NormalizerRerun> rederive(RawPayload payload, Platform platform) {
+		return Mono.fromSupplier(() -> json.readTree(payload.content()))
+				.flatMap(content -> payload.platformPostId() == null
+						? rederiveHandleSnapshots(payload, content, platform)
+						: rederivePostAndMetricSnapshots(payload, content, platform));
+	}
+
+	private Mono<NormalizerRerun> rederivePostAndMetricSnapshots(RawPayload payload, JsonNode content,
+			Platform platform) {
+		PayloadFields fields = postPayloadFields(payload, content);
+		Mono<Long> postsRederived = posts.findByLatestRawPayloadId(payload.id())
+				.map(post -> post.rederived(postContent(fields, postFields(platform),
+						platform.derivePostFields(content))))
+				.flatMap(posts::save)
+				.map(rederived -> 1L)
+				.defaultIfEmpty(0L);
+		Mono<Long> snapshotsRederived = metricSnapshots.findAllByRawPayloadId(payload.id())
+				.map(snapshot -> metricSnapshot(snapshot.id(), snapshot.postId(), payload, fields,
+						metricFields(platform)))
+				.concatMap(metricSnapshots::save)
+				.count();
+		return postsRederived.flatMap(postCount -> snapshotsRederived
+				.map(snapshotCount -> new NormalizerRerun(1, postCount, snapshotCount, 0)));
+	}
+
+	private Mono<NormalizerRerun> rederiveHandleSnapshots(RawPayload payload, JsonNode content, Platform platform) {
+		PayloadFields fields = handlePayloadFields(payload, content);
+		return handleSnapshots.findAllByRawPayloadId(payload.id())
+				.map(snapshot -> handleSnapshot(snapshot.id(), payload, fields, platform))
+				.concatMap(handleSnapshots::save)
+				.count()
+				.map(snapshotCount -> new NormalizerRerun(1, 0, 0, snapshotCount));
+	}
+
+	private static PayloadFields postPayloadFields(RawPayload payload, JsonNode content) {
+		return new PayloadFields(content, payload.platformKey() + " Post " + payload.platformPostId());
+	}
+
+	private static PayloadFields handlePayloadFields(RawPayload payload, JsonNode content) {
+		return new PayloadFields(content, payload.platformKey() + " Handle " + payload.handleId());
+	}
+
+	private static HandleSnapshot handleSnapshot(Long id, RawPayload payload, PayloadFields fields,
+			Platform platform) {
+		NormalizerMapping.HandleFields paths = handleFields(platform);
+		return new HandleSnapshot(id, payload.handleId(), payload.collectionRunId(), payload.label(), payload.id(),
+				payload.fetchedAt(), fields.count(paths.followers()), fields.count(paths.postCount()));
 	}
 
 	private static PostContent postContent(PayloadFields fields, NormalizerMapping.PostFields paths,
@@ -90,9 +141,9 @@ public class Normalizer {
 				derived.durationSeconds(), derived.postType(), derived.nativeType());
 	}
 
-	private static MetricSnapshot metricSnapshot(Post post, RawPayload payload, PayloadFields fields,
+	private static MetricSnapshot metricSnapshot(Long id, long postId, RawPayload payload, PayloadFields fields,
 			NormalizerMapping.MetricFields paths) {
-		return new MetricSnapshot(null, post.id(), payload.collectionRunId(), payload.label(), payload.id(),
+		return new MetricSnapshot(id, postId, payload.collectionRunId(), payload.label(), payload.id(),
 				payload.fetchedAt(), fields.count(paths.views()), fields.count(paths.likes()),
 				fields.count(paths.comments()), fields.count(paths.shares()), fields.count(paths.saves()),
 				fields.count(paths.reach()), fields.decimal(paths.watchTimeSeconds()),

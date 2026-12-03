@@ -52,6 +52,14 @@ public class PlatformRegistry {
 		return platform;
 	}
 
+	/**
+	 * The Platform, switched on or off, for work on data already collected that calls no Platform API. Fails with
+	 * {@link UnknownPlatformException}.
+	 */
+	public Platform known(String key) {
+		return find(key).orElseThrow(UnknownPlatformException::new);
+	}
+
 	/** The switched-on Platforms an owner can grant Authorizations on: one Connect option each, by name. */
 	public List<PlatformDescription> withLogin() {
 		return describeAll().stream()

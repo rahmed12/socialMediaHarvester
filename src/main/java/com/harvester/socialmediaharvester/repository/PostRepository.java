@@ -31,4 +31,7 @@ public interface PostRepository extends ReactiveCrudRepository<Post, Long> {
 			WHERE handle_id = :handleId AND platform_post_id = :platformPostId AND unavailable_at IS NULL
 			""")
 	Mono<Long> markUnavailable(long handleId, String platformPostId, Instant at);
+
+	/** The Post whose latest Raw Payload this is, if any. */
+	Mono<Post> findByLatestRawPayloadId(long rawPayloadId);
 }
