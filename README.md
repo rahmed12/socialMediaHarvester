@@ -30,3 +30,67 @@ SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
 
 Tests: `./mvnw clean test` (runs the frontend tests too; needs `DB_USER_HARVEST_TEST` / `DB_PASSWORD_HARVEST_TEST` and touches only `harvester_test`).
+
+## Before letting an agent work on this project
+
+Manual setup only a person can do. To go through it step by step, ask Claude Code to run the `/wizard` skill on this section. Written for this environment: Windows host, VS Code dev container, PostgreSQL on the host. Never paste a password or secret into a chat; put values in the env files yourself.
+
+Container-wide pieces (the `/fastbuild` volume, worktree hooks, seccomp) are explained in `myProjects/devcontainer-config/README.md` in the workspace (outside this repo).
+
+### Dev container
+
+- [ ] `/fastbuild` is mounted. Check: `mountpoint /fastbuild`. Fix: add `"source=devcontainer-fastbuild,target=/fastbuild,type=volume"` to `mounts` in `.devcontainer/devcontainer.json`, then **Dev Containers: Rebuild Container**.
+- [ ] Both env files are loaded. Check: `runArgs` in `devcontainer.json` has `--env-file .env` and `--env-file ${localWorkspaceFolder}/../.devcontainer-secrets/platform-secrets.env`, and both files exist. Fix: add them and rebuild.
+- [ ] The seccomp profile is set. Check: `runArgs` has `--security-opt seccomp=…/devcontainer-config/seccomp/codex-seccomp.json`. Fix: see the devcontainer-config README.
+- [ ] Tools are installed. Check: `command -v jq java node git gh`. Fix: add the missing one to the Dockerfile and rebuild.
+
+### Claude Code
+
+- [ ] `CLAUDE_CONFIG_DIR` points at `myProjects/.claude`. Check: `echo $CLAUDE_CONFIG_DIR`.
+- [ ] Worktree hooks are set. Check: `jq .hooks "$CLAUDE_CONFIG_DIR/settings.json"` shows `WorktreeCreate` and `WorktreeRemove` running `devcontainer-config/worktree-create.sh` and `worktree-remove.sh`. Fix: copy the block from the devcontainer-config README, then restart Claude Code (hooks load only at startup).
+- [ ] The hook scripts are executable. Check: `ls -l …/devcontainer-config/worktree-*.sh`. Fix: `chmod +x worktree-*.sh`.
+- [ ] Worktrees land on the fast disk. Check: start an agent with its own worktree; `git worktree list` shows it under `/fastbuild/socialMediaHarvester/`.
+- [ ] Remember: worktrees of finished background agents are not removed automatically. Remove each with `echo '{"worktree_path":"<path>"}' | …/devcontainer-config/worktree-remove.sh`.
+
+### PostgreSQL
+
+The server is shared with other projects: touch only the `harvester_*` databases.
+
+- [ ] The server is reachable at `host.docker.internal:35432` (port 5432 accepts connections but never answers). Check: `./mvnw test -Dtest=ProfileDatabaseTest -Dskip.npm`.
+- [ ] Each profile has its own login, which owns its own database and is the only login that can connect to it. Check, in pgAdmin's Query Tool:
+  ```sql
+  SELECT datname, pg_get_userbyid(datdba) AS owner,
+         has_database_privilege('public', datname, 'CONNECT') AS anyone_can_connect
+  FROM pg_database WHERE datname LIKE 'harvester_%';
+  ```
+  Expect one row each for `harvester_dev`, `harvester_test` and, once needed, `harvester_prod`, each with its own owner and `anyone_can_connect = false`.
+  Fix, as an admin login, for each missing profile:
+  ```sql
+  CREATE ROLE <login> LOGIN PASSWORD '<password>';
+  CREATE DATABASE harvester_<profile> OWNER <login>;
+  REVOKE CONNECT ON DATABASE harvester_<profile> FROM PUBLIC;
+  ```
+- [ ] The test login owns `harvester_test`. Each test run creates its own schema there (ADR 0013), which only the owner can do without extra grants. Check: the query above. Fix: `ALTER DATABASE harvester_test OWNER TO <test login>;`, or `GRANT CREATE ON DATABASE harvester_test TO <test login>;`.
+- [ ] No login is a superuser. Check: `SELECT rolname, rolsuper FROM pg_roles WHERE rolname = '<login>';`.
+
+### Environment variables
+
+Set in `.env` (names here, values only in the file).
+
+- [ ] `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV`
+- [ ] `DB_USER_HARVEST_TEST`, `DB_PASSWORD_HARVEST_TEST`
+- [ ] `DB_USER_HARVEST_PROD`, `DB_PASSWORD_HARVEST_PROD` (once `harvester_prod` exists)
+- [ ] `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD`
+- [ ] Platform API secrets (`PLATFORM_SEC_*`) in `platform-secrets.env`, as each Platform's tickets need them.
+
+Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v set" || echo "$v MISSING"; done`. After editing an env file, rebuild the container.
+
+### GitHub
+
+- [ ] `gh auth status` is logged in with the `repo` and `workflow` scopes. Fix: `gh auth login`.
+- [ ] The labels the skills use exist: `ready-for-agent` and `points:1`, `points:2`, `points:3`, `points:5`, `points:8`, `points:13`. Check: `gh label list`.
+
+### Final check
+
+- [ ] `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, then `curl localhost:8080/actuator/health` returns `UP`.
+- [ ] `./mvnw clean verify` passes; `scripts/test-summary` shows 0 failures.
