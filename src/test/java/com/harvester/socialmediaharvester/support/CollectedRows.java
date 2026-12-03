@@ -42,6 +42,52 @@ public final class CollectedRows {
 	}
 
 	/**
+	 * Each Raw Payload of the run as {@code "<label> <endpoint> post=<id> authorization=<id>"}: the Authorization
+	 * it was fetched with, {@code null} when the System Credential fetched it.
+	 */
+	public List<String> authorizationsOfRawPayloads(long collectionRunId) {
+		// Read on the JUnit thread, after the run has ended.
+		return database.sql("""
+				SELECT label, endpoint, platform_post_id, authorization_id
+				FROM raw_payload WHERE collection_run_id = :run
+				""")
+				.bind("run", collectionRunId)
+				.map(row -> "%s %s post=%s authorization=%s".formatted(row.get("label", String.class),
+						row.get("endpoint", String.class), row.get("platform_post_id", String.class),
+						row.get("authorization_id", Long.class)))
+				.all()
+				.collectList()
+				.block();
+	}
+
+	/**
+	 * Every Metric Snapshot of the Post with its label, by Collection Run, as {@code "run=<id> <label> views=<n>
+	 * likes=<n> comments=<n> shares=<n> watchTimeSeconds=<n> averageViewDurationSeconds=<n> authorization=<id>"}.
+	 */
+	public List<String> labelledMetricSnapshotsOfPost(String platformPostId) {
+		// Read on the JUnit thread, after the request has ended.
+		return database.sql("""
+				SELECT m.collection_run_id, m.label, m.views, m.likes, m.comments, m.shares,
+				       m.watch_time_seconds::text AS watch_time, m.average_view_duration_seconds::text AS duration,
+				       m.authorization_id
+				FROM metric_snapshot m JOIN post p ON p.id = m.post_id
+				WHERE p.platform_post_id = :post
+				ORDER BY m.collection_run_id, m.label
+				""")
+				.bind("post", platformPostId)
+				.map(row -> ("run=%s %s views=%s likes=%s comments=%s shares=%s watchTimeSeconds=%s "
+						+ "averageViewDurationSeconds=%s authorization=%s").formatted(
+								row.get("collection_run_id", Long.class), row.get("label", String.class),
+								row.get("views", Long.class), row.get("likes", Long.class),
+								row.get("comments", Long.class), row.get("shares", Long.class),
+								row.get("watch_time", String.class), row.get("duration", String.class),
+								row.get("authorization_id", Long.class)))
+				.all()
+				.collectList()
+				.block();
+	}
+
+	/**
 	 * Every Metric Snapshot of the Post, by Collection Run, as {@code "run=<id> views=<n> likes=<n>"}; the Posts tab
 	 * shows only the latest.
 	 */

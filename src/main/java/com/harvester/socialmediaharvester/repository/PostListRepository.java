@@ -37,6 +37,7 @@ public class PostListRepository {
 				       m.likes AS m_likes, m.comments AS m_comments, m.shares AS m_shares, m.saves AS m_saves,
 				       m.reach AS m_reach, m.watch_time_seconds AS m_watch_time_seconds,
 				       m.average_view_duration_seconds AS m_average_view_duration_seconds,
+				       m.authorization_id AS m_authorization_id,
 				       (SELECT count(*) FROM metric_snapshot c WHERE c.post_id = p.id) AS metric_snapshots
 				FROM post p
 				LEFT JOIN LATERAL (
@@ -73,6 +74,7 @@ public class PostListRepository {
 				row.get("m_likes", Long.class), row.get("m_comments", Long.class), row.get("m_shares", Long.class),
 				row.get("m_saves", Long.class), row.get("m_reach", Long.class),
 				row.get("m_watch_time_seconds", BigDecimal.class),
-				row.get("m_average_view_duration_seconds", BigDecimal.class));
+				row.get("m_average_view_duration_seconds", BigDecimal.class),
+				row.get("m_authorization_id", Long.class));
 	}
 }

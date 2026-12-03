@@ -17,14 +17,16 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 /**
- * Handle and Brand charts from Public Data: per day, each Post's latest Metric Snapshot as of that day, summed over
- * the Handle's Posts, whatever the time between Collection Runs; followers straight from Handle Snapshots.
+ * Handle and Brand charts: per day, each Post's latest Metric Snapshot as of that day, summed over the Handle's
+ * Posts, whatever the time between Collection Runs, the Private total of a metric preferred over the Public one;
+ * followers straight from Handle Snapshots.
  */
 @AppTest
 class ChartControllerTest {
@@ -42,6 +44,9 @@ class ChartControllerTest {
 
 	@Autowired
 	HandleRows handleRows;
+
+	@Autowired
+	AuthorizationRows authorizationRows;
 
 	@Test
 	void theHandleChartSumsEachPostsLatestSnapshotPerDayCarryingFrozenPostsForward() {
@@ -152,6 +157,48 @@ class ChartControllerTest {
 				.jsonPath("$[0].handles[1].views[0]").value(nullValue())
 				.jsonPath("$[0].handles[1].views[1]").isEqualTo(1523004 + 88412 + 640200)
 				.jsonPath("$[0].total").doesNotExist();
+	}
+
+	@Test
+	void eachMetricOnEachDayIsThePrivateValueWhenGivenOtherwiseThePublicOneNeverSummed() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long brand = addBrand(admin, "NBA");
+		long handle = addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
+		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
+		startRun(admin, handle);
+		clock.advance(Duration.ofDays(1));
+		authorizationRows.authorize(handle, "ya29.owner-token-for-chart-test", "1//refresh-token-for-chart-test",
+				clock.instant().plus(Duration.ofHours(1)));
+		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
+		platformApi.enqueueRecorded("youtube/analytics-video-report.json");
+		startRun(admin, handle);
+
+		WebTestClient viewer = signedInAs(Role.VIEWER);
+		viewer.get().uri("/api/handles/{id}/charts", handle).exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.metrics.length()").isEqualTo(2)
+				.jsonPath("$.metrics[0].views").isEqualTo(1523004 + 88412 + 640200)
+				.jsonPath("$.metrics[0].sources.views").isEqualTo("PUBLIC")
+				.jsonPath("$.metrics[0].watchTimeSeconds").value(nullValue())
+				.jsonPath("$.metrics[0].sources.watchTimeSeconds").value(nullValue())
+				.jsonPath("$.metrics[1].views").isEqualTo(1530112 + 88907 + 641876)
+				.jsonPath("$.metrics[1].sources.views").isEqualTo("PRIVATE")
+				.jsonPath("$.metrics[1].likes").isEqualTo(40388 + 2104 + 15102)
+				.jsonPath("$.metrics[1].comments").isEqualTo(2321 + 515 + 983)
+				.jsonPath("$.metrics[1].sources.comments").isEqualTo("PRIVATE")
+				.jsonPath("$.metrics[1].shares").isEqualTo(5120 + 388 + 2207)
+				.jsonPath("$.metrics[1].watchTimeSeconds").isEqualTo((4021337 + 1205871 + 3044210) * 60)
+				.jsonPath("$.metrics[1].sources.watchTimeSeconds").isEqualTo("PRIVATE")
+				// Saves are given by neither: no source.
+				.jsonPath("$.metrics[1].saves").value(nullValue())
+				.jsonPath("$.metrics[1].sources.saves").value(nullValue());
+		viewer.get().uri("/api/brands/{id}/charts", brand).exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[0].handles[0].views")
+				.isEqualTo(List.of(1523004 + 88412 + 640200, 1530112 + 88907 + 641876))
+				.jsonPath("$[0].handles[0].sources.views").isEqualTo(List.of("PUBLIC", "PRIVATE"));
 	}
 
 	@Test

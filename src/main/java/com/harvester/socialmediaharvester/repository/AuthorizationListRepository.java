@@ -26,7 +26,7 @@ public class AuthorizationListRepository {
 	public Flux<AuthorizationRecord> findAllOfHandle(long handleId) {
 		return database.sql("""
 				SELECT a.id, a.handle_id, a.state, a.granted_by_user_id, a.granted_by_name, a.granted_at, a.ended_at,
-				       b.name AS link_brand_name,
+				       a.last_verified_at, b.name AS link_brand_name,
 				       (l.brand_id IS NOT NULL AND l.brand_id <> h.brand_id) AS link_of_another_brand
 				FROM handle_authorization a
 				JOIN handle h ON h.id = a.handle_id
@@ -44,7 +44,7 @@ public class AuthorizationListRepository {
 		return new AuthorizationRecord(row.get("id", Long.class), row.get("handle_id", Long.class),
 				AuthorizationState.valueOf(row.get("state", String.class)), row.get("granted_by_user_id", String.class),
 				row.get("granted_by_name", String.class), instantOf(row, "granted_at"), instantOf(row, "ended_at"),
-				row.get("link_brand_name", String.class),
+				instantOf(row, "last_verified_at"), row.get("link_brand_name", String.class),
 				Boolean.TRUE.equals(row.get("link_of_another_brand", Boolean.class)));
 	}
 

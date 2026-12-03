@@ -70,12 +70,22 @@ public final class PlatformApiStub implements AutoCloseable {
 	 * record (a value in an unexpected form, the same item twice).
 	 */
 	public void enqueueRecorded(String recording, UnaryOperator<String> edit) {
+		enqueueRecorded(recording, 200, edit);
+	}
+
+	/** Queues a recorded error answer, such as {@code youtube/error-invalid-credentials.json} with status 401. */
+	public void enqueueRecordedError(String recording, int status) {
+		enqueueRecorded(recording, status, UnaryOperator.identity());
+	}
+
+	private void enqueueRecorded(String recording, int status, UnaryOperator<String> edit) {
 		String resource = "platform-responses/" + recording;
 		try (InputStream body = PlatformApiStub.class.getClassLoader().getResourceAsStream(resource)) {
 			if (body == null) {
 				throw new IllegalArgumentException("No recorded response " + resource);
 			}
-			enqueue(new MockResponse.Builder().code(200).addHeader("Content-Type", "application/json; charset=UTF-8")
+			enqueue(new MockResponse.Builder().code(status)
+					.addHeader("Content-Type", "application/json; charset=UTF-8")
 					.body(edit.apply(new String(body.readAllBytes(), StandardCharsets.UTF_8))).build());
 		}
 		catch (IOException ex) {

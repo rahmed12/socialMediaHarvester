@@ -41,7 +41,7 @@ class PlatformRegistryTest {
 
 		@Override
 		public NormalizerMapping normalizerMapping() {
-			return new NormalizerMapping(null, null, null);
+			return new NormalizerMapping(null, null, null, null);
 		}
 
 		@Override

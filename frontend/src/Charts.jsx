@@ -21,8 +21,36 @@ function given(value) {
   return value !== null && value !== undefined
 }
 
+const SOURCE_NAMES = { PUBLIC: 'Public', PRIVATE: 'Private' }
+
+// Where a line's source changes between Public and Private Data: the index of each value whose source differs
+// from the last given one before it. Values not given neither start nor end a source.
+function sourceSwitches(sources) {
+  const switches = []
+  let last = null
+  ;(sources || []).forEach((source, index) => {
+    if (!given(source)) return
+    if (last !== null && source !== last) switches.push(index)
+    last = source
+  })
+  return switches
+}
+
+function SwitchNotes({ label, sources, xLabels }) {
+  const switches = sourceSwitches(sources)
+  if (switches.length === 0) return null
+  return (
+    <ul aria-label={`${label} source switches`} className="source-switches">
+      {switches.map((index) => (
+        <li key={index}>{label}: {SOURCE_NAMES[sources[index]]} Data from {xLabels[index]}</li>
+      ))}
+    </ul>
+  )
+}
+
 // A Handle's Charts tab: one chart per metric its Platform gives, summed over its Posts per day, and the
-// follower or subscriber counts from its Handle Snapshots.
+// follower or subscriber counts from its Handle Snapshots. Each day's value is Private Data when there is some,
+// otherwise Public Data, with a marker where the source switches.
 export function HandleCharts({ handleId }) {
   const [charts, setCharts] = useState(null)
   const [error, setError] = useState(null)
@@ -43,7 +71,8 @@ export function HandleCharts({ handleId }) {
     <>
       {metricsGiven.map(([field, label]) => (
         <LineChart key={field} title={label} xLabels={days}
-          xPositions={days.map((_, index) => index)} values={charts.metrics.map((day) => day[field])} />
+          xPositions={days.map((_, index) => index)} values={charts.metrics.map((day) => day[field])}
+          sources={charts.metrics.map((day) => day.sources?.[field])} />
       ))}
       {charts.followers.length > 0 && (
         <LineChart title="Followers" xLabels={charts.followers.map((point) => point.observedAt)}
@@ -81,14 +110,18 @@ export function BrandCharts({ brandId }) {
         <StackedChart key={chart.platformKey}
           title={`${chart.platformName}: ${BRAND_METRICS.find(([field]) => field === metric)[1]}`}
           days={chart.days}
-          series={chart.handles.map((handle) => ({ name: handle.name, values: handle[metric] }))} />
+          series={chart.handles.map((handle) => ({
+            name: handle.name, values: handle[metric], sources: handle.sources?.[metric],
+          }))} />
       ))}
     </>
   )
 }
 
 // One line over x positions (days, or the instants of snapshots, however far apart). A value not given leaves a gap.
-function LineChart({ title, xLabels, xPositions, values }) {
+// With sources, a dashed marker stands where the line switches between Public and Private Data, and the values
+// table names each value's source.
+function LineChart({ title, xLabels, xPositions, values, sources }) {
   const numbers = values.filter(given)
   const scaleX = scale(Math.min(...xPositions), Math.max(...xPositions), PAD, WIDTH - PAD)
   const scaleY = scale(Math.min(0, ...numbers), Math.max(...numbers, 1), HEIGHT - PAD, PAD)
@@ -114,13 +147,21 @@ function LineChart({ title, xLabels, xPositions, values }) {
             ? <circle key={points[0]} cx={points[0].split(',')[0]} cy={points[0].split(',')[1]} r="3" fill={COLOURS[0]} />
             : <polyline key={points[0]} points={points.join(' ')} fill="none" stroke={COLOURS[0]} strokeWidth="2" />
         ))}
+        {sourceSwitches(sources).map((index) => (
+          <SwitchMarker key={index} x={scaleX(xPositions[index])} />
+        ))}
       </svg>
+      <SwitchNotes label={title} sources={sources} xLabels={xLabels} />
       <details>
         <summary>Values</summary>
         <table>
           <tbody>
             {xLabels.map((label, index) => (
-              <tr key={label}><th scope="row">{label}</th><td>{shown(values[index])}</td></tr>
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td>{shown(values[index])}</td>
+                {sources && <td>{SOURCE_NAMES[sources[index]] || ''}</td>}
+              </tr>
             ))}
           </tbody>
         </table>
@@ -129,7 +170,12 @@ function LineChart({ title, xLabels, xPositions, values }) {
   )
 }
 
+function SwitchMarker({ x }) {
+  return <line x1={x} x2={x} y1={PAD} y2={HEIGHT - PAD} stroke="#6b7280" strokeDasharray="4 4" />
+}
+
 // Handles stacked over the same days; a value not given adds nothing to the stack and shows as a dash in the table.
+// Where a Handle's values switch between Public and Private Data, a dashed marker and a note say so.
 function StackedChart({ title, days, series }) {
   if (days.length === 0) {
     return <figure aria-label={title}><figcaption>{title}</figcaption><p>No snapshots yet.</p></figure>
@@ -155,7 +201,13 @@ function StackedChart({ title, days, series }) {
           <polygon key={series[index].name} points={points} fill={COLOURS[index % COLOURS.length]} fillOpacity="0.6"
             stroke={COLOURS[index % COLOURS.length]} />
         ))}
+        {series.flatMap((handle) => sourceSwitches(handle.sources).map((index) => (
+          <SwitchMarker key={`${handle.name} ${index}`} x={scaleX(index)} />
+        )))}
       </svg>
+      {series.map((handle) => (
+        <SwitchNotes key={handle.name} label={handle.name} sources={handle.sources} xLabels={days} />
+      ))}
       <table>
         <thead>
           <tr>

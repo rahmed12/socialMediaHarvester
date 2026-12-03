@@ -12,6 +12,7 @@ public final class FakeRateLimitCounter implements RateLimitCounter {
 
 	private final int callsAllowed;
 	private final List<Integer> charged = new CopyOnWriteArrayList<>();
+	private final List<String> chargedToOtherBuckets = new CopyOnWriteArrayList<>();
 
 	private FakeRateLimitCounter(int callsAllowed) {
 		this.callsAllowed = callsAllowed;
@@ -36,8 +37,22 @@ public final class FakeRateLimitCounter implements RateLimitCounter {
 		});
 	}
 
-	/** The units of every charge that was allowed, in order. */
+	@Override
+	public Mono<Boolean> charge(String bucket, int units) {
+		return charge(units).doOnNext(allowed -> {
+			if (allowed) {
+				chargedToOtherBuckets.add(bucket + ":" + units);
+			}
+		});
+	}
+
+	/** The units of every charge that was allowed, in order, whatever its bucket. */
 	public List<Integer> charged() {
 		return List.copyOf(charged);
+	}
+
+	/** The allowed charges to a bucket other than the main one, in order, as {@code "<bucket>:<units>"}. */
+	public List<String> chargedToOtherBuckets() {
+		return List.copyOf(chargedToOtherBuckets);
 	}
 }

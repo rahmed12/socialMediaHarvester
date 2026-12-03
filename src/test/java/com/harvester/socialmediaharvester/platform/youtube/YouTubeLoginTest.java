@@ -16,6 +16,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
@@ -34,6 +35,7 @@ class YouTubeLoginTest {
 	private static final String CLIENT_SECRET = "youtube-client-secret-for-login-test";
 	private static final URI RETURN_ADDRESS = URI.create("http://harvester.test/connect/callback/youtube");
 	private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+	private static final String REFRESH_TOKEN = "1//refresh-token-for-login-test";
 
 	private final PlatformApiStub google = new PlatformApiStub();
 
@@ -120,6 +122,47 @@ class YouTubeLoginTest {
 				.body("{\"error\":\"invalid_grant\",\"error_description\":\"Bad Request\"}").build());
 
 		StepVerifier.create(login.finish("used-code", RETURN_ADDRESS))
+				.expectError(PlatformCallFailedException.class)
+				.verify();
+	}
+
+	@Test
+	void aRefreshBringsANewAccessTokenFromTheRefreshToken() throws InterruptedException {
+		google.enqueueRecorded("youtube/oauth-token-refreshed.json");
+
+		StepVerifier.create(login.refresh(new Secret(REFRESH_TOKEN)))
+				.assertNext(tokens -> {
+					assertThat("ya29.fixture-owner-refreshed-access-token".equals(tokens.accessToken().reveal()))
+							.as("the new access token").isTrue();
+					assertThat(tokens.refreshToken()).as("Google keeps the refresh token").isNull();
+					assertThat(tokens.accessTokenExpiresAt()).isEqualTo(NOW.plusSeconds(3599));
+				})
+				.verifyComplete();
+
+		String form = google.takeRequest().getBody().utf8();
+		assertThat(form).contains("grant_type=refresh_token", "client_id=" + CLIENT_ID);
+		assertThat(form.contains("refresh_token=" + REFRESH_TOKEN.replace("/", "%2F"))).as("the refresh token is sent")
+				.isTrue();
+	}
+
+	@Test
+	void aRefreshTokenGoogleRefusesWithInvalidGrantIsARejectedAuthorization() {
+		google.enqueueRecordedError("youtube/oauth-token-invalid-grant.json", 400);
+
+		StepVerifier.create(login.refresh(new Secret(REFRESH_TOKEN)))
+				.expectErrorSatisfies(failure -> {
+					assertThat(failure).isInstanceOf(AuthorizationRejectedException.class);
+					assertThat(failure.getMessage().contains(REFRESH_TOKEN)).as("the token is not in the message")
+							.isFalse();
+				})
+				.verify();
+	}
+
+	@Test
+	void aRefreshGoogleCannotAnswerIsAFailedPlatformCall() {
+		google.enqueue(new MockResponse.Builder().code(503).build());
+
+		StepVerifier.create(login.refresh(new Secret(REFRESH_TOKEN)))
 				.expectError(PlatformCallFailedException.class)
 				.verify();
 	}

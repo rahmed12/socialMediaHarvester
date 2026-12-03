@@ -53,6 +53,18 @@ public abstract class PlatformHarvesterContract {
 	/** Queues, in call order, every recorded response the Harvest in the returned scenario needs. */
 	protected abstract Scenario queueAHandleWhosePostsReachPastTheTrackingWindow();
 
+	/**
+	 * Queues, in call order, every recorded response the Harvest of an Authorized Handle needs: the same Handle and
+	 * Tracking Window, read with the owner's token in {@link HarvestRequest#ownerToken()}, Private Data included.
+	 */
+	protected abstract Scenario queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow();
+
+	/**
+	 * Queues the responses for an Authorized Handle whose owner's token the Platform rejects on the first call, then
+	 * the Public Data the Harvest carries on with through the System Credential.
+	 */
+	protected abstract Scenario queueAnAuthorizedHandleWhoseOwnerTokenIsRejected();
+
 	/** Queues the answer for a Handle name the Platform knows and returns that name and its account id. */
 	protected abstract List<String> queueAKnownHandleName();
 
@@ -87,7 +99,7 @@ public abstract class PlatformHarvesterContract {
 	}
 
 	@Test
-	void everyPayloadIsPublicDataAsFetchedWithoutAnAuthorization() {
+	void aPlainHandlesPayloadsArePublicDataFetchedWithoutAnOwnersToken() {
 		Scenario scenario = queueAHandleWhosePostsReachPastTheTrackingWindow();
 
 		Harvest harvest = harvest(scenario, FakeRateLimitCounter.unlimited());
@@ -95,11 +107,60 @@ public abstract class PlatformHarvesterContract {
 		List<HarvestedPayload> payloads = harvest.allPayloads();
 		assertThat(payloads).isNotEmpty().allSatisfy(payload -> {
 			assertThat(payload.label()).isEqualTo(DataLabel.PUBLIC);
+			assertThat(payload.fetchedWithOwnerToken()).isFalse();
 			assertThat(payload.fetchedAt()).isEqualTo(NOW);
 			assertThat(payload.endpoint()).isNotBlank();
 			assertThat(payload.apiVersion()).isNotBlank();
 			assertThat(json.readTree(payload.content()).isObject()).as("the content is one JSON object").isTrue();
 		});
+	}
+
+	@Test
+	void anAuthorizedHarvestReadsPublicDataWithTheOwnersTokenAndLabelsItsPrivateDataPrivate() {
+		Scenario scenario = queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow();
+
+		Harvest harvest = harvest(scenario, FakeRateLimitCounter.unlimited());
+
+		assertThat(harvest.allPayloads()).allSatisfy(payload -> {
+			assertThat(payload.fetchedWithOwnerToken()).as("fetched with the owner's token").isTrue();
+			assertThat(json.readTree(payload.content()).isObject()).as("the content is one JSON object").isTrue();
+		});
+		assertThat(harvest.account().label()).isEqualTo(DataLabel.PUBLIC);
+		assertThat(postIdsLabelled(harvest, DataLabel.PUBLIC))
+				.containsExactlyInAnyOrderElementsOf(scenario.postIdsInWindow());
+		assertThat(postIdsLabelled(harvest, DataLabel.PRIVATE)).isNotEmpty()
+				.isSubsetOf(scenario.postIdsInWindow());
+		assertThat(harvest.ownerTokenRejected()).isFalse();
+		assertThat(platformApi.requestsReceived()).isEqualTo(scenario.calls());
+	}
+
+	@Test
+	void anAuthorizedHarvestChargesEveryCallPrivateOnesToo() {
+		Scenario scenario = queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow();
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+
+		Harvest harvest = harvest(scenario, rateLimit);
+
+		assertThat(harvest.calls()).hasSize(scenario.calls());
+		assertThat(harvest.calls()).extracting(CallCost::units).containsExactlyElementsOf(rateLimit.charged());
+	}
+
+	@Test
+	void aRejectedOwnerTokenIsReportedAndTheHarvestCarriesOnWithPublicDataOnly() {
+		Scenario scenario = queueAnAuthorizedHandleWhoseOwnerTokenIsRejected();
+
+		Harvest harvest = harvest(scenario, FakeRateLimitCounter.unlimited());
+
+		assertThat(harvest.ownerTokenRejected()).isTrue();
+		assertThat(harvest.stoppedAtRateLimit()).isFalse();
+		assertThat(harvest.account()).isNotNull();
+		assertThat(harvest.allPayloads()).allSatisfy(payload -> {
+			assertThat(payload.label()).isEqualTo(DataLabel.PUBLIC);
+			assertThat(payload.fetchedWithOwnerToken()).isFalse();
+		});
+		assertThat(harvest.posts()).extracting(HarvestedPayload::platformPostId)
+				.containsExactlyInAnyOrderElementsOf(scenario.postIdsInWindow());
+		assertThat(platformApi.requestsReceived()).isEqualTo(scenario.calls());
 	}
 
 	@Test
@@ -143,6 +204,13 @@ public abstract class PlatformHarvesterContract {
 
 		StepVerifier.create(platform(fixedClock()).lookUpAccountId(name))
 				.verifyComplete();
+	}
+
+	private static List<String> postIdsLabelled(Harvest harvest, DataLabel label) {
+		return harvest.posts().stream()
+				.filter(payload -> payload.label() == label)
+				.map(HarvestedPayload::platformPostId)
+				.toList();
 	}
 
 	private Harvest harvest(Scenario scenario, FakeRateLimitCounter rateLimit) {

@@ -35,6 +35,10 @@ harvester:
   # grants an Authorization; losing it means every Authorization must be granted again.
   token-encryption:
     key: ${PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY:}
+  # Every Collection Run of an Authorized Handle checks its Authorization (config.AuthorizationProperties): it
+  # refreshes the owner's access token first when it expires within this margin.
+  authorizations:
+    refresh-margin: 5m
 
 server:
   port: ${PORT:8080}

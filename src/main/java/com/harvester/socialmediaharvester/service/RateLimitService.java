@@ -2,6 +2,7 @@ package com.harvester.socialmediaharvester.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 
 import org.springframework.stereotype.Service;
 
@@ -35,18 +36,44 @@ public class RateLimitService {
 		this.clock = clock;
 	}
 
-	/** The counter a run of this kind on this Platform charges; it allows every call if the app doesn't count. */
+	/**
+	 * The counter a run of this kind on this Platform charges, each quota bucket on its own; it allows every call
+	 * if the app doesn't count.
+	 */
 	public RateLimitCounter counterFor(Platform platform, CollectionRunKind kind) {
-		return platform.countedRateLimit()
-				.<RateLimitCounter>map(rateLimit -> units -> Mono.defer(() -> ledger.charge(platform.key(),
-						rateLimit.bucket(), rateLimit.dayOf(clock.instant()), units, rateLimit.limitFor(kind))))
-				.orElse(NOT_COUNTED);
+		List<CountedRateLimit> buckets = platform.countedRateLimits();
+		if (buckets.isEmpty()) {
+			return NOT_COUNTED;
+		}
+		return new RateLimitCounter() {
+
+			@Override
+			public Mono<Boolean> charge(int units) {
+				return charge(buckets.getFirst(), units);
+			}
+
+			@Override
+			public Mono<Boolean> charge(String bucket, int units) {
+				return charge(buckets.stream()
+						.filter(rateLimit -> rateLimit.bucket().equals(bucket))
+						.findFirst()
+						.orElseThrow(() -> new IllegalArgumentException(
+								platform.key() + " counts no quota bucket " + bucket)),
+						units);
+			}
+
+			private Mono<Boolean> charge(CountedRateLimit rateLimit, int units) {
+				return Mono.defer(() -> ledger.charge(platform.key(), rateLimit.bucket(),
+						rateLimit.dayOf(clock.instant()), units, rateLimit.limitFor(kind)));
+			}
+		};
 	}
 
-	/** Used, cap and reserve of the current day for every Platform whose Rate Limit the app counts. */
+	/** Used, cap and reserve of the current day for every quota bucket of every Platform the app counts. */
 	public Flux<RateLimitUsage> usageOfAll() {
 		return Flux.fromIterable(platforms.withCountedRateLimit())
-				.concatMap(platform -> usage(platform, platform.countedRateLimit().orElseThrow()));
+				.concatMap(platform -> Flux.fromIterable(platform.countedRateLimits())
+						.concatMap(rateLimit -> usage(platform, rateLimit)));
 	}
 
 	private Mono<RateLimitUsage> usage(Platform platform, CountedRateLimit rateLimit) {
