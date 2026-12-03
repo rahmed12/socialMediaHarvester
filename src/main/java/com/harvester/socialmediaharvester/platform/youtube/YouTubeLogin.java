@@ -16,10 +16,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
@@ -90,6 +92,31 @@ public class YouTubeLogin implements PlatformLogin {
 						.map(channels -> new PlatformGrant(owner, ownerTokens(tokens), channels))))
 				.onErrorMap(WebClientException.class,
 						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
+	}
+
+	/** Google's refresh: a new access token; Google keeps the refresh token, so the answer has none. */
+	@Override
+	public Mono<OwnerTokens> refresh(Secret refreshToken) {
+		return Mono.fromRunnable(this::requireClient)
+				.then(google.post()
+						.uri(settings.tokenUrl())
+						.body(BodyInserters.fromFormData("grant_type", "refresh_token")
+								.with("refresh_token", refreshToken.reveal())
+								.with("client_id", settings.clientId())
+								.with("client_secret", settings.clientSecret().reveal()))
+						.retrieve()
+						.bodyToMono(TokenResponse.class))
+				.map(this::ownerTokens)
+				.onErrorMap(YouTubeLogin::isInvalidGrant,
+						rejected -> new AuthorizationRejectedException(YouTubeDataApi.DISPLAY_NAME))
+				.onErrorMap(WebClientException.class,
+						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
+	}
+
+	/** Google answers a revoked or expired refresh token with 400 {@code {"error": "invalid_grant"}}. */
+	private static boolean isInvalidGrant(Throwable failure) {
+		return failure instanceof WebClientResponseException.BadRequest badRequest
+				&& badRequest.getResponseBodyAsString().contains("\"invalid_grant\"");
 	}
 
 	private void requireClient() {

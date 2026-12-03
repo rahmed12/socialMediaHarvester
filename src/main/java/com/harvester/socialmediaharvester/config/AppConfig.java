@@ -15,7 +15,8 @@ import com.harvester.socialmediaharvester.security.TokenEncryptor;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ FirstAdminProperties.class, DatabaseProperties.class, ConnectProperties.class,
-		TokenEncryptionProperties.class, PostListProperties.class, SchedulerProperties.class })
+		TokenEncryptionProperties.class, PostListProperties.class, SchedulerProperties.class,
+		AuthorizationProperties.class })
 public class AppConfig {
 
 	/** The one source of "now"; tests replace it to move time. */

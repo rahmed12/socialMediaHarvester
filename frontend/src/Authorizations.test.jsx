@@ -99,7 +99,8 @@ test('the Authorization tab shows the Active Authorization, who granted it and p
   authorizations = [
     {
       id: 2, state: 'ACTIVE', grantedByUserId: '1102', grantedByName: 'Jane Owner',
-      grantedAt: '2026-01-02T00:00:00Z', endedAt: null, linkBrandName: 'Basketball', keptUnderAnotherBrand: true,
+      grantedAt: '2026-01-02T00:00:00Z', endedAt: null, lastVerifiedAt: null, linkBrandName: 'Basketball',
+      keptUnderAnotherBrand: true,
     },
     {
       id: 1, state: 'REPLACED', grantedByUserId: '9001', grantedByName: 'Old Owner',
@@ -113,6 +114,7 @@ test('the Authorization tab shows the Active Authorization, who granted it and p
   const panel = screen.getByRole('tabpanel', { name: 'Authorization' })
   expect(await within(panel).findByText(/Jane Owner \(1102\)/)).toBeInTheDocument()
   expect(within(panel).getByText('Active')).toBeInTheDocument()
+  expect(within(panel).getByText('Last verified by a Collection Run: not yet.')).toBeInTheDocument()
   expect(within(panel).getByRole('note')).toHaveTextContent('Granted through a Connect Link for Basketball')
   const past = within(panel).getByRole('cell', { name: 'Replaced' }).closest('tr')
   expect(within(past).getByText('Old Owner (9001)')).toBeInTheDocument()

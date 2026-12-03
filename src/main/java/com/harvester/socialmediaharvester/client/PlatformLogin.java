@@ -2,7 +2,9 @@ package com.harvester.socialmediaharvester.client;
 
 import java.net.URI;
 
+import com.harvester.socialmediaharvester.model.OwnerTokens;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
+import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
 
@@ -24,4 +26,12 @@ public interface PlatformLogin {
 	 * asked.
 	 */
 	Mono<PlatformGrant> finish(String code, URI returnAddress);
+
+	/**
+	 * A fresh access token for an Authorization, from its refresh token; the refresh token in the answer is null
+	 * when the Platform keeps the old one. Fails with {@code AuthorizationRejectedException} when the Platform
+	 * refuses the refresh token ({@code invalid_grant}), and with {@code PlatformCallFailedException} when it can't
+	 * be asked.
+	 */
+	Mono<OwnerTokens> refresh(Secret refreshToken);
 }

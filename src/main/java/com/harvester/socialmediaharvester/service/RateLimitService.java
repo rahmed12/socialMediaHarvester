@@ -2,6 +2,8 @@ package com.harvester.socialmediaharvester.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,24 +48,50 @@ public class RateLimitService {
 	}
 
 	/**
-	 * The counter a run of this kind on this Platform charges; it allows every call if the Platform's Rate Limit is
-	 * neither counted nor reported.
+	 * The counter a run of this kind on this Platform charges, each quota bucket on its own; it allows every call
+	 * if the Platform's Rate Limit is neither counted nor reported.
 	 */
 	public RateLimitCounter counterFor(Platform platform, CollectionRunKind kind) {
-		RateLimitCounter counted = platform.countedRateLimit()
-				.<RateLimitCounter>map(rateLimit -> units -> Mono.defer(() -> ledger.charge(platform.key(),
-						rateLimit.bucket(), rateLimit.dayOf(clock.instant()), units, rateLimit.limitFor(kind))))
-				.orElse(NOT_COUNTED);
+		RateLimitCounter counted = countedCounterFor(platform, kind);
 		return platform.reportedRateLimit()
 				.<RateLimitCounter>map(rateLimit -> new ReportedRateLimitCounter(platform.key(), rateLimit, kind,
 						counted))
 				.orElse(counted);
 	}
 
+	private RateLimitCounter countedCounterFor(Platform platform, CollectionRunKind kind) {
+		List<CountedRateLimit> buckets = platform.countedRateLimits();
+		if (buckets.isEmpty()) {
+			return NOT_COUNTED;
+		}
+		return new RateLimitCounter() {
+
+			@Override
+			public Mono<Boolean> charge(int units) {
+				return charge(buckets.getFirst(), units);
+			}
+
+			@Override
+			public Mono<Boolean> charge(String bucket, int units) {
+				return charge(buckets.stream()
+						.filter(rateLimit -> rateLimit.bucket().equals(bucket))
+						.findFirst()
+						.orElseThrow(() -> new IllegalArgumentException(
+								platform.key() + " counts no quota bucket " + bucket)),
+						units);
+			}
+
+			private Mono<Boolean> charge(CountedRateLimit rateLimit, int units) {
+				return Mono.defer(() -> ledger.charge(platform.key(), rateLimit.bucket(),
+						rateLimit.dayOf(clock.instant()), units, rateLimit.limitFor(kind)));
+			}
+		};
+	}
+
 	/**
-	 * Whether a run of this kind on this Platform could charge anything now: the day has units left below its limit,
-	 * or the app doesn't count the Platform's Rate Limit; and the Platform isn't paused, nor its latest reported
-	 * usage at the kind's threshold.
+	 * Whether a run of this kind on this Platform could charge anything now: the day has units left below the limit
+	 * of its main quota bucket, or the app doesn't count the Platform's Rate Limit; and the Platform isn't paused,
+	 * nor its latest reported usage at the kind's threshold.
 	 */
 	public Mono<Boolean> hasRoom(Platform platform, CollectionRunKind kind) {
 		Mono<Boolean> countedRoom = platform.countedRateLimit()
@@ -89,10 +117,11 @@ public class RateLimitService {
 				.orElse(moment);
 	}
 
-	/** Used, cap and reserve of the current day for every Platform whose Rate Limit the app counts. */
+	/** Used, cap and reserve of the current day for every quota bucket of every Platform the app counts. */
 	public Flux<RateLimitUsage> usageOfAll() {
 		return Flux.fromIterable(platforms.withCountedRateLimit())
-				.concatMap(platform -> usage(platform, platform.countedRateLimit().orElseThrow()));
+				.concatMap(platform -> Flux.fromIterable(platform.countedRateLimits())
+						.concatMap(rateLimit -> usage(platform, rateLimit)));
 	}
 
 	private Mono<RateLimitUsage> usage(Platform platform, CountedRateLimit rateLimit) {
@@ -125,8 +154,18 @@ public class RateLimitService {
 
 		@Override
 		public Mono<Boolean> charge(int units) {
+			return whenAllowed(() -> counted.charge(units));
+		}
+
+		@Override
+		public Mono<Boolean> charge(String bucket, int units) {
+			return whenAllowed(() -> counted.charge(bucket, units));
+		}
+
+		/** Charges the wrapped counter only while the Platform isn't paused nor at the run kind's threshold. */
+		private Mono<Boolean> whenAllowed(Supplier<Mono<Boolean>> charge) {
 			return reported.find(platformKey)
-					.flatMap(state -> state.allowsACall(rateLimit, kind, clock.instant()) ? counted.charge(units)
+					.flatMap(state -> state.allowsACall(rateLimit, kind, clock.instant()) ? charge.get()
 							: Mono.just(false));
 		}
 

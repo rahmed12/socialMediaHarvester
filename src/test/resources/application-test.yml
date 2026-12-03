@@ -25,6 +25,8 @@ harvester:
     youtube:
       base-url: ${harvester.platform-api-stub.base-url}/youtube/v3
       api-key: youtube-api-key-for-tests
+      analytics:
+        base-url: ${harvester.platform-api-stub.base-url}/youtube-analytics/v2
       # Retries without the wait, so tests of temporary failures stay fast.
       calls:
         first-backoff: 1ms

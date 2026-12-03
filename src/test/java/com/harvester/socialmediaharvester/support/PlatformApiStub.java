@@ -82,6 +82,11 @@ public final class PlatformApiStub implements AutoCloseable {
 		enqueue(recorded(recording, UnaryOperator.identity(), status, headers));
 	}
 
+	/** Queues a recorded error answer, such as {@code youtube/error-invalid-credentials.json} with status 401. */
+	public void enqueueRecordedError(String recording, int status) {
+		enqueueRecorded(recording, status, Map.of());
+	}
+
 	private static MockResponse recorded(String recording, UnaryOperator<String> edit, int status,
 			Map<String, String> headers) {
 		String resource = "platform-responses/" + recording;

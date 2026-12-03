@@ -4,17 +4,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
+import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
 
-/** Calls to the YouTube Data API v3, with the API key (a System Credential) in a header, never in the URL. */
+/**
+ * Calls to the YouTube Data API v3, with the API key (a System Credential) in a header, never in the URL, or with
+ * the owner's token of an Authorized Handle.
+ */
 class YouTubeDataApi {
 
 	static final String DISPLAY_NAME = "YouTube";
@@ -35,30 +41,54 @@ class YouTubeDataApi {
 	}
 
 	/**
-	 * {@code GET /<resource>} with these query parameters, read as {@code answerType}, retrying temporary failures
-	 * as YouTube's settings say. Fails with {@link PlatformRateLimitReachedException} when YouTube refuses the call
-	 * for its Rate Limit, and with {@link PlatformCallFailedException} when it can't be reached or answers with
-	 * another error.
+	 * {@code GET /<resource>} with these query parameters, read as {@code answerType}, with the API key, retrying
+	 * temporary failures as YouTube's settings say. Fails with {@link PlatformRateLimitReachedException} when
+	 * YouTube refuses the call for its Rate Limit, and with {@link PlatformCallFailedException} when it can't be
+	 * reached or answers with another error.
 	 */
 	<T> Mono<T> list(String resource, Map<String, String> query, Class<T> answerType) {
+		return list(resource, query, answerType, null);
+	}
+
+	/**
+	 * Like {@link #list(String, Map, Class)}, but with the owner's token when one is given. Fails with
+	 * {@link AuthorizationRejectedException} when YouTube refuses that token.
+	 */
+	<T> Mono<T> list(String resource, Map<String, String> query, Class<T> answerType, Secret ownerToken) {
 		Mono<T> request = dataApi.get()
 				.uri(uri -> {
 					uri.path("/" + resource);
 					query.keySet().forEach(name -> uri.queryParam(name, "{" + name + "}"));
 					return uri.build(query);
 				})
-				.header(API_KEY_HEADER, settings.apiKey().reveal())
+				.headers(headers -> credential(headers, ownerToken))
 				.retrieve()
 				.bodyToMono(answerType);
 		return settings.calls().call(request)
+				.onErrorMap(failure -> ownerToken != null && isUnauthorized(failure),
+						rejected -> new AuthorizationRejectedException(DISPLAY_NAME))
 				.onErrorMap(YouTubeDataApi::isRateLimitRefusal,
 						failure -> new PlatformRateLimitReachedException(DISPLAY_NAME))
 				.onErrorMap(failure -> failure instanceof WebClientException || failure instanceof TimeoutException,
 						failure -> new PlatformCallFailedException(DISPLAY_NAME, failure));
 	}
 
+	private void credential(HttpHeaders headers, Secret ownerToken) {
+		if (ownerToken != null) {
+			headers.setBearerAuth(ownerToken.reveal());
+		}
+		else {
+			headers.set(API_KEY_HEADER, settings.apiKey().reveal());
+		}
+	}
+
+	/** YouTube answers 401 to an owner's token it no longer accepts. */
+	static boolean isUnauthorized(Throwable failure) {
+		return failure instanceof WebClientResponseException.Unauthorized;
+	}
+
 	/** YouTube answers 403 with one of these reasons, or 429, when a Rate Limit is reached. */
-	private static boolean isRateLimitRefusal(Throwable failure) {
+	static boolean isRateLimitRefusal(Throwable failure) {
 		if (!(failure instanceof WebClientResponseException answer)) {
 			return false;
 		}

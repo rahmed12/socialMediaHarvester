@@ -11,6 +11,7 @@ import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.security.TokenEncryptor;
 import com.harvester.socialmediaharvester.service.CollectionScheduler;
 import com.harvester.socialmediaharvester.service.UserAccountService;
 
@@ -58,8 +59,8 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
-	AuthorizationRows authorizationRows(DatabaseClient database) {
-		return new AuthorizationRows(database);
+	AuthorizationRows authorizationRows(DatabaseClient database, TokenEncryptor encryptor) {
+		return new AuthorizationRows(database, encryptor);
 	}
 
 	@Bean

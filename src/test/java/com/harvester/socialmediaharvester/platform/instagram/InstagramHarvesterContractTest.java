@@ -60,7 +60,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static HarvestRequest nbaRequest(List<String> trackedPostIds) {
-		return new HarvestRequest(NBA_ACCOUNT, NOW.minus(Duration.ofDays(14)), trackedPostIds, "@nba");
+		return new HarvestRequest(NBA_ACCOUNT, NOW.minus(Duration.ofDays(14)), trackedPostIds, "@nba", null);
 	}
 
 	static void queueTheNbaPages(PlatformApiStub stub) {

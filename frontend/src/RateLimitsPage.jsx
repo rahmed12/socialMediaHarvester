@@ -3,8 +3,8 @@ import { getJson } from './api.js'
 
 const number = new Intl.NumberFormat('en-US')
 
-// The Rate Limits screen (Operators and Admins): how many units each Platform's runs used today, the daily cap,
-// and the reserve held back for Manual Runs. Scheduled runs stop at the cap minus the reserve.
+// The Rate Limits screen (Operators and Admins): how many units each Platform's runs used today in each quota
+// bucket, the daily cap, and the reserve held back for Manual Runs. Scheduled runs stop at the cap minus the reserve.
 export default function RateLimitsPage() {
   const [rateLimits, setRateLimits] = useState([])
   const [error, setError] = useState(null)
@@ -23,6 +23,7 @@ export default function RateLimitsPage() {
         <thead>
           <tr>
             <th>Platform</th>
+            <th>Quota bucket</th>
             <th>Used</th>
             <th>Cap</th>
             <th>Reserve</th>
@@ -31,8 +32,9 @@ export default function RateLimitsPage() {
         </thead>
         <tbody>
           {rateLimits.map((rateLimit) => (
-            <tr key={rateLimit.platform}>
+            <tr key={`${rateLimit.platform} ${rateLimit.bucket}`}>
               <td>{rateLimit.platformName}</td>
+              <td>{rateLimit.bucket}</td>
               <td>{number.format(rateLimit.used)}</td>
               <td>{number.format(rateLimit.cap)}</td>
               <td>{number.format(rateLimit.reserve)}</td>

@@ -165,6 +165,10 @@ function CurrentAuthorization({ authorization }) {
         <strong>{AUTHORIZATION_STATE_LABELS[authorization.state]}</strong>: granted {when(authorization.grantedAt)} by{' '}
         {grantedBy(authorization)}.
       </p>
+      <p>
+        Last verified by a Collection Run:{' '}
+        {authorization.lastVerifiedAt ? when(authorization.lastVerifiedAt) : 'not yet'}.
+      </p>
       {authorization.keptUnderAnotherBrand && (
         <p role="note" className="notice">
           Granted through a Connect Link for {authorization.linkBrandName}; the Handle stays under its own Brand.

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -15,8 +16,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.model.DataLabel;
+import com.harvester.socialmediaharvester.model.Harvest;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.HarvestedPayload;
+import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
@@ -24,10 +28,14 @@ import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
 import reactor.test.StepVerifier;
 
-/** What only YouTube does: the uploads playlist read newest-first, and statistics fetched 50 videos at a time. */
+/**
+ * What only YouTube does: the uploads playlist read newest-first, statistics fetched 50 videos at a time, and an
+ * Authorized Handle's Private Data from the Analytics API.
+ */
 class YouTubeHarvesterTest {
 
 	private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+	private static final Secret OWNER_TOKEN = YouTubeHarvesterContractTest.OWNER_TOKEN;
 
 	private final PlatformApiStub youTubeApi = new PlatformApiStub();
 
@@ -84,6 +92,75 @@ class YouTubeHarvesterTest {
 				.isEqualTo(String.join(",", videoIds.subList(0, 50)));
 		assertThat(youTubeApi.takeRequest().getUrl().queryParameter("id"))
 				.isEqualTo(String.join(",", videoIds.subList(50, 60)));
+	}
+
+	@Test
+	void anAuthorizedHandleIsReadWithTheOwnersTokenAndNeverTheApiKey() throws InterruptedException {
+		queueTheNbaHarvest();
+		youTubeApi.enqueueRecorded("youtube/analytics-video-report.json");
+
+		StepVerifier.create(youTube.harvester().harvest(authorizedRequest(), FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1)
+				.verifyComplete();
+
+		for (int call = 0; call < 5; call++) {
+			RecordedRequest request = youTubeApi.takeRequest();
+			assertThat(("Bearer " + OWNER_TOKEN.reveal()).equals(request.getHeaders().get("Authorization")))
+					.as("the owner's token is sent").isTrue();
+			assertThat(request.getHeaders().get("X-goog-api-key")).as("no API key").isNull();
+		}
+	}
+
+	@Test
+	void privateDataIsEachVideosLifetimeToDateAnalyticsReportChargedToTheAnalyticsBucket()
+			throws InterruptedException {
+		queueTheNbaHarvest();
+		youTubeApi.enqueueRecorded("youtube/analytics-video-report.json");
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+
+		Harvest harvest = harvest(authorizedRequest(), rateLimit);
+
+		for (int call = 0; call < 4; call++) {
+			youTubeApi.takeRequest();
+		}
+		RecordedRequest report = youTubeApi.takeRequest();
+		assertThat(report.getUrl().encodedPath()).isEqualTo("/youtube-analytics/v2/reports");
+		assertThat(report.getUrl().queryParameter("ids"))
+				.isEqualTo("channel==" + YouTubeHarvesterContractTest.NBA_CHANNEL);
+		assertThat(report.getUrl().queryParameter("startDate")).isEqualTo("2005-02-14");
+		// 2026-01-01T00:00Z is still 2025-12-31 in Pacific time, YouTube Analytics' day.
+		assertThat(report.getUrl().queryParameter("endDate")).isEqualTo("2025-12-31");
+		assertThat(report.getUrl().queryParameter("dimensions")).isEqualTo("video");
+		assertThat(report.getUrl().queryParameter("filters")).isEqualTo("video==Xq8VlTnD2aA,Lw3pQmZ7cFo,Rt5nYb0kJeU");
+		assertThat(report.getUrl().queryParameter("metrics")).contains("estimatedMinutesWatched",
+				"averageViewDuration");
+		assertThat(rateLimit.chargedToOtherBuckets()).containsExactly("analytics-api:1");
+		HarvestedPayload topPlays = harvest.posts().stream()
+				.filter(payload -> payload.label() == DataLabel.PRIVATE)
+				.filter(payload -> payload.platformPostId().equals("Xq8VlTnD2aA"))
+				.findFirst().orElseThrow();
+		assertThat(topPlays.endpoint()).isEqualTo("reports.query");
+		assertThat(topPlays.apiVersion()).isEqualTo("v2");
+		assertThat(topPlays.content()).contains("\"rows\":[[\"Xq8VlTnD2aA\",1530112,").doesNotContain("Lw3pQmZ7cFo");
+	}
+
+	@Test
+	void aRefusedAnalyticsChargeEndsTheHarvestPartialWithoutPrivateData() {
+		queueTheNbaHarvest();
+
+		Harvest harvest = harvest(authorizedRequest(), FakeRateLimitCounter.allowing(4));
+
+		assertThat(harvest.stoppedAtRateLimit()).isTrue();
+		assertThat(harvest.posts()).extracting(HarvestedPayload::label).containsOnly(DataLabel.PUBLIC);
+		assertThat(youTubeApi.requestsReceived()).isEqualTo(4);
+	}
+
+	private Harvest harvest(HarvestRequest request, FakeRateLimitCounter rateLimit) {
+		AtomicReference<Harvest> harvest = new AtomicReference<>();
+		StepVerifier.create(youTube.harvester().harvest(request, rateLimit))
+				.consumeNextWith(harvest::set)
+				.verifyComplete();
+		return harvest.get();
 	}
 
 	@Test
@@ -155,6 +232,11 @@ class YouTubeHarvesterTest {
 		youTubeApi.enqueueRecorded("youtube/playlist-items-page-1.json");
 		youTubeApi.enqueueRecorded("youtube/playlist-items-page-2.json");
 		youTubeApi.enqueueRecorded("youtube/videos.json");
+	}
+
+	private static HarvestRequest authorizedRequest() {
+		return new HarvestRequest(YouTubeHarvesterContractTest.NBA_CHANNEL, NOW.minus(Duration.ofDays(14)),
+				List.of(), null, OWNER_TOKEN);
 	}
 
 	private static HarvestRequest request() {

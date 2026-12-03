@@ -82,7 +82,8 @@ class NormalizerRerunControllerTest {
 						youTube.post().text(), youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),
 				new NormalizerMapping.MetricFields(youTube.metrics().views(), "/statistics/viewCount",
 						youTube.metrics().comments(), null, null, null, null, null),
-				new NormalizerMapping.HandleFields("/statistics/videoCount", youTube.handle().postCount())));
+				new NormalizerMapping.HandleFields("/statistics/videoCount", youTube.handle().postCount()),
+				youTube.privateMetrics()));
 
 		admin.post().uri("/api/handles/{id}/normalizer-reruns", handle).exchange()
 				.expectStatus().isOk()
@@ -118,7 +119,7 @@ class NormalizerRerunControllerTest {
 		mapping.change(youTube -> new NormalizerMapping(youTube.post(),
 				new NormalizerMapping.MetricFields(youTube.metrics().views(), "/statistics/viewCount",
 						youTube.metrics().comments(), null, null, null, null, null),
-				youTube.handle()));
+				youTube.handle(), youTube.privateMetrics()));
 
 		admin.post().uri("/api/handles/{id}/normalizer-reruns", handle).exchange()
 				.expectStatus().isOk()
@@ -142,7 +143,7 @@ class NormalizerRerunControllerTest {
 		mapping.change(youTube -> new NormalizerMapping(
 				new NormalizerMapping.PostFields(youTube.post().publishedAt(), youTube.post().title(),
 						"/snippet/title", youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),
-				youTube.metrics(), youTube.handle()));
+				youTube.metrics(), youTube.handle(), youTube.privateMetrics()));
 
 		admin.post().uri("/api/handles/{id}/normalizer-reruns", handle).exchange()
 				.expectStatus().isOk()
@@ -165,7 +166,7 @@ class NormalizerRerunControllerTest {
 		mapping.change(youTube -> new NormalizerMapping(youTube.post(),
 				new NormalizerMapping.MetricFields(youTube.metrics().views(), "/statistics/viewCount",
 						youTube.metrics().comments(), null, null, null, null, null),
-				youTube.handle()));
+				youTube.handle(), youTube.privateMetrics()));
 
 		admin.post().uri("/api/handles/{id}/normalizer-reruns", handle).exchange().expectStatus().isOk();
 		String postsAfterOne = postsTab(admin, handle);
@@ -190,7 +191,7 @@ class NormalizerRerunControllerTest {
 		mapping.change(youTube -> new NormalizerMapping(
 				new NormalizerMapping.PostFields(youTube.post().publishedAt(), "/snippet/channelTitle",
 						youTube.post().text(), youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),
-				youTube.metrics(), youTube.handle()));
+				youTube.metrics(), youTube.handle(), youTube.privateMetrics()));
 
 		admin.post().uri("/api/handles/{id}/normalizer-reruns", nba).exchange()
 				.expectStatus().isOk()
@@ -215,7 +216,7 @@ class NormalizerRerunControllerTest {
 		mapping.change(youTube -> new NormalizerMapping(
 				new NormalizerMapping.PostFields(youTube.post().publishedAt(), "/snippet/channelTitle",
 						youTube.post().text(), youTube.post().thumbnailUrl(), youTube.post().mediaUrl()),
-				youTube.metrics(), youTube.handle()));
+				youTube.metrics(), youTube.handle(), youTube.privateMetrics()));
 
 		admin.post().uri("/api/platforms/{key}/normalizer-reruns", "youtube").exchange()
 				.expectStatus().isOk()
