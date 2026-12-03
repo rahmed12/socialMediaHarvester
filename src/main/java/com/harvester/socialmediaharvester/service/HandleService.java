@@ -32,11 +32,13 @@ public class HandleService {
 	private final HandleListRepository handleLists;
 	private final BrandService brands;
 	private final PlatformRegistry platforms;
+	private final CollectionScheduleService schedules;
 	private final Clock clock;
 
 	public HandleService(HandleRepository handles, HandleListRepository handleLists, BrandService brands,
-			PlatformRegistry platforms, Clock clock) {
+			PlatformRegistry platforms, CollectionScheduleService schedules, Clock clock) {
 		this.handles = handles;
+		this.schedules = schedules;
 		this.handleLists = handleLists;
 		this.brands = brands;
 		this.platforms = platforms;
@@ -57,6 +59,7 @@ public class HandleService {
 						.flatMap(existing -> addedAgain(existing, brandId, trimmedName))
 						.switchIfEmpty(Mono.defer(() -> handles.save(new Handle(null, brandId, platformKey, accountId,
 								trimmedName, HandleStatus.ACTIVE, clock.instant())))))
+				.flatMap(this::withSchedule)
 				.flatMap(this::inBrand);
 	}
 
@@ -97,7 +100,13 @@ public class HandleService {
 						? handles.save(existing.addedAgain(linkBrandId, account.name()))
 						: Mono.just(existing))
 				.switchIfEmpty(Mono.defer(() -> handles.save(new Handle(null, linkBrandId, platformKey,
-						account.accountId(), account.name(), HandleStatus.ACTIVE, clock.instant()))));
+						account.accountId(), account.name(), HandleStatus.ACTIVE, clock.instant()))))
+				.flatMap(this::withSchedule);
+	}
+
+	/** A new Handle gets its Platform's default Collection Schedule; one added again keeps its own. */
+	private Mono<Handle> withSchedule(Handle handle) {
+		return schedules.giveDefault(handle).thenReturn(handle);
 	}
 
 	/** Fails with {@link HandleNotFoundException}. */

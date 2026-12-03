@@ -60,6 +60,35 @@ public class RateLimitService {
 				.orElse(counted);
 	}
 
+	/**
+	 * Whether a run of this kind on this Platform could charge anything now: the day has units left below its limit,
+	 * or the app doesn't count the Platform's Rate Limit; and the Platform isn't paused, nor its latest reported
+	 * usage at the kind's threshold.
+	 */
+	public Mono<Boolean> hasRoom(Platform platform, CollectionRunKind kind) {
+		Mono<Boolean> countedRoom = platform.countedRateLimit()
+				.map(rateLimit -> Mono.defer(() -> ledger.used(platform.key(), rateLimit.bucket(),
+						rateLimit.dayOf(clock.instant())))
+						.map(used -> used < rateLimit.limitFor(kind)))
+				.orElseGet(() -> Mono.just(true));
+		return platform.reportedRateLimit()
+				.map(rateLimit -> reported.find(platform.key())
+						.map(state -> state.allowsACall(rateLimit, kind, clock.instant()))
+						.flatMap(reportedRoom -> reportedRoom ? countedRoom : Mono.just(false)))
+				.orElse(countedRoom);
+	}
+
+	/**
+	 * When the Platform's Rate Limit next gives room after the moment: its next reset when counted, once a reported
+	 * usage is old enough to read again when reported, or at once otherwise.
+	 */
+	public Instant nextRoomAfter(Platform platform, Instant moment) {
+		return platform.countedRateLimit()
+				.map(rateLimit -> rateLimit.nextResetAfter(moment))
+				.or(() -> platform.reportedRateLimit().map(rateLimit -> moment.plus(rateLimit.recheckAfter())))
+				.orElse(moment);
+	}
+
 	/** Used, cap and reserve of the current day for every Platform whose Rate Limit the app counts. */
 	public Flux<RateLimitUsage> usageOfAll() {
 		return Flux.fromIterable(platforms.withCountedRateLimit())

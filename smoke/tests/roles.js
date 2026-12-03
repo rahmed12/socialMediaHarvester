@@ -19,11 +19,15 @@ export const PAGES = [
 ]
 
 // Controls only some roles get: the page they are on, the control's accessible role and name, and the lowest role
-// that sees it.
+// that sees it. A control inside a tab names the `tab` to open and a `ready` text the tab shows once its data loaded.
 export const ACTIONS = [
   { page: () => '/brands', control: 'button', name: () => 'Add Brand', role: 'ADMIN' },
   { page: (seed) => `/brands/${seed.brand.id}`, control: 'button', name: () => 'Remove Brand and its Handles', role: 'ADMIN' },
   { page: (seed) => `/brands/${seed.brand.id}`, control: 'tab', name: () => 'Connect Links', role: 'ADMIN' },
   { page: () => '/handles', control: 'button', name: (seed) => `Remove ${seed.handle.name}`, role: 'ADMIN' },
   { page: (seed) => `/handles/${seed.handle.id}`, control: 'button', name: () => 'Start Manual Run', role: 'OPERATOR' },
+  {
+    page: (seed) => `/handles/${seed.handle.id}`, tab: 'Schedule', ready: 'Next run',
+    control: 'button', name: () => 'Save schedule', role: 'ADMIN',
+  },
 ]

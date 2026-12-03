@@ -2,6 +2,7 @@ package com.harvester.socialmediaharvester.platform.instagram;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -11,6 +12,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.client.PlatformHarvesterContract;
+import com.harvester.socialmediaharvester.model.DayRuleKind;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.ReportedRateLimit;
 import com.harvester.socialmediaharvester.model.Secret;
@@ -34,6 +36,11 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	static final ReportedRateLimit RATE_LIMIT =
 			new ReportedRateLimit(70, 85, Duration.ofHours(1), Duration.ofMinutes(10));
 
+	static final InstagramSchedulingSettings SCHEDULING = new InstagramSchedulingSettings(
+			new InstagramSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(10, 0)), DayRuleKind.EVERY_DAY, null,
+					null, null, null),
+			2);
+
 	static final Set<String> NBA_POSTS_IN_WINDOW =
 			Set.of("18047712345678901", "18047712345678902", "18047712345678903", "18047712345678904");
 
@@ -43,7 +50,8 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static InstagramPlatform platformFor(PlatformApiStub stub, Clock clock) {
-		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), WebClient.builder(), clock);
+		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), WebClient.builder(), clock,
+				SCHEDULING);
 	}
 
 	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken) {

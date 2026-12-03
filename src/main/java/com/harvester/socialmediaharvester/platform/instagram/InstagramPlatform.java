@@ -10,6 +10,7 @@ import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.PostType;
 import com.harvester.socialmediaharvester.model.ReportedRateLimit;
 
@@ -26,9 +27,12 @@ public class InstagramPlatform implements Platform {
 	private final InstagramSettings settings;
 	private final InstagramGraphApi graphApi;
 	private final InstagramHarvester harvester;
+	private final PlatformScheduling scheduling;
 
-	public InstagramPlatform(InstagramSettings settings, WebClient.Builder webClients, Clock clock) {
+	public InstagramPlatform(InstagramSettings settings, WebClient.Builder webClients, Clock clock,
+			InstagramSchedulingSettings scheduling) {
 		this.settings = settings;
+		this.scheduling = scheduling.toScheduling();
 		this.graphApi = new InstagramGraphApi(settings, webClients);
 		this.harvester = new InstagramHarvester(graphApi, settings.mediaPageSize(), clock);
 	}
@@ -79,6 +83,11 @@ public class InstagramPlatform implements Platform {
 	@Override
 	public int defaultTrackingWindowDays() {
 		return settings.defaultTrackingWindowDays();
+	}
+
+	@Override
+	public PlatformScheduling scheduling() {
+		return scheduling;
 	}
 
 	@Override

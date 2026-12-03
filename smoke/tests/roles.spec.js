@@ -43,6 +43,10 @@ for (const role of ROLES) {
         // Controls appear with the page's data, so wait for it before checking one is absent.
         await expect(page.getByRole('heading', { level: 1, name: headingOf(action.page(seed)), exact: true }))
           .toBeVisible()
+        if (action.tab) {
+          await page.getByRole('tab', { name: action.tab, exact: true }).click()
+          await expect(page.getByText(action.ready, { exact: true })).toBeVisible()
+        }
         const control = page.getByRole(action.control, { name: action.name(seed), exact: true })
         if (canUse(role, action.role)) {
           await expect(control, `${action.name(seed)} shown`).toBeVisible()

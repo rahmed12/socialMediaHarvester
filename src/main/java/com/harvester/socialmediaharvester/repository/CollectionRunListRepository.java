@@ -23,7 +23,7 @@ public class CollectionRunListRepository {
 
 	private static final String RUNS_WITH_ACCOUNT_COUNTS = """
 			SELECT r.id, r.handle_id, r.kind, r.status, r.tracking_window_days, r.cost, r.posts_collected,
-			       r.started_at, r.ended_at, s.followers, s.post_count
+			       r.started_at, r.ended_at, r.due_at, r.claimed_by, s.followers, s.post_count
 			FROM collection_run r
 			LEFT JOIN handle_snapshot s ON s.collection_run_id = r.id AND s.label = 'PUBLIC'
 			""";
@@ -41,10 +41,10 @@ public class CollectionRunListRepository {
 				.one();
 	}
 
-	/** The Handle's runs, the latest first. */
+	/** The Handle's runs, the latest first, after any waiting in the queue. */
 	public Flux<CollectionRunSummary> findAllOfHandle(long handleId) {
 		return database.sql(RUNS_WITH_ACCOUNT_COUNTS
-				+ " WHERE r.handle_id = :handle ORDER BY r.started_at DESC, r.id DESC")
+				+ " WHERE r.handle_id = :handle ORDER BY r.started_at DESC NULLS FIRST, r.id DESC")
 				.bind("handle", handleId)
 				.map(CollectionRunListRepository::summary)
 				.all();
@@ -56,7 +56,8 @@ public class CollectionRunListRepository {
 				CollectionRunStatus.valueOf(row.get("status", String.class)),
 				row.get("tracking_window_days", Integer.class), row.get("cost", Integer.class),
 				row.get("posts_collected", Integer.class), row.get("started_at", Instant.class),
-				row.get("ended_at", Instant.class));
+				row.get("ended_at", Instant.class), row.get("due_at", Instant.class),
+				row.get("claimed_by", String.class));
 		return new CollectionRunSummary(run, row.get("followers", Long.class), row.get("post_count", Long.class));
 	}
 }

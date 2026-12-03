@@ -150,7 +150,7 @@ class InstagramHarvesterTest {
 	@Test
 	void aMissingSystemCredentialIsAFailedSystemCredentialNamingTheVariables() {
 		InstagramPlatform withoutToken = new InstagramPlatform(settingsFor(graphApi.baseUrl(), ""),
-				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
+				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC), InstagramHarvesterContractTest.SCHEDULING);
 
 		StepVerifier.create(withoutToken.lookUpAccountId("@nba"))
 				.expectErrorSatisfies(failure -> {

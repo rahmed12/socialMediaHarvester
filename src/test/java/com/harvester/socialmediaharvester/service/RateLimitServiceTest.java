@@ -155,6 +155,22 @@ class RateLimitServiceTest {
 		charge(counter(CollectionRunKind.MANUAL), 1, true);
 	}
 
+	@Test
+	void theSchedulerFindsNoRoomForScheduledInstagramRunsAtTheScheduledThresholdNorWhilePaused() {
+		Platform instagram = platforms.switchedOn("instagram");
+		report(instagramSettings.rateLimit().scheduledPausePercent());
+
+		StepVerifier.create(rateLimits.hasRoom(instagram, CollectionRunKind.SCHEDULED)).expectNext(false)
+				.verifyComplete();
+		StepVerifier.create(rateLimits.hasRoom(instagram, CollectionRunKind.MANUAL)).expectNext(true)
+				.verifyComplete();
+
+		StepVerifier.create(instagram(CollectionRunKind.SCHEDULED).reportLimitReached()).verifyComplete();
+
+		StepVerifier.create(rateLimits.hasRoom(instagram, CollectionRunKind.MANUAL)).expectNext(false)
+				.verifyComplete();
+	}
+
 	private RateLimitCounter instagram(CollectionRunKind kind) {
 		return rateLimits.counterFor(platforms.switchedOn("instagram"), kind);
 	}

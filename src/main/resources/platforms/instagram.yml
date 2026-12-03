@@ -34,6 +34,13 @@ harvester:
         manual-pause-percent: 85
         pause-when-reached: 1h
         recheck-after: 10m
+      # Collection Schedules (ADR 0008), bound to platform.instagram.InstagramSchedulingSettings; the same form as
+      # YouTube's. Meta's budget is app-wide and hourly (#17), so few Instagram runs run at once.
+      scheduling:
+        default-schedule:
+          times: ["10:00"]
+          day-rule: EVERY_DAY
+        max-parallel-runs: 2
       # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
       # is one Business Discovery doesn't give; a count the owner hid is absent and stored as not given. Post Type,
       # its native label and permalink come from code (InstagramPlatform.derivePostFields).

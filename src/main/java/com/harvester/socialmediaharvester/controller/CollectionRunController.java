@@ -44,6 +44,6 @@ public class CollectionRunController {
 		CollectionRun run = summary.run();
 		return new CollectionRunResponse(run.id(), run.handleId(), run.kind(), run.status(), run.trackingWindowDays(),
 				run.cost(), run.postsCollected(), summary.followers(), summary.postCount(), run.startedAt(),
-				run.endedAt());
+				run.endedAt(), run.dueAt());
 	}
 }
