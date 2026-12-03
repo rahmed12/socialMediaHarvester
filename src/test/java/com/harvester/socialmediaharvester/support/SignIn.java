@@ -7,6 +7,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.reactive.function.BodyInserters;
 
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.service.UserAccountService;
 
 /**
  * Signs in through the real sign-in form and hands back a client carrying the session.
@@ -14,12 +16,30 @@ import com.harvester.socialmediaharvester.config.FirstAdminProperties;
  */
 public final class SignIn {
 
+	private static final String MEMBER_PASSWORD = "team-member-test-password";
+
 	private final WebTestClient client;
 	private final FirstAdminProperties firstAdmin;
+	private final UserAccountService accounts;
 
-	SignIn(WebTestClient client, FirstAdminProperties firstAdmin) {
+	SignIn(WebTestClient client, FirstAdminProperties firstAdmin, UserAccountService accounts) {
 		this.client = client;
 		this.firstAdmin = firstAdmin;
+		this.accounts = accounts;
+	}
+
+	/**
+	 * Signs in as someone with this role: the first Admin for {@link Role#ADMIN}, otherwise a new account made
+	 * through the user-account module. Call it once per role in a test.
+	 */
+	public WebTestClient asA(Role role) {
+		if (role == Role.ADMIN) {
+			return asFirstAdmin();
+		}
+		String email = role.name().toLowerCase() + ".member@harvester.test";
+		// Setup on the JUnit thread, so blocking is fine.
+		accounts.create(email, MEMBER_PASSWORD, role).block();
+		return as(email, MEMBER_PASSWORD);
 	}
 
 	public WebTestClient asFirstAdmin() {

@@ -38,6 +38,8 @@ import com.tngtech.archunit.lang.ArchRule;
 class LayerBoundariesTest {
 
 	private static final String ROOT = "com.harvester.socialmediaharvester";
+	private static final String PLATFORMS = ROOT + ".platform..";
+	private static final String PLATFORMS_BY_KEY = ROOT + ".platform.(*)..";
 
 	@ArchTest
 	static final ArchRule packagesDependOnlyAsTheTableAllows = layeredArchitecture()
@@ -52,7 +54,9 @@ class LayerBoundariesTest {
 			.optionalLayer("exception").definedBy(ROOT + ".exception..")
 			.optionalLayer("client").definedBy(ROOT + ".client..")
 			.optionalLayer("security").definedBy(ROOT + ".security..")
+			.layer("platform").definedBy(PLATFORMS)
 			.whereLayer("controller").mayNotBeAccessedByAnyLayer()
+			.whereLayer("platform").mayNotBeAccessedByAnyLayer()
 			.whereLayer("controller").mayOnlyAccessLayers("service", "dto", "mapper", "model", "exception")
 			.whereLayer("service").mayOnlyAccessLayers("repository", "model", "exception", "client", "security", "config")
 			.whereLayer("repository").mayOnlyAccessLayers("model")
@@ -61,7 +65,21 @@ class LayerBoundariesTest {
 			.whereLayer("dto").mayOnlyAccessLayers("dto", "model")
 			.whereLayer("exception").mayOnlyAccessLayers("dto", "model")
 			.whereLayer("client").mayOnlyAccessLayers("model", "exception", "config")
-			.whereLayer("security").mayOnlyAccessLayers("model", "exception", "config");
+			.whereLayer("security").mayOnlyAccessLayers("model", "exception", "config")
+			.whereLayer("platform").mayOnlyAccessLayers("client", "model", "exception");
+
+	/** The core finds Platforms by key through the registry and never names one (ADR 0004). */
+	@ArchTest
+	static final ArchRule coreNeverImportsAPlatformPackage = noClasses()
+			.that().resideOutsideOfPackage(PLATFORMS)
+			.should().dependOnClassesThat().resideInAPackage(PLATFORMS)
+			.because("a Platform plugs in as one package the core never imports (ADR 0004)");
+
+	@ArchTest
+	static final ArchRule platformsDoNotImportEachOther = slices()
+			.matching(PLATFORMS_BY_KEY)
+			.should().notDependOnEachOther()
+			.because("each Platform is a self-contained plug-in (ADR 0004)");
 
 	@ArchTest
 	static final ArchRule onlyRepositoriesReachTheDatabase = noClasses()
@@ -82,7 +100,7 @@ class LayerBoundariesTest {
 			.that().doNotHaveFullyQualifiedName(SocialMediaHarvesterApplication.class.getName())
 			.should().resideInAnyPackage(ROOT + ".config..", ROOT + ".controller..", ROOT + ".service..",
 					ROOT + ".repository..", ROOT + ".model..", ROOT + ".dto..", ROOT + ".mapper..",
-					ROOT + ".exception..", ROOT + ".client..", ROOT + ".security..")
+					ROOT + ".exception..", ROOT + ".client..", ROOT + ".security..", PLATFORMS)
 			.because("a new package needs its row in the CODING_STANDARDS.md dependency table and its layer here");
 
 	@ArchTest
@@ -132,7 +150,8 @@ class LayerBoundariesTest {
 	@ArchTest
 	static final ArchRule configurationLivesInConfig = classes()
 			.that().areAnnotatedWith(Configuration.class).or().areAnnotatedWith(ConfigurationProperties.class)
-			.should().resideInAPackage(ROOT + ".config..");
+			.should().resideInAnyPackage(ROOT + ".config..", PLATFORMS)
+			.because("wiring lives in config, except a Platform's own settings, which its plug-in package carries");
 
 	@ArchTest
 	static final ArchRule tablesLiveInModel = classes()

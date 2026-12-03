@@ -32,6 +32,7 @@ import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 public class SecurityConfig {
 
 	private static final String ADMIN = Role.ADMIN.name();
+	private static final String VIEWER = Role.VIEWER.name();
 
 	@Bean
 	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems,
@@ -46,6 +47,8 @@ public class SecurityConfig {
 						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**").permitAll()
 						.pathMatchers("/actuator", "/actuator/**").hasRole(ADMIN)
 						.pathMatchers(HttpMethod.GET, "/api/me", "/api/csrf").authenticated()
+						.pathMatchers(HttpMethod.GET, "/api/brands", "/api/brands/**", "/api/handles", "/api/handles/**",
+								"/api/platforms").hasRole(VIEWER)
 						.pathMatchers("/api/users", "/api/users/**", "/users").hasRole(ADMIN)
 						// An API endpoint without a rule above is Admin-only until it is given one.
 						.pathMatchers("/api/**").hasRole(ADMIN)

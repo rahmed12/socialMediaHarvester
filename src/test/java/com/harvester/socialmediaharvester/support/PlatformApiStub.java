@@ -1,6 +1,8 @@
 package com.harvester.socialmediaharvester.support;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.io.UncheckedIOException;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -49,6 +51,24 @@ public final class PlatformApiStub implements AutoCloseable {
 
 	public void enqueue(MockResponse response) {
 		responses.add(response);
+	}
+
+	/**
+	 * Queues a recorded Platform response from {@code src/test/resources/platform-responses}, such as
+	 * {@code youtube/channels-for-handle-known.json}, answered as 200 JSON.
+	 */
+	public void enqueueRecorded(String recording) {
+		String resource = "platform-responses/" + recording;
+		try (InputStream body = PlatformApiStub.class.getClassLoader().getResourceAsStream(resource)) {
+			if (body == null) {
+				throw new IllegalArgumentException("No recorded response " + resource);
+			}
+			enqueue(new MockResponse.Builder().code(200).addHeader("Content-Type", "application/json; charset=UTF-8")
+					.body(new String(body.readAllBytes(), StandardCharsets.UTF_8)).build());
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException("Could not read " + resource, ex);
+		}
 	}
 
 	public RecordedRequest takeRequest() throws InterruptedException {

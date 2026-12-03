@@ -1,5 +1,7 @@
 package com.harvester.socialmediaharvester.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -25,6 +27,8 @@ import reactor.core.publisher.Mono;
  */
 @RestControllerAdvice(annotations = RestController.class)
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
 	private final ApiProblems problems;
 
@@ -54,6 +58,66 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(EmailAlreadyInUseException.class)
 	Mono<ResponseEntity<Object>> emailAlreadyInUse(EmailAlreadyInUseException failure, ServerWebExchange exchange) {
 		return handleExceptionInternal(failure, null, null, HttpStatus.CONFLICT, exchange);
+	}
+
+	@ExceptionHandler(BrandNotFoundException.class)
+	Mono<ResponseEntity<Object>> brandNotFound(BrandNotFoundException failure, ServerWebExchange exchange) {
+		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);
+	}
+
+	@ExceptionHandler(HandleNotFoundException.class)
+	Mono<ResponseEntity<Object>> handleNotFound(HandleNotFoundException failure, ServerWebExchange exchange) {
+		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);
+	}
+
+	@ExceptionHandler(BrandNameInUseException.class)
+	Mono<ResponseEntity<Object>> brandNameInUse(BrandNameInUseException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT, "A Brand with this name already exists", exchange);
+	}
+
+	@ExceptionHandler(UnknownPlatformException.class)
+	Mono<ResponseEntity<Object>> unknownPlatform(UnknownPlatformException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST, "There is no Platform with this key", exchange);
+	}
+
+	@ExceptionHandler(PlatformSwitchedOffException.class)
+	Mono<ResponseEntity<Object>> platformSwitchedOff(PlatformSwitchedOffException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT, failure.platformName() + " is switched off", exchange);
+	}
+
+	@ExceptionHandler(UnknownHandleNameException.class)
+	Mono<ResponseEntity<Object>> unknownHandleName(UnknownHandleNameException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.platformName() + " has no Handle with this name",
+				exchange);
+	}
+
+	@ExceptionHandler(HandleNameOfAnotherAccountException.class)
+	Mono<ResponseEntity<Object>> handleNameOfAnotherAccount(HandleNameOfAnotherAccountException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST,
+				"This name belongs to another " + failure.platformName() + " account", exchange);
+	}
+
+	@ExceptionHandler(HandleAlreadyTrackedException.class)
+	Mono<ResponseEntity<Object>> handleAlreadyTracked(HandleAlreadyTrackedException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT,
+				"This Handle is already tracked under the Brand " + failure.brandName(), exchange);
+	}
+
+	/** A Platform's API failing is not our failure: 502, so the person knows to try again later. */
+	@ExceptionHandler(PlatformCallFailedException.class)
+	Mono<ResponseEntity<Object>> platformCallFailed(PlatformCallFailedException failure, ServerWebExchange exchange) {
+		log.warn("{} API call failed", failure.platformName(), failure);
+		return withDetail(failure, HttpStatus.BAD_GATEWAY,
+				failure.platformName() + " did not answer as expected; try again later", exchange);
+	}
+
+	private Mono<ResponseEntity<Object>> withDetail(Exception failure, HttpStatus status, String detail,
+			ServerWebExchange exchange) {
+		return super.handleExceptionInternal(failure, problems.build(status, detail, exchange), null, status,
+				exchange);
 	}
 
 	/** Every response this advice writes: the body Spring or a handler offers is replaced by the API's problem. */

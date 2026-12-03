@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Records the real YouTube answers the tests replay (src/test/resources/platform-responses/youtube). Run it
+# yourself, not through an agent: it sends the API key from your environment. The key goes in a header, never in
+# the URL, and YouTube's answers don't echo it, so the files hold no secret. Costs 2 units of the daily Rate Limit.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+key_variable=PLATFORM_SEC_YT_API_KEY
+if [ -z "${!key_variable:-}" ]; then
+	echo "$key_variable is not set" >&2
+	exit 1
+fi
+
+out=src/test/resources/platform-responses/youtube
+record() {
+	curl --silent --show-error --fail --get "https://www.googleapis.com/youtube/v3/channels" \
+		--header "X-goog-api-key: ${!key_variable}" \
+		--data-urlencode part=id --data-urlencode "forHandle=$1" \
+		| jq . > "$out/$2"
+	echo "recorded $out/$2"
+}
+
+record @NBA channels-for-handle-known.json
+record @no-such-handle-anywhere channels-for-handle-unknown.json

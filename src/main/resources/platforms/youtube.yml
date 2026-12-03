@@ -1,0 +1,9 @@
+# YouTube's settings file: the same in every environment (#19); profiles hold only environment differences.
+# Bound to platform.youtube.YouTubeSettings.
+harvester:
+  platforms:
+    youtube:
+      enabled: true
+      base-url: https://www.googleapis.com/youtube/v3
+      # System Credential for Public Data; no default, so startup names the variable when it is missing.
+      api-key: ${PLATFORM_SEC_YT_API_KEY}

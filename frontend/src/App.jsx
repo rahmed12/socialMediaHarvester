@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react'
 import Sidebar from './Sidebar.jsx'
 import UsersPage from './UsersPage.jsx'
+import BrandsPage from './BrandsPage.jsx'
+import BrandPage from './BrandPage.jsx'
+import HandlesPage from './HandlesPage.jsx'
 import { canUse } from './roles.js'
 
-// The React app's own pages and the role each needs; the server checks the same roles.
-const PAGES = {
-  '/users': { role: 'ADMIN', render: () => <UsersPage /> },
-}
+// The React app's own pages, matched on the path, and the role each needs; the server checks the same roles.
+// Only Admins change Brands and Handles.
+const PAGES = [
+  { path: /^\/users$/, role: 'ADMIN', render: () => <UsersPage /> },
+  { path: /^\/brands$/, role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
+  {
+    path: /^\/brands\/(\d+)$/,
+    role: 'VIEWER',
+    render: ({ role, match }) => <BrandPage brandId={match[1]} canChange={role === 'ADMIN'} />,
+  },
+  { path: /^\/handles$/, role: 'VIEWER', render: ({ role }) => <HandlesPage canChange={role === 'ADMIN'} /> },
+]
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null)
@@ -44,12 +55,13 @@ export default function App() {
 }
 
 function Page({ role }) {
-  const page = PAGES[window.location.pathname]
+  const pathname = window.location.pathname
+  const page = PAGES.find((candidate) => candidate.path.test(pathname))
   if (!page) {
     return null
   }
   if (!canUse(role, page.role)) {
     return <h1>Not available to your role</h1>
   }
-  return page.render()
+  return page.render({ role, match: pathname.match(page.path) })
 }

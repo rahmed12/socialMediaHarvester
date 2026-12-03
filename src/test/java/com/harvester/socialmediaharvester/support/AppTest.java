@@ -24,7 +24,7 @@ import org.springframework.test.context.TestExecutionListeners.MergeMode;
 @SpringBootTest
 @AutoConfigureWebTestClient
 @ActiveProfiles("test")
-@ContextConfiguration(initializers = TestSchemaInitializer.class)
+@ContextConfiguration(initializers = { TestSchemaInitializer.class, PlatformApiStubInitializer.class })
 @Import(TestHarnessConfig.class)
 @TestExecutionListeners(listeners = HarnessReset.class, mergeMode = MergeMode.MERGE_WITH_DEFAULTS)
 public @interface AppTest {

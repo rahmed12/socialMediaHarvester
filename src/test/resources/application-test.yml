@@ -12,6 +12,11 @@ harvester:
   first-admin:
     email: first.admin@harvester.test
     password: first-admin-test-password
+  # Platform APIs are the stub server (support.PlatformApiStub), which never sees a real key.
+  platforms:
+    youtube:
+      base-url: ${harvester.platform-api-stub.base-url}/youtube/v3
+      api-key: youtube-api-key-for-tests
 
 spring:
   flyway:
