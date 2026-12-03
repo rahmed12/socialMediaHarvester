@@ -16,7 +16,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.DefaultResourceLoader;
 
-import com.harvester.socialmediaharvester.support.TestRunSchemaNames;
+import com.harvester.socialmediaharvester.support.RandomTestRunSchemaName;
 
 /**
  * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when
@@ -25,7 +25,7 @@ import com.harvester.socialmediaharvester.support.TestRunSchemaNames;
  */
 class FlywayCleanGuardTest {
 
-	private static final String UNUSED_TEST_SCHEMA = TestRunSchemaNames.random().value();
+	private static final String UNUSED_TEST_SCHEMA = RandomTestRunSchemaName.next().value();
 	/** Startup would otherwise migrate, creating the unused schema and leaving it behind. */
 	private static final FlywayMigrationStrategy MIGRATE_NOTHING = flyway -> {
 	};

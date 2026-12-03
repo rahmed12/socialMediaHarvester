@@ -6,17 +6,17 @@ import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.config.TestRunSchemaName;
 
-class TestRunSchemaNamesTest {
+class RandomTestRunSchemaNameTest {
 
 	@Test
 	void aGeneratedNameIsOneTheCleanGuardRecognises() {
-		String generated = TestRunSchemaNames.random().value();
+		String generated = RandomTestRunSchemaName.next().value();
 
 		assertThat(TestRunSchemaName.parse(generated)).isPresent();
 	}
 
 	@Test
 	void twoGeneratedNamesDiffer() {
-		assertThat(TestRunSchemaNames.random()).isNotEqualTo(TestRunSchemaNames.random());
+		assertThat(RandomTestRunSchemaName.next()).isNotEqualTo(RandomTestRunSchemaName.next());
 	}
 }

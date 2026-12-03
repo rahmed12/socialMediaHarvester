@@ -9,9 +9,8 @@ public record TestRunSchemaName(String value) {
 	/** The setting the test profile reads this run's schema name from. */
 	public static final String PROPERTY = "harvester.test-schema";
 
-	/** What every test run schema name starts with; the rest is the run's random id. */
-	public static final String PREFIX = "test_";
-	private static final Pattern FORMAT = Pattern.compile(PREFIX + "[a-z0-9]+");
+	public static final String NAME_PREFIX = "test_";
+	private static final Pattern FORMAT = Pattern.compile(NAME_PREFIX + "[a-z0-9]+");
 
 	public TestRunSchemaName {
 		if (value == null || !FORMAT.matcher(value).matches()) {
