@@ -1,9 +1,13 @@
 package com.harvester.socialmediaharvester.service;
 
+import java.math.BigDecimal;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.model.DataLabel;
+import com.harvester.socialmediaharvester.model.DerivedMetricFields;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.HandleSnapshot;
 import com.harvester.socialmediaharvester.model.MetricSnapshot;
@@ -51,23 +55,35 @@ public class Normalizer {
 
 	/**
 	 * Creates or updates the Post the payload belongs to and adds its Metric Snapshot for the payload's Collection
-	 * Run, together or not at all; an Unavailable Post is left as it is, and the result is empty. Fails when the run
-	 * already has a snapshot of this Post with this label.
+	 * Run, together or not at all; an Unavailable Post is left as it is, and the result is empty. Private Data carries
+	 * metrics only: it adds the Private Metric Snapshot of a Post its Public Data already created and leaves the Post
+	 * as it is. Fails when the run already has a snapshot of this Post with this label, and for Private Data of a
+	 * Post not yet known.
 	 */
 	@Transactional
 	public Mono<Post> normalizePost(RawPayload payload, Platform platform) {
 		return Mono.fromSupplier(() -> json.readTree(payload.content()))
 				.flatMap(content -> {
 					PayloadFields fields = postPayloadFields(payload, content);
+					Mono<Post> knownPost = posts.findByPlatformKeyAndPlatformPostId(payload.platformKey(),
+							payload.platformPostId());
+					if (payload.label() == DataLabel.PRIVATE) {
+						return knownPost
+								.switchIfEmpty(Mono.error(() -> new IllegalStateException(
+										"Private Data of a Post with no Public Data yet")))
+								.filter(post -> !post.isUnavailable())
+								.flatMap(post -> metricSnapshots.save(metricSnapshot(null, post.id(), payload, fields,
+										content, platform)).thenReturn(post));
+					}
 					PostContent postContent = postContent(fields, postFields(platform),
 							platform.derivePostFields(content));
-					return posts.findByPlatformKeyAndPlatformPostId(payload.platformKey(), payload.platformPostId())
+					return knownPost
 							.map(known -> known.refreshedFrom(payload, postContent))
 							.switchIfEmpty(Mono.fromSupplier(() -> Post.firstSeen(payload, postContent)))
 							.filter(post -> !post.isUnavailable())
 							.flatMap(posts::save)
 							.flatMap(post -> metricSnapshots.save(metricSnapshot(null, post.id(), payload, fields,
-									metricFields(platform))).thenReturn(post));
+									content, platform)).thenReturn(post));
 				});
 	}
 
@@ -102,8 +118,8 @@ public class Normalizer {
 				.map(rederived -> 1L)
 				.defaultIfEmpty(0L);
 		Mono<Long> snapshotsRederived = metricSnapshots.findAllByRawPayloadId(payload.id())
-				.map(snapshot -> metricSnapshot(snapshot.id(), snapshot.postId(), payload, fields,
-						metricFields(platform)))
+				.map(snapshot -> metricSnapshot(snapshot.id(), snapshot.postId(), payload, fields, content,
+						platform))
 				.concatMap(metricSnapshots::save)
 				.count();
 		return postsRederived.flatMap(postCount -> snapshotsRederived
@@ -141,13 +157,18 @@ public class Normalizer {
 				derived.durationSeconds(), derived.postType(), derived.nativeType());
 	}
 
+	/** The payload's label picks the mapping: Public and Private payloads of a Platform differ in shape. */
 	private static MetricSnapshot metricSnapshot(Long id, long postId, RawPayload payload, PayloadFields fields,
-			NormalizerMapping.MetricFields paths) {
+			JsonNode content, Platform platform) {
+		NormalizerMapping.MetricFields paths = metricFields(platform, payload.label());
+		DerivedMetricFields derived = platform.deriveMetricFields(content, payload.label());
+		BigDecimal watchTimeSeconds = derived.watchTimeSeconds() != null ? derived.watchTimeSeconds()
+				: fields.decimal(paths.watchTimeSeconds());
 		return new MetricSnapshot(id, postId, payload.collectionRunId(), payload.label(), payload.id(),
 				payload.fetchedAt(), fields.count(paths.views()), fields.count(paths.likes()),
 				fields.count(paths.comments()), fields.count(paths.shares()), fields.count(paths.saves()),
-				fields.count(paths.reach()), fields.decimal(paths.watchTimeSeconds()),
-				fields.decimal(paths.averageViewDurationSeconds()));
+				fields.count(paths.reach()), watchTimeSeconds, fields.decimal(paths.averageViewDurationSeconds()),
+				payload.authorizationId());
 	}
 
 	private static NormalizerMapping.PostFields postFields(Platform platform) {
@@ -155,9 +176,11 @@ public class Normalizer {
 		return mapping.post() != null ? mapping.post() : NO_POST_FIELDS;
 	}
 
-	private static NormalizerMapping.MetricFields metricFields(Platform platform) {
+	private static NormalizerMapping.MetricFields metricFields(Platform platform, DataLabel label) {
 		NormalizerMapping mapping = platform.normalizerMapping();
-		return mapping.metrics() != null ? mapping.metrics() : NO_METRIC_FIELDS;
+		NormalizerMapping.MetricFields paths = label == DataLabel.PRIVATE ? mapping.privateMetrics()
+				: mapping.metrics();
+		return paths != null ? paths : NO_METRIC_FIELDS;
 	}
 
 	private static NormalizerMapping.HandleFields handleFields(Platform platform) {

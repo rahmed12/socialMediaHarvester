@@ -25,6 +25,8 @@ harvester:
     youtube:
       base-url: ${harvester.platform-api-stub.base-url}/youtube/v3
       api-key: youtube-api-key-for-tests
+      analytics:
+        base-url: ${harvester.platform-api-stub.base-url}/youtube-analytics/v2
       # Retries without the wait, so tests of temporary failures stay fast.
       calls:
         first-backoff: 1ms
@@ -34,6 +36,13 @@ harvester:
         consent-page-url: https://accounts.google.test/o/oauth2/v2/auth
         token-url: ${harvester.platform-api-stub.base-url}/google/token
         user-info-url: ${harvester.platform-api-stub.base-url}/google/userinfo
+    instagram:
+      base-url: ${harvester.platform-api-stub.base-url}/facebook-graph
+      discovery-account-id: "17841400000000001"
+      system-user-token: instagram-system-user-token-for-tests
+      app-secret: meta-app-secret-for-tests
+      calls:
+        first-backoff: 1ms
 
 spring:
   flyway:

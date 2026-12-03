@@ -43,10 +43,27 @@ harvester:
           views: /statistics/viewCount
           likes: /statistics/likeCount
           comments: /statistics/commentCount
+        # An Analytics reports.query answer narrowed to one video's row. The columns follow the order the Harvester
+        # asks for (YouTubeAnalyticsApi.METRICS) after the video id. Watch time comes from code
+        # (YouTubePlatform.deriveMetricFields): Analytics gives it in minutes.
+        private-metrics:
+          views: /rows/0/1
+          likes: /rows/0/2
+          comments: /rows/0/3
+          shares: /rows/0/4
+          average-view-duration-seconds: /rows/0/6
         # A channels.list item.
         handle:
           followers: /statistics/subscriberCount
           post-count: /statistics/videoCount
+      # Private Data of Authorized Handles (lifetime-to-date per video), bound to
+      # platform.youtube.YouTubeAnalyticsSettings. Its queries are counted in their own quota bucket.
+      analytics:
+        base-url: https://youtubeanalytics.googleapis.com/v2
+        rate-limit:
+          daily-cap: 10000
+          reserve-percent: 10
+        videos-per-report: 200
       # Connect YouTube, the Platform Login (Google OAuth), bound to platform.youtube.YouTubeLoginSettings. The OAuth
       # client is needed only once an owner connects; register <harvester.connect.public-url>/connect/callback/youtube
       # as its redirect URI.

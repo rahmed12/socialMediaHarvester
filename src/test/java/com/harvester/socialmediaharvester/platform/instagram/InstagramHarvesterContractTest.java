@@ -1,0 +1,100 @@
+package com.harvester.socialmediaharvester.platform.instagram;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.web.reactive.function.client.WebClient;
+
+import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformCalls;
+import com.harvester.socialmediaharvester.client.PlatformHarvesterContract;
+import com.harvester.socialmediaharvester.model.DayRuleKind;
+import com.harvester.socialmediaharvester.model.HarvestRequest;
+import com.harvester.socialmediaharvester.model.ReportedRateLimit;
+import com.harvester.socialmediaharvester.model.Secret;
+import com.harvester.socialmediaharvester.support.PlatformApiStub;
+
+/**
+ * Instagram passes the shared Harvester contract. Its recordings, transcribed from Meta's documented Business
+ * Discovery answer rather than recorded: two pages of the NBA's media, newest first, where the second reaches past a
+ * 14-day Tracking Window. The first page also carries the account counts.
+ */
+class InstagramHarvesterContractTest extends PlatformHarvesterContract {
+
+	static final String NBA_ACCOUNT = "17841401441775531";
+	static final String OUR_DISCOVERY_ACCOUNT = "17841400000000001";
+	static final String SYSTEM_USER_TOKEN = "system-user-token-for-contract-test";
+	static final String APP_SECRET = "app-secret-for-contract-test";
+
+	/** Three retries without the wait, and a timeout short enough for a test to reach. */
+	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
+
+	static final ReportedRateLimit RATE_LIMIT =
+			new ReportedRateLimit(70, 85, Duration.ofHours(1), Duration.ofMinutes(10));
+
+	static final InstagramSchedulingSettings SCHEDULING = new InstagramSchedulingSettings(
+			new InstagramSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(10, 0)), DayRuleKind.EVERY_DAY, null,
+					null, null, null),
+			2);
+
+	static final Set<String> NBA_POSTS_IN_WINDOW =
+			Set.of("18047712345678901", "18047712345678902", "18047712345678903", "18047712345678904");
+
+	@Override
+	protected Platform platform(Clock clock) {
+		return platformFor(platformApi, clock);
+	}
+
+	static InstagramPlatform platformFor(PlatformApiStub stub, Clock clock) {
+		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), WebClient.builder(), clock,
+				SCHEDULING);
+	}
+
+	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken) {
+		return new InstagramSettings(true, stubBaseUrl + "/facebook-graph", "v27.0", OUR_DISCOVERY_ACCOUNT,
+				new Secret(systemUserToken), new Secret(APP_SECRET), 50, 14, null, CALLS, RATE_LIMIT);
+	}
+
+	static HarvestRequest nbaRequest(List<String> trackedPostIds) {
+		return new HarvestRequest(NBA_ACCOUNT, NOW.minus(Duration.ofDays(14)), trackedPostIds, "@nba", null);
+	}
+
+	static void queueTheNbaPages(PlatformApiStub stub) {
+		stub.enqueueRecorded("instagram/business-discovery-page-1.json");
+		stub.enqueueRecorded("instagram/business-discovery-page-2.json");
+	}
+
+	@Override
+	protected Scenario queueAHandleWhosePostsReachPastTheTrackingWindow() {
+		queueTheNbaPages(platformApi);
+		return new Scenario(nbaRequest(List.of()), NBA_POSTS_IN_WINDOW, 2);
+	}
+
+	/**
+	 * Business Discovery can't read one Post by its id, so a Tracked Post inside the window that the complete
+	 * newest-first listing of the window leaves out is gone.
+	 */
+	@Override
+	protected GoneScenario queueAHandleWithATrackedPostThePlatformSaysIsGone() {
+		queueTheNbaPages(platformApi);
+		String deletedPost = "18047712345678999";
+		return new GoneScenario(new Scenario(nbaRequest(List.of("18047712345678902", deletedPost)),
+				NBA_POSTS_IN_WINDOW, 2), deletedPost);
+	}
+
+	@Override
+	protected List<String> queueAKnownHandleName() {
+		platformApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
+		return List.of("@nba", NBA_ACCOUNT);
+	}
+
+	@Override
+	protected String queueAnUnknownHandleName() {
+		platformApi.enqueueRecorded("instagram/error-unknown-username.json", 400, Map.of());
+		return "no.such.account.anywhere";
+	}
+}

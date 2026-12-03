@@ -5,7 +5,7 @@ spring:
     name: social-media-harvester
   # One settings file per Platform, the same in every environment (#19).
   config:
-    import: classpath:platforms/youtube.yml
+    import: classpath:platforms/youtube.yml, classpath:platforms/instagram.yml
 
   # Database: host, port, name and login come from the active profile (harvester.db.*).
   # Each profile reads its own login variables, and PostgreSQL lets that login open only its database.
@@ -51,6 +51,10 @@ harvester:
   # grants an Authorization; losing it means every Authorization must be granted again.
   token-encryption:
     key: ${PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY:}
+  # Every Collection Run of an Authorized Handle checks its Authorization (config.AuthorizationProperties): it
+  # refreshes the owner's access token first when it expires within this margin.
+  authorizations:
+    refresh-margin: 5m
 
 server:
   port: ${PORT:8080}

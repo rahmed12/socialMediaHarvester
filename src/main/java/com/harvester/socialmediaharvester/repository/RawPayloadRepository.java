@@ -21,7 +21,7 @@ public class RawPayloadRepository {
 
 	private static final String SELECT_PAYLOADS = """
 			SELECT id, collection_run_id, handle_id, platform_key, platform_post_id, label, endpoint, api_version,
-			       fetched_at, content::text AS content
+			       fetched_at, content::text AS content, authorization_id
 			FROM raw_payload""";
 
 	private final DatabaseClient database;
@@ -34,9 +34,9 @@ public class RawPayloadRepository {
 	public Mono<RawPayload> save(RawPayload payload) {
 		return database.sql("""
 				INSERT INTO raw_payload (collection_run_id, handle_id, platform_key, platform_post_id, label, endpoint,
-				                         api_version, fetched_at, content)
+				                         api_version, fetched_at, content, authorization_id)
 				VALUES (:run, :handle, :platform, :post, :label, :endpoint, :apiVersion, :fetchedAt,
-				        CAST(:content AS jsonb))
+				        CAST(:content AS jsonb), :authorization)
 				RETURNING id
 				""")
 				.bind("run", payload.collectionRunId())
@@ -48,6 +48,7 @@ public class RawPayloadRepository {
 				.bind("apiVersion", payload.apiVersion())
 				.bind("fetchedAt", payload.fetchedAt())
 				.bind("content", payload.content())
+				.bind("authorization", Parameter.fromOrEmpty(payload.authorizationId(), Long.class))
 				.map(row -> row.get("id", Long.class))
 				.one()
 				.map(payload::withId);
@@ -83,6 +84,7 @@ public class RawPayloadRepository {
 				row.get("handle_id", Long.class), row.get("platform_key", String.class),
 				row.get("platform_post_id", String.class), DataLabel.valueOf(row.get("label", String.class)),
 				row.get("endpoint", String.class), row.get("api_version", String.class),
-				row.get("fetched_at", Instant.class), row.get("content", String.class));
+				row.get("fetched_at", Instant.class), row.get("content", String.class),
+				row.get("authorization_id", Long.class));
 	}
 }

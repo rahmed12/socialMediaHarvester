@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.io.UncheckedIOException;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -70,13 +71,34 @@ public final class PlatformApiStub implements AutoCloseable {
 	 * record (a value in an unexpected form, the same item twice).
 	 */
 	public void enqueueRecorded(String recording, UnaryOperator<String> edit) {
+		enqueue(recorded(recording, edit, 200, Map.of()));
+	}
+
+	/**
+	 * Queues a recorded response with this status and extra headers, such as a Platform's error answer or Meta's
+	 * {@code X-App-Usage} header.
+	 */
+	public void enqueueRecorded(String recording, int status, Map<String, String> headers) {
+		enqueue(recorded(recording, UnaryOperator.identity(), status, headers));
+	}
+
+	/** Queues a recorded error answer, such as {@code youtube/error-invalid-credentials.json} with status 401. */
+	public void enqueueRecordedError(String recording, int status) {
+		enqueueRecorded(recording, status, Map.of());
+	}
+
+	private static MockResponse recorded(String recording, UnaryOperator<String> edit, int status,
+			Map<String, String> headers) {
 		String resource = "platform-responses/" + recording;
 		try (InputStream body = PlatformApiStub.class.getClassLoader().getResourceAsStream(resource)) {
 			if (body == null) {
 				throw new IllegalArgumentException("No recorded response " + resource);
 			}
-			enqueue(new MockResponse.Builder().code(200).addHeader("Content-Type", "application/json; charset=UTF-8")
-					.body(edit.apply(new String(body.readAllBytes(), StandardCharsets.UTF_8))).build());
+			MockResponse.Builder response = new MockResponse.Builder().code(status)
+					.addHeader("Content-Type", "application/json; charset=UTF-8")
+					.body(edit.apply(new String(body.readAllBytes(), StandardCharsets.UTF_8)));
+			headers.forEach(response::addHeader);
+			return response.build();
 		}
 		catch (IOException ex) {
 			throw new UncheckedIOException("Could not read " + resource, ex);

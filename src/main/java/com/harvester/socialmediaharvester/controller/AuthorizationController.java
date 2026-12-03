@@ -28,6 +28,6 @@ public class AuthorizationController {
 	private static AuthorizationResponse toResponse(AuthorizationRecord authorization) {
 		return new AuthorizationResponse(authorization.id(), authorization.state(), authorization.grantedByUserId(),
 				authorization.grantedByName(), authorization.grantedAt(), authorization.endedAt(),
-				authorization.linkBrandName(), authorization.linkOfAnotherBrand());
+				authorization.lastVerifiedAt(), authorization.linkBrandName(), authorization.linkOfAnotherBrand());
 	}
 }

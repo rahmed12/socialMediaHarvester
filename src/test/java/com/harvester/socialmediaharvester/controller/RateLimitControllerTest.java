@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.platform.youtube.YouTubeAnalyticsSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.ManualRuns;
@@ -34,6 +35,9 @@ class RateLimitControllerTest {
 	@Autowired
 	YouTubeSettings youTubeSettings;
 
+	@Autowired
+	YouTubeAnalyticsSettings analyticsSettings;
+
 	@ParameterizedTest
 	@EnumSource(value = Role.class, names = { "OPERATOR", "ADMIN" })
 	void showsTheUnitsTodaysRunsUsedWithTheCapAndReserve(Role role) {
@@ -43,13 +47,18 @@ class RateLimitControllerTest {
 		signIn.asA(role).get().uri("/api/rate-limits").exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$.length()").isEqualTo(2)
 				.jsonPath("$[0].platform").isEqualTo("youtube")
 				.jsonPath("$[0].platformName").isEqualTo("YouTube")
+				.jsonPath("$[0].bucket").isEqualTo("data-api")
 				.jsonPath("$[0].used").isEqualTo(4)
 				.jsonPath("$[0].cap").isEqualTo(cap)
 				.jsonPath("$[0].reserve").isEqualTo(cap * youTubeSettings.rateLimit().reservePercent() / 100)
-				.jsonPath("$[0].resetsAt").isEqualTo("2026-01-01T08:00:00Z");
+				.jsonPath("$[0].resetsAt").isEqualTo("2026-01-01T08:00:00Z")
+				// A plain Handle's run reads no Private Data: the Analytics API's own bucket is untouched.
+				.jsonPath("$[1].bucket").isEqualTo("analytics-api")
+				.jsonPath("$[1].used").isEqualTo(0)
+				.jsonPath("$[1].cap").isEqualTo(analyticsSettings.rateLimit().dailyCap());
 	}
 
 	@Test

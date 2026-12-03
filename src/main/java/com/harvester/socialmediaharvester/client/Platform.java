@@ -1,11 +1,15 @@
 package com.harvester.socialmediaharvester.client;
 
+import java.util.List;
 import java.util.Optional;
 
 import com.harvester.socialmediaharvester.model.CountedRateLimit;
+import com.harvester.socialmediaharvester.model.DataLabel;
+import com.harvester.socialmediaharvester.model.DerivedMetricFields;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
+import com.harvester.socialmediaharvester.model.ReportedRateLimit;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -44,6 +48,23 @@ public interface Platform {
 		return Optional.empty();
 	}
 
+	/**
+	 * The Rate Limit this Platform reports itself after every call, with the thresholds at which runs pause, from the
+	 * settings file, or empty when the Platform reports none. The Harvester passes each report on to its
+	 * {@link RateLimitCounter}.
+	 */
+	default Optional<ReportedRateLimit> reportedRateLimit() {
+		return Optional.empty();
+	}
+
+	/**
+	 * Every quota bucket the core counts for this Platform: {@link #countedRateLimit()}, the main one, first, then
+	 * any other the Harvester charges by name through {@link RateLimitCounter#charge(String, int)}.
+	 */
+	default List<CountedRateLimit> countedRateLimits() {
+		return countedRateLimit().map(List::of).orElse(List.of());
+	}
+
 	/** Collects one Handle's Posts and account counts. */
 	PlatformHarvester harvester();
 
@@ -61,4 +82,12 @@ public interface Platform {
 	 * can't read is left {@code null} with a warning.
 	 */
 	DerivedPostFields derivePostFields(JsonNode postPayload);
+
+	/**
+	 * The Normalizer's code hook for metrics: the values one Post's Raw Payload of this label gives in a form a YAML
+	 * path can't read, such as minutes where the field holds seconds. A value it gives replaces the YAML one.
+	 */
+	default DerivedMetricFields deriveMetricFields(JsonNode postPayload, DataLabel label) {
+		return DerivedMetricFields.NONE;
+	}
 }

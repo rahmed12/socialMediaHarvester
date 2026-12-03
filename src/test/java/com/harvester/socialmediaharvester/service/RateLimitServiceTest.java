@@ -3,22 +3,35 @@ package com.harvester.socialmediaharvester.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
+import com.harvester.socialmediaharvester.model.CountedRateLimit;
+import com.harvester.socialmediaharvester.model.DerivedPostFields;
+import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
+import com.harvester.socialmediaharvester.model.ReportedRateLimit;
+import com.harvester.socialmediaharvester.model.ReportedUsage;
+import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.TestClock;
 
+import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
+import tools.jackson.databind.JsonNode;
 
 /**
  * YouTube's units are counted in the app's own ledger, a day at a time from midnight Pacific. Scheduled runs stop
- * short of the reserve; Manual Runs may use it, up to the daily cap.
+ * short of the reserve; Manual Runs may use it, up to the daily cap. Instagram reports its own usage: scheduled runs
+ * pause at a lower reported share than Manual Runs, and every run pauses for a while after Meta refuses a call.
  */
 @AppTest
 class RateLimitServiceTest {
@@ -34,6 +47,9 @@ class RateLimitServiceTest {
 
 	@Autowired
 	YouTubeSettings youTubeSettings;
+
+	@Autowired
+	InstagramSettings instagramSettings;
 
 	@Autowired
 	TestClock clock;
@@ -94,12 +110,109 @@ class RateLimitServiceTest {
 				.assertNext(usage -> {
 					assertThat(usage.platformKey()).isEqualTo("youtube");
 					assertThat(usage.platformName()).isEqualTo("YouTube");
+					assertThat(usage.bucket()).isEqualTo("data-api");
 					assertThat(usage.used()).isEqualTo(42);
 					assertThat(usage.cap()).isEqualTo(cap());
 					assertThat(usage.reserve()).isEqualTo(reserve());
 					assertThat(usage.resetsAt()).isEqualTo(NEXT_PACIFIC_MIDNIGHT);
 				})
+				.assertNext(usage -> {
+					assertThat(usage.bucket()).as("the Analytics API's own quota").isEqualTo("analytics-api");
+					assertThat(usage.used()).as("a Data API charge is not an Analytics one").isZero();
+					assertThat(usage.resetsAt()).isEqualTo(NEXT_PACIFIC_MIDNIGHT);
+				})
 				.verifyComplete();
+	}
+
+	@Test
+	void aScheduledRunPausesAtTheScheduledThresholdWhileAManualRunGoesOnUntilItsOwn() {
+		int scheduledThreshold = instagramSettings.rateLimit().scheduledPausePercent();
+		int manualThreshold = instagramSettings.rateLimit().manualPausePercent();
+		report(scheduledThreshold - 1);
+		charge(instagram(CollectionRunKind.SCHEDULED), 1, true);
+
+		report(scheduledThreshold);
+		charge(instagram(CollectionRunKind.SCHEDULED), 1, false);
+		charge(instagram(CollectionRunKind.MANUAL), 1, true);
+
+		report(manualThreshold);
+		charge(instagram(CollectionRunKind.MANUAL), 1, false);
+	}
+
+	@Test
+	void theHighestReportedShareDecides() {
+		StepVerifier.create(instagram(CollectionRunKind.MANUAL).reportUsage(new ReportedUsage(
+				instagramSettings.rateLimit().manualPausePercent(), 10, 10))).verifyComplete();
+
+		charge(instagram(CollectionRunKind.MANUAL), 1, false);
+	}
+
+	@Test
+	void aReportOlderThanTheRecheckTimeLetsACallThroughToReadTheShareAgain() {
+		report(100);
+		clock.setInstant(clock.instant().plus(instagramSettings.rateLimit().recheckAfter()).minusSeconds(1));
+		charge(instagram(CollectionRunKind.MANUAL), 1, false);
+
+		clock.setInstant(clock.instant().plusSeconds(1));
+
+		charge(instagram(CollectionRunKind.SCHEDULED), 1, true);
+	}
+
+	@Test
+	void aRateLimitRefusalPausesEveryRunOnThePlatformForTheSetTime() {
+		report(1);
+		StepVerifier.create(instagram(CollectionRunKind.SCHEDULED).reportLimitReached()).verifyComplete();
+		clock.setInstant(clock.instant().plus(instagramSettings.rateLimit().pauseWhenReached()).minusSeconds(1));
+		charge(instagram(CollectionRunKind.MANUAL), 1, false);
+
+		clock.setInstant(clock.instant().plusSeconds(1));
+
+		charge(instagram(CollectionRunKind.MANUAL), 1, true);
+		charge(counter(CollectionRunKind.MANUAL), 1, true);
+	}
+
+	@Test
+	void theSchedulerFindsNoRoomForScheduledInstagramRunsAtTheScheduledThresholdNorWhilePaused() {
+		Platform instagram = platforms.switchedOn("instagram");
+		report(instagramSettings.rateLimit().scheduledPausePercent());
+
+		StepVerifier.create(rateLimits.hasRoom(instagram, CollectionRunKind.SCHEDULED)).expectNext(false)
+				.verifyComplete();
+		StepVerifier.create(rateLimits.hasRoom(instagram, CollectionRunKind.MANUAL)).expectNext(true)
+				.verifyComplete();
+
+		StepVerifier.create(instagram(CollectionRunKind.SCHEDULED).reportLimitReached()).verifyComplete();
+
+		StepVerifier.create(rateLimits.hasRoom(instagram, CollectionRunKind.MANUAL)).expectNext(false)
+				.verifyComplete();
+	}
+
+	@Test
+	void aReportedPauseAlsoStopsChargesToAnotherQuotaBucketWhichGoThroughToTheLedgerOtherwise() {
+		Platform countedAndReported = new CountedAndReported(platforms.switchedOn("youtube"),
+				instagramSettings.rateLimit());
+		RateLimitCounter scheduled = rateLimits.counterFor(countedAndReported, CollectionRunKind.SCHEDULED);
+		StepVerifier.create(scheduled.reportUsage(
+				new ReportedUsage(0, instagramSettings.rateLimit().scheduledPausePercent(), 0))).verifyComplete();
+
+		StepVerifier.create(scheduled.charge("analytics-api", 5)).expectNext(false).verifyComplete();
+		StepVerifier.create(rateLimits.counterFor(countedAndReported, CollectionRunKind.MANUAL)
+				.charge("analytics-api", 3)).expectNext(true).verifyComplete();
+
+		StepVerifier.create(rateLimits.usageOfAll().filter(usage -> usage.bucket().equals("analytics-api")))
+				.assertNext(usage -> assertThat(usage.used()).as("only the Manual charge reached the ledger")
+						.isEqualTo(3))
+				.verifyComplete();
+	}
+
+	private RateLimitCounter instagram(CollectionRunKind kind) {
+		return rateLimits.counterFor(platforms.switchedOn("instagram"), kind);
+	}
+
+	/** Meta's {@code X-App-Usage} with {@code total_time} at this share and the others lower. */
+	private void report(int totalTimePercent) {
+		StepVerifier.create(instagram(CollectionRunKind.SCHEDULED)
+				.reportUsage(new ReportedUsage(0, totalTimePercent, 0))).verifyComplete();
 	}
 
 	private RateLimitCounter counter(CollectionRunKind kind) {
@@ -117,5 +230,69 @@ class RateLimitServiceTest {
 
 	private int reserve() {
 		return cap() * youTubeSettings.rateLimit().reservePercent() / 100;
+	}
+
+	/** YouTube with its counted quota buckets, which also reports its usage the way Instagram does. */
+	private record CountedAndReported(Platform youTube, ReportedRateLimit reported) implements Platform {
+
+		@Override
+		public String key() {
+			return youTube.key();
+		}
+
+		@Override
+		public String displayName() {
+			return youTube.displayName();
+		}
+
+		@Override
+		public boolean enabled() {
+			return youTube.enabled();
+		}
+
+		@Override
+		public Mono<String> lookUpAccountId(String handleName) {
+			return youTube.lookUpAccountId(handleName);
+		}
+
+		@Override
+		public Optional<CountedRateLimit> countedRateLimit() {
+			return youTube.countedRateLimit();
+		}
+
+		@Override
+		public List<CountedRateLimit> countedRateLimits() {
+			return youTube.countedRateLimits();
+		}
+
+		@Override
+		public Optional<ReportedRateLimit> reportedRateLimit() {
+			return Optional.of(reported);
+		}
+
+		@Override
+		public PlatformHarvester harvester() {
+			return youTube.harvester();
+		}
+
+		@Override
+		public int defaultTrackingWindowDays() {
+			return youTube.defaultTrackingWindowDays();
+		}
+
+		@Override
+		public PlatformScheduling scheduling() {
+			return youTube.scheduling();
+		}
+
+		@Override
+		public NormalizerMapping normalizerMapping() {
+			return youTube.normalizerMapping();
+		}
+
+		@Override
+		public DerivedPostFields derivePostFields(JsonNode postPayload) {
+			return youTube.derivePostFields(postPayload);
+		}
 	}
 }

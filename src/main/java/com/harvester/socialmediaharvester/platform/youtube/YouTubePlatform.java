@@ -18,6 +18,8 @@ import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.model.CountedRateLimit;
+import com.harvester.socialmediaharvester.model.DataLabel;
+import com.harvester.socialmediaharvester.model.DerivedMetricFields;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
@@ -26,7 +28,10 @@ import com.harvester.socialmediaharvester.model.PostType;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
-/** The YouTube plug-in: the Data API v3 read with the API key (a System Credential). */
+/**
+ * The YouTube plug-in: the Data API v3 read with the API key (a System Credential), or with the owner's token for
+ * an Authorized Handle, whose Private Data comes from the YouTube Analytics API.
+ */
 @Component
 public class YouTubePlatform implements Platform {
 
@@ -34,19 +39,24 @@ public class YouTubePlatform implements Platform {
 	private static final String WATCH_URL = "https://www.youtube.com/watch?v=";
 	private static final String QUOTA_BUCKET = "data-api";
 	private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
+	private static final String WATCH_TIME_MINUTES = "estimatedMinutesWatched";
+	private static final BigDecimal SECONDS_PER_MINUTE = BigDecimal.valueOf(60);
 
 	private final YouTubeSettings settings;
+	private final YouTubeAnalyticsSettings analyticsSettings;
 	private final YouTubeDataApi dataApi;
 	private final YouTubeHarvester harvester;
 	private final YouTubeLogin login;
 	private final PlatformScheduling scheduling;
 
-	public YouTubePlatform(YouTubeSettings settings, WebClient.Builder webClients, Clock clock, YouTubeLogin login,
-			YouTubeSchedulingSettings scheduling) {
+	public YouTubePlatform(YouTubeSettings settings, YouTubeAnalyticsSettings analyticsSettings,
+			WebClient.Builder webClients, Clock clock, YouTubeLogin login, YouTubeSchedulingSettings scheduling) {
 		this.settings = settings;
+		this.analyticsSettings = analyticsSettings;
 		this.scheduling = scheduling.toScheduling();
 		this.dataApi = new YouTubeDataApi(settings, webClients);
-		this.harvester = new YouTubeHarvester(dataApi, clock);
+		YouTubeAnalyticsApi analyticsApi = new YouTubeAnalyticsApi(analyticsSettings, settings.calls(), webClients);
+		this.harvester = new YouTubeHarvester(dataApi, analyticsApi, analyticsSettings.videosPerReport(), clock);
 		this.login = login;
 	}
 
@@ -85,6 +95,14 @@ public class YouTubePlatform implements Platform {
 				settings.rateLimit().reservePercent(), PACIFIC));
 	}
 
+	/** The Data API's bucket, then the Analytics API's own, where an Authorized Handle's Private Data is charged. */
+	@Override
+	public List<CountedRateLimit> countedRateLimits() {
+		YouTubeSettings.RateLimit analytics = analyticsSettings.rateLimit();
+		return List.of(countedRateLimit().orElseThrow(), new CountedRateLimit(YouTubeAnalyticsApi.QUOTA_BUCKET,
+				analytics.dailyCap(), analytics.reservePercent(), PACIFIC));
+	}
+
 	@Override
 	public PlatformHarvester harvester() {
 		return harvester;
@@ -115,6 +133,24 @@ public class YouTubePlatform implements Platform {
 		String id = video.path("id").asString(null);
 		return new DerivedPostFields(postType, video.path("kind").asString(null), id == null ? null : WATCH_URL + id,
 				durationSeconds(video.at("/contentDetails/duration"), id));
+	}
+
+	/** Analytics gives watch time in minutes only ({@code estimatedMinutesWatched}); a snapshot holds seconds. */
+	@Override
+	public DerivedMetricFields deriveMetricFields(JsonNode postPayload, DataLabel label) {
+		if (label != DataLabel.PRIVATE) {
+			return DerivedMetricFields.NONE;
+		}
+		JsonNode headers = postPayload.path("columnHeaders");
+		for (int column = 0; column < headers.size(); column++) {
+			if (WATCH_TIME_MINUTES.equals(headers.path(column).path("name").asString(null))) {
+				JsonNode minutes = postPayload.path("rows").path(0).path(column);
+				return minutes.isNumber()
+						? new DerivedMetricFields(minutes.decimalValue().multiply(SECONDS_PER_MINUTE))
+						: DerivedMetricFields.NONE;
+			}
+		}
+		return DerivedMetricFields.NONE;
 	}
 
 	private static BigDecimal durationSeconds(JsonNode duration, String videoId) {

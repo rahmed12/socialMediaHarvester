@@ -65,7 +65,7 @@ class SnapshotUniquenessTest {
 	void aSecondMetricSnapshotOfAPostInTheSameRunWithTheSameLabelIsRefused() {
 		MetricSnapshot first = metricSnapshots.findAll().blockFirst();
 		MetricSnapshot again = new MetricSnapshot(null, first.postId(), first.collectionRunId(), first.label(),
-				first.rawPayloadId(), first.observedAt(), 1L, null, null, null, null, null, null, null);
+				first.rawPayloadId(), first.observedAt(), 1L, null, null, null, null, null, null, null, null);
 
 		StepVerifier.create(metricSnapshots.save(again))
 				.expectError(DataIntegrityViolationException.class)

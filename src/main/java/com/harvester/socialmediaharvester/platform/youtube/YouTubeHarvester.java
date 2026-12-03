@@ -2,6 +2,8 @@ package com.harvester.socialmediaharvester.platform.youtube;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,9 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
+import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.CallCost;
@@ -20,14 +24,19 @@ import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.HarvestedPayload;
+import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * YouTube's Harvester: reads the channel, pages its uploads playlist newest-first until a video is older than the
  * Tracking Window, then fetches the videos inside it 50 at a time. Every call is a {@code list} call of one unit.
+ * For an Authorized Handle it reads all of that with the owner's token, then each video's lifetime-to-date Private
+ * Data from the Analytics API, charged to that API's own quota bucket. When YouTube refuses the owner's token, it
+ * carries on with the API key and Public Data only.
  */
 class YouTubeHarvester implements PlatformHarvester {
 
@@ -35,24 +44,32 @@ class YouTubeHarvester implements PlatformHarvester {
 	private static final String CHANNELS = "channels.list";
 	private static final String PLAYLIST_ITEMS = "playlistItems.list";
 	private static final String VIDEOS = "videos.list";
+	private static final String REPORTS = "reports.query";
+	/** YouTube Analytics counts its days in Pacific time. */
+	private static final ZoneId ANALYTICS_DAY_ZONE = ZoneId.of("America/Los_Angeles");
 
 	private final YouTubeDataApi api;
+	private final YouTubeAnalyticsApi analytics;
+	private final int videosPerReport;
 	private final Clock clock;
 
-	YouTubeHarvester(YouTubeDataApi api, Clock clock) {
+	YouTubeHarvester(YouTubeDataApi api, YouTubeAnalyticsApi analytics, int videosPerReport, Clock clock) {
 		this.api = api;
+		this.analytics = analytics;
+		this.videosPerReport = videosPerReport;
 		this.clock = clock;
 	}
 
 	@Override
 	public Mono<Harvest> harvest(HarvestRequest request, RateLimitCounter rateLimit) {
 		return Mono.defer(() -> {
-			HarvestInProgress harvest = new HarvestInProgress(rateLimit);
+			HarvestInProgress harvest = new HarvestInProgress(rateLimit, request.ownerToken());
 			return channel(request.platformAccountId(), harvest)
 					.flatMap(uploads -> videoIdsInWindow(uploads, request.trackingWindowStart(), null,
 							new LinkedHashSet<>(), harvest))
 					.flatMap(videoIds -> videos(withTrackedPosts(videoIds, request.trackedPostIds()),
 							Set.copyOf(request.trackedPostIds()), harvest))
+					.then(Mono.defer(() -> privateData(request.platformAccountId(), harvest)))
 					.then(Mono.fromSupplier(harvest::finish));
 		});
 	}
@@ -60,7 +77,7 @@ class YouTubeHarvester implements PlatformHarvester {
 	/** Records the channel as the account payload and gives its uploads playlist. */
 	private Mono<String> channel(String channelId, HarvestInProgress harvest) {
 		Map<String, String> query = Map.of("part", "snippet,statistics,contentDetails", "id", channelId);
-		return harvest.call(CHANNELS, api.list("channels", query, JsonNode.class))
+		return harvest.dataCall(CHANNELS, "channels", query)
 				.flatMap(answer -> {
 					JsonNode channel = answer.path("items").path(0);
 					if (!channel.isObject()) {
@@ -81,7 +98,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		if (pageToken != null) {
 			query.put("pageToken", pageToken);
 		}
-		return harvest.call(PLAYLIST_ITEMS, api.list("playlistItems", query, JsonNode.class))
+		return harvest.dataCall(PLAYLIST_ITEMS, "playlistItems", query)
 				.flatMap(page -> {
 					boolean pastWindow = false;
 					for (JsonNode item : page.path("items")) {
@@ -130,15 +147,10 @@ class YouTubeHarvester implements PlatformHarvester {
 	 * upcoming premiere or scheduled stream is skipped until it is published or live.
 	 */
 	private Mono<Void> videos(List<String> videoIds, Set<String> trackedPostIds, HarvestInProgress harvest) {
-		List<List<String>> batches = new ArrayList<>();
-		for (int start = 0; start < videoIds.size(); start += VIDEOS_PER_CALL) {
-			batches.add(videoIds.subList(start, Math.min(start + VIDEOS_PER_CALL, videoIds.size())));
-		}
-		return Flux.fromIterable(batches)
-				.concatMap(batch -> harvest.call(VIDEOS, api.list("videos",
+		return Flux.fromIterable(batches(videoIds, VIDEOS_PER_CALL))
+				.concatMap(batch -> harvest.dataCall(VIDEOS, "videos",
 						Map.of("part", "snippet,contentDetails,statistics,liveStreamingDetails", "id",
-								String.join(",", batch)),
-						JsonNode.class))
+								String.join(",", batch)))
 						.doOnNext(answer -> collectVideos(batch, answer, trackedPostIds, harvest)))
 				.then();
 	}
@@ -163,6 +175,37 @@ class YouTubeHarvester implements PlatformHarvester {
 		return text(video.at("/snippet/liveBroadcastContent")).filter("upcoming"::equals).isPresent();
 	}
 
+	/**
+	 * An Authorized Handle's Private Data for the videos just collected: one Analytics report per batch, each row
+	 * becoming that video's Private payload. Nothing for a plain Handle, or once YouTube has refused the owner's
+	 * token or a Rate Limit has stopped the Harvest.
+	 */
+	private Mono<Void> privateData(String channelId, HarvestInProgress harvest) {
+		List<String> videoIds = harvest.posts.stream().map(HarvestedPayload::platformPostId).toList();
+		if (harvest.ownerToken == null || videoIds.isEmpty()) {
+			return Mono.empty();
+		}
+		LocalDate until = LocalDate.ofInstant(clock.instant(), ANALYTICS_DAY_ZONE);
+		return Flux.fromIterable(batches(videoIds, videosPerReport))
+				.concatMap(batch -> harvest.analyticsCall(() -> analytics.videoReport(channelId, batch, until,
+						harvest.ownerToken)))
+				.doOnNext(report -> report.path("rows").forEach(row -> text(row.path(0))
+						.ifPresent(id -> harvest.posts.add(harvest.privatePayload(id, report, row)))))
+				.onErrorResume(AuthorizationRejectedException.class, rejected -> {
+					harvest.ownerTokenRejected();
+					return Mono.empty();
+				})
+				.then();
+	}
+
+	private static List<List<String>> batches(List<String> ids, int size) {
+		List<List<String>> batches = new ArrayList<>();
+		for (int start = 0; start < ids.size(); start += size) {
+			batches.add(ids.subList(start, Math.min(start + size, ids.size())));
+		}
+		return batches;
+	}
+
 	private static Optional<String> text(JsonNode node) {
 		return node.isString() && !node.stringValue().isEmpty() ? Optional.of(node.stringValue())
 				: Optional.empty();
@@ -177,40 +220,77 @@ class YouTubeHarvester implements PlatformHarvester {
 		private final List<String> gone = new ArrayList<>();
 		private HarvestedPayload account;
 		private boolean stoppedAtRateLimit;
+		/** The owner's token while YouTube accepts it; {@code null} for a plain Handle or once refused. */
+		private Secret ownerToken;
+		private boolean ownerTokenRejected;
 
-		HarvestInProgress(RateLimitCounter rateLimit) {
+		HarvestInProgress(RateLimitCounter rateLimit, Secret ownerToken) {
 			this.rateLimit = rateLimit;
+			this.ownerToken = ownerToken;
+		}
+
+		/**
+		 * A Data API call, with the owner's token while there is one. When YouTube refuses the token, the same call
+		 * again with the API key, as every later one.
+		 */
+		Mono<JsonNode> dataCall(String endpoint, String resource, Map<String, String> query) {
+			return call(endpoint, () -> rateLimit.charge(YouTubeDataApi.LIST_COST), YouTubeDataApi.LIST_COST,
+					() -> api.list(resource, query, JsonNode.class, ownerToken))
+					.onErrorResume(AuthorizationRejectedException.class, rejected -> {
+						ownerTokenRejected();
+						return dataCall(endpoint, resource, query);
+					});
+		}
+
+		Mono<JsonNode> analyticsCall(Supplier<Mono<JsonNode>> request) {
+			return call(REPORTS,
+					() -> rateLimit.charge(YouTubeAnalyticsApi.QUOTA_BUCKET, YouTubeAnalyticsApi.REPORT_COST),
+					YouTubeAnalyticsApi.REPORT_COST, request);
 		}
 
 		/**
 		 * Makes the call if the Rate Limit allows it; once refused, by the counter or by YouTube itself, makes no
 		 * call at all and stays empty.
 		 */
-		<T> Mono<T> call(String endpoint, Mono<T> request) {
+		private <T> Mono<T> call(String endpoint, Supplier<Mono<Boolean>> charge, int units,
+				Supplier<Mono<T>> request) {
 			if (stoppedAtRateLimit) {
 				return Mono.empty();
 			}
-			return rateLimit.charge(YouTubeDataApi.LIST_COST)
-					.flatMap(allowed -> {
-						if (!allowed) {
-							stoppedAtRateLimit = true;
-							return Mono.empty();
-						}
-						calls.add(new CallCost(endpoint, YouTubeDataApi.LIST_COST));
-						return request.onErrorResume(PlatformRateLimitReachedException.class, refused -> {
-							stoppedAtRateLimit = true;
-							return Mono.empty();
-						});
-					});
+			return charge.get().flatMap(allowed -> {
+				if (!allowed) {
+					stoppedAtRateLimit = true;
+					return Mono.empty();
+				}
+				calls.add(new CallCost(endpoint, units));
+				return request.get().onErrorResume(PlatformRateLimitReachedException.class, refused -> {
+					stoppedAtRateLimit = true;
+					return Mono.empty();
+				});
+			});
 		}
 
+		void ownerTokenRejected() {
+			ownerToken = null;
+			ownerTokenRejected = true;
+		}
+
+		/** Public Data, read with the owner's token while YouTube accepts it. */
 		HarvestedPayload payload(String platformPostId, String endpoint, JsonNode content) {
 			return new HarvestedPayload(platformPostId, DataLabel.PUBLIC, endpoint, YouTubeDataApi.VERSION,
-					clock.instant(), content.toString());
+					clock.instant(), content.toString(), ownerToken != null);
+		}
+
+		/** One video's Private Data: the report as YouTube sent it, narrowed to that video's row. */
+		HarvestedPayload privatePayload(String videoId, JsonNode report, JsonNode row) {
+			ObjectNode oneRow = (ObjectNode) report.deepCopy();
+			oneRow.putArray("rows").add(row);
+			return new HarvestedPayload(videoId, DataLabel.PRIVATE, REPORTS, YouTubeAnalyticsApi.VERSION,
+					clock.instant(), oneRow.toString(), true);
 		}
 
 		Harvest finish() {
-			return new Harvest(account, posts, calls, stoppedAtRateLimit, gone);
+			return new Harvest(account, posts, calls, stoppedAtRateLimit, gone, ownerTokenRejected);
 		}
 	}
 }

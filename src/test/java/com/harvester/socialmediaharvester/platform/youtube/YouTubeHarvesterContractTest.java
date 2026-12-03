@@ -18,11 +18,14 @@ import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 /**
  * YouTube passes the shared Harvester contract. Its recordings: the NBA channel, two uploads-playlist pages where
- * the second reaches past a 14-day Tracking Window, and one {@code videos.list} batch for the three videos inside.
+ * the second reaches past a 14-day Tracking Window, and one {@code videos.list} batch for the three videos inside;
+ * for an Authorized Handle also one Analytics report on those three videos.
  */
 class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static final String NBA_CHANNEL = "UCWJ2lWNubArHWmf3FIHbfcQ";
+	static final Secret OWNER_TOKEN = new Secret("ya29.owner-token-for-contract-test");
+	static final Set<String> VIDEOS_IN_WINDOW = Set.of("Xq8VlTnD2aA", "Lw3pQmZ7cFo", "Rt5nYb0kJeU");
 
 	/** Every day at 09:00 UTC, four runs at once. */
 	static final YouTubeSchedulingSettings SCHEDULING = new YouTubeSchedulingSettings(
@@ -40,7 +43,7 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock) {
 		YouTubeSettings settings = settingsFor(stub.baseUrl());
-		return new YouTubePlatform(settings, WebClient.builder(), clock,
+		return new YouTubePlatform(settings, analyticsSettingsFor(stub.baseUrl()), WebClient.builder(), clock,
 				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock),
 				SCHEDULING);
 	}
@@ -50,14 +53,41 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 				14, null, CALLS, null);
 	}
 
+	static YouTubeAnalyticsSettings analyticsSettingsFor(String stubBaseUrl) {
+		return new YouTubeAnalyticsSettings(stubBaseUrl + "/youtube-analytics/v2",
+				new YouTubeSettings.RateLimit(10000, 10), 200);
+	}
+
 	@Override
 	protected Scenario queueAHandleWhosePostsReachPastTheTrackingWindow() {
+		queueTheNbaPublicData();
+		HarvestRequest request = new HarvestRequest(NBA_CHANNEL, NOW.minus(Duration.ofDays(14)));
+		return new Scenario(request, VIDEOS_IN_WINDOW, 4);
+	}
+
+	@Override
+	protected Scenario queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow() {
+		queueTheNbaPublicData();
+		platformApi.enqueueRecorded("youtube/analytics-video-report.json");
+		return new Scenario(authorizedRequest(), VIDEOS_IN_WINDOW, 5);
+	}
+
+	@Override
+	protected Scenario queueAnAuthorizedHandleWhoseOwnerTokenIsRejected() {
+		platformApi.enqueueRecordedError("youtube/error-invalid-credentials.json", 401);
+		queueTheNbaPublicData();
+		return new Scenario(authorizedRequest(), VIDEOS_IN_WINDOW, 5);
+	}
+
+	private void queueTheNbaPublicData() {
 		platformApi.enqueueRecorded("youtube/channels-by-id.json");
 		platformApi.enqueueRecorded("youtube/playlist-items-page-1.json");
 		platformApi.enqueueRecorded("youtube/playlist-items-page-2.json");
 		platformApi.enqueueRecorded("youtube/videos.json");
-		HarvestRequest request = new HarvestRequest(NBA_CHANNEL, NOW.minus(Duration.ofDays(14)));
-		return new Scenario(request, Set.of("Xq8VlTnD2aA", "Lw3pQmZ7cFo", "Rt5nYb0kJeU"), 4);
+	}
+
+	private static HarvestRequest authorizedRequest() {
+		return new HarvestRequest(NBA_CHANNEL, NOW.minus(Duration.ofDays(14)), List.of(), null, OWNER_TOKEN);
 	}
 
 	/** A Tracked Post YouTube's {@code videos.list} leaves out of its answer. */
