@@ -16,6 +16,7 @@ export const PAGES = [
   { path: (seed) => `/handles/${seed.handle.id}`, heading: (seed) => seed.handle.name, role: 'VIEWER' },
   { path: () => '/collection-runs', heading: 'Collection Runs', role: 'OPERATOR', sidebar: 'Collection Runs' },
   { path: () => '/rate-limits', heading: 'Rate Limits', role: 'OPERATOR', sidebar: 'Rate Limits' },
+  { path: () => '/alerts', heading: 'Alerts', role: 'OPERATOR', sidebar: 'Alerts' },
   { path: () => '/users', heading: 'Users', role: 'ADMIN', sidebar: 'Users' },
   { path: () => '/deletion-log', heading: 'Deletion Log & purge', role: 'ADMIN', sidebar: 'Deletion Log & purge' },
 ]

@@ -43,6 +43,12 @@ public class TestHarnessConfig {
 		return new TestClock();
 	}
 
+	/** Being a mail sender bean, it also keeps Spring Boot from building one for an SMTP server. */
+	@Bean
+	RecordingMailSender recordingMailSender() {
+		return new RecordingMailSender();
+	}
+
 	@Bean
 	UserAccountRows userAccountRows(DatabaseClient database) {
 		return new UserAccountRows(database);

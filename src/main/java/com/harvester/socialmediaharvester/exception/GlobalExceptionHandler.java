@@ -130,6 +130,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				"This Handle is already tracked under the Brand " + failure.brandName(), exchange);
 	}
 
+	@ExceptionHandler(AlertNotFoundException.class)
+	Mono<ResponseEntity<Object>> alertNotFound(AlertNotFoundException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.NOT_FOUND, "Alert not found", exchange);
+	}
+
+	@ExceptionHandler(AlertClosedException.class)
+	Mono<ResponseEntity<Object>> alertClosed(AlertClosedException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT, "This alert is closed: its problem has cleared", exchange);
+	}
+
 	@ExceptionHandler(HandleStoppedException.class)
 	Mono<ResponseEntity<Object>> handleStopped(HandleStoppedException failure, ServerWebExchange exchange) {
 		return withDetail(failure, HttpStatus.CONFLICT, "This Handle is stopped; restart it first", exchange);

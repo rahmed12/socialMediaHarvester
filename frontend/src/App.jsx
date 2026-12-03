@@ -8,6 +8,7 @@ import HandlePage from './HandlePage.jsx'
 import PostsPage from './PostsPage.jsx'
 import RateLimitsPage from './RateLimitsPage.jsx'
 import DeletionLogPage from './DeletionLogPage.jsx'
+import AlertsPage from './AlertsPage.jsx'
 import CollectionRunsPage from './CollectionRunsPage.jsx'
 import { canUse } from './roles.js'
 
@@ -43,6 +44,7 @@ const PAGES = [
   },
   { path: /^\/posts$/, role: 'VIEWER', render: ({ role }) => <PostsPage canSeeRawPayloads={role === 'ADMIN'} /> },
   { path: /^\/rate-limits$/, role: 'OPERATOR', render: () => <RateLimitsPage /> },
+  { path: /^\/alerts$/, role: 'OPERATOR', render: () => <AlertsPage /> },
   { path: /^\/collection-runs$/, role: 'OPERATOR', render: () => <CollectionRunsPage /> },
   { path: /^\/deletion-log$/, role: 'ADMIN', render: () => <DeletionLogPage /> },
 ]

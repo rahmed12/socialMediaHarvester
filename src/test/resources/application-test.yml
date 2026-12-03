@@ -21,6 +21,10 @@ harvester:
   purge:
     timer-enabled: false
     batch-size: 2
+  # Tests look for problems themselves, after moving the TestClock (AlertService.check).
+  alerts:
+    timer-enabled: false
+    mail-from: harvester@harvester.test
   # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerTicks).
   scheduler:
     enabled: false

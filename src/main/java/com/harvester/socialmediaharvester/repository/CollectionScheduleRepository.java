@@ -86,6 +86,13 @@ public class CollectionScheduleRepository {
 				.all();
 	}
 
+	/** The schedules of active Handles. */
+	public Flux<HandleSchedule> findOfActiveHandles() {
+		return database.sql(SELECT + " WHERE h.status = 'ACTIVE'")
+				.map(CollectionScheduleRepository::handleSchedule)
+				.all();
+	}
+
 	public Mono<Void> setNextRunAt(long handleId, Instant nextRunAt) {
 		return database.sql("UPDATE collection_schedule SET next_run_at = :next WHERE handle_id = :handle")
 				.bind("next", nextRunAt)

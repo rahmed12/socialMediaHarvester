@@ -4,6 +4,8 @@ import java.time.Instant;
 
 import org.springframework.r2dbc.core.DatabaseClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
+
 import reactor.core.publisher.Mono;
 
 /** Writes a Handle's rows straight into the test database, for a state no API produces yet. */
@@ -33,6 +35,21 @@ public final class HandleRows {
 				.bind("cost", cost)
 				.bind("endedAt", endedAt)
 				.then();
+	}
+
+	/** Gives the Handle a scheduled run that ended Completed, Partial or Failed, without calling the Platform. */
+	public Mono<Long> recordEndedRun(long handleId, CollectionRunStatus status, Instant endedAt) {
+		return database.sql("""
+				INSERT INTO collection_run (handle_id, kind, status, tracking_window_days, cost, posts_collected,
+				                            started_at, ended_at)
+				VALUES (:id, 'SCHEDULED', :status, 14, 1, 0, :endedAt, :endedAt)
+				RETURNING id
+				""")
+				.bind("id", handleId)
+				.bind("status", status.name())
+				.bind("endedAt", endedAt)
+				.map(row -> row.get("id", Long.class))
+				.one();
 	}
 
 	/** Gives the Handle a scheduled run running since {@code startedAt}, as another app instance's would be. */
