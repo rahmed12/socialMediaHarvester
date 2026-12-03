@@ -36,6 +36,6 @@ How [CODING_STANDARDS.md](CODING_STANDARDS.md) applies to this project, plus the
 
 ## Tests
 
-- Tests use only `harvester_test`, cleaned and migrated once per test run. `config.FlywayCleanGuard` refuses clean unless exactly one profile is active and that profile says Flyway's target database is disposable; only `test` has one, `harvester_test`, named in `config.EnvironmentProfile`.
+- Tests use only `harvester_test`, and in it only their own schema: each test run (JVM) creates `test_<random id>`, migrates into it, points every connection's `search_path` at it and drops it at the end, so runs side by side never share tables (`support.TestSchema`, ADR 0013). `config.FlywayCleanGuard` refuses clean unless exactly one profile is active, that profile says Flyway's target database is disposable (only `test` has one, `harvester_test`, named in `config.EnvironmentProfile`) and every schema clean would empty is a `test_<random id>` schema, never `public`.
 - `@AppTest` boots the whole app for integration tests. `support` also holds `HarnessReset` (puts the clock, the stub and the database, with the first Admin, back before every app test, so app tests write no cleanup of their own), `SignIn` (signs in through the real sign-in form), `UserAccountRows` (writes `user_account` rows directly when a test needs a state the user-account module would not produce), `TestClock`, `PlatformApiStub` and `BlockHoundAllowList`.
 - `HarnessTest` holds the check that BlockHound rejects a deliberate blocking call.
