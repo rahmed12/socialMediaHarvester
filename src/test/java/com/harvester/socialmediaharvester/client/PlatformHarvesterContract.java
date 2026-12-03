@@ -195,7 +195,8 @@ public abstract class PlatformHarvesterContract {
 	private static Scenario withEveryPostInWindowTracked(Scenario scenario) {
 		HarvestRequest request = scenario.request();
 		return new Scenario(new HarvestRequest(request.platformAccountId(), request.trackingWindowStart(),
-				List.copyOf(scenario.postIdsInWindow())), scenario.postIdsInWindow(), scenario.calls());
+				List.copyOf(scenario.postIdsInWindow()), request.handleName()), scenario.postIdsInWindow(),
+				scenario.calls());
 	}
 
 	private static Clock fixedClock() {

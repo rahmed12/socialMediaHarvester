@@ -25,6 +25,7 @@ class HttpClientLoggingTest {
 	private static final String GOOGLE_API_KEY = "google-api-key-not-for-logs";
 	private static final String ACCESS_TOKEN = "access-token-not-for-logs";
 	private static final String QUERY_KEY = "query-key-not-for-logs";
+	private static final String APP_SECRET_PROOF = "app-secret-proof-not-for-logs";
 
 	@Autowired
 	WebClient.Builder webClients;
@@ -38,7 +39,8 @@ class HttpClientLoggingTest {
 
 		// Blocking is fine here: the test thread is not a reactive one.
 		webClients.baseUrl(platformApi.baseUrl()).build()
-				.get().uri("/v3/videos?part=snippet&key={key}&access_token={token}", QUERY_KEY, ACCESS_TOKEN)
+				.get().uri("/v3/videos?part=snippet&key={key}&access_token={token}&appsecret_proof={proof}", QUERY_KEY,
+						ACCESS_TOKEN, APP_SECRET_PROOF)
 				.header("Authorization", "Bearer " + BEARER_TOKEN)
 				.header("X-goog-api-key", GOOGLE_API_KEY)
 				.retrieve().toBodilessEntity()
@@ -46,8 +48,8 @@ class HttpClientLoggingTest {
 
 		String logs = output.getAll();
 		assertThat(logs).contains("GET").contains("/v3/videos").contains("part=snippet")
-				.contains("key=****").contains("access_token=****");
-		for (String secret : new String[] { BEARER_TOKEN, GOOGLE_API_KEY, ACCESS_TOKEN, QUERY_KEY }) {
+				.contains("key=****").contains("access_token=****").contains("appsecret_proof=****");
+		for (String secret : new String[] { BEARER_TOKEN, GOOGLE_API_KEY, ACCESS_TOKEN, QUERY_KEY, APP_SECRET_PROOF }) {
 			assertThat(logs.contains(secret)).as("a credential appears in the logs").isFalse();
 		}
 	}
