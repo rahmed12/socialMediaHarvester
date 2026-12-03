@@ -32,7 +32,8 @@ public class PostController {
 		Post post = listed.post();
 		return new PostResponse(post.id(), post.platformPostId(), post.publishedAt(), post.permalink(), post.title(),
 				post.text(), post.thumbnailUrl(), post.mediaUrl(), post.durationSeconds(), post.postType(),
-				post.nativeType(), toResponse(listed.latestMetrics()), listed.metricSnapshots());
+				post.nativeType(), post.unavailableAt(), toResponse(listed.latestMetrics()),
+				listed.metricSnapshots());
 	}
 
 	private static MetricsResponse toResponse(MetricSnapshot snapshot) {

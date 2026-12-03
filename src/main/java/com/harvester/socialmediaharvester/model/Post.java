@@ -30,4 +30,9 @@ public record Post(@Id Long id, long handleId, String platformKey, String platfo
 				content.postType(), content.nativeType(), firstSeenAt, payload.fetchedAt(), unavailableAt,
 				payload.id());
 	}
+
+	/** An Unavailable Post: the Platform said it is gone. It gets no new Metric Snapshots. */
+	public boolean isUnavailable() {
+		return unavailableAt != null;
+	}
 }

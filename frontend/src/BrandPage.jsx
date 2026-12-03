@@ -4,8 +4,9 @@ import HandlesTable from './HandlesTable.jsx'
 import ConnectLinksTab from './ConnectLinksTab.jsx'
 
 // One Brand, with its Handles tab. Admins rename or remove the Brand and add, fix or remove its Handles, and
-// have a Connect Links tab for sending account owners a Connect Link.
-export default function BrandPage({ brandId, canChange }) {
+// have a Connect Links tab for sending account owners a Connect Link. Operators and Admins (canRestart) restart its
+// Stopped Handles.
+export default function BrandPage({ brandId, canChange, canRestart }) {
   const [brand, setBrand] = useState(null)
   const [handles, setHandles] = useState([])
   const [removed, setRemoved] = useState(false)
@@ -66,7 +67,7 @@ export default function BrandPage({ brandId, canChange }) {
           {canChange && (
             <AddHandleForm onAdd={(handle) => change(() => send('POST', `/api/brands/${brandId}/handles`, handle))} />
           )}
-          <HandlesTable handles={handles} canChange={canChange} change={changeQuietly} />
+          <HandlesTable handles={handles} canChange={canChange} canRestart={canRestart} change={changeQuietly} />
         </div>
       )}
       {canChange && tab === 'links' && <ConnectLinksTab brandId={brandId} />}

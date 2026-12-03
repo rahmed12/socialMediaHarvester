@@ -18,7 +18,8 @@ function shown(value) {
   return value === null || value === undefined ? NOT_GIVEN : String(value)
 }
 
-// One Handle, with its Runs, Posts and Authorization tabs. Operators and Admins (canStartRuns) start a Manual Run.
+// One Handle, with its Runs, Posts and Authorization tabs. Operators and Admins (canStartRuns) start a Manual Run,
+// and restart the Handle when it is a Stopped Handle.
 export default function HandlePage({ handleId, canStartRuns }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
@@ -56,6 +57,15 @@ export default function HandlePage({ handleId, canStartRuns }) {
       .finally(() => setRunning(false))
   }
 
+  const restart = () => {
+    setError(null)
+    send('POST', `/api/handles/${handleId}/restart`)
+      .then(load)
+      .catch((failure) => setError(failure.message))
+  }
+
+  const stopped = handle?.status === 'STOPPED'
+
   return (
     <section aria-labelledby="handle-heading">
       <h1 id="handle-heading">{handle ? handle.name : 'Handle'}</h1>
@@ -66,7 +76,14 @@ export default function HandlePage({ handleId, canStartRuns }) {
         </p>
       )}
       {error && <p role="alert" className="error">{error}</p>}
-      {canStartRuns && (
+      {stopped && (
+        <p role="note" className="notice">
+          <span className="chip problem">Stopped</span> {handle.platformName} reported a lasting problem with this
+          Handle, so it is not collected. Its history is kept.
+          {canStartRuns && <button type="button" onClick={restart}>Restart Handle</button>}
+        </p>
+      )}
+      {canStartRuns && !stopped && (
         <button type="button" onClick={startManualRun} disabled={running}>
           {running ? 'Collecting…' : 'Start Manual Run'}
         </button>
@@ -134,6 +151,7 @@ function PostsTable({ posts }) {
               {post.permalink
                 ? <a href={post.permalink} target="_blank" rel="noreferrer">{post.title ?? post.platformPostId}</a>
                 : post.title ?? post.platformPostId}
+              {post.unavailableAt && <span className="chip problem">Unavailable since {when(post.unavailableAt)}</span>}
             </td>
             <td>{shown(post.publishedAt)}</td>
             <td>{post.postType.toLowerCase()}</td>

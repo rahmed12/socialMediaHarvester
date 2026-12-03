@@ -1,13 +1,34 @@
 package com.harvester.socialmediaharvester.repository;
 
+import java.time.Instant;
+
+import org.springframework.data.r2dbc.repository.Modifying;
+import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.reactive.ReactiveCrudRepository;
 
 import com.harvester.socialmediaharvester.model.Post;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /** Posts one at a time; the Posts tab's list is {@link PostListRepository}. */
 public interface PostRepository extends ReactiveCrudRepository<Post, Long> {
 
 	Mono<Post> findByPlatformKeyAndPlatformPostId(String platformKey, String platformPostId);
+
+	/** The Platform post ids of the Handle's Tracked Posts: published since {@code windowStart}, not Unavailable. */
+	@Query("""
+			SELECT platform_post_id FROM post
+			WHERE handle_id = :handleId AND unavailable_at IS NULL AND published_at >= :windowStart
+			ORDER BY published_at DESC, id
+			""")
+	Flux<String> findTrackedPostIds(long handleId, Instant windowStart);
+
+	/** Makes the Post an Unavailable Post as of {@code at}, unless it already is one. */
+	@Modifying
+	@Query("""
+			UPDATE post SET unavailable_at = :at
+			WHERE handle_id = :handleId AND platform_post_id = :platformPostId AND unavailable_at IS NULL
+			""")
+	Mono<Long> markUnavailable(long handleId, String platformPostId, Instant at);
 }

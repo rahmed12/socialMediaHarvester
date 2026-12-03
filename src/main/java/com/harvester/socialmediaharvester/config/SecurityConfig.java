@@ -53,7 +53,7 @@ public class SecurityConfig {
 						.pathMatchers("/api/brands/*/connect-links").hasRole(ADMIN)
 						.pathMatchers(HttpMethod.GET, "/api/brands", "/api/brands/**", "/api/handles", "/api/handles/**",
 								"/api/platforms").hasRole(VIEWER)
-						.pathMatchers(HttpMethod.POST, "/api/handles/*/runs").hasRole(OPERATOR)
+						.pathMatchers(HttpMethod.POST, "/api/handles/*/runs", "/api/handles/*/restart").hasRole(OPERATOR)
 						.pathMatchers("/api/users", "/api/users/**", "/users").hasRole(ADMIN)
 						// An API endpoint without a rule above is Admin-only until it is given one.
 						.pathMatchers("/api/**").hasRole(ADMIN)

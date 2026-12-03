@@ -112,6 +112,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				"This Handle is already tracked under the Brand " + failure.brandName(), exchange);
 	}
 
+	@ExceptionHandler(HandleStoppedException.class)
+	Mono<ResponseEntity<Object>> handleStopped(HandleStoppedException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT, "This Handle is stopped; restart it first", exchange);
+	}
+
 	/** A Platform's API failing is not our failure: 502, so the person knows to try again later. */
 	@ExceptionHandler(PlatformCallFailedException.class)
 	Mono<ResponseEntity<Object>> platformCallFailed(PlatformCallFailedException failure, ServerWebExchange exchange) {

@@ -8,6 +8,7 @@ import java.util.Set;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.client.PlatformHarvesterContract;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.Secret;
@@ -20,6 +21,9 @@ import com.harvester.socialmediaharvester.support.PlatformApiStub;
 class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static final String NBA_CHANNEL = "UCWJ2lWNubArHWmf3FIHbfcQ";
+
+	/** Three retries without the wait, and a timeout short enough for a test to reach. */
+	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
 
 	@Override
 	protected Platform platform(Clock clock) {
@@ -34,7 +38,7 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {
 		return new YouTubeSettings(true, stubBaseUrl + "/youtube/v3", new Secret("youtube-api-key-for-contract-test"),
-				14, null);
+				14, null, CALLS);
 	}
 
 	@Override
@@ -45,6 +49,16 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 		platformApi.enqueueRecorded("youtube/videos.json");
 		HarvestRequest request = new HarvestRequest(NBA_CHANNEL, NOW.minus(Duration.ofDays(14)));
 		return new Scenario(request, Set.of("Xq8VlTnD2aA", "Lw3pQmZ7cFo", "Rt5nYb0kJeU"), 4);
+	}
+
+	/** A Tracked Post YouTube's {@code videos.list} leaves out of its answer. */
+	@Override
+	protected GoneScenario queueAHandleWithATrackedPostThePlatformSaysIsGone() {
+		Scenario scenario = queueAHandleWhosePostsReachPastTheTrackingWindow();
+		String deletedVideo = "Dl7eTdV1dE0";
+		HarvestRequest request = new HarvestRequest(NBA_CHANNEL, scenario.request().trackingWindowStart(),
+				List.of("Xq8VlTnD2aA", deletedVideo));
+		return new GoneScenario(new Scenario(request, scenario.postIdsInWindow(), scenario.calls()), deletedVideo);
 	}
 
 	@Override
