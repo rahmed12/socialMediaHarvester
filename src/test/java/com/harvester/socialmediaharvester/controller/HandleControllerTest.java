@@ -155,12 +155,15 @@ class HandleControllerTest {
 		member.get().uri("/api/platforms").exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$[0].key").isEqualTo("instagram")
-				.jsonPath("$[0].name").isEqualTo("Instagram")
+				.jsonPath("$[0].key").isEqualTo("facebook")
+				.jsonPath("$[0].name").isEqualTo("Facebook")
 				.jsonPath("$[0].enabled").isEqualTo(true)
-				.jsonPath("$[1].key").isEqualTo("youtube")
-				.jsonPath("$[1].name").isEqualTo("YouTube")
-				.jsonPath("$[1].enabled").isEqualTo(true);
+				.jsonPath("$[1].key").isEqualTo("instagram")
+				.jsonPath("$[1].name").isEqualTo("Instagram")
+				.jsonPath("$[1].enabled").isEqualTo(true)
+				.jsonPath("$[2].key").isEqualTo("youtube")
+				.jsonPath("$[2].name").isEqualTo("YouTube")
+				.jsonPath("$[2].enabled").isEqualTo(true);
 	}
 
 	@Test

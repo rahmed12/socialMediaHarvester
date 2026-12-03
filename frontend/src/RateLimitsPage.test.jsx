@@ -6,9 +6,20 @@ function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
+const flags = [{
+  platform: 'facebook', platformName: 'Facebook', setting: 'facebook.public-pages-enabled',
+  meaning: "Pages we don't own can be added and collected (Page Public Content Access)", on: false,
+}]
+
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async (url) => (url === '/api/rate-limits'
-    ? json([
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url === '/api/rate-limits/flags') return json(flags)
+    return url === '/api/rate-limits' ? rateLimits() : json({ status: 404 }, 404)
+  }))
+})
+
+function rateLimits() {
+  return json([
       {
         platform: 'youtube', platformName: 'YouTube', bucket: 'data-api', used: 1234, cap: 10000, reserve: 1000,
         resetsAt: '2026-01-01T08:00:00Z',
@@ -18,8 +29,7 @@ beforeEach(() => {
         resetsAt: '2026-01-01T08:00:00Z',
       },
     ])
-    : json({ status: 404 }, 404))))
-})
+}
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -36,9 +46,20 @@ test('shows used, cap and reserve per Platform and quota bucket', async () => {
   const analyticsApi = screen.getByRole('row', { name: /YouTube analytics-api/ })
   expect(within(analyticsApi).getByText('12')).toBeInTheDocument()
   expect(within(analyticsApi).getByText('5,000')).toBeInTheDocument()
+  const buckets = screen.getByRole('table', { name: 'Quota buckets' })
   for (const column of ['Platform', 'Quota bucket', 'Used', 'Cap', 'Reserve', 'Resets at']) {
-    expect(screen.getByRole('columnheader', { name: column })).toBeInTheDocument()
+    expect(within(buckets).getByRole('columnheader', { name: column })).toBeInTheDocument()
   }
+})
+
+test('shows each Platform switch with its state', async () => {
+  render(<RateLimitsPage />)
+
+  expect(screen.getByRole('heading', { name: 'Platform switches' })).toBeInTheDocument()
+  const publicPages = await screen.findByRole('row', { name: /facebook.public-pages-enabled/ })
+  expect(within(publicPages).getByText('Facebook')).toBeInTheDocument()
+  expect(within(publicPages).getByText('Off')).toBeInTheDocument()
+  expect(within(publicPages).getByText(/Pages we don't own can be added/)).toBeInTheDocument()
 })
 
 test('says so when the Rate Limits cannot be read', async () => {

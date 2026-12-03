@@ -1,0 +1,70 @@
+# Facebook's settings file: the same in every environment (#19); profiles hold only environment differences.
+# Bound to platform.facebook.FacebookSettings.
+harvester:
+  platforms:
+    facebook:
+      enabled: true
+      # The Meta Graph API; every call names api-version.
+      base-url: https://graph.facebook.com
+      api-version: v27.0
+      # The System Credential: the System User token lists our own Pages with their Page tokens (GET /me/accounts),
+      # and reads other Pages once Page Public Content Access is approved. Needed only once Facebook is asked
+      # something; until it is set, adding a Facebook Handle or running one fails as a System Credential failure.
+      system-user-token: ${PLATFORM_SEC_FB_SYSTEM_USER_TOKEN:}
+      # When set, every call carries Meta's appsecret_proof for the token it uses.
+      app-secret: ${PLATFORM_SEC_FB_APP_SECRET:}
+      # facebook.public-pages-enabled: whether Pages we don't own may be added and collected. Off until Meta approves
+      # Page Public Content Access (#15, #24); while off, only our own Pages work and adding any other is refused.
+      # The Rate Limits screen shows its state.
+      public-pages-enabled: false
+      # Posts per feed or Reels call; Meta allows at most 100.
+      page-size: 25
+      # How many days back a Collection Run looks (the Tracking Window).
+      default-tracking-window-days: 14
+      # Every Graph API call: how long one attempt may take, and how often a temporary failure (5xx, timeout, network)
+      # is retried, waiting first-backoff and then longer each time, before the Collection Run ends Failed.
+      calls:
+        timeout: 30s
+        max-retries: 3
+        first-backoff: 2s
+      # Meta's app-wide hourly Rate Limit, the same one as Instagram's (platforms/instagram.yml): both name it
+      # "meta", so they share its reported usage and its pause. Calls made with a Page token also report the
+      # Page's X-Business-Use-Case-Usage; the highest share reported counts.
+      rate-limit:
+        name: meta
+        scheduled-pause-percent: 70
+        manual-pause-percent: 85
+        pause-when-reached: 1h
+        recheck-after: 10m
+      # How long Facebook data is kept (ADR 0006, 0009), bound to platform.facebook.FacebookRetentionSettings.
+      # Raw Payloads go raw-payload-days after their fetch, except the latest of each Post and Handle; Posts with
+      # their snapshots, and Handle Snapshots, go normalized-data-days after collection. Meta sets no 30-day cap on
+      # Page data, and Unavailable Posts are kept until the normalized-data cap.
+      retention:
+        raw-payload-days: 30
+        normalized-data-days: 730
+      # Collection Schedules (ADR 0008), bound to platform.facebook.FacebookSchedulingSettings.
+      scheduling:
+        default-schedule:
+          times: ["11:00"]
+          day-rule: EVERY_DAY
+        max-parallel-runs: 2
+      # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
+      # is one Facebook doesn't give without Insights (views, reach, saves). Post Type, its native label (the feed's
+      # status_type, or "reel"), the permalink and a Reel's duration come from code
+      # (FacebookPlatform.derivePostFields).
+      normalizer:
+        # One feed Post or one Reel.
+        post:
+          published-at: /created_time
+          text: /message
+          thumbnail-url: /full_picture
+        metrics:
+          # The total of all reactions; each type's count stays in the Raw Payload (reactions_like, ...).
+          likes: /reactions/summary/total_count
+          comments: /comments/summary/total_count
+          # Meta leaves shares out when no one shared the Post: stored as not given, never as zero.
+          shares: /shares/count
+        # The Page.
+        handle:
+          followers: /followers_count

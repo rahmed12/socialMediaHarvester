@@ -28,8 +28,10 @@ harvester:
       # Meta's app-wide hourly Rate Limit, reported in X-App-Usage after every call (percent of the rolling hour).
       # Scheduled runs pause once the highest reported share reaches scheduled-pause-percent, Manual Runs at
       # manual-pause-percent. A rate-limit refusal (error code 4) pauses every run for pause-when-reached. A report
-      # older than recheck-after lets one call through to read the share again.
+      # older than recheck-after lets one call through to read the share again. It is Meta's app-wide Rate Limit,
+      # which Facebook's runs count against too (platforms/facebook.yml names the same one).
       rate-limit:
+        name: meta
         scheduled-pause-percent: 70
         manual-pause-percent: 85
         pause-when-reached: 1h

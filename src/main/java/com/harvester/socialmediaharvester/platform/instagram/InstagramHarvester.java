@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
+import com.harvester.socialmediaharvester.client.MetaGraphApi.Error;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
@@ -19,8 +21,6 @@ import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.HarvestedPayload;
-import com.harvester.socialmediaharvester.platform.instagram.InstagramGraphApi.GraphAnswer;
-import com.harvester.socialmediaharvester.platform.instagram.InstagramGraphApi.GraphError;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -158,21 +158,21 @@ class InstagramHarvester implements PlatformHarvester {
 					});
 		}
 
-		private Mono<JsonNode> read(GraphAnswer answer) {
+		private Mono<JsonNode> read(Answer answer) {
 			Mono<Void> reported = answer.usage() == null ? Mono.empty() : rateLimit.reportUsage(answer.usage());
 			if (!answer.refused()) {
 				return reported.then(Mono.justOrEmpty(answer.body()));
 			}
-			GraphError error = answer.error();
+			Error error = answer.error();
 			if (error.isRateLimit()) {
 				stoppedAtRateLimit = true;
 				return reported.then(error.isApplicationRequestLimit() ? rateLimit.reportLimitReached()
 						: Mono.empty()).then(Mono.empty());
 			}
-			if (error.isUnknownUsername()) {
+			if (InstagramGraphApi.isUnknownUsername(error)) {
 				return reported.then(Mono.error(new PlatformAccountNotFoundException(InstagramGraphApi.DISPLAY_NAME)));
 			}
-			return reported.then(Mono.error(error.failure()));
+			return reported.then(Mono.error(error.failure(InstagramGraphApi.DISPLAY_NAME)));
 		}
 
 		HarvestedPayload payload(String platformPostId, JsonNode content) {

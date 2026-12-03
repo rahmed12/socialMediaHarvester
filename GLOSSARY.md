@@ -120,7 +120,7 @@ A Collection Run that an Operator or Admin starts by hand rather than one from a
 _Avoid_: Ad-hoc run, forced sync, refresh now
 
 **Rate Limit**:
-The cap a Platform puts on how much we may collect from it in a given period (e.g. YouTube's daily units, Instagram's app-wide hourly usage). Each Platform has its own. When it is reached, Collection Runs wait; part of it is held back for Manual Runs. Some Platforms call this a "quota" (YouTube does); it is the same thing.
+The cap a Platform puts on how much we may collect from it in a given period (e.g. YouTube's daily units, Meta's app-wide hourly usage). Each Platform has its own, except that Instagram and Facebook share Meta's. When it is reached, Collection Runs wait; part of it is held back for Manual Runs. Some Platforms call this a "quota" (YouTube does); it is the same thing.
 _Avoid_: Quota (except when quoting a Platform's own docs or API), budget, allowance
 
 **Stopped Handle**:

@@ -1,0 +1,9 @@
+{
+  "error": {
+    "message": "(#4) Application request limit reached",
+    "type": "OAuthException",
+    "is_transient": true,
+    "code": 4,
+    "fbtrace_id": "Qw1Er2Ty3Ui4Op5As6Df7Gh"
+  }
+}

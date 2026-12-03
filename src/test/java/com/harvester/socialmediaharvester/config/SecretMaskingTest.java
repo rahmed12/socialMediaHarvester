@@ -70,6 +70,9 @@ class SecretMaskingTest {
 		assertThat(body.contains(environment.getProperty("DB_PASSWORD_HARVEST_TEST")))
 				.as("the database password appears").isFalse();
 		assertThat(body.contains("a-plain-token-value")).as("a value under a token key appears").isFalse();
+		assertThat(body.contains("facebook-system-user-token-for-tests")).as("Facebook's System User token appears")
+				.isFalse();
+		assertThat(body.contains("meta-app-secret-for-tests")).as("the Meta app secret appears").isFalse();
 	}
 
 	@Test
