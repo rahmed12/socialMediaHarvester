@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -17,8 +18,11 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -53,6 +57,12 @@ class CollectionRunControllerTest {
 
 	@Autowired
 	CollectedRows collectedRows;
+
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
 
 	@Test
 	void anOperatorsManualRunEndsCompletedWithItsCostAndIsListedOnTheRunsTab() {
@@ -208,6 +218,51 @@ class CollectionRunControllerTest {
 	}
 
 	@Test
+	void aRunThatRunsOutOfUnitsEndsPartialKeepingWhatItCollected() {
+		long handle = nbaHandle();
+		useUpAllButTwoUnits();
+		queueTheNbaHarvest();
+
+		long run = signedInAs(Role.OPERATOR).post().uri("/api/handles/{id}/runs", handle).exchange()
+				.expectStatus().isCreated()
+				.expectBody(RunId.class).returnResult().getResponseBody().id();
+
+		signedInAs(Role.VIEWER).get().uri("/api/handles/{id}/runs", handle).exchange()
+				.expectBody()
+				.jsonPath("$[0].status").isEqualTo("PARTIAL")
+				.jsonPath("$[0].cost").isEqualTo(2)
+				.jsonPath("$[0].postsCollected").isEqualTo(0)
+				.jsonPath("$[0].followers").isEqualTo(23400000);
+		assertThat(collectedRows.rawPayloadsOfRun(run)).containsExactly(
+				"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ");
+		assertThat(platformApi.requestsReceived()).as("the add lookup, channels.list and one playlist page")
+				.isEqualTo(3);
+	}
+
+	@Test
+	void afterMidnightPacificAPartialHandleGetsAFreshRunFromTheStart() {
+		long handle = nbaHandle();
+		useUpAllButTwoUnits();
+		queueTheNbaHarvest();
+		WebTestClient operator = signedInAs(Role.OPERATOR);
+		startRun(operator, handle);
+		platformApi.reset();
+		clock.setInstant(Instant.parse("2026-01-01T08:00:00Z"));
+		queueTheNbaHarvest();
+
+		operator.post().uri("/api/handles/{id}/runs", handle).exchange()
+				.expectStatus().isCreated()
+				.expectBody()
+				.jsonPath("$.status").isEqualTo("COMPLETED")
+				.jsonPath("$.cost").isEqualTo(4)
+				.jsonPath("$.postsCollected").isEqualTo(3);
+		operator.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(3)
+				.jsonPath("$[0].metricSnapshots").isEqualTo(1);
+	}
+
+	@Test
 	void aRunWhosePlatformCallFailsEndsFailed() {
 		long handle = nbaHandle();
 		platformApi.enqueue(new MockResponse.Builder().code(503).body("{}").build());
@@ -265,6 +320,13 @@ class CollectionRunControllerTest {
 	private long nbaHandle() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		return HandleControllerTest.addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
+	}
+
+	/** Spends today's units through the Rate Limit counter, as earlier runs would have. */
+	private void useUpAllButTwoUnits() {
+		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.MANUAL)
+				.charge(youTubeSettings.rateLimit().dailyCap() - 2)
+				.block();
 	}
 
 	private void queueTheNbaHarvest() {

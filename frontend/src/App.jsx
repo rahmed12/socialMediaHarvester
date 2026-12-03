@@ -5,6 +5,7 @@ import BrandsPage from './BrandsPage.jsx'
 import BrandPage from './BrandPage.jsx'
 import HandlesPage from './HandlesPage.jsx'
 import HandlePage from './HandlePage.jsx'
+import RateLimitsPage from './RateLimitsPage.jsx'
 import { canUse } from './roles.js'
 
 // The React app's own pages, matched on the path, and the role each needs; the server checks the same roles.
@@ -23,6 +24,7 @@ const PAGES = [
     role: 'VIEWER',
     render: ({ role, match }) => <HandlePage handleId={match[1]} canStartRuns={canUse(role, 'OPERATOR')} />,
   },
+  { path: /^\/rate-limits$/, role: 'OPERATOR', render: () => <RateLimitsPage /> },
 ]
 
 export default function App() {

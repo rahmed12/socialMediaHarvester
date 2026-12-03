@@ -54,8 +54,17 @@ test('an Operator sees the Operate group but not the Admin one', async () => {
   render(<App />)
 
   const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
-  expect(within(sidebar).getByRole('region', { name: 'Operate' })).toBeInTheDocument()
+  const operate = within(sidebar).getByRole('region', { name: 'Operate' })
+  expect(within(operate).getByRole('link', { name: 'Rate Limits' })).toHaveAttribute('href', '/rate-limits')
   expect(within(sidebar).queryByRole('region', { name: 'Admin' })).not.toBeInTheDocument()
+})
+
+test('a Viewer opening /rate-limits is told it is not available to their role', async () => {
+  signedInAs('VIEWER', '/rate-limits')
+
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
 })
 
 test('a direct link to a page the role cannot open says so', async () => {

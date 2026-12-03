@@ -7,7 +7,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.client.Platform;
-import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
@@ -35,26 +34,25 @@ public class CollectionRunService {
 
 	private static final Logger log = LoggerFactory.getLogger(CollectionRunService.class);
 
-	/** Until the Rate Limit ledger arrives (#35) every call is allowed; the Harvest still reports each call's cost. */
-	private static final RateLimitCounter NOT_COUNTED_YET = units -> Mono.just(true);
-
 	private final HandleRepository handles;
 	private final CollectionRunRepository runs;
 	private final CollectionRunListRepository runLists;
 	private final RawPayloadRepository rawPayloads;
 	private final Normalizer normalizer;
 	private final PlatformRegistry platforms;
+	private final RateLimitService rateLimits;
 	private final Clock clock;
 
 	public CollectionRunService(HandleRepository handles, CollectionRunRepository runs,
 			CollectionRunListRepository runLists, RawPayloadRepository rawPayloads, Normalizer normalizer,
-			PlatformRegistry platforms, Clock clock) {
+			PlatformRegistry platforms, RateLimitService rateLimits, Clock clock) {
 		this.handles = handles;
 		this.runs = runs;
 		this.runLists = runLists;
 		this.rawPayloads = rawPayloads;
 		this.normalizer = normalizer;
 		this.platforms = platforms;
+		this.rateLimits = rateLimits;
 		this.clock = clock;
 	}
 
@@ -85,7 +83,7 @@ public class CollectionRunService {
 
 	private Mono<CollectionRun> collect(CollectionRun run, Handle handle, Platform platform) {
 		HarvestRequest request = new HarvestRequest(handle.platformAccountId(), run.trackingWindowStart());
-		return platform.harvester().harvest(request, NOT_COUNTED_YET)
+		return platform.harvester().harvest(request, rateLimits.counterFor(platform, run.kind()))
 				.flatMap(harvest -> store(run, handle, platform, harvest)
 						.map(postsCollected -> run.ended(outcome(harvest), harvest.cost(), postsCollected,
 								clock.instant())))

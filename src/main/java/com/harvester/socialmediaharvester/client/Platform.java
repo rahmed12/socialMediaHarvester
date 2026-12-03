@@ -2,6 +2,7 @@ package com.harvester.socialmediaharvester.client;
 
 import java.util.Optional;
 
+import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 
@@ -31,6 +32,14 @@ public interface Platform {
 
 	/** The Platform Login owners grant Authorizations through, when the Platform has one. */
 	default Optional<PlatformLogin> login() {
+		return Optional.empty();
+	}
+
+	/**
+	 * The Rate Limit the core counts in its own ledger for this Platform, from the settings file, or empty when the
+	 * Platform's limit isn't counted by the app.
+	 */
+	default Optional<CountedRateLimit> countedRateLimit() {
 		return Optional.empty();
 	}
 

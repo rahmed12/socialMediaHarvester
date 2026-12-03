@@ -34,7 +34,7 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {
 		return new YouTubeSettings(true, stubBaseUrl + "/youtube/v3", new Secret("youtube-api-key-for-contract-test"),
-				14, null);
+				14, null, null);
 	}
 
 	@Override
