@@ -1,0 +1,61 @@
+package com.harvester.socialmediaharvester.platform.youtube;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+
+import org.springframework.web.reactive.function.client.WebClient;
+
+import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformHarvesterContract;
+import com.harvester.socialmediaharvester.model.HarvestRequest;
+import com.harvester.socialmediaharvester.model.Secret;
+import com.harvester.socialmediaharvester.support.PlatformApiStub;
+
+/**
+ * YouTube passes the shared Harvester contract. Its recordings: the NBA channel, two uploads-playlist pages where
+ * the second reaches past a 14-day Tracking Window, and one {@code videos.list} batch for the three videos inside.
+ */
+class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
+
+	static final String NBA_CHANNEL = "UCWJ2lWNubArHWmf3FIHbfcQ";
+
+	@Override
+	protected Platform platform(Clock clock) {
+		return platformFor(platformApi, clock);
+	}
+
+	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock) {
+		YouTubeSettings settings = settingsFor(stub.baseUrl());
+		return new YouTubePlatform(settings, WebClient.builder(), clock,
+				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock));
+	}
+
+	static YouTubeSettings settingsFor(String stubBaseUrl) {
+		return new YouTubeSettings(true, stubBaseUrl + "/youtube/v3", new Secret("youtube-api-key-for-contract-test"),
+				14, null);
+	}
+
+	@Override
+	protected Scenario queueAHandleWhosePostsReachPastTheTrackingWindow() {
+		platformApi.enqueueRecorded("youtube/channels-by-id.json");
+		platformApi.enqueueRecorded("youtube/playlist-items-page-1.json");
+		platformApi.enqueueRecorded("youtube/playlist-items-page-2.json");
+		platformApi.enqueueRecorded("youtube/videos.json");
+		HarvestRequest request = new HarvestRequest(NBA_CHANNEL, NOW.minus(Duration.ofDays(14)));
+		return new Scenario(request, Set.of("Xq8VlTnD2aA", "Lw3pQmZ7cFo", "Rt5nYb0kJeU"), 4);
+	}
+
+	@Override
+	protected List<String> queueAKnownHandleName() {
+		platformApi.enqueueRecorded("youtube/channels-for-handle-known.json");
+		return List.of("@NBA", NBA_CHANNEL);
+	}
+
+	@Override
+	protected String queueAnUnknownHandleName() {
+		platformApi.enqueueRecorded("youtube/channels-for-handle-unknown.json");
+		return "@no-such-handle-anywhere";
+	}
+}

@@ -1,0 +1,41 @@
+{
+  "kind": "youtube#channelListResponse",
+  "etag": "b2RmVw1u0xH8ZlRZz2o3cVYAx0Q",
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 5
+  },
+  "items": [
+    {
+      "kind": "youtube#channel",
+      "etag": "Qx1hHk8Vb1k3s6J0R1sOqf5Jx4E",
+      "id": "UCWJ2lWNubArHWmf3FIHbfcQ",
+      "snippet": {
+        "title": "NBA",
+        "description": "The official NBA YouTube channel.",
+        "customUrl": "@nba",
+        "publishedAt": "2005-11-21T21:32:40Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/nba-channel-thumbnail=s88-c-k-c0x00ffffff-no-rj",
+            "width": 88,
+            "height": 88
+          }
+        },
+        "country": "US"
+      },
+      "contentDetails": {
+        "relatedPlaylists": {
+          "likes": "",
+          "uploads": "UUWJ2lWNubArHWmf3FIHbfcQ"
+        }
+      },
+      "statistics": {
+        "viewCount": "9876543210",
+        "subscriberCount": "23400000",
+        "hiddenSubscriberCount": false,
+        "videoCount": "61234"
+      }
+    }
+  ]
+}

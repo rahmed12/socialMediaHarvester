@@ -89,7 +89,7 @@ public class YouTubeLogin implements PlatformLogin {
 				.flatMap(tokens -> grantedBy(tokens).flatMap(owner -> channels(tokens)
 						.map(channels -> new PlatformGrant(owner, ownerTokens(tokens), channels))))
 				.onErrorMap(WebClientException.class,
-						failure -> new PlatformCallFailedException(YouTubePlatform.DISPLAY_NAME, failure));
+						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
 	}
 
 	private void requireClient() {

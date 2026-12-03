@@ -108,6 +108,7 @@ test('the Authorization tab shows the Active Authorization, who granted it and p
     },
   ]
   render(<HandlePage handleId="7" />)
+  fireEvent.click(screen.getByRole('tab', { name: 'Authorization' }))
 
   const panel = screen.getByRole('tabpanel', { name: 'Authorization' })
   expect(await within(panel).findByText(/Jane Owner \(1102\)/)).toBeInTheDocument()
@@ -119,6 +120,7 @@ test('the Authorization tab shows the Active Authorization, who granted it and p
 
 test('a Handle without an Active Authorization says it gets Public Data only', async () => {
   render(<HandlePage handleId="7" />)
+  fireEvent.click(screen.getByRole('tab', { name: 'Authorization' }))
 
   await waitFor(() => expect(screen.getByText('No Active Authorization: Public Data only.')).toBeInTheDocument())
 })

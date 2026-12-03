@@ -57,6 +57,11 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
+	CollectedRows collectedRows(DatabaseClient database) {
+		return new CollectedRows(database);
+	}
+
+	@Bean
 	SignIn signIn(WebTestClient client, FirstAdminProperties firstAdmin, UserAccountService accounts) {
 		return new SignIn(client, firstAdmin, accounts);
 	}

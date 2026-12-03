@@ -8,11 +8,16 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
+import com.harvester.socialmediaharvester.model.DerivedPostFields;
+import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformDescription;
+import com.harvester.socialmediaharvester.model.PostType;
 
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
 /** Platforms are found by their string key, and one switched off in its settings file is refused. */
 class PlatformRegistryTest {
@@ -22,6 +27,26 @@ class PlatformRegistryTest {
 		@Override
 		public Mono<String> lookUpAccountId(String handleName) {
 			return Mono.empty();
+		}
+
+		@Override
+		public PlatformHarvester harvester() {
+			return (request, rateLimit) -> Mono.empty();
+		}
+
+		@Override
+		public int defaultTrackingWindowDays() {
+			return 14;
+		}
+
+		@Override
+		public NormalizerMapping normalizerMapping() {
+			return new NormalizerMapping(null, null, null);
+		}
+
+		@Override
+		public DerivedPostFields derivePostFields(JsonNode postPayload) {
+			return new DerivedPostFields(PostType.UNKNOWN, null, null, null);
 		}
 	}
 

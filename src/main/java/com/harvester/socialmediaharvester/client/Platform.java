@@ -2,7 +2,11 @@ package com.harvester.socialmediaharvester.client;
 
 import java.util.Optional;
 
+import com.harvester.socialmediaharvester.model.DerivedPostFields;
+import com.harvester.socialmediaharvester.model.NormalizerMapping;
+
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
 /**
  * One Platform plug-in, a Spring bean in its own {@code platform.<key>} package. The core finds it by
@@ -29,4 +33,19 @@ public interface Platform {
 	default Optional<PlatformLogin> login() {
 		return Optional.empty();
 	}
+
+	/** Collects one Handle's Posts and account counts. */
+	PlatformHarvester harvester();
+
+	/** How many days back a Collection Run looks when nothing else is set, from the settings file. */
+	int defaultTrackingWindowDays();
+
+	/** Where the Normalizer finds each fixed field in this Platform's Raw Payloads, from the settings file. */
+	NormalizerMapping normalizerMapping();
+
+	/**
+	 * The Normalizer's code hook: the Post fields one Post's Raw Payload can't give through a YAML path. A value it
+	 * can't read is left {@code null} with a warning.
+	 */
+	DerivedPostFields derivePostFields(JsonNode postPayload);
 }

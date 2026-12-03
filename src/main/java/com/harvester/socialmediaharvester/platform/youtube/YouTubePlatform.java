@@ -1,32 +1,44 @@
 package com.harvester.socialmediaharvester.platform.youtube;
 
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientException;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
-import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.model.DerivedPostFields;
+import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.PostType;
 
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
-/** The YouTube plug-in: Handles are resolved through the Data API v3 with the API key (a System Credential). */
+/** The YouTube plug-in: the Data API v3 read with the API key (a System Credential). */
 @Component
 public class YouTubePlatform implements Platform {
 
-	static final String DISPLAY_NAME = "YouTube";
-	private static final String API_KEY_HEADER = "X-goog-api-key";
+	private static final Logger log = LoggerFactory.getLogger(YouTubePlatform.class);
+	private static final String WATCH_URL = "https://www.youtube.com/watch?v=";
 
 	private final YouTubeSettings settings;
-	private final WebClient dataApi;
+	private final YouTubeDataApi dataApi;
+	private final YouTubeHarvester harvester;
 	private final YouTubeLogin login;
 
-	public YouTubePlatform(YouTubeSettings settings, WebClient.Builder webClients, YouTubeLogin login) {
+	public YouTubePlatform(YouTubeSettings settings, WebClient.Builder webClients, Clock clock, YouTubeLogin login) {
 		this.settings = settings;
-		this.dataApi = webClients.clone().baseUrl(settings.baseUrl()).build();
+		this.dataApi = new YouTubeDataApi(settings, webClients);
+		this.harvester = new YouTubeHarvester(dataApi, clock);
 		this.login = login;
 	}
 
@@ -37,7 +49,7 @@ public class YouTubePlatform implements Platform {
 
 	@Override
 	public String displayName() {
-		return DISPLAY_NAME;
+		return YouTubeDataApi.DISPLAY_NAME;
 	}
 
 	@Override
@@ -54,14 +66,49 @@ public class YouTubePlatform implements Platform {
 	/** {@code channels.list?forHandle}, 1 unit; YouTube accepts the name with or without its {@code @}. */
 	@Override
 	public Mono<String> lookUpAccountId(String handleName) {
-		return dataApi.get()
-				.uri(uri -> uri.path("/channels").queryParam("part", "id").queryParam("forHandle", "{name}")
-						.build(handleName))
-				.header(API_KEY_HEADER, settings.apiKey().reveal())
-				.retrieve()
-				.bodyToMono(ChannelListResponse.class)
-				.onErrorMap(WebClientException.class, failure -> new PlatformCallFailedException(DISPLAY_NAME, failure))
+		return dataApi.list("channels", Map.of("part", "id", "forHandle", handleName), ChannelListResponse.class)
 				.flatMap(response -> Mono.justOrEmpty(response.firstChannelId()));
+	}
+
+	@Override
+	public PlatformHarvester harvester() {
+		return harvester;
+	}
+
+	@Override
+	public int defaultTrackingWindowDays() {
+		return settings.defaultTrackingWindowDays();
+	}
+
+	@Override
+	public NormalizerMapping normalizerMapping() {
+		return settings.normalizer();
+	}
+
+	/**
+	 * A video with {@code liveStreamingDetails} is {@code live} (a stream, past or present), any other is
+	 * {@code video}; Shorts are not guessed from the duration. The duration is ISO-8601, such as {@code PT4M12S}.
+	 */
+	@Override
+	public DerivedPostFields derivePostFields(JsonNode video) {
+		PostType postType = video.path("liveStreamingDetails").isObject() ? PostType.LIVE : PostType.VIDEO;
+		String id = video.path("id").asString(null);
+		return new DerivedPostFields(postType, video.path("kind").asString(null), id == null ? null : WATCH_URL + id,
+				durationSeconds(video.at("/contentDetails/duration"), id));
+	}
+
+	private static BigDecimal durationSeconds(JsonNode duration, String videoId) {
+		if (!duration.isString()) {
+			return null;
+		}
+		try {
+			return BigDecimal.valueOf(Duration.parse(duration.stringValue()).toSeconds());
+		}
+		catch (DateTimeParseException ex) {
+			log.warn("YouTube video {}: duration {} is not an ISO-8601 duration, left as not given", videoId,
+					duration.stringValue());
+			return null;
+		}
 	}
 
 	/** The part of a {@code channels.list} answer the lookup reads; {@code items} is absent when nothing matched. */

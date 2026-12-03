@@ -1,0 +1,15 @@
+package com.harvester.socialmediaharvester.dto;
+
+import java.time.Instant;
+
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
+
+/**
+ * A Collection Run with what it collected: Posts normalized, and the account counts it recorded ({@code null}
+ * when not given).
+ */
+public record CollectionRunResponse(long id, long handleId, CollectionRunKind kind, CollectionRunStatus status,
+		int trackingWindowDays, Integer cost, Integer postsCollected, Long followers, Long postCount,
+		Instant startedAt, Instant endedAt) {
+}

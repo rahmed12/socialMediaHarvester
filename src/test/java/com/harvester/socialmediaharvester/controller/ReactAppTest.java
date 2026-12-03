@@ -42,7 +42,7 @@ class ReactAppTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "/brands", "/brands/1", "/handles" })
+	@ValueSource(strings = { "/brands", "/brands/1", "/handles", "/handles/1" })
 	void aViewerOpensTheBrandsAndHandlesPages(String path) {
 		signIn.asA(Role.VIEWER).get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
