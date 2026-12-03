@@ -31,6 +31,10 @@ harvester:
   connect:
     link-lifetime: 1h
     public-url: ${HARVESTER_PUBLIC_URL:http://localhost:${server.port}}
+  # Paging of a Handle's Posts tab and the Posts screen (config.PostListProperties).
+  post-list:
+    default-page-size: 50
+    max-page-size: 200
   # The scheduler (config.SchedulerProperties): every tick-interval it queues the Collection Runs that fell due and
   # claims from the queue what each Platform's Rate Limit and max-parallel-runs allow. A run time found more than
   # missed-after late (the app was down) is skipped, not run. A run still running after stale-run-after is taken for

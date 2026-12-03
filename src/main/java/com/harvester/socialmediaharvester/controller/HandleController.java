@@ -24,7 +24,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * The Handles screen ({@code /api/handles}), a Brand's Handles tab ({@code /api/brands/{id}/handles}) and the
- * Platforms a Handle can be on. Every role reads; only Admins change (SecurityConfig).
+ * Platforms a Handle can be on. Every role reads; Operators and Admins restart a Stopped Handle; only Admins change
+ * the rest (SecurityConfig).
  */
 @RestController
 public class HandleController {
@@ -67,6 +68,11 @@ public class HandleController {
 	@PutMapping("/api/handles/{id}/name")
 	Mono<HandleResponse> rename(@PathVariable long id, @Valid @RequestBody HandleNameRequest request) {
 		return handles.rename(id, request.name()).map(this::toResponse);
+	}
+
+	@PostMapping("/api/handles/{id}/restart")
+	Mono<HandleResponse> restart(@PathVariable long id) {
+		return handles.restart(id).map(this::toResponse);
 	}
 
 	@DeleteMapping("/api/handles/{id}")

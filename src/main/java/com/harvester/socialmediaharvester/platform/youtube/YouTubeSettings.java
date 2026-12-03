@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.platform.youtube;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.Secret;
 
@@ -21,13 +22,14 @@ import jakarta.validation.constraints.Positive;
  * @param apiKey the System Credential for Public Data, from {@code PLATFORM_SEC_YT_API_KEY}
  * @param defaultTrackingWindowDays how many days back a Collection Run looks
  * @param normalizer where the Normalizer finds each fixed field in YouTube's Raw Payloads
+ * @param calls each Data API call's timeout and how often a temporary failure is retried
  * @param rateLimit YouTube's daily units and the share of them held back for Manual Runs
  */
 @ConfigurationProperties(YouTubeSettings.PREFIX)
 @Validated
 public record YouTubeSettings(boolean enabled, @NotBlank String baseUrl, @NotNull Secret apiKey,
 		@Positive int defaultTrackingWindowDays, @NotNull NormalizerMapping normalizer,
-		@NotNull @Valid RateLimit rateLimit) {
+		@NotNull @Valid PlatformCalls calls, @NotNull @Valid RateLimit rateLimit) {
 
 	public static final String PREFIX = "harvester.platforms.youtube";
 

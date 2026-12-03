@@ -3,8 +3,9 @@ import { send } from './api.js'
 
 const STATUS_LABELS = { ACTIVE: 'Active', STOPPED: 'Stopped', REMOVED: 'Removed' }
 
-// A table of Handles. Admins (canChange) fix a Handle's name or remove it; `change` runs the call and reloads.
-export default function HandlesTable({ handles, showBrand, canChange, change }) {
+// A table of Handles. Admins (canChange) fix a Handle's name or remove it; Operators and Admins (canRestart) restart
+// a Stopped Handle. `change` runs the call and reloads.
+export default function HandlesTable({ handles, showBrand, canChange, canRestart, change }) {
   return (
     <table>
       <thead>
@@ -25,12 +26,26 @@ export default function HandlesTable({ handles, showBrand, canChange, change }) 
             </td>
             {showBrand && <td><a href={`/brands/${handle.brandId}`}>{handle.brandName}</a></td>}
             <td>{handle.platformName}</td>
-            <td>{STATUS_LABELS[handle.status] ?? handle.status}</td>
+            <td><HandleStatus handle={handle} canRestart={canRestart} change={change} /></td>
             {canChange && <td><HandleActions handle={handle} change={change} /></td>}
           </tr>
         ))}
       </tbody>
     </table>
+  )
+}
+
+function HandleStatus({ handle, canRestart, change }) {
+  if (handle.status !== 'STOPPED') return STATUS_LABELS[handle.status] ?? handle.status
+  return (
+    <>
+      <span className="chip problem">{STATUS_LABELS.STOPPED}</span>
+      {canRestart && (
+        <button type="button" onClick={() => change(() => send('POST', `/api/handles/${handle.id}/restart`))}>
+          Restart {handle.name}
+        </button>
+      )}
+    </>
   )
 }
 

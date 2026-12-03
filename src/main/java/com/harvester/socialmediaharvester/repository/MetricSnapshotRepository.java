@@ -13,4 +13,6 @@ import reactor.core.publisher.Flux;
 public interface MetricSnapshotRepository extends ReactiveCrudRepository<MetricSnapshot, Long> {
 
 	Flux<MetricSnapshot> findAllByRawPayloadId(long rawPayloadId);
+
+	Flux<MetricSnapshot> findByPostIdOrderByObservedAtAscIdAsc(long postId);
 }

@@ -14,6 +14,7 @@ import java.util.Set;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.CallCost;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -50,7 +51,8 @@ class YouTubeHarvester implements PlatformHarvester {
 			return channel(request.platformAccountId(), harvest)
 					.flatMap(uploads -> videoIdsInWindow(uploads, request.trackingWindowStart(), null,
 							new LinkedHashSet<>(), harvest))
-					.flatMap(videoIds -> videos(videoIds, harvest))
+					.flatMap(videoIds -> videos(withTrackedPosts(videoIds, request.trackedPostIds()),
+							Set.copyOf(request.trackedPostIds()), harvest))
 					.then(Mono.fromSupplier(harvest::finish));
 		});
 	}
@@ -116,7 +118,18 @@ class YouTubeHarvester implements PlatformHarvester {
 		}
 	}
 
-	private Mono<Void> videos(List<String> videoIds, HarvestInProgress harvest) {
+	/** Tracked Posts no longer in the uploads playlist are fetched too: only videos.list can say they are gone. */
+	private static List<String> withTrackedPosts(List<String> videoIdsInWindow, List<String> trackedPostIds) {
+		Set<String> videoIds = new LinkedHashSet<>(videoIdsInWindow);
+		videoIds.addAll(trackedPostIds);
+		return List.copyOf(videoIds);
+	}
+
+	/**
+	 * Fetches the videos 50 at a time. A Tracked Post asked for that YouTube leaves out of its answer is gone; an
+	 * upcoming premiere or scheduled stream is skipped until it is published or live.
+	 */
+	private Mono<Void> videos(List<String> videoIds, Set<String> trackedPostIds, HarvestInProgress harvest) {
 		List<List<String>> batches = new ArrayList<>();
 		for (int start = 0; start < videoIds.size(); start += VIDEOS_PER_CALL) {
 			batches.add(videoIds.subList(start, Math.min(start + VIDEOS_PER_CALL, videoIds.size())));
@@ -125,10 +138,29 @@ class YouTubeHarvester implements PlatformHarvester {
 				.concatMap(batch -> harvest.call(VIDEOS, api.list("videos",
 						Map.of("part", "snippet,contentDetails,statistics,liveStreamingDetails", "id",
 								String.join(",", batch)),
-						JsonNode.class)))
-				.doOnNext(answer -> answer.path("items").forEach(video -> text(video.path("id"))
-						.ifPresent(id -> harvest.posts.add(harvest.payload(id, VIDEOS, video)))))
+						JsonNode.class))
+						.doOnNext(answer -> collectVideos(batch, answer, trackedPostIds, harvest)))
 				.then();
+	}
+
+	private void collectVideos(List<String> batch, JsonNode answer, Set<String> trackedPostIds,
+			HarvestInProgress harvest) {
+		Set<String> returned = new LinkedHashSet<>();
+		for (JsonNode video : answer.path("items")) {
+			Optional<String> id = text(video.path("id"));
+			id.ifPresent(returned::add);
+			if (id.isPresent() && !isUpcoming(video)) {
+				harvest.posts.add(harvest.payload(id.get(), VIDEOS, video));
+			}
+		}
+		batch.stream()
+				.filter(trackedPostIds::contains)
+				.filter(id -> !returned.contains(id))
+				.forEach(harvest.gone::add);
+	}
+
+	private static boolean isUpcoming(JsonNode video) {
+		return text(video.at("/snippet/liveBroadcastContent")).filter("upcoming"::equals).isPresent();
 	}
 
 	private static Optional<String> text(JsonNode node) {
@@ -142,6 +174,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		private final RateLimitCounter rateLimit;
 		private final List<CallCost> calls = new ArrayList<>();
 		private final List<HarvestedPayload> posts = new ArrayList<>();
+		private final List<String> gone = new ArrayList<>();
 		private HarvestedPayload account;
 		private boolean stoppedAtRateLimit;
 
@@ -149,7 +182,10 @@ class YouTubeHarvester implements PlatformHarvester {
 			this.rateLimit = rateLimit;
 		}
 
-		/** Makes the call if the Rate Limit allows it; once refused, makes no call at all and stays empty. */
+		/**
+		 * Makes the call if the Rate Limit allows it; once refused, by the counter or by YouTube itself, makes no
+		 * call at all and stays empty.
+		 */
 		<T> Mono<T> call(String endpoint, Mono<T> request) {
 			if (stoppedAtRateLimit) {
 				return Mono.empty();
@@ -161,7 +197,10 @@ class YouTubeHarvester implements PlatformHarvester {
 							return Mono.empty();
 						}
 						calls.add(new CallCost(endpoint, YouTubeDataApi.LIST_COST));
-						return request;
+						return request.onErrorResume(PlatformRateLimitReachedException.class, refused -> {
+							stoppedAtRateLimit = true;
+							return Mono.empty();
+						});
 					});
 		}
 
@@ -171,7 +210,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		}
 
 		Harvest finish() {
-			return new Harvest(account, posts, calls, stoppedAtRateLimit);
+			return new Harvest(account, posts, calls, stoppedAtRateLimit, gone);
 		}
 	}
 }
