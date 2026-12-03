@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getJson, send } from './api.js'
+import { HandleCharts } from './Charts.jsx'
 
 const RUN_STATUS_LABELS = {
   QUEUED: 'Queued', RUNNING: 'Running', COMPLETED: 'Completed', PARTIAL: 'Partial', FAILED: 'Failed',
@@ -9,7 +10,7 @@ const METRICS = [
   ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'],
 ]
 const AUTHORIZATION_STATE_LABELS = { ACTIVE: 'Active', EXPIRED: 'Expired', REVOKED: 'Revoked', REPLACED: 'Replaced' }
-const TABS = ['Runs', 'Posts', 'Authorization']
+const TABS = ['Runs', 'Posts', 'Charts', 'Authorization']
 
 // A value the Platform didn't give is shown as a dash, never as 0.
 const NOT_GIVEN = '—'
@@ -18,8 +19,8 @@ function shown(value) {
   return value === null || value === undefined ? NOT_GIVEN : String(value)
 }
 
-// One Handle, with its Runs, Posts and Authorization tabs. Operators and Admins (canStartRuns) start a Manual Run,
-// and restart the Handle when it is a Stopped Handle.
+// One Handle, with its Runs, Posts, Charts and Authorization tabs. Operators and Admins (canStartRuns) start a
+// Manual Run, and restart the Handle when it is a Stopped Handle.
 export default function HandlePage({ handleId, canStartRuns }) {
   const [handle, setHandle] = useState(null)
   const [runs, setRuns] = useState([])
@@ -98,6 +99,7 @@ export default function HandlePage({ handleId, canStartRuns }) {
       <div role="tabpanel" aria-label={tab}>
         {tab === 'Runs' && <RunsTable runs={runs} />}
         {tab === 'Posts' && <PostsTable posts={posts} />}
+        {tab === 'Charts' && <HandleCharts handleId={handleId} />}
         {tab === 'Authorization' && <AuthorizationTab authorizations={authorizations} />}
       </div>
     </section>
