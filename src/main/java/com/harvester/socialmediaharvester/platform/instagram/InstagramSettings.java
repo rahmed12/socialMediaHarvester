@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.platform.instagram;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import com.harvester.socialmediaharvester.client.MetaGraphApi;
 import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.ReportedRateLimit;
@@ -43,15 +44,11 @@ public record InstagramSettings(boolean enabled, @NotBlank String baseUrl, @NotB
 	public static final String PREFIX = "harvester.platforms.instagram";
 
 	static final String DISCOVERY_ACCOUNT_VARIABLE = "INSTAGRAM_DISCOVERY_ACCOUNT_ID";
-	static final String SYSTEM_USER_TOKEN_VARIABLE = "PLATFORM_SEC_FB_SYSTEM_USER_TOKEN";
-	static final String APP_SECRET_VARIABLE = "PLATFORM_SEC_FB_APP_SECRET";
+	static final String SYSTEM_USER_TOKEN_VARIABLE = MetaGraphApi.SYSTEM_USER_TOKEN_VARIABLE;
+	static final String APP_SECRET_VARIABLE = MetaGraphApi.APP_SECRET_VARIABLE;
 
 	boolean hasSystemCredential() {
 		return isSet(discoveryAccountId) && systemUserToken != null && isSet(systemUserToken.reveal());
-	}
-
-	boolean hasAppSecret() {
-		return appSecret != null && isSet(appSecret.reveal());
 	}
 
 	private static boolean isSet(String value) {

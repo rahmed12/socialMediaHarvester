@@ -47,6 +47,12 @@ harvester:
       app-secret: meta-app-secret-for-tests
       calls:
         first-backoff: 1ms
+    facebook:
+      base-url: ${harvester.platform-api-stub.base-url}/facebook-graph
+      system-user-token: facebook-system-user-token-for-tests
+      app-secret: meta-app-secret-for-tests
+      calls:
+        first-backoff: 1ms
 
 spring:
   flyway:

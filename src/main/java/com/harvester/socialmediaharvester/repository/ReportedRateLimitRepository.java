@@ -13,7 +13,7 @@ import com.harvester.socialmediaharvester.model.ReportedUsage;
 import io.r2dbc.spi.Readable;
 import reactor.core.publisher.Mono;
 
-/** What each Platform last reported of its own Rate Limit, and until when it is paused. */
+/** What was last reported of each reported Rate Limit (Meta's is shared by its Platforms), and until when it is paused. */
 @Repository
 public class ReportedRateLimitRepository {
 
@@ -23,29 +23,29 @@ public class ReportedRateLimitRepository {
 		this.database = database;
 	}
 
-	/** The Platform's state, or {@link ReportedRateLimitState#NOTHING_REPORTED} before its first report. */
-	public Mono<ReportedRateLimitState> find(String platformKey) {
+	/** The Rate Limit's state, or {@link ReportedRateLimitState#NOTHING_REPORTED} before its first report. */
+	public Mono<ReportedRateLimitState> find(String rateLimitName) {
 		return database.sql("""
 				SELECT call_count_percent, total_time_percent, total_cputime_percent, reported_at, paused_until
-				FROM reported_rate_limit WHERE platform_key = :platform
+				FROM reported_rate_limit WHERE rate_limit = :rateLimit
 				""")
-				.bind("platform", platformKey)
+				.bind("rateLimit", rateLimitName)
 				.map(ReportedRateLimitRepository::state)
 				.one()
 				.defaultIfEmpty(ReportedRateLimitState.NOTHING_REPORTED);
 	}
 
-	/** Keeps the usage as the Platform's latest report, made at {@code reportedAt}. */
-	public Mono<Void> saveUsage(String platformKey, ReportedUsage usage, Instant reportedAt) {
+	/** Keeps the usage as the Rate Limit's latest report, made at {@code reportedAt}. */
+	public Mono<Void> saveUsage(String rateLimitName, ReportedUsage usage, Instant reportedAt) {
 		return database.sql("""
-				INSERT INTO reported_rate_limit (platform_key, call_count_percent, total_time_percent,
+				INSERT INTO reported_rate_limit (rate_limit, call_count_percent, total_time_percent,
 				    total_cputime_percent, reported_at)
-				VALUES (:platform, :callCount, :totalTime, :totalCpuTime, :reportedAt)
-				ON CONFLICT (platform_key) DO UPDATE SET call_count_percent = EXCLUDED.call_count_percent,
+				VALUES (:rateLimit, :callCount, :totalTime, :totalCpuTime, :reportedAt)
+				ON CONFLICT (rate_limit) DO UPDATE SET call_count_percent = EXCLUDED.call_count_percent,
 				    total_time_percent = EXCLUDED.total_time_percent,
 				    total_cputime_percent = EXCLUDED.total_cputime_percent, reported_at = EXCLUDED.reported_at
 				""")
-				.bind("platform", platformKey)
+				.bind("rateLimit", rateLimitName)
 				.bind("callCount", usage.callCount())
 				.bind("totalTime", usage.totalTime())
 				.bind("totalCpuTime", usage.totalCpuTime())
@@ -53,14 +53,14 @@ public class ReportedRateLimitRepository {
 				.then();
 	}
 
-	/** Pauses the Platform until {@code until}, or keeps a pause that already lasts longer. */
-	public Mono<Void> pauseUntil(String platformKey, Instant until) {
+	/** Pauses the Rate Limit until {@code until}, or keeps a pause that already lasts longer. */
+	public Mono<Void> pauseUntil(String rateLimitName, Instant until) {
 		return database.sql("""
-				INSERT INTO reported_rate_limit (platform_key, paused_until) VALUES (:platform, :until)
-				ON CONFLICT (platform_key) DO UPDATE
+				INSERT INTO reported_rate_limit (rate_limit, paused_until) VALUES (:rateLimit, :until)
+				ON CONFLICT (rate_limit) DO UPDATE
 				SET paused_until = GREATEST(reported_rate_limit.paused_until, EXCLUDED.paused_until)
 				""")
-				.bind("platform", platformKey)
+				.bind("rateLimit", rateLimitName)
 				.bind("until", OffsetDateTime.ofInstant(until, ZoneOffset.UTC))
 				.then();
 	}

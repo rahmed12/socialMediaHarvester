@@ -14,6 +14,7 @@ import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.PlatformDescription;
+import com.harvester.socialmediaharvester.model.PlatformFlagOf;
 
 /**
  * Every Platform plug-in, found by its string key ({@code youtube}). Platforms are Spring beans, not an enum: a new
@@ -88,6 +89,15 @@ public class PlatformRegistry {
 		return platformsByKey.values().stream()
 				.filter(platform -> platform.countedRateLimit().isPresent())
 				.sorted(Comparator.comparing(Platform::displayName))
+				.toList();
+	}
+
+	/** Every Platform's switches for the Rate Limits screen, by Platform name, with the Platform each belongs to. */
+	public List<PlatformFlagOf> flagsOfAll() {
+		return platformsByKey.values().stream()
+				.sorted(Comparator.comparing(Platform::displayName))
+				.flatMap(platform -> platform.flags().stream()
+						.map(flag -> new PlatformFlagOf(platform.key(), platform.displayName(), flag)))
 				.toList();
 	}
 

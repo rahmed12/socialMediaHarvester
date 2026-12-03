@@ -109,6 +109,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				exchange);
 	}
 
+	/** The wording comes from the Platform plug-in, which knows why the account can't be collected. */
+	@ExceptionHandler(AccountNotCollectableException.class)
+	Mono<ResponseEntity<Object>> accountNotCollectable(AccountNotCollectableException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.getMessage(), exchange);
+	}
+
 	@ExceptionHandler(HandleNameOfAnotherAccountException.class)
 	Mono<ResponseEntity<Object>> handleNameOfAnotherAccount(HandleNameOfAnotherAccountException failure,
 			ServerWebExchange exchange) {

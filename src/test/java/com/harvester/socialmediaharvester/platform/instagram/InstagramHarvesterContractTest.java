@@ -34,7 +34,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
 
 	static final ReportedRateLimit RATE_LIMIT =
-			new ReportedRateLimit(70, 85, Duration.ofHours(1), Duration.ofMinutes(10));
+			new ReportedRateLimit("meta", 70, 85, Duration.ofHours(1), Duration.ofMinutes(10));
 
 	static final InstagramSchedulingSettings SCHEDULING = new InstagramSchedulingSettings(
 			new InstagramSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(10, 0)), DayRuleKind.EVERY_DAY, null,

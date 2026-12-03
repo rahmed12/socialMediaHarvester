@@ -1,0 +1,198 @@
+package com.harvester.socialmediaharvester.controller;
+
+import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.reactive.server.WebTestClient;
+
+import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.CollectedRows;
+import com.harvester.socialmediaharvester.support.PlatformApiStub;
+import com.harvester.socialmediaharvester.support.SignIn;
+
+/**
+ * Facebook Pages end to end: adding our own test Page and refusing others while the public-pages flag is off, a
+ * Manual Run normalizing the feed and the Reels, Meta's Rate Limit shared with Instagram, and the flag on the Rate
+ * Limits screen.
+ */
+@AppTest
+@ExtendWith(OutputCaptureExtension.class)
+class FacebookHandleTest {
+
+	private static final String TEST_PAGE = "109876543210987";
+	private static final String TEST_PAGE_TOKEN = "page-token-for-harvester-test-page";
+	private static final String SYSTEM_USER_TOKEN = "facebook-system-user-token-for-tests";
+
+	@Autowired
+	SignIn signIn;
+
+	@Autowired
+	PlatformApiStub platformApi;
+
+	@Autowired
+	CollectedRows collectedRows;
+
+	@Test
+	void anAdminAddsOurOwnTestPage() {
+		WebTestClient admin = admin();
+		platformApi.enqueueRecorded("facebook/me-accounts.json");
+
+		addHandle(admin, addBrand(admin, "Harvester"), "@harvestertestpage").expectStatus().isCreated()
+				.expectBody()
+				.jsonPath("$.platform").isEqualTo("facebook")
+				.jsonPath("$.platformName").isEqualTo("Facebook")
+				.jsonPath("$.name").isEqualTo("@harvestertestpage");
+	}
+
+	@Test
+	void aPageWeDoNotOwnIsRefusedWithAClearMessageWhileThePublicPagesFlagIsOff() {
+		WebTestClient admin = admin();
+		platformApi.enqueueRecorded("facebook/me-accounts.json");
+
+		addHandle(admin, addBrand(admin, "Someone"), "@someoneelsespage").expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("Only our own Facebook Pages can be collected while "
+						+ "facebook.public-pages-enabled is off (Meta hasn't approved Page Public Content Access "
+						+ "yet), and this Page isn't one of ours");
+	}
+
+	@Test
+	void aManualRunNormalizesTheFeedAndTheReelsWithReactionsAsLikesAndMissingSharesAsNotGiven(
+			CapturedOutput output) {
+		WebTestClient admin = admin();
+		long handle = testPageHandle(admin);
+		queueTheTestPage();
+
+		Map<?, ?> run = admin.post().uri("/api/handles/{id}/runs", handle).exchange()
+				.expectStatus().isCreated()
+				.expectBody(Map.class).returnResult().getResponseBody();
+		assertThat(run.get("status")).isEqualTo("COMPLETED");
+		assertThat(run.get("postsCollected")).isEqualTo(5);
+		assertThat(run.get("followers")).isEqualTo(1842);
+
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(5)
+				.jsonPath("$[0].platformPostId").isEqualTo(TEST_PAGE + "_122100000000000003")
+				.jsonPath("$[0].postType").isEqualTo("IMAGE")
+				.jsonPath("$[0].nativeType").isEqualTo("added_photos")
+				.jsonPath("$[0].publishedAt").isEqualTo("2025-12-31T18:30:00Z")
+				.jsonPath("$[0].text").isEqualTo("New Year's Eve at the arena")
+				.jsonPath("$[0].latestMetrics.likes").isEqualTo(57)
+				.jsonPath("$[0].latestMetrics.comments").isEqualTo(9)
+				.jsonPath("$[0].latestMetrics.shares").isEqualTo(4)
+				.jsonPath("$[0].latestMetrics.views").doesNotExist()
+				.jsonPath("$[1].platformPostId").isEqualTo("1234567890123401")
+				.jsonPath("$[1].postType").isEqualTo("REEL")
+				.jsonPath("$[1].nativeType").isEqualTo("reel")
+				.jsonPath("$[1].durationSeconds").isEqualTo(27.4)
+				.jsonPath("$[1].permalink").isEqualTo("https://www.facebook.com/reel/1234567890123401/")
+				.jsonPath("$[1].latestMetrics.likes").isEqualTo(130)
+				.jsonPath("$[1].latestMetrics.shares").doesNotExist()
+				.jsonPath("$[2].postType").isEqualTo("TEXT")
+				.jsonPath("$[2].latestMetrics.likes").isEqualTo(23)
+				.jsonPath("$[2].latestMetrics.shares").doesNotExist()
+				.jsonPath("$[3].postType").isEqualTo("LINK")
+				.jsonPath("$[3].latestMetrics.shares").isEqualTo(1)
+				.jsonPath("$[4].postType").isEqualTo("VIDEO");
+
+		long runId = ((Number) run.get("id")).longValue();
+		assertThat(collectedRows.rawPayloadsOfRun(runId)).extracting(payload -> payload.split(" ")[2])
+				.containsExactlyInAnyOrder("page", "feed", "feed", "feed", "feed", "video_reels");
+		List<?> posts = admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody(List.class).returnResult().getResponseBody();
+		Object newestPost = ((Map<?, ?>) posts.get(0)).get("id");
+		String rawPayload = admin.get().uri("/api/posts/{id}/raw-payload", newestPost).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).returnResult().getResponseBody();
+		assertThat(rawPayload).as("each reaction type's count stays in the Raw Payload")
+				.contains("reactions_love").contains("reactions_haha");
+		assertThat(rawPayload.contains("access_token")).as("a Raw Payload holds a token").isFalse();
+		assertThat(output.getAll().contains(TEST_PAGE_TOKEN)).as("the Page token is logged").isFalse();
+		assertThat(output.getAll().contains(SYSTEM_USER_TOKEN)).as("the System User token is logged").isFalse();
+	}
+
+	@Test
+	void facebookRunsCountAgainstMetasRateLimitSharedWithInstagram() {
+		WebTestClient admin = admin();
+		long nba = addBrand(admin, "NBA");
+		platformApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
+		long instagram = handleId(addHandle(admin, nba, "@nba", "instagram"));
+		long facebook = testPageHandle(admin);
+		platformApi.enqueueRecorded("instagram/error-application-request-limit.json", 403, Map.of());
+
+		admin.post().uri("/api/handles/{id}/runs", instagram).exchange()
+				.expectStatus().isCreated()
+				.expectBody().jsonPath("$.status").isEqualTo("PARTIAL");
+		int requestsBefore = platformApi.requestsReceived();
+
+		admin.post().uri("/api/handles/{id}/runs", facebook).exchange()
+				.expectStatus().isCreated()
+				.expectBody().jsonPath("$.status").isEqualTo("PARTIAL");
+		assertThat(platformApi.requestsReceived()).as("no Facebook call while Meta's Rate Limit is paused")
+				.isEqualTo(requestsBefore);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = Role.class, names = { "OPERATOR", "ADMIN" })
+	void theRateLimitsScreenShowsThePublicPagesFlagOff(Role role) {
+		signIn.asA(role).get().uri("/api/rate-limits/flags").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].platform").isEqualTo("facebook")
+				.jsonPath("$[0].platformName").isEqualTo("Facebook")
+				.jsonPath("$[0].setting").isEqualTo("facebook.public-pages-enabled")
+				.jsonPath("$[0].on").isEqualTo(false);
+	}
+
+	@Test
+	void viewersMayNotSeeTheFlags() {
+		signIn.asA(Role.VIEWER).get().uri("/api/rate-limits/flags").exchange()
+				.expectStatus().isForbidden();
+	}
+
+	private long testPageHandle(WebTestClient admin) {
+		platformApi.enqueueRecorded("facebook/me-accounts.json");
+		return handleId(addHandle(admin, addBrand(admin, "Harvester"), "@harvestertestpage"));
+	}
+
+	private void queueTheTestPage() {
+		for (String recording : List.of("me-accounts.json", "page.json", "feed-page-1.json", "feed-page-2.json",
+				"reels-page-1.json")) {
+			platformApi.enqueueRecorded("facebook/" + recording);
+		}
+	}
+
+	private static long handleId(WebTestClient.ResponseSpec added) {
+		Map<?, ?> handle = added.expectStatus().isCreated().expectBody(Map.class).returnResult().getResponseBody();
+		return ((Number) handle.get("id")).longValue();
+	}
+
+	private static WebTestClient.ResponseSpec addHandle(WebTestClient admin, long brand, String name) {
+		return addHandle(admin, brand, name, "facebook");
+	}
+
+	private static WebTestClient.ResponseSpec addHandle(WebTestClient admin, long brand, String name,
+			String platform) {
+		return admin.post().uri("/api/brands/{id}/handles", brand).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("platform", platform, "name", name)).exchange();
+	}
+
+	private WebTestClient admin() {
+		return signIn.asFirstAdmin().mutateWith(csrf());
+	}
+}

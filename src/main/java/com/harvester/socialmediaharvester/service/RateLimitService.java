@@ -54,8 +54,8 @@ public class RateLimitService {
 	public RateLimitCounter counterFor(Platform platform, CollectionRunKind kind) {
 		RateLimitCounter counted = countedCounterFor(platform, kind);
 		return platform.reportedRateLimit()
-				.<RateLimitCounter>map(rateLimit -> new ReportedRateLimitCounter(platform.key(), rateLimit, kind,
-						counted))
+				.<RateLimitCounter>map(rateLimit -> new ReportedRateLimitCounter(platform.displayName(), rateLimit,
+						kind, counted))
 				.orElse(counted);
 	}
 
@@ -100,7 +100,7 @@ public class RateLimitService {
 						.map(used -> used < rateLimit.limitFor(kind)))
 				.orElseGet(() -> Mono.just(true));
 		return platform.reportedRateLimit()
-				.map(rateLimit -> reported.find(platform.key())
+				.map(rateLimit -> reported.find(rateLimit.name())
 						.map(state -> state.allowsACall(rateLimit, kind, clock.instant()))
 						.flatMap(reportedRoom -> reportedRoom ? countedRoom : Mono.just(false)))
 				.orElse(countedRoom);
@@ -134,19 +134,20 @@ public class RateLimitService {
 	}
 
 	/**
-	 * Refuses a call while the Platform is paused, or while its last report is at the kind's threshold, before
-	 * charging {@code counted}; keeps every report the Harvester passes on.
+	 * Refuses a call while the Platform's reported Rate Limit is paused, or while its last report is at the kind's
+	 * threshold, before charging {@code counted}; keeps every report the Harvester passes on. Every Platform naming
+	 * the same Rate Limit (Meta's) shares its reports and its pause.
 	 */
 	private final class ReportedRateLimitCounter implements RateLimitCounter {
 
-		private final String platformKey;
+		private final String platformName;
 		private final ReportedRateLimit rateLimit;
 		private final CollectionRunKind kind;
 		private final RateLimitCounter counted;
 
-		ReportedRateLimitCounter(String platformKey, ReportedRateLimit rateLimit, CollectionRunKind kind,
+		ReportedRateLimitCounter(String platformName, ReportedRateLimit rateLimit, CollectionRunKind kind,
 				RateLimitCounter counted) {
-			this.platformKey = platformKey;
+			this.platformName = platformName;
 			this.rateLimit = rateLimit;
 			this.kind = kind;
 			this.counted = counted;
@@ -162,24 +163,25 @@ public class RateLimitService {
 			return whenAllowed(() -> counted.charge(bucket, units));
 		}
 
-		/** Charges the wrapped counter only while the Platform isn't paused nor at the run kind's threshold. */
+		/** Charges the wrapped counter only while the Rate Limit isn't paused nor at the run kind's threshold. */
 		private Mono<Boolean> whenAllowed(Supplier<Mono<Boolean>> charge) {
-			return reported.find(platformKey)
+			return reported.find(rateLimit.name())
 					.flatMap(state -> state.allowsACall(rateLimit, kind, clock.instant()) ? charge.get()
 							: Mono.just(false));
 		}
 
 		@Override
 		public Mono<Void> reportUsage(ReportedUsage usage) {
-			return Mono.defer(() -> reported.saveUsage(platformKey, usage, clock.instant()));
+			return Mono.defer(() -> reported.saveUsage(rateLimit.name(), usage, clock.instant()));
 		}
 
 		@Override
 		public Mono<Void> reportLimitReached() {
 			return Mono.defer(() -> {
 				Instant until = clock.instant().plus(rateLimit.pauseWhenReached());
-				log.warn("{} refused a call for its Rate Limit; every run on it pauses until {}", platformKey, until);
-				return reported.pauseUntil(platformKey, until);
+				log.warn("{} refused a call for the {} Rate Limit; every run on it pauses until {}",
+						platformName, rateLimit.name(), until);
+				return reported.pauseUntil(rateLimit.name(), until);
 			});
 		}
 	}

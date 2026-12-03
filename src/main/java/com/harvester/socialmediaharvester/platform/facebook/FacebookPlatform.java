@@ -1,0 +1,189 @@
+package com.harvester.socialmediaharvester.platform.facebook;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.function.client.WebClient;
+
+import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformHarvester;
+import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
+import com.harvester.socialmediaharvester.model.DerivedPostFields;
+import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.PlatformFlag;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
+import com.harvester.socialmediaharvester.model.PostType;
+import com.harvester.socialmediaharvester.model.ReportedRateLimit;
+import com.harvester.socialmediaharvester.model.Retention;
+
+import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The Facebook plug-in: Pages read with the System User (a System Credential). Our own Pages are read with the Page
+ * token the System User holds for them; other Pages only once Meta approves Page Public Content Access and
+ * {@code facebook.public-pages-enabled} is switched on. Calls count against Meta's reported Rate Limit, which
+ * Instagram shares.
+ */
+@Component
+public class FacebookPlatform implements Platform {
+
+	/** Why a Page we don't own is refused while the public-pages flag is off. */
+	static final String NOT_OUR_PAGE = "Only our own Facebook Pages can be collected while "
+			+ FacebookSettings.PUBLIC_PAGES_FLAG + " is off (Meta hasn't approved Page Public Content Access yet), "
+			+ "and this Page isn't one of ours";
+
+	private static final String FACEBOOK = "https://www.facebook.com";
+
+	private final FacebookSettings settings;
+	private final FacebookGraphApi graphApi;
+	private final FacebookHarvester harvester;
+	private final PlatformScheduling scheduling;
+	private final FacebookRetentionSettings retention;
+
+	public FacebookPlatform(FacebookSettings settings, WebClient.Builder webClients, Clock clock,
+			FacebookSchedulingSettings scheduling, FacebookRetentionSettings retention) {
+		this.settings = settings;
+		this.scheduling = scheduling.toScheduling();
+		this.retention = retention;
+		this.graphApi = new FacebookGraphApi(settings, webClients);
+		this.harvester = new FacebookHarvester(graphApi, settings.publicPagesEnabled(), clock);
+	}
+
+	@Override
+	public String key() {
+		return "facebook";
+	}
+
+	@Override
+	public String displayName() {
+		return FacebookGraphApi.DISPLAY_NAME;
+	}
+
+	@Override
+	public boolean enabled() {
+		return settings.enabled();
+	}
+
+	/**
+	 * A Page by its username or id, with or without {@code @} or its facebook.com address: one of our own Pages, as
+	 * the System User lists them; any other Page only while {@code facebook.public-pages-enabled} is on, else
+	 * {@link AccountNotCollectableException}. Empty for a Page Meta doesn't know or a name no Page can have.
+	 */
+	@Override
+	public Mono<String> lookUpAccountId(String handleName) {
+		return Mono.justOrEmpty(FacebookGraphApi.pageName(handleName))
+				.flatMap(name -> ownPage(name, null)
+						.switchIfEmpty(Mono.defer(() -> settings.publicPagesEnabled() ? publicPage(name)
+								: Mono.error(new AccountNotCollectableException(NOT_OUR_PAGE)))));
+	}
+
+	/** Our Page with this username or id, looked for a page of our Pages at a time. */
+	private Mono<String> ownPage(String name, String afterCursor) {
+		return graphApi.ownPages("id,name,username", afterCursor)
+				.flatMap(answer -> {
+					if (answer.refused()) {
+						return Mono.error(answer.error().failure(FacebookGraphApi.DISPLAY_NAME));
+					}
+					JsonNode body = answer.body();
+					for (JsonNode page : body.path("data")) {
+						String id = page.path("id").asString("");
+						if (id.equals(name) || page.path("username").asString("").equalsIgnoreCase(name)) {
+							return Mono.just(id);
+						}
+					}
+					JsonNode paging = body.path("paging");
+					String next = paging.at("/cursors/after").asString("");
+					return paging.path("next").isMissingNode() || next.isEmpty() ? Mono.empty() : ownPage(name, next);
+				});
+	}
+
+	private Mono<String> publicPage(String name) {
+		return graphApi.pageByName(name)
+				.flatMap(answer -> {
+					if (!answer.refused()) {
+						return Mono.justOrEmpty(text(answer.body().path("id")));
+					}
+					return FacebookGraphApi.isUnknownPage(answer.error()) ? Mono.empty()
+							: Mono.error(answer.error().failure(FacebookGraphApi.DISPLAY_NAME));
+				});
+	}
+
+	/** Meta's app-wide hourly usage, read after every call, a Rate Limit Instagram shares. */
+	@Override
+	public Optional<ReportedRateLimit> reportedRateLimit() {
+		return Optional.of(settings.rateLimit());
+	}
+
+	@Override
+	public List<PlatformFlag> flags() {
+		return List.of(new PlatformFlag(FacebookSettings.PUBLIC_PAGES_FLAG,
+				"Pages we don't own can be added and collected (Page Public Content Access)",
+				settings.publicPagesEnabled()));
+	}
+
+	@Override
+	public PlatformHarvester harvester() {
+		return harvester;
+	}
+
+	@Override
+	public int defaultTrackingWindowDays() {
+		return settings.defaultTrackingWindowDays();
+	}
+
+	/** Meta caps neither plain Handles nor Unavailable Posts below the normalized-data cap. */
+	@Override
+	public Retention retention() {
+		return new Retention(retention.rawPayloadDays(), retention.normalizedDataDays(), null, false);
+	}
+
+	@Override
+	public PlatformScheduling scheduling() {
+		return scheduling;
+	}
+
+	@Override
+	public NormalizerMapping normalizerMapping() {
+		return settings.normalizer();
+	}
+
+	/**
+	 * A feed Post's type comes from its {@code status_type}: {@code added_photos} an image, {@code added_video} a
+	 * video, {@code shared_story} a link, {@code mobile_status_update} text. An item of the {@code video_reels} edge
+	 * (no {@code status_type}, a {@code length}) is a reel, with that length as its duration. Meta gives a Reel's
+	 * permalink without the host, which is added.
+	 */
+	@Override
+	public DerivedPostFields derivePostFields(JsonNode post) {
+		String permalink = permalink(text(post.path("permalink_url")));
+		String statusType = text(post.path("status_type"));
+		if (statusType == null && post.path("length").isNumber()) {
+			return new DerivedPostFields(PostType.REEL, "reel", permalink, post.path("length").decimalValue());
+		}
+		return new DerivedPostFields(postType(statusType), statusType, permalink, null);
+	}
+
+	private static PostType postType(String statusType) {
+		if (statusType == null) {
+			return PostType.UNKNOWN;
+		}
+		return switch (statusType) {
+			case "added_photos" -> PostType.IMAGE;
+			case "added_video" -> PostType.VIDEO;
+			case "shared_story" -> PostType.LINK;
+			case "mobile_status_update" -> PostType.TEXT;
+			default -> PostType.UNKNOWN;
+		};
+	}
+
+	private static String permalink(String url) {
+		return url != null && url.startsWith("/") ? FACEBOOK + url : url;
+	}
+
+	private static String text(JsonNode node) {
+		return node.isString() && !node.stringValue().isEmpty() ? node.stringValue() : null;
+	}
+}

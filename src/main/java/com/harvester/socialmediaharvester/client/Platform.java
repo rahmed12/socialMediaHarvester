@@ -8,9 +8,10 @@ import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.DerivedMetricFields;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
-import com.harvester.socialmediaharvester.model.Retention;
+import com.harvester.socialmediaharvester.model.PlatformFlag;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.ReportedRateLimit;
+import com.harvester.socialmediaharvester.model.Retention;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -32,7 +33,8 @@ public interface Platform {
 
 	/**
 	 * The Platform's account id for a Handle name (e.g. {@code @NBA}), or empty when the Platform knows no such
-	 * Handle. Fails with {@code PlatformCallFailedException} when the Platform can't be asked.
+	 * Handle. Fails with {@code PlatformCallFailedException} when the Platform can't be asked, and with
+	 * {@code AccountNotCollectableException} when the app may not collect that account yet.
 	 */
 	Mono<String> lookUpAccountId(String handleName);
 
@@ -64,6 +66,14 @@ public interface Platform {
 	 */
 	default List<CountedRateLimit> countedRateLimits() {
 		return countedRateLimit().map(List::of).orElse(List.of());
+	}
+
+	/**
+	 * The switches of the settings file the Rate Limits screen shows, such as Facebook's public-pages flag; none by
+	 * default.
+	 */
+	default List<PlatformFlag> flags() {
+		return List.of();
 	}
 
 	/** Collects one Handle's Posts and account counts. */

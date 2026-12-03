@@ -68,7 +68,8 @@ public class InstagramPlatform implements Platform {
 					if (!answer.refused()) {
 						return Mono.justOrEmpty(text(answer.body().at("/business_discovery/id")));
 					}
-					return answer.error().isUnknownUsername() ? Mono.empty() : Mono.error(answer.error().failure());
+					return InstagramGraphApi.isUnknownUsername(answer.error()) ? Mono.empty()
+							: Mono.error(answer.error().failure(InstagramGraphApi.DISPLAY_NAME));
 				});
 	}
 

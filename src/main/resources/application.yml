@@ -5,7 +5,7 @@ spring:
     name: social-media-harvester
   # One settings file per Platform, the same in every environment (#19).
   config:
-    import: classpath:platforms/youtube.yml, classpath:platforms/instagram.yml
+    import: classpath:platforms/youtube.yml, classpath:platforms/instagram.yml, classpath:platforms/facebook.yml
 
   # Database: host, port, name and login come from the active profile (harvester.db.*).
   # Each profile reads its own login variables, and PostgreSQL lets that login open only its database.
