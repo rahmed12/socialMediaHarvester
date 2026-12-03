@@ -33,6 +33,7 @@ public class RunCostRepository {
 				SELECT DISTINCT ON (handle_id) handle_id, cost, tracking_window_days
 				FROM collection_run
 				WHERE handle_id = ANY(:handles) AND status = 'COMPLETED' AND cost IS NOT NULL
+				  AND kind <> 'RETENTION_REFRESH'
 				ORDER BY handle_id, ended_at DESC, id DESC
 				""")
 				.bind("handles", handleIds.toArray(Long[]::new))
@@ -47,6 +48,7 @@ public class RunCostRepository {
 				SELECT avg(CAST(r.cost AS DOUBLE PRECISION) / r.tracking_window_days) AS per_day
 				FROM collection_run r JOIN handle h ON h.id = r.handle_id
 				WHERE h.platform_key = :platform AND r.status = 'COMPLETED' AND r.cost IS NOT NULL
+				  AND r.kind <> 'RETENTION_REFRESH'
 				""")
 				.bind("platform", platformKey)
 				.map(row -> Optional.ofNullable(row.get("per_day", Double.class)))

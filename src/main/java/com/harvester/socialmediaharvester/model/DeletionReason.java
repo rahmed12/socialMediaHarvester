@@ -11,5 +11,10 @@ public enum DeletionReason {
 	/** Unavailable Posts of a Platform whose rules don't let us keep them (YouTube, ADR 0009). */
 	UNAVAILABLE_POSTS,
 	/** Everything collected from a Platform, at an Admin's request (a whole-Platform purge). */
-	WHOLE_PLATFORM_PURGE
+	WHOLE_PLATFORM_PURGE,
+	/**
+	 * The Private Data fetched under a Revoked Authorization, and everything else fetched under it before the
+	 * plain-Handle cap (YouTube, ADR 0005).
+	 */
+	REVOKED_AUTHORIZATION
 }

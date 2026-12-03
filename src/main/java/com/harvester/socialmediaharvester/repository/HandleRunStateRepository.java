@@ -28,14 +28,14 @@ public class HandleRunStateRepository {
 				       p.ended_at AS partial_ended_at
 				FROM handle h
 				LEFT JOIN LATERAL (SELECT r.ended_at FROM collection_run r
-				                   WHERE r.handle_id = h.id AND r.status = 'COMPLETED'
+				                   WHERE r.handle_id = h.id AND r.status = 'COMPLETED' AND r.kind <> 'RETENTION_REFRESH'
 				                   ORDER BY r.ended_at DESC LIMIT 1) c ON TRUE
 				LEFT JOIN LATERAL (SELECT r.id, r.ended_at FROM collection_run r
-				                   WHERE r.handle_id = h.id AND r.status = 'FAILED'
+				                   WHERE r.handle_id = h.id AND r.status = 'FAILED' AND r.kind <> 'RETENTION_REFRESH'
 				                     AND (c.ended_at IS NULL OR r.ended_at > c.ended_at)
 				                   ORDER BY r.ended_at DESC LIMIT 1) f ON TRUE
 				LEFT JOIN LATERAL (SELECT r.id, r.ended_at FROM collection_run r
-				                   WHERE r.handle_id = h.id AND r.status = 'PARTIAL'
+				                   WHERE r.handle_id = h.id AND r.status = 'PARTIAL' AND r.kind <> 'RETENTION_REFRESH'
 				                     AND (c.ended_at IS NULL OR r.ended_at > c.ended_at)
 				                   ORDER BY r.ended_at LIMIT 1) p ON TRUE
 				WHERE h.status <> 'REMOVED'

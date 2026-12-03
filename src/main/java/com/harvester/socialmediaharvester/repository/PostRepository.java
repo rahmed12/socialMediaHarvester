@@ -24,6 +24,18 @@ public interface PostRepository extends ReactiveCrudRepository<Post, Long> {
 			""")
 	Flux<String> findTrackedPostIds(long handleId, Instant windowStart);
 
+	/**
+	 * The Platform post ids of the Handle's Frozen Posts (published before {@code windowStart}, not Unavailable)
+	 * last fetched before {@code lastFetchedBefore}: those a Retention Refresh re-fetches.
+	 */
+	@Query("""
+			SELECT platform_post_id FROM post
+			WHERE handle_id = :handleId AND unavailable_at IS NULL AND published_at < :windowStart
+			  AND last_seen_at < :lastFetchedBefore
+			ORDER BY published_at DESC, id
+			""")
+	Flux<String> findRetentionRefreshDue(long handleId, Instant windowStart, Instant lastFetchedBefore);
+
 	/** Makes the Post an Unavailable Post as of {@code at}, unless it already is one. */
 	@Modifying
 	@Query("""

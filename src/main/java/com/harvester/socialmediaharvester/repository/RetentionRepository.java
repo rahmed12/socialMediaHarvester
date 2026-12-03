@@ -20,9 +20,21 @@ public class RetentionRepository {
 	/** Every Handle of the Platform. */
 	private static final String ANY_HANDLE = "TRUE";
 
-	/** Handles without an Active Authorization, given the alias of the row's {@code handle_id}. */
+	/**
+	 * Handles without an Active or Expired Authorization, given the alias of the row's {@code handle_id}. An Expired
+	 * one deletes nothing until it becomes Revoked (ADR 0005).
+	 */
 	private static final String PLAIN_HANDLE = """
-			NOT EXISTS (SELECT 1 FROM handle_authorization a WHERE a.handle_id = %s.handle_id AND a.state = 'ACTIVE')""";
+			NOT EXISTS (SELECT 1 FROM handle_authorization a
+			            WHERE a.handle_id = %s.handle_id AND a.state IN ('ACTIVE', 'EXPIRED'))""";
+
+	/**
+	 * Rows fetched under a Revoked Authorization that its Platform's rule deletes: all Private ones, and the others
+	 * from before the cutoff. Given the row's alias and its time column.
+	 */
+	private static final String FETCHED_UNDER_REVOKED = """
+			%1$s.authorization_id IN (SELECT a.id FROM handle_authorization a WHERE a.state = 'REVOKED')
+			AND (%1$s.label = 'PRIVATE' OR %1$s.%2$s < :cutoff)""";
 
 	private static final String DELETE_POSTS = """
 			WITH doomed AS (
@@ -88,10 +100,17 @@ public class RetentionRepository {
 			       0::bigint AS handle_snapshots
 			""";
 
-	/** The Handle's own account payload that is its latest. */
-	private static final String NOT_LATEST_OF_HANDLE = """
+	/**
+	 * Neither the Handle's latest account payload nor a Post's latest Private payload, which re-derives the Post's
+	 * latest Private Metric Snapshot as its latest Public payload does the Post (ADR 0006).
+	 */
+	private static final String NOT_LATEST_OF_HANDLE_OR_PRIVATE_OF_POST = """
 			(r.platform_post_id IS NOT NULL OR r.id <> (SELECT max(l.id) FROM raw_payload l
-			                                            WHERE l.handle_id = r.handle_id AND l.platform_post_id IS NULL))""";
+			                                            WHERE l.handle_id = r.handle_id AND l.platform_post_id IS NULL))
+			AND (r.platform_post_id IS NULL OR r.label <> 'PRIVATE'
+			     OR r.id <> (SELECT max(l.id) FROM raw_payload l
+			                 WHERE l.platform_key = r.platform_key AND l.platform_post_id = r.platform_post_id
+			                   AND l.label = 'PRIVATE'))""";
 
 	/** A snapshot observed before the cutoff, given the snapshot's alias. */
 	private static final String OBSERVED_BEFORE = "%s.observed_at < :cutoff";
@@ -143,12 +162,39 @@ public class RetentionRepository {
 
 	/**
 	 * Deletes up to {@code batch} of the Platform's Raw Payloads fetched before the cutoff. A Post's latest always
-	 * stays (it goes with its Post); a Handle's latest stays when {@code keepLatestOfHandle}.
+	 * stays (it goes with its Post); a Handle's latest and a Post's latest Private one stay when {@code keepLatest}.
 	 */
 	public Mono<DeletedRows> deleteRawPayloadsFetchedBefore(String platformKey, Instant cutoff,
-			boolean plainHandlesOnly, boolean keepLatestOfHandle, int batch) {
+			boolean plainHandlesOnly, boolean keepLatest, int batch) {
 		String sql = DELETE_RAW_PAYLOADS.formatted("r.fetched_at < :cutoff", handles("r", plainHandlesOnly),
-				keepLatestOfHandle ? NOT_LATEST_OF_HANDLE : ANY_HANDLE);
+				keepLatest ? NOT_LATEST_OF_HANDLE_OR_PRIVATE_OF_POST : ANY_HANDLE);
+		return deleted(database.sql(sql)
+				.bind("platform", platformKey)
+				.bind("cutoff", cutoff)
+				.bind("batch", batch));
+	}
+
+	/**
+	 * Deletes up to {@code batch} Metric Snapshots of the Platform's Posts fetched under a Revoked Authorization:
+	 * every Private one, and the Public ones observed before the cutoff.
+	 */
+	public Mono<DeletedRows> deleteMetricSnapshotsOfRevokedAuthorizations(String platformKey, Instant cutoff,
+			int batch) {
+		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(
+				FETCHED_UNDER_REVOKED.formatted("m", "observed_at"), ANY_HANDLE))
+				.bind("platform", platformKey)
+				.bind("cutoff", cutoff)
+				.bind("batch", batch));
+	}
+
+	/**
+	 * Deletes up to {@code batch} of the Platform's Raw Payloads fetched under a Revoked Authorization: every Private
+	 * one, and the Public ones fetched before the cutoff, except a Post's latest, which goes with its Post.
+	 */
+	public Mono<DeletedRows> deleteRawPayloadsOfRevokedAuthorizations(String platformKey, Instant cutoff,
+			int batch) {
+		String sql = DELETE_RAW_PAYLOADS.formatted(FETCHED_UNDER_REVOKED.formatted("r", "fetched_at"), ANY_HANDLE,
+				ANY_HANDLE);
 		return deleted(database.sql(sql)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)

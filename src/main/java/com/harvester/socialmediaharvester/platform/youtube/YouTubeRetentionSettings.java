@@ -15,11 +15,15 @@ import jakarta.validation.constraints.Positive;
  *        included: YouTube's 30-day cap, which an audited use case could raise
  * @param expiredRevokedDays days an Expired Authorization stays reconnectable before it becomes Revoked: 21, so the
  *        next purge deletes its Private Data within YouTube's 30-day deadline
+ * @param retentionRefreshDays how old the last fetch of an Authorized Handle's Frozen Post gets before a Retention
+ *        Refresh re-fetches it: less than YouTube's 30 days, so a refresh held back by Collection Runs or the Rate
+ *        Limit still comes in time
  */
 @ConfigurationProperties(YouTubeRetentionSettings.PREFIX)
 @Validated
 public record YouTubeRetentionSettings(@Positive int rawPayloadDays, @Positive int normalizedDataDays,
-		@NotNull @Positive Integer plainHandleDays, @Positive int expiredRevokedDays) {
+		@NotNull @Positive Integer plainHandleDays, @Positive int expiredRevokedDays,
+		@Positive int retentionRefreshDays) {
 
 	public static final String PREFIX = YouTubeSettings.PREFIX + ".retention";
 }

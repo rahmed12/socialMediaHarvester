@@ -22,6 +22,7 @@ import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.PostRows;
+import com.harvester.socialmediaharvester.support.SchedulerTicks;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -62,6 +63,9 @@ class PurgeServiceTest {
 
 	@Autowired
 	ManualRuns manualRuns;
+
+	@Autowired
+	SchedulerTicks scheduler;
 
 	private WebTestClient admin;
 
@@ -106,7 +110,8 @@ class PurgeServiceTest {
 		purge();
 
 		assertThat(collected.rawPayloadsOfRun(firstRun)).isEmpty();
-		assertThat(collected.rawPayloadsOfRun(secondRun)).hasSize(4);
+		// Each Post's latest Public and latest Private Raw Payload, and the Handle's latest.
+		assertThat(collected.rawPayloadsOfRun(secondRun)).hasSize(7);
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(3)
@@ -114,11 +119,84 @@ class PurgeServiceTest {
 				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(4, 4, 4));
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
-				// The first run's 7 (4 Public, 3 Private) and the second run's 3 Private ones, which are no Post's latest.
+				// The first run's 7: 4 Public and 3 Private.
 				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'RAW_PAYLOAD_AGE')].rawPayloads")
-				.isEqualTo(List.of(10))
+				.isEqualTo(List.of(7))
 				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'RAW_PAYLOAD_AGE')].posts").isEqualTo(List.of(0))
 				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].rawPayloads").isEqualTo(List.of(0));
+	}
+
+	@Test
+	void anExpiredAuthorizationKeepsTheHandlesHistoryUntilItBecomesRevoked() {
+		long handle = addYouTubeHandle("@NBA");
+		long authorization = authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+		authorizedHandles.add(handle);
+		collect(handle);
+		authorizations.expire(authorization, TestClock.START.plus(Duration.ofDays(15)));
+
+		clock.advance(Duration.ofDays(31));
+		purge();
+
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(2, 2, 2));
+	}
+
+	@Test
+	void theNextPurgeAfterARevocationDeletesThePrivateDataFetchedUnderIt() {
+		long handle = addYouTubeHandle("@NBA");
+		long authorization = authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+		authorizedHandles.add(handle);
+		long run = collect(handle);
+		clock.advance(Duration.ofDays(5));
+		disconnect(authorization);
+
+		clock.advance(Duration.ofDays(1));
+		purge();
+
+		// The Public Metric Snapshots stay until the plain-Handle cap; the Private ones are gone.
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(1, 1, 1));
+		assertThat(collected.rawPayloadsOfRun(run)).hasSize(4);
+		admin.get().uri("/api/deletion-log").exchange()
+				.expectBody()
+				.jsonPath("$[?(@.reason == 'REVOKED_AUTHORIZATION')].scope")
+				.isEqualTo(List.of("REVOKED_AUTHORIZATIONS"))
+				.jsonPath("$[?(@.reason == 'REVOKED_AUTHORIZATION')].metricSnapshots").isEqualTo(List.of(3))
+				.jsonPath("$[?(@.reason == 'REVOKED_AUTHORIZATION')].rawPayloads").isEqualTo(List.of(3))
+				.jsonPath("$[?(@.reason == 'REVOKED_AUTHORIZATION')].posts").isEqualTo(List.of(0));
+	}
+
+	@Test
+	void aReconnectedHandleStillLosesWhatItsRevokedAuthorizationFetchedBeforeThePlainHandleCap() {
+		long handle = addYouTubeHandle("@NBA");
+		long revoked = authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+		authorizedHandles.add(handle);
+		collect(handle);
+		clock.advance(Duration.ofDays(35));
+		// The Posts are Frozen by now: a Tracking Window Override back to Dec 15 reaches them, as the recording does.
+		enqueueHarvest(handle);
+		ManualRuns.start(admin, Map.of("handleId", handle, "overrideDays", 52));
+		scheduler.tick();
+		disconnect(revoked);
+		authorizations.authorize(handle, "new-access-token", "new-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+
+		clock.advance(Duration.ofHours(1));
+		purge();
+
+		// Only the Public Metric Snapshot of the second run is left: it is younger than the plain-Handle cap.
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(3)
+				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(1, 1, 1));
+		admin.get().uri("/api/deletion-log").exchange()
+				.expectBody()
+				.jsonPath("$[?(@.reason == 'REVOKED_AUTHORIZATION')].metricSnapshots").isEqualTo(List.of(9));
 	}
 
 	@Test
@@ -129,7 +207,8 @@ class PurgeServiceTest {
 		clock.advance(Duration.ofDays(60));
 		purge();
 
-		assertThat(collected.rawPayloadsOfRun(run)).hasSize(4);
+		// The Handle's latest, and each Post's latest Public and latest Private one.
+		assertThat(collected.rawPayloadsOfRun(run)).hasSize(7);
 		assertThat(postCount(handle)).isEqualTo(3);
 	}
 
@@ -155,7 +234,7 @@ class PurgeServiceTest {
 				.jsonPath("$[1].posts").isEqualTo(3)
 				.jsonPath("$[1].metricSnapshots").isEqualTo(6)
 				.jsonPath("$[1].handleSnapshots").isEqualTo(1)
-				.jsonPath("$[1].rawPayloads").isEqualTo(4);
+				.jsonPath("$[1].rawPayloads").isEqualTo(7);
 	}
 
 	@Test
@@ -205,6 +284,13 @@ class PurgeServiceTest {
 		return handle;
 	}
 
+	/** An Admin disconnects the Authorization, which makes it Revoked; Google answers the token's revocation. */
+	private void disconnect(long authorization) {
+		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
+		admin.post().uri("/api/authorizations/{id}/disconnection", authorization).exchange()
+				.expectStatus().is2xxSuccessful();
+	}
+
 	/** One check of the purge timer at the Clock's time. */
 	private void purge() {
 		StepVerifier.create(purges.runIfDue()).thenConsumeWhile(ran -> true).verifyComplete();
@@ -232,6 +318,11 @@ class PurgeServiceTest {
 
 	/** A Manual Run on the recorded Harvest; returns the run's id. */
 	private long collect(long handle) {
+		enqueueHarvest(handle);
+		return manualRuns.run(admin, handle).id();
+	}
+
+	private void enqueueHarvest(long handle) {
 		for (String recording : List.of("channels-by-id.json", "playlist-items-page-1.json",
 				"playlist-items-page-2.json", "videos.json")) {
 			platformApi.enqueueRecorded("youtube/" + recording);
@@ -239,6 +330,5 @@ class PurgeServiceTest {
 		if (authorizedHandles.contains(handle)) {
 			platformApi.enqueueRecorded("youtube/analytics-video-report.json");
 		}
-		return manualRuns.run(admin, handle).id();
 	}
 }

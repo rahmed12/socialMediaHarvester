@@ -148,8 +148,8 @@ public class PurgeService {
 	}
 
 	/**
-	 * The Platform's own rules first (Unavailable Posts, the plain-Handle cap), then the normalized-data cap, then
-	 * Raw Payload age, each with its own Deletion Log entry.
+	 * The Platform's own rules first (Unavailable Posts, Revoked Authorizations, the plain-Handle cap), then the
+	 * normalized-data cap, then Raw Payload age, each with its own Deletion Log entry.
 	 */
 	private Flux<Void> applyRetention(Platform platform, PurgeRun run) {
 		Retention rules = platform.retention();
@@ -159,6 +159,11 @@ public class PurgeService {
 		if (rules.unavailablePostsDeleted()) {
 			steps.add(logged(key, run, now, DeletionScope.PLATFORM, DeletionReason.UNAVAILABLE_POSTS,
 					inBatches(batch -> deletions.deleteUnavailablePosts(key, batch), DeletedRows::posts)));
+		}
+		if (rules.revokedAuthorizationDataDeleted()) {
+			Instant cutoff = now.minus(rules.plainHandleAge().orElse(rules.normalizedDataAge()));
+			steps.add(logged(key, run, now, DeletionScope.REVOKED_AUTHORIZATIONS,
+					DeletionReason.REVOKED_AUTHORIZATION, fetchedUnderRevokedAuthorizations(key, cutoff)));
 		}
 		rules.plainHandleAge().ifPresent(age -> steps.add(logged(key, run, now, DeletionScope.PLAIN_HANDLES,
 				DeletionReason.PLAIN_HANDLE_AGE, everythingFetchedBefore(key, now.minus(age), true))));
@@ -206,9 +211,23 @@ public class PurgeService {
 	}
 
 	private Mono<DeletedRows> rawPayloadsFetchedBefore(String key, Instant cutoff, boolean plainHandlesOnly,
-			boolean keepLatestOfHandle) {
+			boolean keepLatest) {
 		return inBatches(batch -> deletions.deleteRawPayloadsFetchedBefore(key, cutoff, plainHandlesOnly,
-				keepLatestOfHandle, batch), DeletedRows::rawPayloads);
+				keepLatest, batch), DeletedRows::rawPayloads);
+	}
+
+	/**
+	 * Every Revoked Authorization's Private Data, and what else was fetched under it before the cutoff: Metric
+	 * Snapshots, then Raw Payloads. Every purge looks at every Revoked Authorization: what one fetched goes once it
+	 * passes the cutoff, even after the Handle was reconnected.
+	 */
+	private Mono<DeletedRows> fetchedUnderRevokedAuthorizations(String key, Instant cutoff) {
+		return Flux.concat(
+				inBatches(batch -> deletions.deleteMetricSnapshotsOfRevokedAuthorizations(key, cutoff, batch),
+						DeletedRows::metricSnapshots),
+				inBatches(batch -> deletions.deleteRawPayloadsOfRevokedAuthorizations(key, cutoff, batch),
+						DeletedRows::rawPayloads))
+				.reduce(DeletedRows.NONE, DeletedRows::plus);
 	}
 
 	/** Repeats the batch until one deletes fewer of the rows it is named for than the batch size. */

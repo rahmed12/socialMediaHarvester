@@ -14,9 +14,26 @@ import java.util.Optional;
  * @param unavailablePostsDeleted whether the next purge deletes Unavailable Posts (YouTube) rather than keeping them
  *        until the normalized-data cap (Meta)
  * @param expiredRevokedDays days an Expired Authorization stays reconnectable before it becomes Revoked (ADR 0005)
+ * @param revokedAuthorizationDataDeleted whether the next purge after an Authorization becomes Revoked deletes the
+ *        Private Data fetched under it, and everything else fetched under it before the plain-Handle cap (YouTube,
+ *        ADR 0005)
+ * @param retentionRefreshDays how old the last fetch of an Authorized Handle's Frozen Post may get before a
+ *        Retention Refresh re-fetches it (YouTube, ADR 0009); {@code null} when the Platform has no Retention Refresh
  */
 public record Retention(int rawPayloadDays, int normalizedDataDays, Integer plainHandleDays,
-		boolean unavailablePostsDeleted, int expiredRevokedDays) {
+		boolean unavailablePostsDeleted, int expiredRevokedDays, boolean revokedAuthorizationDataDeleted,
+		Integer retentionRefreshDays) {
+
+	/** A Platform that keeps the data of Revoked Authorizations to its other rules and has no Retention Refresh. */
+	public Retention(int rawPayloadDays, int normalizedDataDays, Integer plainHandleDays,
+			boolean unavailablePostsDeleted, int expiredRevokedDays) {
+		this(rawPayloadDays, normalizedDataDays, plainHandleDays, unavailablePostsDeleted, expiredRevokedDays, false,
+				null);
+	}
+
+	public Optional<Duration> retentionRefreshAge() {
+		return Optional.ofNullable(retentionRefreshDays).map(Duration::ofDays);
+	}
 
 	public Duration rawPayloadAge() {
 		return Duration.ofDays(rawPayloadDays);

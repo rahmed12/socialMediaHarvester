@@ -26,7 +26,9 @@ import reactor.core.publisher.Mono;
  * The scheduler (ADR 0008). Each tick queues the regular runs whose Collection Schedule time has come, then claims
  * from the queue, Platform by Platform, the runs that may start: Manual Runs first, then most overdue first, each
  * kind only while the Rate Limit has room for it, and no more than the Platform's {@code max-parallel-runs} at
- * once. Claims happen in the database, so several app instances on one database never run the same run.
+ * once. It also queues a Retention Refresh for Authorized Handles whose Frozen Posts are due one (ADR 0009), claimed
+ * only once no Collection Run waits on the Platform. Claims happen in the database, so several app instances on one
+ * database never run the same run.
  */
 @Service
 public class CollectionScheduler {
@@ -70,6 +72,7 @@ public class CollectionScheduler {
 					.then(queue.failRunningSince(now.minus(settings.staleRunAfter()), now))
 					.then(queue.dropQueuedOfInactiveHandles())
 					.then(queueDueRuns(now))
+					.then(queueRetentionRefreshes(now))
 					.thenReturn(now);
 		}).flatMapMany(now -> Flux.fromIterable(platforms.allSwitchedOn()).concatMap(platform -> claim(platform, now)));
 	}
@@ -89,6 +92,15 @@ public class CollectionScheduler {
 
 	private Mono<Void> queueDueRuns(Instant now) {
 		return transactions.transactional(schedules.lockDue(now).concatMap(due -> queueOrSkip(due, now))).then();
+	}
+
+	/** A Retention Refresh for each Authorized Handle with a Frozen Post due one, on Platforms that have it. */
+	private Mono<Void> queueRetentionRefreshes(Instant now) {
+		return Flux.fromIterable(platforms.allSwitchedOn())
+				.concatMap(platform -> Mono.justOrEmpty(platform.retention().retentionRefreshAge())
+						.flatMap(age -> queue.queueRetentionRefreshes(platform.key(),
+								platform.defaultTrackingWindowDays(), now.minus(age), now)))
+				.then();
 	}
 
 	/**
