@@ -1,0 +1,54 @@
+package com.harvester.socialmediaharvester.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.web.reactive.function.client.WebClient;
+
+import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.PlatformApiStub;
+
+import mockwebserver3.MockResponse;
+
+/** HTTP client logging shows each Platform call without the credentials it carries. */
+@AppTest
+@ExtendWith(OutputCaptureExtension.class)
+@TestPropertySource(properties = "logging.level.com.harvester.socialmediaharvester=DEBUG")
+class HttpClientLoggingTest {
+
+	private static final String BEARER_TOKEN = "bearer-token-not-for-logs";
+	private static final String GOOGLE_API_KEY = "google-api-key-not-for-logs";
+	private static final String ACCESS_TOKEN = "access-token-not-for-logs";
+	private static final String QUERY_KEY = "query-key-not-for-logs";
+
+	@Autowired
+	WebClient.Builder webClients;
+
+	@Autowired
+	PlatformApiStub platformApi;
+
+	@Test
+	void logsThePlatformCallWithItsCredentialsMasked(CapturedOutput output) {
+		platformApi.enqueue(new MockResponse.Builder().code(200).body("{}").build());
+
+		// Blocking is fine here: the test thread is not a reactive one.
+		webClients.baseUrl(platformApi.baseUrl()).build()
+				.get().uri("/v3/videos?part=snippet&key={key}&access_token={token}", QUERY_KEY, ACCESS_TOKEN)
+				.header("Authorization", "Bearer " + BEARER_TOKEN)
+				.header("X-goog-api-key", GOOGLE_API_KEY)
+				.retrieve().toBodilessEntity()
+				.block();
+
+		String logs = output.getAll();
+		assertThat(logs).contains("GET").contains("/v3/videos").contains("part=snippet")
+				.contains("key=****").contains("access_token=****");
+		for (String secret : new String[] { BEARER_TOKEN, GOOGLE_API_KEY, ACCESS_TOKEN, QUERY_KEY }) {
+			assertThat(logs.contains(secret)).as("a credential appears in the logs").isFalse();
+		}
+	}
+}

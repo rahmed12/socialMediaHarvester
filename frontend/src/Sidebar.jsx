@@ -1,20 +1,26 @@
-// The sidebar groups. Later tickets add items, shown or hidden by role.
+import { canUse } from './roles.js'
+
+// The sidebar groups and the role each item needs. Later tickets add items.
 const GROUPS = [
-  { name: 'Data', items: [] },
-  { name: 'Operate', items: [] },
-  { name: 'Admin', items: [] },
+  { name: 'Data', role: 'VIEWER', items: [] },
+  { name: 'Operate', role: 'OPERATOR', items: [] },
+  { name: 'Admin', role: 'ADMIN', items: [{ label: 'Users', href: '/users', role: 'ADMIN' }] },
 ]
 
-export default function Sidebar() {
+// Shows only the groups and items the signed-in role can use.
+export default function Sidebar({ role }) {
+  const groups = GROUPS.filter((group) => canUse(role, group.role))
   return (
     <nav aria-label="Sidebar" className="sidebar">
-      {GROUPS.map((group) => {
+      {groups.map((group) => {
         const headingId = `sidebar-${group.name.toLowerCase()}`
         return (
           <section key={group.name} aria-labelledby={headingId}>
             <h2 id={headingId}>{group.name}</h2>
             <ul>
-              {group.items.map((item) => <li key={item.label}>{item.label}</li>)}
+              {group.items
+                .filter((item) => canUse(role, item.role))
+                .map((item) => <li key={item.label}><a href={item.href}>{item.label}</a></li>)}
             </ul>
           </section>
         )

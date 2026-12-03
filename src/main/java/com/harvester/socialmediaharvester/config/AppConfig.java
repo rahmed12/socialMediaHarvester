@@ -2,11 +2,15 @@ package com.harvester.socialmediaharvester.config;
 
 import java.time.Clock;
 
+import org.springframework.boot.actuate.endpoint.SanitizingFunction;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+
+import com.harvester.socialmediaharvester.security.SecretSanitizingFunction;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ FirstAdminProperties.class, DatabaseProperties.class })
@@ -22,5 +26,11 @@ public class AppConfig {
 	@Bean
 	PasswordEncoder passwordEncoder() {
 		return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+	}
+
+	/** Actuator env and configprops show secrets as ****. */
+	@Bean
+	SanitizingFunction secretSanitizingFunction(ConfigurableEnvironment environment) {
+		return new SecretSanitizingFunction(environment);
 	}
 }

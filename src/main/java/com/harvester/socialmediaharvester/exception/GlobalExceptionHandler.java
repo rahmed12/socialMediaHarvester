@@ -45,6 +45,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				.then(handleExceptionInternal(failure, null, null, HttpStatus.UNAUTHORIZED, exchange));
 	}
 
+	@ExceptionHandler(UserAccountNotFoundException.class)
+	Mono<ResponseEntity<Object>> userAccountNotFound(UserAccountNotFoundException failure,
+			ServerWebExchange exchange) {
+		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);
+	}
+
+	@ExceptionHandler(EmailAlreadyInUseException.class)
+	Mono<ResponseEntity<Object>> emailAlreadyInUse(EmailAlreadyInUseException failure, ServerWebExchange exchange) {
+		return handleExceptionInternal(failure, null, null, HttpStatus.CONFLICT, exchange);
+	}
+
 	/** Every response this advice writes: the body Spring or a handler offers is replaced by the API's problem. */
 	@Override
 	protected Mono<ResponseEntity<Object>> handleExceptionInternal(Exception failure, Object body,

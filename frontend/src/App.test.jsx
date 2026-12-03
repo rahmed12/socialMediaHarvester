@@ -3,35 +3,80 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.jsx'
 
 function answerCurrentUserWith(response) {
-  vi.stubGlobal('fetch', vi.fn(async () => response()))
+  vi.stubGlobal('fetch', vi.fn(async (url) => (url === '/api/me' ? response() : json([]))))
+}
+
+function json(body) {
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+}
+
+function signedInAs(role, pathname = '/') {
+  answerCurrentUserWith(() => json({ email: `${role.toLowerCase()}@harvester.test`, role }))
+  vi.stubGlobal('location', { assign: vi.fn(), pathname })
 }
 
 beforeEach(() => {
-  answerCurrentUserWith(() => new Response(
-    JSON.stringify({ email: 'first.admin@harvester.test', role: 'ADMIN' }),
-    { status: 200, headers: { 'Content-Type': 'application/json' } },
-  ))
-  vi.stubGlobal('location', { assign: vi.fn() })
+  signedInAs('ADMIN')
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('shows the sidebar shell with empty Data, Operate and Admin groups', async () => {
+test('an Admin sees the Data, Operate and Admin groups, with Users under Admin', async () => {
   render(<App />)
 
-  const sidebar = screen.getByRole('navigation', { name: 'Sidebar' })
+  const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
   for (const group of ['Data', 'Operate', 'Admin']) {
-    const section = within(sidebar).getByRole('region', { name: group })
-    expect(within(section).queryAllByRole('listitem')).toHaveLength(0)
+    expect(within(sidebar).getByRole('region', { name: group })).toBeInTheDocument()
   }
+  const admin = within(sidebar).getByRole('region', { name: 'Admin' })
+  expect(within(admin).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users')
+})
+
+test('a Viewer sees only what a Viewer can use', async () => {
+  signedInAs('VIEWER')
+
+  render(<App />)
+
+  const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
+  expect(within(sidebar).getByRole('region', { name: 'Data' })).toBeInTheDocument()
+  expect(within(sidebar).queryByRole('region', { name: 'Operate' })).not.toBeInTheDocument()
+  expect(within(sidebar).queryByRole('region', { name: 'Admin' })).not.toBeInTheDocument()
+  expect(within(sidebar).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
+})
+
+test('an Operator sees the Operate group but not the Admin one', async () => {
+  signedInAs('OPERATOR')
+
+  render(<App />)
+
+  const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
+  expect(within(sidebar).getByRole('region', { name: 'Operate' })).toBeInTheDocument()
+  expect(within(sidebar).queryByRole('region', { name: 'Admin' })).not.toBeInTheDocument()
+})
+
+test('a direct link to a page the role cannot open says so', async () => {
+  signedInAs('OPERATOR', '/users')
+
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+  expect(fetch).not.toHaveBeenCalledWith('/api/users', expect.anything())
+})
+
+test('an Admin opening /users sees the Users screen', async () => {
+  signedInAs('ADMIN', '/users')
+
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
 })
 
 test('shows who is signed in', async () => {
   render(<App />)
 
-  expect(await screen.findByText('first.admin@harvester.test')).toBeInTheDocument()
+  expect(await screen.findByText('admin@harvester.test')).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledWith('/api/me', expect.anything())
 })
 

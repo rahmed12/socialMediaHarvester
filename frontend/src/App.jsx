@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
 import Sidebar from './Sidebar.jsx'
+import UsersPage from './UsersPage.jsx'
+import { canUse } from './roles.js'
+
+// The React app's own pages and the role each needs; the server checks the same roles.
+const PAGES = {
+  '/users': { role: 'ADMIN', render: () => <UsersPage /> },
+}
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null)
@@ -30,8 +37,19 @@ export default function App() {
         {currentUser && <span className="who">{currentUser.email}</span>}
         {failed && <span role="alert" className="error">Could not load your account. Try reloading the page.</span>}
       </header>
-      <Sidebar />
-      <main className="content" />
+      {currentUser && <Sidebar role={currentUser.role} />}
+      <main className="content">{currentUser && <Page role={currentUser.role} />}</main>
     </div>
   )
+}
+
+function Page({ role }) {
+  const page = PAGES[window.location.pathname]
+  if (!page) {
+    return null
+  }
+  if (!canUse(role, page.role)) {
+    return <h1>Not available to your role</h1>
+  }
+  return page.render()
 }

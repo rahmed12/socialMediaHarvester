@@ -4,27 +4,38 @@ import java.util.List;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
+import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.web.server.DelegatingServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.DelegatingServerAuthenticationEntryPoint.DelegateEntry;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationEntryPoint;
+import org.thymeleaf.spring6.ISpringWebFluxTemplateEngine;
 
 import com.harvester.socialmediaharvester.exception.ApiProblems;
+import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.security.NotAvailableToYourRoleHandler;
 import com.harvester.socialmediaharvester.security.ProblemDetailAuthenticationEntryPoint;
+import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 
 /**
- * Form sign-in on {@link ServerHttpSecurity} (ADR 0010). Only the sign-in page, the
- * built React assets and Actuator {@code health} (with its probe groups) are reachable without signing in.
- * Pages redirect to the sign-in form; the API answers 401 with a {@code ProblemDetail}.
+ * Form sign-in on {@link ServerHttpSecurity} (ADR 0010), and every role check: the server enforces them whatever
+ * the UI shows. Only the sign-in page, the built React assets and Actuator {@code health} (with its probe groups)
+ * are reachable without signing in. Pages redirect to the sign-in form; the API answers 401 with a
+ * {@code ProblemDetail}. A role that may not open something gets "Not available to your role" (403).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
+	private static final String ADMIN = Role.ADMIN.name();
+
 	@Bean
-	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems) {
+	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems,
+			ReactiveUserDetailsService users, ISpringWebFluxTemplateEngine templates) {
 		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(),
 				new ProblemDetailAuthenticationEntryPoint(problems));
 		DelegatingServerAuthenticationEntryPoint entryPoint = new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
@@ -33,9 +44,17 @@ public class SecurityConfig {
 		return http
 				.authorizeExchange(exchanges -> exchanges
 						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**").permitAll()
+						.pathMatchers("/actuator", "/actuator/**").hasRole(ADMIN)
+						.pathMatchers(HttpMethod.GET, "/api/me", "/api/csrf").authenticated()
+						.pathMatchers("/api/users", "/api/users/**", "/users").hasRole(ADMIN)
+						// An API endpoint without a rule above is Admin-only until it is given one.
+						.pathMatchers("/api/**").hasRole(ADMIN)
 						.anyExchange().authenticated())
 				.formLogin(form -> form.loginPage("/login"))
-				.exceptionHandling(handling -> handling.authenticationEntryPoint(entryPoint))
+				.addFilterBefore(new SignedInAccountRefreshFilter(users), SecurityWebFiltersOrder.AUTHORIZATION)
+				.exceptionHandling(handling -> handling
+						.authenticationEntryPoint(entryPoint)
+						.accessDeniedHandler(new NotAvailableToYourRoleHandler(problems, templates)))
 				.build();
 	}
 }
