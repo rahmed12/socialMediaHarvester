@@ -7,7 +7,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.client.Platform;
-import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.exception.HandleStoppedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
@@ -40,9 +39,6 @@ public class CollectionRunService {
 
 	private static final Logger log = LoggerFactory.getLogger(CollectionRunService.class);
 
-	/** Until the Rate Limit ledger arrives (#35) every call is allowed; the Harvest still reports each call's cost. */
-	private static final RateLimitCounter NOT_COUNTED_YET = units -> Mono.just(true);
-
 	private final HandleRepository handles;
 	private final CollectionRunRepository runs;
 	private final CollectionRunListRepository runLists;
@@ -50,11 +46,12 @@ public class CollectionRunService {
 	private final PostRepository posts;
 	private final Normalizer normalizer;
 	private final PlatformRegistry platforms;
+	private final RateLimitService rateLimits;
 	private final Clock clock;
 
 	public CollectionRunService(HandleRepository handles, CollectionRunRepository runs,
 			CollectionRunListRepository runLists, RawPayloadRepository rawPayloads, PostRepository posts,
-			Normalizer normalizer, PlatformRegistry platforms, Clock clock) {
+			Normalizer normalizer, PlatformRegistry platforms, RateLimitService rateLimits, Clock clock) {
 		this.handles = handles;
 		this.runs = runs;
 		this.runLists = runLists;
@@ -62,6 +59,7 @@ public class CollectionRunService {
 		this.posts = posts;
 		this.normalizer = normalizer;
 		this.platforms = platforms;
+		this.rateLimits = rateLimits;
 		this.clock = clock;
 	}
 
@@ -96,7 +94,7 @@ public class CollectionRunService {
 		return posts.findTrackedPostIds(handle.id(), run.trackingWindowStart())
 				.collectList()
 				.map(tracked -> new HarvestRequest(handle.platformAccountId(), run.trackingWindowStart(), tracked))
-				.flatMap(request -> platform.harvester().harvest(request, NOT_COUNTED_YET))
+				.flatMap(request -> platform.harvester().harvest(request, rateLimits.counterFor(platform, run.kind())))
 				.flatMap(harvest -> store(run, handle, platform, harvest)
 						.flatMap(postsCollected -> markGone(handle, harvest).thenReturn(postsCollected))
 						.map(postsCollected -> run.ended(outcome(harvest), harvest.cost(), postsCollected,

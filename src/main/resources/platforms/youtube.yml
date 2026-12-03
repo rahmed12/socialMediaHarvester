@@ -15,6 +15,11 @@ harvester:
         timeout: 30s
         max-retries: 3
         first-backoff: 2s
+      # YouTube's daily units, counted in the app's own ledger from midnight Pacific. Scheduled runs stop short of
+      # the reserve, a share of the cap held back for Manual Runs.
+      rate-limit:
+        daily-cap: 10000
+        reserve-percent: 10
       # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
       # is one YouTube doesn't give, stored as not given. Post Type, permalink and duration come from code
       # (YouTubePlatform.derivePostFields).

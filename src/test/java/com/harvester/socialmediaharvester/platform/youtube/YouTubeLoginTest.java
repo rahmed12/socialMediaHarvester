@@ -39,7 +39,7 @@ class YouTubeLoginTest {
 
 	private final YouTubeLogin login = new YouTubeLogin(
 			new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
-					YouTubeHarvesterContractTest.CALLS),
+					YouTubeHarvesterContractTest.CALLS, null),
 			loginSettings(google),
 			WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
 
