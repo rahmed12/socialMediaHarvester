@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -14,6 +15,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
@@ -161,6 +163,70 @@ class YouTubeHarvesterTest {
 		return harvest.get();
 	}
 
+	@Test
+	void asksForTrackedPostsTheUploadsPlaylistNoLongerListsInTheSameBatch() throws InterruptedException {
+		queueTheNbaHarvest();
+		HarvestRequest request = new HarvestRequest(YouTubeHarvesterContractTest.NBA_CHANNEL,
+				NOW.minus(Duration.ofDays(14)), List.of("Rt5nYb0kJeU", "Dl7eTdV1dE0"));
+
+		StepVerifier.create(youTube.harvester().harvest(request, FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1)
+				.verifyComplete();
+
+		youTubeApi.takeRequest();
+		youTubeApi.takeRequest();
+		youTubeApi.takeRequest();
+		assertThat(youTubeApi.takeRequest().getUrl().queryParameter("id"))
+				.isEqualTo("Xq8VlTnD2aA,Lw3pQmZ7cFo,Rt5nYb0kJeU,Dl7eTdV1dE0");
+	}
+
+	@Test
+	void skipsAnUpcomingPremiereOrScheduledStream() {
+		youTubeApi.enqueueRecorded("youtube/channels-by-id.json");
+		youTubeApi.enqueueRecorded("youtube/playlist-items-page-1.json");
+		youTubeApi.enqueueRecorded("youtube/playlist-items-page-2.json");
+		youTubeApi.enqueueRecorded("youtube/videos.json",
+				videos -> videos.replaceFirst("\"liveBroadcastContent\": \"none\"",
+						"\"liveBroadcastContent\": \"upcoming\""));
+
+		StepVerifier.create(youTube.harvester().harvest(request(), FakeRateLimitCounter.unlimited()))
+				.assertNext(harvest -> {
+					assertThat(harvest.posts()).extracting(HarvestedPayload::platformPostId)
+							.containsExactly("Lw3pQmZ7cFo", "Rt5nYb0kJeU");
+					assertThat(harvest.gone()).isEmpty();
+				})
+				.verifyComplete();
+	}
+
+	@Test
+	void retriesACallThatTimesOut() {
+		youTubeApi.enqueue(new MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+				.body("{}").headersDelay(3, TimeUnit.SECONDS).build());
+		queueTheNbaHarvest();
+
+		StepVerifier.create(youTube.harvester().harvest(request(), FakeRateLimitCounter.unlimited()))
+				.assertNext(harvest -> assertThat(harvest.posts()).hasSize(3))
+				.verifyComplete();
+		assertThat(youTubeApi.requestsReceived()).isEqualTo(5);
+	}
+
+	@Test
+	void failsWithoutTheApiKeyInItsMessageOnceTheRetriesAreUsedUp() {
+		for (int attempt = 0; attempt <= YouTubeHarvesterContractTest.CALLS.maxRetries(); attempt++) {
+			youTubeApi.enqueue(new MockResponse.Builder().code(503).body("{}").build());
+		}
+
+		StepVerifier.create(youTube.harvester().harvest(request(), FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> {
+					assertThat(failure).isInstanceOf(PlatformCallFailedException.class);
+					assertThat(failure.toString().contains("youtube-api-key-for-contract-test")).isFalse();
+					assertThat(String.valueOf(failure.getCause()).contains("youtube-api-key-for-contract-test"))
+							.isFalse();
+				})
+				.verify();
+		assertThat(youTubeApi.requestsReceived()).isEqualTo(YouTubeHarvesterContractTest.CALLS.maxRetries() + 1);
+	}
+
 	private void queueTheNbaHarvest() {
 		youTubeApi.enqueueRecorded("youtube/channels-by-id.json");
 		youTubeApi.enqueueRecorded("youtube/playlist-items-page-1.json");
@@ -170,7 +236,7 @@ class YouTubeHarvesterTest {
 
 	private static HarvestRequest authorizedRequest() {
 		return new HarvestRequest(YouTubeHarvesterContractTest.NBA_CHANNEL, NOW.minus(Duration.ofDays(14)),
-				OWNER_TOKEN);
+				List.of(), OWNER_TOKEN);
 	}
 
 	private static HarvestRequest request() {

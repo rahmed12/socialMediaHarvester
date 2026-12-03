@@ -26,6 +26,20 @@ public record Handle(@Id Long id, long brandId, String platformKey, String platf
 		return new Handle(id, newBrandId, platformKey, platformAccountId, newName, HandleStatus.ACTIVE, createdAt);
 	}
 
+	/** A Stopped Handle: its Platform reported a lasting problem with it. */
+	public Handle stopped() {
+		return new Handle(id, brandId, platformKey, platformAccountId, name, HandleStatus.STOPPED, createdAt);
+	}
+
+	/** A Stopped Handle an Operator or Admin put back into collection. */
+	public Handle restarted() {
+		return new Handle(id, brandId, platformKey, platformAccountId, name, HandleStatus.ACTIVE, createdAt);
+	}
+
+	public boolean isStopped() {
+		return status == HandleStatus.STOPPED;
+	}
+
 	public boolean isRemoved() {
 		return status == HandleStatus.REMOVED;
 	}

@@ -11,7 +11,8 @@ import jakarta.validation.constraints.NotBlank;
  * YouTube's Platform Login (Google OAuth), in {@code platforms/youtube.yml}. The OAuth client is needed only once
  * an owner connects, so {@link YouTubeLogin} checks it is present and names the variables when it is not.
  *
- * @param clientId the OAuth client id, from {@value #CLIENT_ID_VARIABLE}
+ * @param clientId the OAuth client id, from {@value #CLIENT_ID_VARIABLE}; not a secret, so a plain String with a
+ *        default in {@code platforms/youtube.yml}
  * @param clientSecret the OAuth client secret, from {@value #CLIENT_SECRET_VARIABLE}
  * @param consentPageUrl Google's consent page, where the owner signs in and grants permissions
  * @param tokenUrl Google's token endpoint, where the code the owner comes back with becomes tokens
@@ -24,7 +25,7 @@ public record YouTubeLoginSettings(String clientId, Secret clientSecret, @NotBla
 
 	public static final String PREFIX = YouTubeSettings.PREFIX + ".login";
 
-	static final String CLIENT_ID_VARIABLE = "PLATFORM_SEC_YT_CLIENT_ID";
+	static final String CLIENT_ID_VARIABLE = "GOOGLE_OAUTH_CLIENT_ID";
 	static final String CLIENT_SECRET_VARIABLE = "PLATFORM_SEC_YT_CLIENT_SECRET";
 
 	boolean hasClient() {

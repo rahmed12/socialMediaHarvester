@@ -18,6 +18,7 @@ import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.CallCost;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -66,8 +67,9 @@ class YouTubeHarvester implements PlatformHarvester {
 			return channel(request.platformAccountId(), harvest)
 					.flatMap(uploads -> videoIdsInWindow(uploads, request.trackingWindowStart(), null,
 							new LinkedHashSet<>(), harvest))
-					.flatMap(videoIds -> videos(videoIds, harvest)
-							.then(Mono.defer(() -> privateData(request.platformAccountId(), videoIds, harvest))))
+					.flatMap(videoIds -> videos(withTrackedPosts(videoIds, request.trackedPostIds()),
+							Set.copyOf(request.trackedPostIds()), harvest))
+					.then(Mono.defer(() -> privateData(request.platformAccountId(), harvest)))
 					.then(Mono.fromSupplier(harvest::finish));
 		});
 	}
@@ -133,21 +135,53 @@ class YouTubeHarvester implements PlatformHarvester {
 		}
 	}
 
-	private Mono<Void> videos(List<String> videoIds, HarvestInProgress harvest) {
-		return Flux.fromIterable(batches(videoIds, VIDEOS_PER_CALL))
-				.concatMap(batch -> harvest.dataCall(VIDEOS, "videos",
-						Map.of("part", "snippet,contentDetails,statistics,liveStreamingDetails", "id",
-								String.join(",", batch))))
-				.doOnNext(answer -> answer.path("items").forEach(video -> text(video.path("id"))
-						.ifPresent(id -> harvest.posts.add(harvest.payload(id, VIDEOS, video)))))
-				.then();
+	/** Tracked Posts no longer in the uploads playlist are fetched too: only videos.list can say they are gone. */
+	private static List<String> withTrackedPosts(List<String> videoIdsInWindow, List<String> trackedPostIds) {
+		Set<String> videoIds = new LinkedHashSet<>(videoIdsInWindow);
+		videoIds.addAll(trackedPostIds);
+		return List.copyOf(videoIds);
 	}
 
 	/**
-	 * An Authorized Handle's Private Data: one Analytics report per batch of videos, each row becoming that video's
-	 * Private payload. Nothing for a plain Handle, or once YouTube has refused the owner's token.
+	 * Fetches the videos 50 at a time. A Tracked Post asked for that YouTube leaves out of its answer is gone; an
+	 * upcoming premiere or scheduled stream is skipped until it is published or live.
 	 */
-	private Mono<Void> privateData(String channelId, List<String> videoIds, HarvestInProgress harvest) {
+	private Mono<Void> videos(List<String> videoIds, Set<String> trackedPostIds, HarvestInProgress harvest) {
+		return Flux.fromIterable(batches(videoIds, VIDEOS_PER_CALL))
+				.concatMap(batch -> harvest.dataCall(VIDEOS, "videos",
+						Map.of("part", "snippet,contentDetails,statistics,liveStreamingDetails", "id",
+								String.join(",", batch)))
+						.doOnNext(answer -> collectVideos(batch, answer, trackedPostIds, harvest)))
+				.then();
+	}
+
+	private void collectVideos(List<String> batch, JsonNode answer, Set<String> trackedPostIds,
+			HarvestInProgress harvest) {
+		Set<String> returned = new LinkedHashSet<>();
+		for (JsonNode video : answer.path("items")) {
+			Optional<String> id = text(video.path("id"));
+			id.ifPresent(returned::add);
+			if (id.isPresent() && !isUpcoming(video)) {
+				harvest.posts.add(harvest.payload(id.get(), VIDEOS, video));
+			}
+		}
+		batch.stream()
+				.filter(trackedPostIds::contains)
+				.filter(id -> !returned.contains(id))
+				.forEach(harvest.gone::add);
+	}
+
+	private static boolean isUpcoming(JsonNode video) {
+		return text(video.at("/snippet/liveBroadcastContent")).filter("upcoming"::equals).isPresent();
+	}
+
+	/**
+	 * An Authorized Handle's Private Data for the videos just collected: one Analytics report per batch, each row
+	 * becoming that video's Private payload. Nothing for a plain Handle, or once YouTube has refused the owner's
+	 * token or a Rate Limit has stopped the Harvest.
+	 */
+	private Mono<Void> privateData(String channelId, HarvestInProgress harvest) {
+		List<String> videoIds = harvest.posts.stream().map(HarvestedPayload::platformPostId).toList();
 		if (harvest.ownerToken == null || videoIds.isEmpty()) {
 			return Mono.empty();
 		}
@@ -183,6 +217,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		private final RateLimitCounter rateLimit;
 		private final List<CallCost> calls = new ArrayList<>();
 		private final List<HarvestedPayload> posts = new ArrayList<>();
+		private final List<String> gone = new ArrayList<>();
 		private HarvestedPayload account;
 		private boolean stoppedAtRateLimit;
 		/** The owner's token while YouTube accepts it; {@code null} for a plain Handle or once refused. */
@@ -213,7 +248,10 @@ class YouTubeHarvester implements PlatformHarvester {
 					YouTubeAnalyticsApi.REPORT_COST, request);
 		}
 
-		/** Makes the call if the Rate Limit allows it; once refused, makes no call at all and stays empty. */
+		/**
+		 * Makes the call if the Rate Limit allows it; once refused, by the counter or by YouTube itself, makes no
+		 * call at all and stays empty.
+		 */
 		private <T> Mono<T> call(String endpoint, Supplier<Mono<Boolean>> charge, int units,
 				Supplier<Mono<T>> request) {
 			if (stoppedAtRateLimit) {
@@ -225,7 +263,10 @@ class YouTubeHarvester implements PlatformHarvester {
 					return Mono.empty();
 				}
 				calls.add(new CallCost(endpoint, units));
-				return request.get();
+				return request.get().onErrorResume(PlatformRateLimitReachedException.class, refused -> {
+					stoppedAtRateLimit = true;
+					return Mono.empty();
+				});
 			});
 		}
 
@@ -249,7 +290,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		}
 
 		Harvest finish() {
-			return new Harvest(account, posts, calls, stoppedAtRateLimit, ownerTokenRejected);
+			return new Harvest(account, posts, calls, stoppedAtRateLimit, gone, ownerTokenRejected);
 		}
 	}
 }

@@ -42,8 +42,8 @@ class ReactAppTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "/brands", "/brands/1", "/handles", "/handles/1" })
-	void aViewerOpensTheBrandsAndHandlesPages(String path) {
+	@ValueSource(strings = { "/brands", "/brands/1", "/handles", "/handles/1", "/posts" })
+	void aViewerOpensTheBrandsHandlesAndPostsPages(String path) {
 		signIn.asA(Role.VIEWER).get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));

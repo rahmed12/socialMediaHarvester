@@ -110,6 +110,16 @@ public class HandleService {
 		return find(id).map(Handle::removed).flatMap(handles::save).then();
 	}
 
+	/**
+	 * Puts a Stopped Handle back into collection once its problem is fixed; its history was kept. An active Handle
+	 * stays as it is. Fails with {@link HandleNotFoundException}.
+	 */
+	public Mono<HandleInBrand> restart(long id) {
+		return find(id)
+				.flatMap(handle -> handle.isStopped() ? handles.save(handle.restarted()) : Mono.just(handle))
+				.flatMap(this::inBrand);
+	}
+
 	/** Every Handle not removed, by Brand, Platform and name. */
 	public Flux<HandleInBrand> findAll() {
 		return handleLists.findAll();

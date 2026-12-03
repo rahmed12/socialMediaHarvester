@@ -12,21 +12,30 @@ import java.util.List;
  *        payload per Post the Platform gave Private Data for
  * @param calls the cost of every API call made, in order
  * @param stoppedAtRateLimit whether the Rate Limit refused a call, so the Harvest is partial
+ * @param gone the Platform post ids of Tracked Posts the Platform explicitly says no longer exist; a Post merely
+ *        missing from the Harvest is never in it
  * @param ownerTokenRejected whether the Platform rejected the owner's token, so the Harvest went on with Public
  *        Data only, read with the System Credential, and the Authorization no longer works
  */
 public record Harvest(HarvestedPayload account, List<HarvestedPayload> posts, List<CallCost> calls,
-		boolean stoppedAtRateLimit, boolean ownerTokenRejected) {
+		boolean stoppedAtRateLimit, List<String> gone, boolean ownerTokenRejected) {
 
 	public Harvest {
 		posts = List.copyOf(posts);
 		calls = List.copyOf(calls);
+		gone = List.copyOf(gone);
 	}
 
 	/** A Harvest whose owner's token, if it had one, worked. */
 	public Harvest(HarvestedPayload account, List<HarvestedPayload> posts, List<CallCost> calls,
+			boolean stoppedAtRateLimit, List<String> gone) {
+		this(account, posts, calls, stoppedAtRateLimit, gone, false);
+	}
+
+	/** A Harvest in which no Post is gone and whose owner's token, if it had one, worked. */
+	public Harvest(HarvestedPayload account, List<HarvestedPayload> posts, List<CallCost> calls,
 			boolean stoppedAtRateLimit) {
-		this(account, posts, calls, stoppedAtRateLimit, false);
+		this(account, posts, calls, stoppedAtRateLimit, List.of());
 	}
 
 	/** The total cost of the Harvest against the Platform's Rate Limit. */

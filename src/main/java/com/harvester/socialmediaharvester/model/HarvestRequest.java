@@ -1,19 +1,32 @@
 package com.harvester.socialmediaharvester.model;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * What a Harvester is asked to collect: the Handle's account, and every Post published from
  * {@code trackingWindowStart} on (the run's Tracking Window counted back from when it started).
  *
+ * @param trackedPostIds the Platform post ids of the Handle's known Tracked Posts, which the Harvester refreshes
+ *        even when its paging no longer finds them, and reports as gone when the Platform says they no longer exist
  * @param ownerToken the access token of the Handle's Active Authorization, or {@code null} for a plain Handle, whose
  *        data is read with the Platform's System Credential only
  */
-public record HarvestRequest(String platformAccountId, Instant trackingWindowStart, Secret ownerToken) {
+public record HarvestRequest(String platformAccountId, Instant trackingWindowStart, List<String> trackedPostIds,
+		Secret ownerToken) {
 
-	/** A plain Handle's request: Public Data only, read with the System Credential. */
+	public HarvestRequest {
+		trackedPostIds = List.copyOf(trackedPostIds);
+	}
+
+	/** A plain Handle's request. */
+	public HarvestRequest(String platformAccountId, Instant trackingWindowStart, List<String> trackedPostIds) {
+		this(platformAccountId, trackingWindowStart, trackedPostIds, null);
+	}
+
+	/** A request for a plain Handle with no Tracked Post known yet. */
 	public HarvestRequest(String platformAccountId, Instant trackingWindowStart) {
-		this(platformAccountId, trackingWindowStart, null);
+		this(platformAccountId, trackingWindowStart, List.of());
 	}
 
 	/** Whether the Handle is an Authorized Handle, so its Private Data is read too. */

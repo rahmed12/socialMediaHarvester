@@ -1,14 +1,18 @@
 package com.harvester.socialmediaharvester.platform.youtube;
 
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
@@ -25,6 +29,8 @@ class YouTubeDataApi {
 	static final int LIST_COST = 1;
 
 	private static final String API_KEY_HEADER = "X-goog-api-key";
+	private static final List<String> RATE_LIMIT_REASONS =
+			List.of("quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded");
 
 	private final YouTubeSettings settings;
 	private final WebClient dataApi;
@@ -35,8 +41,10 @@ class YouTubeDataApi {
 	}
 
 	/**
-	 * {@code GET /<resource>} with these query parameters, read as {@code answerType}, with the API key. Fails with
-	 * {@link PlatformCallFailedException} when YouTube can't be reached or answers with an error.
+	 * {@code GET /<resource>} with these query parameters, read as {@code answerType}, with the API key, retrying
+	 * temporary failures as YouTube's settings say. Fails with {@link PlatformRateLimitReachedException} when
+	 * YouTube refuses the call for its Rate Limit, and with {@link PlatformCallFailedException} when it can't be
+	 * reached or answers with another error.
 	 */
 	<T> Mono<T> list(String resource, Map<String, String> query, Class<T> answerType) {
 		return list(resource, query, answerType, null);
@@ -47,7 +55,7 @@ class YouTubeDataApi {
 	 * {@link AuthorizationRejectedException} when YouTube refuses that token.
 	 */
 	<T> Mono<T> list(String resource, Map<String, String> query, Class<T> answerType, Secret ownerToken) {
-		return dataApi.get()
+		Mono<T> request = dataApi.get()
 				.uri(uri -> {
 					uri.path("/" + resource);
 					query.keySet().forEach(name -> uri.queryParam(name, "{" + name + "}"));
@@ -55,10 +63,13 @@ class YouTubeDataApi {
 				})
 				.headers(headers -> credential(headers, ownerToken))
 				.retrieve()
-				.bodyToMono(answerType)
-				.onErrorMap(failure -> ownerToken != null && failure instanceof WebClientResponseException.Unauthorized,
+				.bodyToMono(answerType);
+		return settings.calls().call(request)
+				.onErrorMap(failure -> ownerToken != null && isUnauthorized(failure),
 						rejected -> new AuthorizationRejectedException(DISPLAY_NAME))
-				.onErrorMap(WebClientException.class,
+				.onErrorMap(YouTubeDataApi::isRateLimitRefusal,
+						failure -> new PlatformRateLimitReachedException(DISPLAY_NAME))
+				.onErrorMap(failure -> failure instanceof WebClientException || failure instanceof TimeoutException,
 						failure -> new PlatformCallFailedException(DISPLAY_NAME, failure));
 	}
 
@@ -69,5 +80,23 @@ class YouTubeDataApi {
 		else {
 			headers.set(API_KEY_HEADER, settings.apiKey().reveal());
 		}
+	}
+
+	/** YouTube answers 401 to an owner's token it no longer accepts. */
+	static boolean isUnauthorized(Throwable failure) {
+		return failure instanceof WebClientResponseException.Unauthorized;
+	}
+
+	/** YouTube answers 403 with one of these reasons, or 429, when a Rate Limit is reached. */
+	static boolean isRateLimitRefusal(Throwable failure) {
+		if (!(failure instanceof WebClientResponseException answer)) {
+			return false;
+		}
+		if (answer.getStatusCode().value() == HttpStatus.TOO_MANY_REQUESTS.value()) {
+			return true;
+		}
+		String body = answer.getResponseBodyAsString();
+		return answer.getStatusCode().value() == HttpStatus.FORBIDDEN.value()
+				&& RATE_LIMIT_REASONS.stream().anyMatch(reason -> body.contains("\"" + reason + "\""));
 	}
 }

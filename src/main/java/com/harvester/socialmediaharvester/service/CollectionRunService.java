@@ -1,6 +1,7 @@
 package com.harvester.socialmediaharvester.service;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 
 import org.slf4j.Logger;
@@ -9,6 +10,8 @@ import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
+import com.harvester.socialmediaharvester.exception.HandleStoppedException;
+import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.CollectionRunSummary;
@@ -21,6 +24,7 @@ import com.harvester.socialmediaharvester.model.RawPayload;
 import com.harvester.socialmediaharvester.repository.CollectionRunListRepository;
 import com.harvester.socialmediaharvester.repository.CollectionRunRepository;
 import com.harvester.socialmediaharvester.repository.HandleRepository;
+import com.harvester.socialmediaharvester.repository.PostRepository;
 import com.harvester.socialmediaharvester.repository.RawPayloadRepository;
 
 import reactor.core.publisher.Flux;
@@ -29,7 +33,9 @@ import reactor.core.publisher.Mono;
 /**
  * Collection Runs: the Platform's Harvester collects the Handle's whole Tracking Window (ADR 0001), then each
  * payload is stored as a Raw Payload first and normalized right after it, Post by Post (ADR 0003). A Post that
- * fails to normalize is logged and skipped; the run goes on.
+ * fails to normalize is logged and skipped; the run goes on. A Post the Harvest says is gone becomes an Unavailable
+ * Post. A Platform failure that outlasts the Harvester's retries ends the run Failed; a lasting problem with the
+ * Handle's account also makes it a Stopped Handle.
  */
 @Service
 public class CollectionRunService {
@@ -40,6 +46,7 @@ public class CollectionRunService {
 	private final CollectionRunRepository runs;
 	private final CollectionRunListRepository runLists;
 	private final RawPayloadRepository rawPayloads;
+	private final PostRepository posts;
 	private final Normalizer normalizer;
 	private final PlatformRegistry platforms;
 	private final RateLimitService rateLimits;
@@ -47,13 +54,14 @@ public class CollectionRunService {
 	private final Clock clock;
 
 	public CollectionRunService(HandleRepository handles, CollectionRunRepository runs,
-			CollectionRunListRepository runLists, RawPayloadRepository rawPayloads, Normalizer normalizer,
-			PlatformRegistry platforms, RateLimitService rateLimits, AuthorizationService authorizations,
-			Clock clock) {
+			CollectionRunListRepository runLists, RawPayloadRepository rawPayloads, PostRepository posts,
+			Normalizer normalizer, PlatformRegistry platforms, RateLimitService rateLimits,
+			AuthorizationService authorizations, Clock clock) {
 		this.handles = handles;
 		this.runs = runs;
 		this.runLists = runLists;
 		this.rawPayloads = rawPayloads;
+		this.posts = posts;
 		this.normalizer = normalizer;
 		this.platforms = platforms;
 		this.rateLimits = rateLimits;
@@ -63,11 +71,13 @@ public class CollectionRunService {
 
 	/**
 	 * Runs a Manual Run on one Handle over its Platform's Tracking Window and gives it back once it has ended.
-	 * Fails with {@link HandleNotFoundException}, {@code UnknownPlatformException} or
+	 * Fails with {@link HandleNotFoundException}, {@link HandleStoppedException}, {@code UnknownPlatformException} or
 	 * {@code PlatformSwitchedOffException}; a Platform failure during the run ends the run Failed instead.
 	 */
 	public Mono<CollectionRunSummary> startManualRun(long handleId) {
 		return findHandle(handleId)
+				.filter(handle -> !handle.isStopped())
+				.switchIfEmpty(Mono.error(HandleStoppedException::new))
 				.flatMap(handle -> {
 					Platform platform = platforms.switchedOn(handle.platformKey());
 					CollectionRun started = CollectionRun.manualStarted(handle.id(),
@@ -91,7 +101,14 @@ public class CollectionRunService {
 		return authorizations.accessForRun(handle, platform)
 				.map(Optional::of)
 				.defaultIfEmpty(Optional.empty())
-				.flatMap(access -> harvest(run, handle, platform, access.orElse(null)))
+				.flatMap(access -> posts.findTrackedPostIds(handle.id(), run.trackingWindowStart())
+						.collectList()
+						.flatMap(tracked -> harvest(run, handle, platform, tracked, access.orElse(null))))
+				.onErrorResume(PlatformAccountNotFoundException.class, failure -> {
+					log.warn("Collection Run {} on Handle {} failed and the Handle is stopped: {}", run.id(),
+							handle.id(), failure.getMessage());
+					return handles.save(handle.stopped()).then(Mono.fromSupplier(() -> run.failed(clock.instant())));
+				})
 				.onErrorResume(failure -> {
 					log.warn("Collection Run {} on Handle {} failed: {}", run.id(), handle.id(), failure.toString());
 					return Mono.fromSupplier(() -> run.failed(clock.instant()));
@@ -100,15 +117,24 @@ public class CollectionRunService {
 	}
 
 	/** {@code access} is {@code null} for a plain Handle. */
-	private Mono<CollectionRun> harvest(CollectionRun run, Handle handle, Platform platform, OwnerAccess access) {
+	private Mono<CollectionRun> harvest(CollectionRun run, Handle handle, Platform platform,
+			List<String> trackedPostIds, OwnerAccess access) {
 		HarvestRequest request = new HarvestRequest(handle.platformAccountId(), run.trackingWindowStart(),
-				access == null ? null : access.accessToken());
+				trackedPostIds, access == null ? null : access.accessToken());
 		Long authorizationId = access == null ? null : access.authorizationId();
 		return platform.harvester().harvest(request, rateLimits.counterFor(platform, run.kind()))
 				.flatMap(harvest -> (access == null ? Mono.<Void>empty() : authorizations.afterRun(access, harvest))
 						.then(store(run, handle, platform, harvest, authorizationId))
+						.flatMap(postsCollected -> markGone(handle, harvest).thenReturn(postsCollected))
 						.map(postsCollected -> run.ended(outcome(harvest), harvest.cost(), postsCollected,
 								clock.instant())));
+	}
+
+	/** Every Post the Platform says is gone becomes an Unavailable Post, as of now. */
+	private Mono<Void> markGone(Handle handle, Harvest harvest) {
+		return Flux.fromIterable(harvest.gone())
+				.concatMap(platformPostId -> posts.markUnavailable(handle.id(), platformPostId, clock.instant()))
+				.then();
 	}
 
 	private static CollectionRunStatus outcome(Harvest harvest) {
@@ -142,7 +168,7 @@ public class CollectionRunService {
 			HarvestedPayload payload, Long authorizationId) {
 		return rawPayloads.save(RawPayload.of(run, handle, payload, authorizationId))
 				.flatMap(stored -> normalizer.normalizePost(stored, platform)
-						.thenReturn(payload.platformPostId())
+						.map(normalized -> payload.platformPostId())
 						.onErrorResume(failure -> {
 							log.warn("Could not normalize {} Post {} in Collection Run {}: {}", handle.platformKey(),
 									payload.platformPostId(), run.id(), failure.toString());

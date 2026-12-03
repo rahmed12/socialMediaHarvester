@@ -141,3 +141,23 @@ test('an Admin removes a Handle from the Handles screen', async () => {
 
   await waitFor(() => expect(requests).toEqual([{ method: 'DELETE', url: '/api/handles/7', body: undefined }]))
 })
+
+test('the Handles screen shows a Stopped Handle, and an Operator restarts it', async () => {
+  handles = [{ ...NBA_HANDLE, status: 'STOPPED' }]
+  render(<HandlesPage canChange={false} canRestart />)
+
+  const row = (await screen.findByRole('cell', { name: '@NBA' })).closest('tr')
+  expect(within(row).getByText('Stopped')).toBeInTheDocument()
+  fireEvent.click(within(row).getByRole('button', { name: 'Restart @NBA' }))
+
+  await waitFor(() => expect(requests).toEqual([{ method: 'POST', url: '/api/handles/7/restart', body: undefined }]))
+})
+
+test('a Viewer sees a Stopped Handle on the Brand page but cannot restart it', async () => {
+  handles = [{ ...NBA_HANDLE, status: 'STOPPED' }]
+  render(<BrandPage brandId="1" canChange={false} canRestart={false} />)
+
+  const row = (await screen.findByRole('cell', { name: '@NBA' })).closest('tr')
+  expect(within(row).getByText('Stopped')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Restart/ })).not.toBeInTheDocument()
+})

@@ -54,6 +54,15 @@ public class RawPayloadRepository {
 				.map(payload::withId);
 	}
 
+	/** The Raw Payload the Post was last derived from. */
+	public Mono<RawPayload> findLatestOfPost(long postId) {
+		return database.sql(SELECT_PAYLOADS
+				+ " WHERE id = (SELECT latest_raw_payload_id FROM post WHERE id = :post)")
+				.bind("post", postId)
+				.map(RawPayloadRepository::rawPayload)
+				.one();
+	}
+
 	/** Every Raw Payload kept of the Handle, oldest first. */
 	public Flux<RawPayload> findAllOfHandle(long handleId) {
 		return database.sql(SELECT_PAYLOADS + " WHERE handle_id = :handle ORDER BY id")

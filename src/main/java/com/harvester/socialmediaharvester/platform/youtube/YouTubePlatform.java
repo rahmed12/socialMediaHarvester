@@ -52,8 +52,8 @@ public class YouTubePlatform implements Platform {
 		this.settings = settings;
 		this.analyticsSettings = analyticsSettings;
 		this.dataApi = new YouTubeDataApi(settings, webClients);
-		this.harvester = new YouTubeHarvester(dataApi, new YouTubeAnalyticsApi(analyticsSettings, webClients),
-				analyticsSettings.videosPerReport(), clock);
+		YouTubeAnalyticsApi analyticsApi = new YouTubeAnalyticsApi(analyticsSettings, settings.calls(), webClients);
+		this.harvester = new YouTubeHarvester(dataApi, analyticsApi, analyticsSettings.videosPerReport(), clock);
 		this.login = login;
 	}
 

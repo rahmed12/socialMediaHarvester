@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.model;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +22,8 @@ class OwnerTokenMaskingTest {
 
 	@Test
 	void aHarvestRequestPrintsTheOwnersTokenMasked() {
-		String printed = new HarvestRequest("UCWJ2lWNubArHWmf3FIHbfcQ", Instant.EPOCH, new Secret(TOKEN)).toString();
+		String printed =
+				new HarvestRequest("UCWJ2lWNubArHWmf3FIHbfcQ", Instant.EPOCH, List.of(), new Secret(TOKEN)).toString();
 
 		assertThat(printed.contains(TOKEN)).as("the token is not printed").isFalse();
 		assertThat(printed.contains(Secret.MASK)).isTrue();

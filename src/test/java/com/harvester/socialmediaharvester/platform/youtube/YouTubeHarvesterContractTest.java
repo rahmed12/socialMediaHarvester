@@ -8,6 +8,7 @@ import java.util.Set;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.Platform;
+import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.client.PlatformHarvesterContract;
 import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.Secret;
@@ -24,6 +25,9 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 	static final Secret OWNER_TOKEN = new Secret("ya29.owner-token-for-contract-test");
 	static final Set<String> VIDEOS_IN_WINDOW = Set.of("Xq8VlTnD2aA", "Lw3pQmZ7cFo", "Rt5nYb0kJeU");
 
+	/** Three retries without the wait, and a timeout short enough for a test to reach. */
+	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
+
 	@Override
 	protected Platform platform(Clock clock) {
 		return platformFor(platformApi, clock);
@@ -37,7 +41,7 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {
 		return new YouTubeSettings(true, stubBaseUrl + "/youtube/v3", new Secret("youtube-api-key-for-contract-test"),
-				14, null, new YouTubeSettings.RateLimit(10000, 10));
+				14, null, CALLS, null);
 	}
 
 	static YouTubeAnalyticsSettings analyticsSettingsFor(String stubBaseUrl) {
@@ -74,7 +78,17 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	private static HarvestRequest authorizedRequest() {
-		return new HarvestRequest(NBA_CHANNEL, NOW.minus(Duration.ofDays(14)), OWNER_TOKEN);
+		return new HarvestRequest(NBA_CHANNEL, NOW.minus(Duration.ofDays(14)), List.of(), OWNER_TOKEN);
+	}
+
+	/** A Tracked Post YouTube's {@code videos.list} leaves out of its answer. */
+	@Override
+	protected GoneScenario queueAHandleWithATrackedPostThePlatformSaysIsGone() {
+		Scenario scenario = queueAHandleWhosePostsReachPastTheTrackingWindow();
+		String deletedVideo = "Dl7eTdV1dE0";
+		HarvestRequest request = new HarvestRequest(NBA_CHANNEL, scenario.request().trackingWindowStart(),
+				List.of("Xq8VlTnD2aA", deletedVideo));
+		return new GoneScenario(new Scenario(request, scenario.postIdsInWindow(), scenario.calls()), deletedVideo);
 	}
 
 	@Override

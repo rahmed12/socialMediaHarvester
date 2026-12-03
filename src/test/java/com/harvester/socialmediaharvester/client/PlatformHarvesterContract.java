@@ -65,6 +65,16 @@ public abstract class PlatformHarvesterContract {
 	 */
 	protected abstract Scenario queueAnAuthorizedHandleWhoseOwnerTokenIsRejected();
 
+	/**
+	 * Queues, in call order, a Harvest of the same Handle in which the Platform explicitly says one Tracked Post is
+	 * gone, and returns the scenario, whose request names that Post among its Tracked Posts, and the gone Post's id.
+	 */
+	protected abstract GoneScenario queueAHandleWithATrackedPostThePlatformSaysIsGone();
+
+	/** A Harvest in which the Platform says the Tracked Post {@code gonePostId} no longer exists. */
+	public record GoneScenario(Scenario scenario, String gonePostId) {
+	}
+
 	/** Queues the answer for a Handle name the Platform knows and returns that name and its account id. */
 	protected abstract List<String> queueAKnownHandleName();
 
@@ -190,6 +200,35 @@ public abstract class PlatformHarvesterContract {
 	}
 
 	@Test
+	void reportsATrackedPostAsGoneWhenThePlatformSaysItNoLongerExists() {
+		GoneScenario gone = queueAHandleWithATrackedPostThePlatformSaysIsGone();
+
+		Harvest harvest = harvest(gone.scenario(), FakeRateLimitCounter.unlimited());
+
+		assertThat(harvest.gone()).containsExactly(gone.gonePostId());
+		assertThat(harvest.posts()).extracting(HarvestedPayload::platformPostId).doesNotContain(gone.gonePostId());
+	}
+
+	@Test
+	void reportsNoPostAsGoneWhenAllAreReturned() {
+		Scenario scenario = withEveryPostInWindowTracked(queueAHandleWhosePostsReachPastTheTrackingWindow());
+
+		Harvest harvest = harvest(scenario, FakeRateLimitCounter.unlimited());
+
+		assertThat(harvest.gone()).isEmpty();
+	}
+
+	@Test
+	void reportsNoPostAsGoneWhenTheRateLimitStoppedItBeforeReadingThem() {
+		Scenario scenario = withEveryPostInWindowTracked(queueAHandleWhosePostsReachPastTheTrackingWindow());
+
+		Harvest harvest = harvest(scenario, FakeRateLimitCounter.allowing(scenario.calls() - 1));
+
+		assertThat(harvest.stoppedAtRateLimit()).isTrue();
+		assertThat(harvest.gone()).isEmpty();
+	}
+
+	@Test
 	void looksUpAKnownHandleNameAsItsAccountId() {
 		List<String> nameAndAccountId = queueAKnownHandleName();
 
@@ -219,6 +258,12 @@ public abstract class PlatformHarvesterContract {
 				.consumeNextWith(harvest::set)
 				.verifyComplete();
 		return harvest.get();
+	}
+
+	private static Scenario withEveryPostInWindowTracked(Scenario scenario) {
+		HarvestRequest request = scenario.request();
+		return new Scenario(new HarvestRequest(request.platformAccountId(), request.trackingWindowStart(),
+				List.copyOf(scenario.postIdsInWindow())), scenario.postIdsInWindow(), scenario.calls());
 	}
 
 	private static Clock fixedClock() {

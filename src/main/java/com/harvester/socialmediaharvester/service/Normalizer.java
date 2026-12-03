@@ -55,9 +55,10 @@ public class Normalizer {
 
 	/**
 	 * Creates or updates the Post the payload belongs to and adds its Metric Snapshot for the payload's Collection
-	 * Run, together or not at all. Private Data carries metrics only: it adds the Private Metric Snapshot of a Post
-	 * its Public Data already created and leaves the Post as it is. Fails when the run already has a snapshot of this
-	 * Post with this label, and for Private Data of a Post not yet known.
+	 * Run, together or not at all; an Unavailable Post is left as it is, and the result is empty. Private Data carries
+	 * metrics only: it adds the Private Metric Snapshot of a Post its Public Data already created and leaves the Post
+	 * as it is. Fails when the run already has a snapshot of this Post with this label, and for Private Data of a
+	 * Post not yet known.
 	 */
 	@Transactional
 	public Mono<Post> normalizePost(RawPayload payload, Platform platform) {
@@ -70,6 +71,7 @@ public class Normalizer {
 						return knownPost
 								.switchIfEmpty(Mono.error(() -> new IllegalStateException(
 										"Private Data of a Post with no Public Data yet")))
+								.filter(post -> !post.isUnavailable())
 								.flatMap(post -> metricSnapshots.save(metricSnapshot(null, post.id(), payload, fields,
 										content, platform)).thenReturn(post));
 					}
@@ -78,6 +80,7 @@ public class Normalizer {
 					return knownPost
 							.map(known -> known.refreshedFrom(payload, postContent))
 							.switchIfEmpty(Mono.fromSupplier(() -> Post.firstSeen(payload, postContent)))
+							.filter(post -> !post.isUnavailable())
 							.flatMap(posts::save)
 							.flatMap(post -> metricSnapshots.save(metricSnapshot(null, post.id(), payload, fields,
 									content, platform)).thenReturn(post));

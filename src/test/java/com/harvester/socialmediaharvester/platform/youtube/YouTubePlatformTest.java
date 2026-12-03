@@ -24,7 +24,8 @@ class YouTubePlatformTest {
 	private final PlatformApiStub youTubeApi = new PlatformApiStub();
 
 	private final YouTubeSettings settings =
-			new YouTubeSettings(true, youTubeApi.baseUrl() + "/youtube/v3", new Secret(API_KEY), 14, null, null);
+			new YouTubeSettings(true, youTubeApi.baseUrl() + "/youtube/v3", new Secret(API_KEY), 14, null,
+					YouTubeHarvesterContractTest.CALLS, null);
 
 	private final YouTubePlatform youTube = new YouTubePlatform(settings,
 			YouTubeHarvesterContractTest.analyticsSettingsFor(youTubeApi.baseUrl()), WebClient.builder(),
