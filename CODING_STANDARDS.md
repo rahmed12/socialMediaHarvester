@@ -149,9 +149,10 @@ Use the terms in the project glossary and none of its _Avoid_ words.
 
 ## Tests
 
-Test packages mirror main: a test sits in the package of the class it tests. Two test packages have no main counterpart, because what they hold tests no single class:
+Test packages mirror main: a test sits in the package of the class it tests. Three test packages have no main counterpart, because what they hold tests no single class:
 
 - `architecture` holds the architecture test, which checks every package at once.
+- `smoke` holds the browser smoke tests' entry point (`*IT`, run by `./mvnw verify -Psmoke`), which starts the packaged app and runs the Playwright tests in `smoke/` against it.
 - `support` holds the shared test harness that many tests use: the annotation that boots the app, test doubles such as a fixed clock or a stubbed external API, and helpers such as signing in. Putting a helper in the package of one test that uses it would hide it from the others.
 
 | Test type | Verifies |

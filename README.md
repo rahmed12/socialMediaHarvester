@@ -52,6 +52,14 @@ docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
 
 Tests: `./mvnw clean test` (runs the frontend tests too; needs `DB_USER_HARVEST_TEST` / `DB_PASSWORD_HARVEST_TEST` and touches only `harvester_test`).
 
+Browser smoke tests per role:
+
+```sh
+./mvnw verify -Psmoke
+```
+
+This builds the jar, installs Playwright and Chromium in `smoke/`, starts the jar in the `test` profile against its own schema in `harvester_test` (same login variables as the tests) with the Platform APIs stubbed, collects one YouTube Handle from the recorded responses, and adds a Viewer and an Operator. Playwright then signs in as each role and checks the sidebar, the actions shown, a refused page ("Not available to your role") and a Post's side panel, whose Raw Payload only the Admin sees. The unit and frontend tests do not run in this profile. Output: `target/smoke/playwright.log` and the app's own `target/smoke/app.log`. A new screen or role-gated action gets a row in `smoke/tests/roles.js`. Chromium needs system libraries once per machine: `smoke/node_modules/.bin/playwright install-deps chromium` (as root, after the first run has installed Playwright).
+
 ## Before letting an agent work on this project
 
 Manual setup only a person can do. To go through it step by step, ask Claude Code to run the `/wizard` skill on this section. Written for this environment: Windows host, VS Code dev container, PostgreSQL on the host. Never paste a password or secret into a chat; put values in the env files yourself.
