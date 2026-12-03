@@ -11,8 +11,8 @@ import DeletionLogPage from './DeletionLogPage.jsx'
 import { canUse } from './roles.js'
 
 // The React app's own pages, matched on the path, and the role each needs; the server checks the same roles.
-// Only Admins change Brands and Handles and see Raw Payloads; Operators and Admins start Manual Runs and restart
-// Stopped Handles.
+// Only Admins change Brands, Handles and Collection Schedules and see Raw Payloads; Operators and Admins start
+// Manual Runs and restart Stopped Handles.
 const PAGES = [
   { path: /^\/users$/, role: 'ADMIN', render: () => <UsersPage /> },
   { path: /^\/brands$/, role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
@@ -32,7 +32,12 @@ const PAGES = [
     path: /^\/handles\/(\d+)$/,
     role: 'VIEWER',
     render: ({ role, match }) => (
-      <HandlePage handleId={match[1]} canStartRuns={canUse(role, 'OPERATOR')} canSeeRawPayloads={role === 'ADMIN'} />
+      <HandlePage
+        handleId={match[1]}
+        canStartRuns={canUse(role, 'OPERATOR')}
+        canSeeRawPayloads={role === 'ADMIN'}
+        canChangeSchedule={role === 'ADMIN'}
+      />
     ),
   },
   { path: /^\/posts$/, role: 'VIEWER', render: ({ role }) => <PostsPage canSeeRawPayloads={role === 'ADMIN'} /> },

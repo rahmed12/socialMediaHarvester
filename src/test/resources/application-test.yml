@@ -21,6 +21,9 @@ harvester:
   purge:
     timer-enabled: false
     batch-size: 2
+  # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerTicks).
+  scheduler:
+    enabled: false
   # Platform APIs are the stub server (support.PlatformApiStub), which never sees a real key.
   platforms:
     youtube:

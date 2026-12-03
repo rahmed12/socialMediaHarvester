@@ -57,7 +57,7 @@ public class SecurityConfig {
 								"/api/handles/**", "/api/posts", "/api/posts/*", "/api/platforms").hasRole(VIEWER)
 						.pathMatchers(HttpMethod.POST, "/api/handles/*/runs", "/api/handles/*/restart").hasRole(OPERATOR)
 						.pathMatchers(HttpMethod.GET, "/api/rate-limits").hasRole(OPERATOR)
-						.pathMatchers("/api/users", "/api/users/**", "/users").hasRole(ADMIN)
+						.pathMatchers("/api/users", "/api/users/**", "/users", "/deletion-log").hasRole(ADMIN)
 						// An API endpoint without a rule above is Admin-only until it is given one.
 						.pathMatchers("/api/**").hasRole(ADMIN)
 						.anyExchange().authenticated())

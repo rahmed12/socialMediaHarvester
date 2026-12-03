@@ -29,6 +29,7 @@ import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.Retention;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubePlatform;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
@@ -387,6 +388,11 @@ class NormalizerRerunControllerTest {
 		@Override
 		public Retention retention() {
 			return youTube.retention();
+		}
+
+		@Override
+		public PlatformScheduling scheduling() {
+			return youTube.scheduling();
 		}
 
 		@Override

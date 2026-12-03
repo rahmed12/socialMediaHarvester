@@ -6,6 +6,7 @@ import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.Retention;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
@@ -52,6 +53,9 @@ public interface Platform {
 
 	/** How long the Platform's data is kept, from the settings file; the daily purge applies it (ADR 0009). */
 	Retention retention();
+
+	/** The default Collection Schedule of a new Handle and how many runs may run at once, from the settings file. */
+	PlatformScheduling scheduling();
 
 	/** Where the Normalizer finds each fixed field in this Platform's Raw Payloads, from the settings file. */
 	NormalizerMapping normalizerMapping();

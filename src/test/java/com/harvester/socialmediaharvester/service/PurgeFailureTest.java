@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.time.LocalTime;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -13,8 +14,11 @@ import org.springframework.context.annotation.Primary;
 
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
+import com.harvester.socialmediaharvester.model.CollectionSchedule;
+import com.harvester.socialmediaharvester.model.DayRule;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
+import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.PurgeRunStatus;
 import com.harvester.socialmediaharvester.model.Retention;
 import com.harvester.socialmediaharvester.model.Role;
@@ -104,6 +108,12 @@ class PurgeFailureTest {
 		@Override
 		public Retention retention() {
 			throw new IllegalStateException("No retention settings");
+		}
+
+		@Override
+		public PlatformScheduling scheduling() {
+			return new PlatformScheduling(new CollectionSchedule(List.of(LocalTime.NOON), new DayRule.EveryDay()),
+					null);
 		}
 
 		@Override

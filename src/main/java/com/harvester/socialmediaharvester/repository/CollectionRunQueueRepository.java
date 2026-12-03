@@ -1,0 +1,128 @@
+package com.harvester.socialmediaharvester.repository;
+
+import java.time.Instant;
+import java.util.OptionalInt;
+
+import org.springframework.r2dbc.core.DatabaseClient;
+import org.springframework.r2dbc.core.DatabaseClient.GenericExecuteSpec;
+import org.springframework.stereotype.Repository;
+
+import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
+import com.harvester.socialmediaharvester.model.CollectionRunStatus;
+
+import io.r2dbc.spi.Readable;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+/**
+ * The run queue in the database, shared by every app instance on it: queued runs wait there until one instance
+ * claims them.
+ */
+@Repository
+public class CollectionRunQueueRepository {
+
+	/**
+	 * Holds the Platform's claim lock until the transaction ends, so two instances never count the same running runs
+	 * and together go past {@code max-parallel-runs}.
+	 */
+	private static final String LOCK_PLATFORM_CLAIMS = "SELECT pg_advisory_xact_lock(hashtext(:lock))";
+
+	/**
+	 * Most overdue first, Manual Runs ahead of scheduled ones; never a run of a Handle that has one running or is not
+	 * active. {@code LIMIT NULL} is no limit.
+	 */
+	private static final String CLAIM = """
+			UPDATE collection_run SET status = 'RUNNING', started_at = :now, claimed_by = :claimer
+			WHERE id IN (
+			    SELECT r.id FROM collection_run r JOIN handle h ON h.id = r.handle_id
+			    WHERE r.status = 'QUEUED' AND r.due_at <= :now AND h.platform_key = :platform AND h.status = 'ACTIVE'
+			      AND (r.kind = 'MANUAL' OR :scheduledMayStart)
+			      AND NOT EXISTS (SELECT 1 FROM collection_run running
+			                      WHERE running.handle_id = r.handle_id AND running.status = 'RUNNING')
+			    ORDER BY r.kind = 'MANUAL' DESC, r.due_at, r.id
+			    LIMIT CASE WHEN CAST(:maxRunning AS INT) IS NULL THEN NULL
+			               ELSE GREATEST(CAST(:maxRunning AS INT) - (
+			                   SELECT count(*) FROM collection_run running JOIN handle rh ON rh.id = running.handle_id
+			                   WHERE running.status = 'RUNNING' AND rh.platform_key = :platform), 0) END
+			    FOR UPDATE OF r SKIP LOCKED)
+			RETURNING *
+			""";
+
+	private final DatabaseClient database;
+
+	public CollectionRunQueueRepository(DatabaseClient database) {
+		this.database = database;
+	}
+
+	/**
+	 * Queues a regular run unless the Handle already has one waiting, which keeps its place; emits whether it was
+	 * queued.
+	 */
+	public Mono<Boolean> queueScheduled(long handleId, int trackingWindowDays, Instant dueAt) {
+		return database.sql("""
+				INSERT INTO collection_run (handle_id, kind, status, tracking_window_days, due_at)
+				VALUES (:handle, 'SCHEDULED', 'QUEUED', :window, :due)
+				ON CONFLICT (handle_id) WHERE status = 'QUEUED' AND kind = 'SCHEDULED' DO NOTHING
+				""")
+				.bind("handle", handleId)
+				.bind("window", trackingWindowDays)
+				.bind("due", dueAt)
+				.fetch().rowsUpdated()
+				.map(rows -> rows > 0);
+	}
+
+	/**
+	 * Claims, for {@code claimer}, the Platform's due queued runs that may start now: as many as
+	 * {@code maxRunning} allows beside those already running, and scheduled ones only if
+	 * {@code scheduledMayStart}. Run inside a transaction: the claim lock and the row locks last until it ends.
+	 */
+	public Flux<CollectionRun> claim(String platformKey, OptionalInt maxRunning, boolean scheduledMayStart,
+			Instant now, String claimer) {
+		GenericExecuteSpec claim = database.sql(CLAIM)
+				.bind("now", now)
+				.bind("claimer", claimer)
+				.bind("platform", platformKey)
+				.bind("scheduledMayStart", scheduledMayStart);
+		claim = maxRunning.isPresent() ? claim.bind("maxRunning", maxRunning.getAsInt())
+				: claim.bindNull("maxRunning", Integer.class);
+		return database.sql(LOCK_PLATFORM_CLAIMS)
+				.bind("lock", "collection-run-claim:" + platformKey)
+				.map(row -> true)
+				.all()
+				.thenMany(claim.map(CollectionRunQueueRepository::run).all());
+	}
+
+	/** Takes queued runs of Handles that are stopped or removed out of the queue. */
+	public Mono<Long> dropQueuedOfInactiveHandles() {
+		return database.sql("""
+				DELETE FROM collection_run r USING handle h
+				WHERE h.id = r.handle_id AND r.status = 'QUEUED' AND h.status <> 'ACTIVE'
+				""")
+				.fetch().rowsUpdated();
+	}
+
+	/**
+	 * Ends Failed the runs still running since before {@code startedBefore}: their app instance stopped mid-run,
+	 * and the Handle would otherwise never run again.
+	 */
+	public Mono<Long> failRunningSince(Instant startedBefore, Instant now) {
+		return database.sql("""
+				UPDATE collection_run SET status = 'FAILED', ended_at = :now
+				WHERE status = 'RUNNING' AND started_at < :before
+				""")
+				.bind("now", now)
+				.bind("before", startedBefore)
+				.fetch().rowsUpdated();
+	}
+
+	private static CollectionRun run(Readable row) {
+		return new CollectionRun(row.get("id", Long.class), row.get("handle_id", Long.class),
+				CollectionRunKind.valueOf(row.get("kind", String.class)),
+				CollectionRunStatus.valueOf(row.get("status", String.class)),
+				row.get("tracking_window_days", Integer.class), row.get("cost", Integer.class),
+				row.get("posts_collected", Integer.class), row.get("started_at", Instant.class),
+				row.get("ended_at", Instant.class), row.get("due_at", Instant.class),
+				row.get("claimed_by", String.class));
+	}
+}

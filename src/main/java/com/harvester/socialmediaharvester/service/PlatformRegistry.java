@@ -67,6 +67,14 @@ public class PlatformRegistry {
 		return find(key).orElseThrow(UnknownPlatformException::new);
 	}
 
+	/** Every switched-on Platform, by key. */
+	public List<Platform> allSwitchedOn() {
+		return platformsByKey.values().stream()
+				.filter(Platform::enabled)
+				.sorted(Comparator.comparing(Platform::key))
+				.toList();
+	}
+
 	/** The switched-on Platforms an owner can grant Authorizations on: one Connect option each, by name. */
 	public List<PlatformDescription> withLogin() {
 		return describeAll().stream()
