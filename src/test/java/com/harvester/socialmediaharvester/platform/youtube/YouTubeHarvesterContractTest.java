@@ -24,11 +24,11 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static final String NBA_CHANNEL = "UCWJ2lWNubArHWmf3FIHbfcQ";
 
-	/** Every day at 09:00 UTC, four runs at once. */
+	/** Every day at 09:00 UTC, four runs at once, 10-minute slots. */
 	static final YouTubeSchedulingSettings SCHEDULING = new YouTubeSchedulingSettings(
 			new YouTubeSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(9, 0)), DayRuleKind.EVERY_DAY, null,
 					null, null, null),
-			4);
+			4, Duration.ofMinutes(10));
 
 	/** Three retries without the wait, and a timeout short enough for a test to reach. */
 	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));

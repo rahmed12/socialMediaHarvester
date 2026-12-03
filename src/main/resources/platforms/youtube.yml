@@ -23,8 +23,11 @@ harvester:
       # Collection Schedules (ADR 0008), bound to platform.youtube.YouTubeSchedulingSettings. A new Handle gets the
       # default schedule: UTC times (quoted, HH:mm) plus a day rule, EVERY_DAY, WEEKDAYS (weekdays: [MONDAY, ...]),
       # MONTH_DAYS (month-days: [1, 15]) or EVERY_N_DAYS (every-days and start-date). max-parallel-runs caps how many
-      # YouTube runs run at once; leave it empty for no limit.
+      # YouTube runs run at once; leave it empty for no limit. slot-length cuts the day into slots (whole minutes that
+      # cut the day evenly), each owning an even share of the units scheduled runs may use: a time entered moves
+      # forward to the first slot with room for the Handle's expected cost, and new Handles go to the least busy slot.
       scheduling:
+        slot-length: 10m
         default-schedule:
           times: ["09:00"]
           day-rule: EVERY_DAY

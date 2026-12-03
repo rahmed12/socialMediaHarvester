@@ -22,7 +22,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * A Handle's Schedule tab ({@code /api/handles/{id}/schedule}): every role reads it, only Admins change it
- * (SecurityConfig).
+ * (SecurityConfig). Saved times are placed by slot staggering; there is no way to pin an exact time (ADR 0008).
  */
 @RestController
 public class CollectionScheduleController {
@@ -64,6 +64,8 @@ public class CollectionScheduleController {
 				dayRule instanceof DayRule.EveryNDays everyNDays ? everyNDays.days() : null,
 				dayRule instanceof DayRule.EveryNDays everyNDays ? everyNDays.startDate() : null,
 				overview.trackingWindowDays(), overview.nextRunAt(), overview.longestGap().toHours(),
-				overview.gapLongerThanTrackingWindow());
+				overview.gapLongerThanTrackingWindow(),
+				overview.pushes().stream().map(push -> new ScheduleResponse.PushedTime(push.requested().toString(),
+						push.assigned().toString(), push.pushedAt())).toList());
 	}
 }

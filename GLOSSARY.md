@@ -107,6 +107,14 @@ _Avoid_: Sync, crawl, scrape, job
 A Handle's own set of clock times at which its regular Collection Runs start (e.g. every day at 09:00, or every day at 01:00 and 17:00). Each Handle has its own, so Handles start at different times. Manual Runs are not part of it and don't change it.
 _Avoid_: Cron, job, interval, frequency
 
+**Slot**:
+A fixed stretch of a Platform's day (10 minutes unless its settings file says otherwise) that owns an even share of the budget its scheduled runs may use in a day. A time entered in a Collection Schedule moves forward to the first Slot with room for the Handle's Expected Cost, and a new Handle goes to the least busy Slot; the time it ends up at is its assigned time. A time moved because its own Slot was full was *pushed*, a sign of Rate Limit pressure.
+_Avoid_: Bucket (a quota bucket is YouTube's), window, pinned time
+
+**Expected Cost**:
+What a Handle's next Collection Run is expected to use of its Platform's Rate Limit: its last Completed run's cost, or the Platform's average for a Handle without one. Slots are filled by Expected Cost, not by counting Handles.
+_Avoid_: Weight, size
+
 **Manual Run**:
 A Collection Run that an Operator or Admin starts by hand rather than one from a Collection Schedule. It can cover one Handle, one Brand on one Platform, one Brand on all its Platforms, or a whole Platform; each Handle covered gets its own Collection Run, which goes ahead of scheduled runs. It may carry a Tracking Window Override and never changes anyone's Collection Schedule.
 _Avoid_: Ad-hoc run, forced sync, refresh now
