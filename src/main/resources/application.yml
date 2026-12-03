@@ -6,16 +6,16 @@ spring:
 
   # Database: host, port, name and login come from the active profile (harvester.db.*).
   # Each profile reads its own login variables, and PostgreSQL lets that login open only its database.
+  # The password is no spring.* property: both connections read it from harvester.db.password, held as a
+  # Secret (config.DatabaseLoginConfig).
   r2dbc:
     url: r2dbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
     username: ${harvester.db.username}
-    password: ${harvester.db.password}
 
   # Flyway migrates over JDBC at startup (the only JDBC use, ADR 0010).
   flyway:
     url: jdbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
     user: ${harvester.db.username}
-    password: ${harvester.db.password}
     clean-disabled: true
 
 # The first Admin's email and password come from HARVESTER_FIRST_ADMIN_EMAIL /
@@ -31,12 +31,24 @@ logging:
   level:
     root: INFO
     com.harvester.socialmediaharvester: ${APP_LOG_LEVEL:INFO}
+    # These log whole URLs, query keys included, at DEBUG; client.RedactingHttpLogFilter logs the calls instead.
+    org.springframework.web.reactive.function.client.ExchangeFunctions: INFO
+    reactor.netty.http.client: INFO
 
+# health is public; every other endpoint is Admin-only (SecurityConfig). heapdump and threaddump stay hidden:
+# a heap dump holds secrets in plain text, past any masking.
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, info, env, configprops, metrics, loggers, mappings, beans, conditions, scheduledtasks
   endpoint:
     health:
       show-details: never
+    # Admins see values; secrets among them show as **** (security.SecretSanitizingFunction).
+    env:
+      show-values: when-authorized
+      roles: ADMIN
+    configprops:
+      show-values: when-authorized
+      roles: ADMIN

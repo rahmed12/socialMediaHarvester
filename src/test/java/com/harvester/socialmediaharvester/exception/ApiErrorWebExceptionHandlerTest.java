@@ -13,6 +13,7 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.SignIn;
 
 /** Errors that never reach a controller, or that no advice handles, still answer API requests with a ProblemDetail. */
 @AppTest
@@ -21,16 +22,20 @@ class ApiErrorWebExceptionHandlerTest {
 	@Autowired
 	WebTestClient client;
 
+	@Autowired
+	SignIn signIn;
+
 	@Test
 	void anUnknownApiPathIsAProblemDetail() {
-		client.mutateWith(mockUser()).get().uri("/api/does-not-exist").accept(MediaType.APPLICATION_JSON).exchange()
+		// An Admin, since an API path without its own rule is Admin-only (SecurityConfig).
+		signIn.asFirstAdmin().get().uri("/api/does-not-exist").accept(MediaType.APPLICATION_JSON).exchange()
 				.expectStatus().isNotFound()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
 	}
 
 	@Test
 	void anUnsupportedMethodIsAProblemDetailNamingTheAllowedMethods() {
-		client.mutateWith(mockUser()).mutateWith(csrf()).delete().uri("/api/me").exchange()
+		signIn.asFirstAdmin().mutateWith(csrf()).delete().uri("/api/me").exchange()
 				.expectStatus().isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
 				.expectHeader().exists("Allow");

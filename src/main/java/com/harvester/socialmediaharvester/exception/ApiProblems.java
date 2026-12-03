@@ -38,6 +38,9 @@ public class ApiProblems {
 
 	private static final String SIGN_IN = "Sign in";
 
+	/** The wording for a 403, shared with the page a role can't open. */
+	public static final String NOT_AVAILABLE_TO_YOUR_ROLE = "Not available to your role";
+
 	private static final ResolvableType PROBLEM = ResolvableType.forClass(ProblemDetail.class);
 
 	private final HttpMessageWriter<ProblemDetail> writer;
@@ -83,6 +86,18 @@ public class ApiProblems {
 		ProblemDetail problem = ProblemDetail.forStatus(status);
 		problem.setInstance(URI.create(exchange.getRequest().getPath().value()));
 		return problem;
+	}
+
+	/** 403 "Not available to your role": the signed-in role may not use this endpoint. */
+	public ProblemDetail notAvailableToYourRole(ServerWebExchange exchange) {
+		ProblemDetail problem = withStatus(HttpStatus.FORBIDDEN, exchange);
+		problem.setDetail(NOT_AVAILABLE_TO_YOUR_ROLE);
+		return problem;
+	}
+
+	/** Writes {@link #notAvailableToYourRole}. */
+	public Mono<Void> writeNotAvailableToYourRole(ServerWebExchange exchange) {
+		return write(exchange, notAvailableToYourRole(exchange));
 	}
 
 	/** Writes {@link #signInRequired}. */
