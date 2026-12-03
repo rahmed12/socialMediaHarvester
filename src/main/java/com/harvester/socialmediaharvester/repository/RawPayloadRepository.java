@@ -9,11 +9,20 @@ import org.springframework.stereotype.Repository;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.RawPayload;
 
+import io.r2dbc.spi.Readable;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/** Raw Payloads, written by hand: their content is {@code jsonb}, which a plain text parameter can't fill. */
+/**
+ * Raw Payloads, written and read by hand: their content is {@code jsonb}, which a plain text parameter can't fill.
+ */
 @Repository
 public class RawPayloadRepository {
+
+	private static final String SELECT_PAYLOADS = """
+			SELECT id, collection_run_id, handle_id, platform_key, platform_post_id, label, endpoint, api_version,
+			       fetched_at, content::text AS content
+			FROM raw_payload""";
 
 	private final DatabaseClient database;
 
@@ -46,18 +55,34 @@ public class RawPayloadRepository {
 
 	/** The Raw Payload the Post was last derived from. */
 	public Mono<RawPayload> findLatestOfPost(long postId) {
-		return database.sql("""
-				SELECT r.id, r.collection_run_id, r.handle_id, r.platform_key, r.platform_post_id, r.label,
-				       r.endpoint, r.api_version, r.fetched_at, CAST(r.content AS text) AS content
-				FROM post p JOIN raw_payload r ON r.id = p.latest_raw_payload_id
-				WHERE p.id = :post
-				""")
+		return database.sql(SELECT_PAYLOADS
+				+ " WHERE id = (SELECT latest_raw_payload_id FROM post WHERE id = :post)")
 				.bind("post", postId)
-				.map(row -> new RawPayload(row.get("id", Long.class), row.get("collection_run_id", Long.class),
-						row.get("handle_id", Long.class), row.get("platform_key", String.class),
-						row.get("platform_post_id", String.class), DataLabel.valueOf(row.get("label", String.class)),
-						row.get("endpoint", String.class), row.get("api_version", String.class),
-						row.get("fetched_at", Instant.class), row.get("content", String.class)))
+				.map(RawPayloadRepository::rawPayload)
 				.one();
+	}
+
+	/** Every Raw Payload kept of the Handle, oldest first. */
+	public Flux<RawPayload> findAllOfHandle(long handleId) {
+		return database.sql(SELECT_PAYLOADS + " WHERE handle_id = :handle ORDER BY id")
+				.bind("handle", handleId)
+				.map(RawPayloadRepository::rawPayload)
+				.all();
+	}
+
+	/** Every Raw Payload kept of the Platform, oldest first. */
+	public Flux<RawPayload> findAllOfPlatform(String platformKey) {
+		return database.sql(SELECT_PAYLOADS + " WHERE platform_key = :platform ORDER BY id")
+				.bind("platform", platformKey)
+				.map(RawPayloadRepository::rawPayload)
+				.all();
+	}
+
+	private static RawPayload rawPayload(Readable row) {
+		return new RawPayload(row.get("id", Long.class), row.get("collection_run_id", Long.class),
+				row.get("handle_id", Long.class), row.get("platform_key", String.class),
+				row.get("platform_post_id", String.class), DataLabel.valueOf(row.get("label", String.class)),
+				row.get("endpoint", String.class), row.get("api_version", String.class),
+				row.get("fetched_at", Instant.class), row.get("content", String.class));
 	}
 }
