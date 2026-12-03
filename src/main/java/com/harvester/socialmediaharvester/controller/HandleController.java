@@ -48,6 +48,11 @@ public class HandleController {
 		return handles.findAll().map(this::toResponse);
 	}
 
+	@GetMapping("/api/handles/{id}")
+	Mono<HandleResponse> one(@PathVariable long id) {
+		return handles.findOne(id).map(this::toResponse);
+	}
+
 	@GetMapping("/api/brands/{brandId}/handles")
 	Flux<HandleResponse> listOfBrand(@PathVariable long brandId) {
 		return handles.findAllOfBrand(brandId).map(this::toResponse);

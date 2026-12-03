@@ -2,6 +2,8 @@ package com.harvester.socialmediaharvester.platform.youtube;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -22,7 +24,8 @@ class YouTubePlatformTest {
 	private final PlatformApiStub youTubeApi = new PlatformApiStub();
 
 	private final YouTubePlatform youTube = new YouTubePlatform(
-			new YouTubeSettings(true, youTubeApi.baseUrl() + "/youtube/v3", new Secret(API_KEY)), WebClient.builder());
+			new YouTubeSettings(true, youTubeApi.baseUrl() + "/youtube/v3", new Secret(API_KEY), 14, null),
+			WebClient.builder(), Clock.systemUTC());
 
 	@AfterEach
 	void stopStub() {

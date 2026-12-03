@@ -4,10 +4,11 @@ import UsersPage from './UsersPage.jsx'
 import BrandsPage from './BrandsPage.jsx'
 import BrandPage from './BrandPage.jsx'
 import HandlesPage from './HandlesPage.jsx'
+import HandlePage from './HandlePage.jsx'
 import { canUse } from './roles.js'
 
 // The React app's own pages, matched on the path, and the role each needs; the server checks the same roles.
-// Only Admins change Brands and Handles.
+// Only Admins change Brands and Handles; Operators and Admins start Manual Runs.
 const PAGES = [
   { path: /^\/users$/, role: 'ADMIN', render: () => <UsersPage /> },
   { path: /^\/brands$/, role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
@@ -17,6 +18,11 @@ const PAGES = [
     render: ({ role, match }) => <BrandPage brandId={match[1]} canChange={role === 'ADMIN'} />,
   },
   { path: /^\/handles$/, role: 'VIEWER', render: ({ role }) => <HandlesPage canChange={role === 'ADMIN'} /> },
+  {
+    path: /^\/handles\/(\d+)$/,
+    role: 'VIEWER',
+    render: ({ role, match }) => <HandlePage handleId={match[1]} canStartRuns={canUse(role, 'OPERATOR')} />,
+  },
 ]
 
 export default function App() {

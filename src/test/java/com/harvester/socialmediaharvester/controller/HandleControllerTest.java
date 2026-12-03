@@ -98,7 +98,7 @@ class HandleControllerTest {
 		WebTestClient admin = admin();
 		long nba = addBrand(admin, "NBA");
 		long other = addBrand(admin, "Other");
-		addYouTubeHandle(admin, nba, "@NBA");
+		addYouTubeHandle(admin, platformApi, nba, "@NBA");
 		platformApi.enqueueRecorded(KNOWN);
 
 		admin.post().uri("/api/brands/{id}/handles", other).contentType(MediaType.APPLICATION_JSON)
@@ -110,7 +110,7 @@ class HandleControllerTest {
 	@Test
 	void anAdminFixesAHandleNameThatStillNamesTheSameChannel() {
 		WebTestClient admin = admin();
-		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA");
+		long handle = addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
 		platformApi.enqueueRecorded(KNOWN);
 
 		admin.put().uri("/api/handles/{id}/name", handle).contentType(MediaType.APPLICATION_JSON)
@@ -124,7 +124,7 @@ class HandleControllerTest {
 	@Test
 	void aFixedNameYouTubeDoesNotKnowIsRefused() {
 		WebTestClient admin = admin();
-		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA");
+		long handle = addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
 		platformApi.enqueueRecorded(UNKNOWN);
 
 		admin.put().uri("/api/handles/{id}/name", handle).contentType(MediaType.APPLICATION_JSON)
@@ -139,7 +139,7 @@ class HandleControllerTest {
 		WebTestClient admin = admin();
 		long nba = addBrand(admin, "NBA");
 		addBrand(admin, "Empty");
-		addYouTubeHandle(admin, nba, "@NBA");
+		addYouTubeHandle(admin, platformApi, nba, "@NBA");
 		WebTestClient member = signIn.asA(role);
 
 		member.get().uri("/api/handles").exchange()
@@ -164,7 +164,7 @@ class HandleControllerTest {
 	void theBrandsListCountsHandlesPerPlatformAndShowsStoppedOnes() {
 		WebTestClient admin = admin();
 		long nba = addBrand(admin, "NBA");
-		long handle = addYouTubeHandle(admin, nba, "@NBA");
+		long handle = addYouTubeHandle(admin, platformApi, nba, "@NBA");
 		// Setup: no API stops a Handle yet (Collection Runs do, #36).
 		handleRows.markStopped(handle).block();
 
@@ -183,7 +183,7 @@ class HandleControllerTest {
 	void aRemovedHandleIsHiddenButItsRowIsKept() {
 		WebTestClient admin = admin();
 		long nba = addBrand(admin, "NBA");
-		long handle = addYouTubeHandle(admin, nba, "@NBA");
+		long handle = addYouTubeHandle(admin, platformApi, nba, "@NBA");
 
 		admin.delete().uri("/api/handles/{id}", handle).exchange().expectStatus().isNoContent();
 
@@ -196,7 +196,7 @@ class HandleControllerTest {
 	void removingABrandRemovesItsHandles() {
 		WebTestClient admin = admin();
 		long nba = addBrand(admin, "NBA");
-		addYouTubeHandle(admin, nba, "@NBA");
+		addYouTubeHandle(admin, platformApi, nba, "@NBA");
 
 		admin.delete().uri("/api/brands/{id}", nba).exchange().expectStatus().isNoContent();
 
@@ -206,11 +206,11 @@ class HandleControllerTest {
 	@Test
 	void aRemovedHandleKeepsItsDataAndCanBeAddedAgainUnderAnotherBrand() {
 		WebTestClient admin = admin();
-		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA");
+		long handle = addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
 		admin.delete().uri("/api/handles/{id}", handle).exchange().expectStatus().isNoContent();
 		long other = addBrand(admin, "Basketball");
 
-		long again = addYouTubeHandle(admin, other, "@NBA");
+		long again = addYouTubeHandle(admin, platformApi, other, "@NBA");
 
 		assertThat(again).isEqualTo(handle);
 		admin.get().uri("/api/handles").exchange()
@@ -222,7 +222,7 @@ class HandleControllerTest {
 	void onlyAdminsChangeHandles(Role role) {
 		WebTestClient admin = admin();
 		long brand = addBrand(admin, "NBA");
-		long handle = addYouTubeHandle(admin, brand, "@NBA");
+		long handle = addYouTubeHandle(admin, platformApi, brand, "@NBA");
 		WebTestClient member = signIn.asA(role).mutateWith(csrf());
 
 		member.post().uri("/api/brands/{id}/handles", brand).contentType(MediaType.APPLICATION_JSON)
@@ -239,7 +239,7 @@ class HandleControllerTest {
 		return signIn.asFirstAdmin().mutateWith(csrf());
 	}
 
-	private long addYouTubeHandle(WebTestClient admin, long brand, String name) {
+	static long addYouTubeHandle(WebTestClient admin, PlatformApiStub platformApi, long brand, String name) {
 		platformApi.enqueueRecorded(KNOWN);
 		Map<?, ?> handle = admin.post().uri("/api/brands/{id}/handles", brand).contentType(MediaType.APPLICATION_JSON)
 				.bodyValue(Map.of("platform", "youtube", "name", name)).exchange()

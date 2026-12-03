@@ -91,6 +91,11 @@ public class HandleService {
 		return find(id).map(Handle::removed).flatMap(handles::save).then();
 	}
 
+	/** One Handle not removed, with its Brand. Fails with {@link HandleNotFoundException}. */
+	public Mono<HandleInBrand> findOne(long id) {
+		return handleLists.findInBrand(id).switchIfEmpty(Mono.error(HandleNotFoundException::new));
+	}
+
 	/** Every Handle not removed, by Brand, Platform and name. */
 	public Flux<HandleInBrand> findAll() {
 		return handleLists.findAll();
