@@ -249,6 +249,26 @@ class YouTubeLoginTest {
 				.hasMessageContaining("GOOGLE_OAUTH_CLIENT_ID");
 	}
 
+	@Test
+	void withoutAClientSecretFinishingAndRefreshingNameTheVariablesInsteadOfFailingWithoutAMessage() {
+		YouTubeLogin withoutClientSecret = new YouTubeLogin(
+				new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
+						YouTubeHarvesterContractTest.CALLS, null),
+				new YouTubeLoginSettings(CLIENT_ID, null, "https://accounts.google.test/auth",
+						google.baseUrl() + "/google/token", google.baseUrl() + "/google/userinfo",
+						google.baseUrl() + "/google/revoke"),
+				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
+
+		StepVerifier.create(withoutClientSecret.finish("code", RETURN_ADDRESS))
+				.expectErrorSatisfies(failure -> assertThat(failure)
+						.isInstanceOf(IllegalStateException.class)
+						.hasMessageContaining("PLATFORM_SEC_YT_CLIENT_SECRET"))
+				.verify();
+		StepVerifier.create(withoutClientSecret.refresh(new Secret(REFRESH_TOKEN)))
+				.expectError(IllegalStateException.class)
+				.verify();
+	}
+
 	private static String decoded(UriComponents uri, String name) {
 		return URLDecoder.decode(uri.getQueryParams().getFirst(name), StandardCharsets.UTF_8);
 	}

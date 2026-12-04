@@ -180,6 +180,10 @@ class InstagramLoginTest {
 
 		assertThatThrownBy(() -> unconfigured.consentPage(RETURN_ADDRESS, "state"))
 				.hasMessageContaining("META_APP_ID");
+		StepVerifier.create(unconfigured.finish("code", RETURN_ADDRESS))
+				.expectErrorSatisfies(failure -> assertThat(failure).hasMessageContaining("META_APP_ID"))
+				.verify();
+		assertThat(meta.requestsReceived()).isZero();
 	}
 
 	@Test

@@ -3,11 +3,13 @@ package com.harvester.socialmediaharvester.platform.youtube;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -22,6 +24,7 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
@@ -47,16 +50,21 @@ public class YouTubeLogin implements PlatformLogin {
 	private static final Map<String, String> REQUIRED_PERMISSIONS = requiredPermissions();
 	private static final List<String> IDENTITY_SCOPES = List.of("openid", "profile");
 
+	/** At most this many channels per {@code channels.list} page, YouTube's own maximum. */
+	private static final String CHANNELS_PER_PAGE = "50";
+
 	private final YouTubeLoginSettings settings;
+	private final PlatformCalls calls;
 	private final WebClient google;
-	private final WebClient dataApi;
+	private final YouTubeDataApi dataApi;
 	private final Clock clock;
 
 	public YouTubeLogin(YouTubeSettings dataSettings, YouTubeLoginSettings settings, WebClient.Builder webClients,
 			Clock clock) {
 		this.settings = settings;
+		this.calls = dataSettings.calls();
 		this.google = webClients.clone().build();
-		this.dataApi = webClients.clone().baseUrl(dataSettings.baseUrl()).build();
+		this.dataApi = new YouTubeDataApi(dataSettings, webClients);
 		this.clock = clock;
 	}
 
@@ -90,11 +98,11 @@ public class YouTubeLogin implements PlatformLogin {
 	@Override
 	public Mono<PlatformGrant> finish(String code, URI returnAddress) {
 		return Mono.fromRunnable(this::requireClient)
-				.then(tokensFor(code, returnAddress))
+				.then(Mono.defer(() -> tokensFor(code, returnAddress)))
 				.flatMap(this::withEveryRequiredPermission)
 				.flatMap(tokens -> grantedBy(tokens).flatMap(owner -> channels(tokens)
 						.map(channels -> new PlatformGrant(owner, ownerTokens(tokens), channels))))
-				.onErrorMap(WebClientException.class,
+				.onErrorMap(YouTubeLogin::isCallFailure,
 						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
 	}
 
@@ -102,18 +110,18 @@ public class YouTubeLogin implements PlatformLogin {
 	@Override
 	public Mono<OwnerTokens> refresh(Secret refreshToken) {
 		return Mono.fromRunnable(this::requireClient)
-				.then(google.post()
+				.then(Mono.defer(() -> calls.call(google.post()
 						.uri(settings.tokenUrl())
 						.body(BodyInserters.fromFormData("grant_type", "refresh_token")
 								.with("refresh_token", refreshToken.reveal())
 								.with("client_id", settings.clientId())
 								.with("client_secret", settings.clientSecret().reveal()))
 						.retrieve()
-						.bodyToMono(TokenResponse.class))
+						.bodyToMono(TokenResponse.class))))
 				.map(this::ownerTokens)
 				.onErrorMap(YouTubeLogin::isInvalidGrant,
 						rejected -> new AuthorizationRejectedException(YouTubeDataApi.DISPLAY_NAME))
-				.onErrorMap(WebClientException.class,
+				.onErrorMap(YouTubeLogin::isCallFailure,
 						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
 	}
 
@@ -124,15 +132,20 @@ public class YouTubeLogin implements PlatformLogin {
 	 */
 	@Override
 	public Mono<Void> revoke(Secret token) {
-		return google.post()
+		return Mono.defer(() -> calls.call(google.post()
 				.uri(settings.revokeUrl())
 				.body(BodyInserters.fromFormData("token", token.reveal()))
 				.retrieve()
-				.toBodilessEntity()
+				.toBodilessEntity()))
 				.then()
 				.onErrorResume(YouTubeLogin::isInvalidToken, alreadyRevoked -> Mono.empty())
-				.onErrorMap(WebClientException.class,
+				.onErrorMap(YouTubeLogin::isCallFailure,
 						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
+	}
+
+	/** Google could not be reached, did not answer in time, or answered with an error. */
+	private static boolean isCallFailure(Throwable failure) {
+		return failure instanceof WebClientException || failure instanceof TimeoutException;
 	}
 
 	private static boolean isInvalidToken(Throwable failure) {
@@ -154,7 +167,7 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	private Mono<TokenResponse> tokensFor(String code, URI returnAddress) {
-		return google.post()
+		return calls.call(google.post()
 				.uri(settings.tokenUrl())
 				.body(BodyInserters.fromFormData("grant_type", "authorization_code")
 						.with("code", code)
@@ -162,7 +175,7 @@ public class YouTubeLogin implements PlatformLogin {
 						.with("client_id", settings.clientId())
 						.with("client_secret", settings.clientSecret().reveal()))
 				.retrieve()
-				.bodyToMono(TokenResponse.class);
+				.bodyToMono(TokenResponse.class));
 	}
 
 	private Mono<TokenResponse> withEveryRequiredPermission(TokenResponse tokens) {
@@ -190,23 +203,34 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	private Mono<PlatformUser> grantedBy(TokenResponse tokens) {
-		return google.get()
+		return calls.call(google.get()
 				.uri(settings.userInfoUrl())
 				.header(HttpHeaders.AUTHORIZATION, tokens.bearer())
 				.retrieve()
-				.bodyToMono(UserInfo.class)
+				.bodyToMono(UserInfo.class))
 				.map(user -> new PlatformUser(user.sub(), user.name() == null ? user.sub() : user.name()));
 	}
 
-	/** {@code channels.list?mine=true}: the channels the owner's Google account manages. */
+	/** {@code channels.list?mine=true}, every page: the channels the owner's Google account manages. */
 	private Mono<List<GrantableAccount>> channels(TokenResponse tokens) {
-		return dataApi.get()
-				.uri(uri -> uri.path("/channels").queryParam("part", "snippet").queryParam("mine", "true")
-						.queryParam("maxResults", "50").build())
-				.header(HttpHeaders.AUTHORIZATION, tokens.bearer())
-				.retrieve()
-				.bodyToMono(MyChannels.class)
-				.map(MyChannels::accounts);
+		return channelsAfter(new Secret(tokens.accessToken()), null, new ArrayList<>());
+	}
+
+	private Mono<List<GrantableAccount>> channelsAfter(Secret accessToken, String pageToken,
+			List<GrantableAccount> channels) {
+		Map<String, String> query = new LinkedHashMap<>();
+		query.put("part", "snippet");
+		query.put("mine", "true");
+		query.put("maxResults", CHANNELS_PER_PAGE);
+		if (pageToken != null) {
+			query.put("pageToken", pageToken);
+		}
+		return dataApi.list("channels", query, MyChannels.class, accessToken)
+				.flatMap(page -> {
+					channels.addAll(page.accounts());
+					return page.nextPageToken() == null ? Mono.just(channels)
+							: channelsAfter(accessToken, page.nextPageToken(), channels);
+				});
 	}
 
 	private OwnerTokens ownerTokens(TokenResponse tokens) {
@@ -238,7 +262,7 @@ public class YouTubeLogin implements PlatformLogin {
 	record UserInfo(String sub, String name) {
 	}
 
-	record MyChannels(List<Channel> items) {
+	record MyChannels(List<Channel> items, String nextPageToken) {
 
 		List<GrantableAccount> accounts() {
 			return items == null ? List.of() : items.stream().map(Channel::account).toList();

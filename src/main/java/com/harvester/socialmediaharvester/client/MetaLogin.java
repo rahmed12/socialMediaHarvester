@@ -88,8 +88,8 @@ public class MetaLogin {
 	 */
 	public Mono<Owner> finish(String code, URI returnAddress, Map<String, String> requiredPermissions) {
 		return Mono.fromRunnable(this::requireApp)
-				.then(token(Map.of("client_id", appId, "client_secret", appSecret.reveal(),
-						"redirect_uri", returnAddress.toString(), "code", code)))
+				.then(Mono.defer(() -> token(Map.of("client_id", appId, "client_secret", appSecret.reveal(),
+						"redirect_uri", returnAddress.toString(), "code", code))))
 				.flatMap(shortLived -> token(Map.of("grant_type", "fb_exchange_token", "client_id", appId,
 						"client_secret", appSecret.reveal(), "fb_exchange_token", shortLived.reveal())))
 				.flatMap(userToken -> withEveryPermission(userToken, requiredPermissions)
