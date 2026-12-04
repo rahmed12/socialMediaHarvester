@@ -205,6 +205,29 @@ class ChartControllerTest {
 	}
 
 	@Test
+	void privateValuesReplacePublicOnesPostByPostWhenPrivateDataCoversOnlySomePosts() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
+		clock.advance(Duration.ofDays(1));
+		authorizationRows.authorize(handle, "ya29.owner-token-for-chart-test", "1//refresh-token-for-chart-test",
+				clock.instant().plus(Duration.ofHours(1)));
+		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
+		// The Analytics report leaves the buzzer-beater video out: it has Public Data only.
+		platformApi.enqueueRecorded("youtube/analytics-video-report.json",
+				report -> report.replaceFirst("(?s),\\s*\\[\\s*\"" + BUZZER_BEATERS + "\".*?\\]", ""));
+		manualRuns.run(admin, handle);
+
+		signedInAs(Role.VIEWER).get().uri("/api/handles/{id}/charts", handle).exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.metrics.length()").isEqualTo(1)
+				.jsonPath("$.metrics[0].views").isEqualTo(1530112 + 88907 + 640200)
+				.jsonPath("$.metrics[0].sources.views").isEqualTo("MIXED")
+				.jsonPath("$.metrics[0].watchTimeSeconds").isEqualTo((4021337 + 1205871) * 60)
+				.jsonPath("$.metrics[0].sources.watchTimeSeconds").isEqualTo("PRIVATE");
+	}
+
+	@Test
 	void aRemovedHandleLeavesTheBrandChart() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long brand = addBrand(admin, "NBA");
