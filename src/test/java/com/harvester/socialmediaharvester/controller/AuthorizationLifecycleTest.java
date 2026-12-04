@@ -134,6 +134,25 @@ class AuthorizationLifecycleTest {
 	}
 
 	@Test
+	void removingABrandRevokesTheAuthorizationsOfItsHandles() throws InterruptedException {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long brand = addBrand(admin, "NBA");
+		long handle = HandleControllerTest.addYouTubeHandle(admin, platformApi, brand, "@NBA");
+		platformApi.takeRequest();
+		authorize(handle);
+		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
+
+		admin.delete().uri("/api/brands/{id}", brand).exchange().expectStatus().isNoContent();
+
+		admin.get().uri("/api/authorizations").exchange()
+				.expectBody()
+				.jsonPath("$[0].handleId").isEqualTo(handle)
+				.jsonPath("$[0].state").isEqualTo("REVOKED");
+		assertTokensWiped(handle);
+		assertRevokedAtGoogle();
+	}
+
+	@Test
 	void anExpiredAuthorizationShowsItsCountdownAndBecomesRevokedAfterThePlatformsDays()
 			throws InterruptedException {
 		long handle = nbaHandle();

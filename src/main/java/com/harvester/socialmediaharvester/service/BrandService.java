@@ -7,7 +7,7 @@ import java.util.Map;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.reactive.TransactionalOperator;
 
 import com.harvester.socialmediaharvester.exception.BrandNameInUseException;
 import com.harvester.socialmediaharvester.exception.BrandNotFoundException;
@@ -23,7 +23,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * Brands: names are trimmed and unique in any case among Brands not removed (the database's unique index decides).
- * Removing a Brand removes its Handles; both keep their rows, so no data is deleted at once.
+ * Removing a Brand removes its Handles; both keep their rows, so no data is deleted at once, and each removed
+ * Handle's Authorization is revoked as removing the Handle alone would.
  */
 @Service
 public class BrandService {
@@ -31,13 +32,17 @@ public class BrandService {
 	private final BrandRepository brands;
 	private final HandleRepository handles;
 	private final HandleListRepository handleLists;
+	private final AuthorizationRevoker revoker;
+	private final TransactionalOperator transactions;
 	private final Clock clock;
 
 	public BrandService(BrandRepository brands, HandleRepository handles, HandleListRepository handleLists,
-			Clock clock) {
+			AuthorizationRevoker revoker, TransactionalOperator transactions, Clock clock) {
 		this.brands = brands;
 		this.handles = handles;
 		this.handleLists = handleLists;
+		this.revoker = revoker;
+		this.transactions = transactions;
 		this.clock = clock;
 	}
 
@@ -73,12 +78,19 @@ public class BrandService {
 		return counts.getOrDefault(brand.id(), List.of());
 	}
 
-	/** Removes the Brand and all its Handles together. Fails with {@link BrandNotFoundException}. */
-	@Transactional
+	/**
+	 * Removes the Brand and all its Handles together, then revokes the removed Handles' Authorizations outside that
+	 * transaction, since revoking calls the Platform. Fails with {@link BrandNotFoundException}.
+	 */
 	public Mono<Void> remove(long id) {
-		return find(id)
-				.flatMap(brand -> handles.removeAllOfBrand(brand.id())
-						.then(brands.save(brand.removedAt(clock.instant()))))
+		Mono<List<Long>> removedHandles = find(id)
+				.flatMap(brand -> handles.findIdsNotRemovedOfBrand(brand.id()).collectList()
+						.flatMap(handleIds -> handles.removeAllOfBrand(brand.id())
+								.then(brands.save(brand.removedAt(clock.instant())))
+								.thenReturn(handleIds)));
+		return transactions.transactional(removedHandles)
+				.flatMapMany(Flux::fromIterable)
+				.concatMap(revoker::revokeAllOfHandle)
 				.then();
 	}
 }
