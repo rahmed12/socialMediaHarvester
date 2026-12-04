@@ -21,7 +21,7 @@ Environment variables:
 | --- | --- | --- |
 | The active profile's login variables (above) | always | Database login for both R2DBC and Flyway; startup names a missing one |
 | `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD` | when the database has no user accounts | The first Admin, created at startup |
-| `PLATFORM_SEC_YT_API_KEY` | always (bound by `platforms/youtube.yml`) | YouTube Data API key, the System Credential for Public Data; held as a `Secret` and never logged |
+| `PLATFORM_SEC_YT_API_KEY` | to add or collect YouTube Handles | YouTube Data API key, the System Credential for Public Data; held as a `Secret` and never logged. Until it is set, adding or running a YouTube Handle fails as a System Credential failure naming it |
 | `PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY` | once an owner grants an Authorization | AES-GCM key owner tokens are stored with: 32 random bytes, base64 (`openssl rand -base64 32`). A supplied key of the wrong size stops startup. Losing it means every Authorization must be granted again; keep it in the password manager |
 | `PLATFORM_SEC_YT_CLIENT_SECRET` | to Connect YouTube | Google OAuth client secret for YouTube's Platform Login; held as a `Secret` and never logged |
 | `GOOGLE_OAUTH_CLIENT_ID` | no (the project's own client, in `platforms/youtube.yml`) | Google OAuth client id (Web application) for YouTube's Platform Login; not a secret. Register `<HARVESTER_PUBLIC_URL>/connect/callback/youtube` as an authorized redirect URI of that client |

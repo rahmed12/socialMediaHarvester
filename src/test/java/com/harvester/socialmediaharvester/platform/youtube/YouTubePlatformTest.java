@@ -10,6 +10,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
+import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
 import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -79,6 +80,24 @@ class YouTubePlatformTest {
 				.expectError(PlatformRateLimitReachedException.class)
 				.verify();
 
+		assertThat(youTubeApi.requestsReceived()).as("calls made to YouTube").isZero();
+	}
+
+	@Test
+	void withoutAnApiKeyTheLookupFailsAsAFailedSystemCredentialNamingTheVariable() {
+		YouTubeSettings withoutKey = new YouTubeSettings(true, settings.baseUrl(), new Secret(""), 14, null,
+				YouTubeHarvesterContractTest.CALLS, null);
+		YouTubePlatform youTubeWithoutKey = new YouTubePlatform(withoutKey,
+				YouTubeHarvesterContractTest.analyticsSettingsFor(youTubeApi.baseUrl()), WebClient.builder(),
+				Clock.systemUTC(), new YouTubeLogin(withoutKey, YouTubeLoginTest.loginSettings(youTubeApi),
+						WebClient.builder(), Clock.systemUTC()),
+				YouTubeHarvesterContractTest.SCHEDULING, YouTubeHarvesterContractTest.RETENTION);
+
+		StepVerifier.create(youTubeWithoutKey.lookUpAccountId("@NBA", FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> assertThat(failure)
+						.isInstanceOf(SystemCredentialFailedException.class)
+						.hasMessageContaining(YouTubeSettings.API_KEY_VARIABLE))
+				.verify();
 		assertThat(youTubeApi.requestsReceived()).as("calls made to YouTube").isZero();
 	}
 

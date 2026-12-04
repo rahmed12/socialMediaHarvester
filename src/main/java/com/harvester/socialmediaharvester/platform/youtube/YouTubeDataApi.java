@@ -14,6 +14,7 @@ import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
+import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
 import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
@@ -44,8 +45,9 @@ class YouTubeDataApi {
 	/**
 	 * {@code GET /<resource>} with these query parameters, read as {@code answerType}, with the API key, retrying
 	 * temporary failures as YouTube's settings say. Fails with {@link PlatformRateLimitReachedException} when
-	 * YouTube refuses the call for its Rate Limit, and with {@link PlatformCallFailedException} when it can't be
-	 * reached or answers with another error.
+	 * YouTube refuses the call for its Rate Limit, with {@link SystemCredentialFailedException}, making no call, when
+	 * the API key isn't set, and with {@link PlatformCallFailedException} when it can't be reached or answers with
+	 * another error.
 	 */
 	<T> Mono<T> list(String resource, Map<String, String> query, Class<T> answerType) {
 		return list(resource, query, answerType, null);
@@ -56,6 +58,9 @@ class YouTubeDataApi {
 	 * {@link AuthorizationRejectedException} when YouTube refuses that token.
 	 */
 	<T> Mono<T> list(String resource, Map<String, String> query, Class<T> answerType, Secret ownerToken) {
+		if (lacksApiKey(ownerToken)) {
+			return Mono.error(noApiKey());
+		}
 		Mono<T> request = dataApi.get()
 				.uri(uri -> {
 					uri.path("/" + resource);
@@ -80,9 +85,21 @@ class YouTubeDataApi {
 	 */
 	<T> Mono<T> chargedList(String resource, Map<String, String> query, Class<T> answerType, Secret ownerToken,
 			RateLimitCounter rateLimit) {
+		if (lacksApiKey(ownerToken)) {
+			return Mono.error(noApiKey());
+		}
 		return rateLimit.charge(LIST_COST)
 				.flatMap(allowed -> allowed ? list(resource, query, answerType, ownerToken)
 						: Mono.error(new PlatformRateLimitReachedException(DISPLAY_NAME)));
+	}
+
+	/** A call without the owner's token needs the API key, which is set only once YouTube is used. */
+	private boolean lacksApiKey(Secret ownerToken) {
+		return ownerToken == null && !settings.hasApiKey();
+	}
+
+	private static SystemCredentialFailedException noApiKey() {
+		return new SystemCredentialFailedException(DISPLAY_NAME, "set " + YouTubeSettings.API_KEY_VARIABLE);
 	}
 
 	private void credential(HttpHeaders headers, Secret ownerToken) {
