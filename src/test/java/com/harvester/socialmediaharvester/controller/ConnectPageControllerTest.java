@@ -23,11 +23,8 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.util.UriComponentsBuilder;
 
-<<<<<<< HEAD
 import com.harvester.socialmediaharvester.config.ConnectProperties;
-=======
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
->>>>>>> worktree-agent-a6b38bffe690d5f62
 import com.harvester.socialmediaharvester.platform.facebook.FacebookLoginSettings;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
