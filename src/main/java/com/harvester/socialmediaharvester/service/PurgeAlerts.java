@@ -33,9 +33,6 @@ import reactor.core.publisher.Mono;
 @Service
 public class PurgeAlerts implements AlertRule {
 
-	/** Purge due times looked at: two weeks of them. */
-	private static final int RECENT_DUE_TIMES = 14;
-
 	private final PurgeRunRepository purgeRuns;
 	private final AlertRepository alerts;
 	private final PurgeSchedule schedule;
@@ -62,7 +59,7 @@ public class PurgeAlerts implements AlertRule {
 		Mono<Set<String>> everRaised = alerts.findSubjectsEverRaised(AlertKind.PURGE_FAILED)
 				.concatWith(alerts.findSubjectsEverRaised(AlertKind.PURGE_MISSED))
 				.collect(Collectors.toSet());
-		return Mono.zip(purgeRuns.findLatest(RECENT_DUE_TIMES).collectList(), everRaised)
+		return Mono.zip(purgeRuns.findLatest(settings.purgeDueTimesChecked()).collectList(), everRaised)
 				.flatMapIterable(found -> problems(found.getT1(), found.getT2(), now));
 	}
 

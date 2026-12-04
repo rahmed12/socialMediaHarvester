@@ -8,6 +8,7 @@ import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
+import com.harvester.socialmediaharvester.config.AlertProperties;
 import com.harvester.socialmediaharvester.model.AlertKind;
 import com.harvester.socialmediaharvester.model.AlertProblem;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
@@ -20,18 +21,22 @@ import com.harvester.socialmediaharvester.repository.HandleRunStateRepository;
 import reactor.core.publisher.Flux;
 
 /**
- * An active Handle with no Completed run for twice the longest gap between its schedule's run times, counted from
- * its last Completed run, or from when it was added if it never had one. A Stopped Handle has its own alert.
+ * An active Handle with no Completed run for {@code harvester.alerts.stale-after-gaps} times the longest gap between
+ * its schedule's run times, counted from its last Completed run, or from when it was added if it never had one. A
+ * Stopped Handle has its own alert.
  */
 @Service
 public class StaleHandleAlerts implements AlertRule {
 
 	private final HandleRunStateRepository handles;
 	private final CollectionScheduleRepository schedules;
+	private final int staleAfterGaps;
 
-	public StaleHandleAlerts(HandleRunStateRepository handles, CollectionScheduleRepository schedules) {
+	public StaleHandleAlerts(HandleRunStateRepository handles, CollectionScheduleRepository schedules,
+			AlertProperties settings) {
 		this.handles = handles;
 		this.schedules = schedules;
+		this.staleAfterGaps = settings.staleAfterGaps();
 	}
 
 	@Override
@@ -48,7 +53,7 @@ public class StaleHandleAlerts implements AlertRule {
 						.mapNotNull(handle -> problem(handle, scheduleOf, now).orElse(null)));
 	}
 
-	private static Optional<AlertProblem> problem(HandleRunState handle, Map<Long, CollectionSchedule> scheduleOf,
+	private Optional<AlertProblem> problem(HandleRunState handle, Map<Long, CollectionSchedule> scheduleOf,
 			Instant now) {
 		CollectionSchedule schedule = scheduleOf.get(handle.handleId());
 		if (schedule == null) {
@@ -56,14 +61,18 @@ public class StaleHandleAlerts implements AlertRule {
 		}
 		Instant since = handle.lastCompletedAt() == null ? handle.createdAt() : handle.lastCompletedAt();
 		Duration longestGap = schedule.longestGapFrom(since);
-		if (longestGap.isZero() || !now.isAfter(since.plus(longestGap.multipliedBy(2)))) {
+		if (longestGap.isZero() || !now.isAfter(since.plus(longestGap.multipliedBy(staleAfterGaps)))) {
 			return Optional.empty();
 		}
 		String sinceWhat = handle.lastCompletedAt() == null ? "since it was added at " + since
 				: "since " + since;
 		return Optional.of(AlertProblem.ofHandle(AlertKind.STALE_HANDLE, handle.handleId(), handle.name()
-				+ " has had no Completed run " + sinceWhat + ", over twice the longest gap between its run times ("
-				+ inWords(longestGap) + ")."));
+				+ " has had no Completed run " + sinceWhat + ", over " + timesInWords()
+				+ " the longest gap between its run times (" + inWords(longestGap) + ")."));
+	}
+
+	private String timesInWords() {
+		return staleAfterGaps == 2 ? "twice" : staleAfterGaps + " times";
 	}
 
 	private static String inWords(Duration gap) {
