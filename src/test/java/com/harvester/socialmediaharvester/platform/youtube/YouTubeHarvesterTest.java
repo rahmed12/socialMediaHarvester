@@ -15,6 +15,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -200,11 +201,16 @@ class YouTubeHarvesterTest {
 
 	@Test
 	void retriesACallThatTimesOut() {
+		// A timeout of its own, so the test waits half a second for it rather than the shared two seconds.
+		PlatformCalls calls = new PlatformCalls(YouTubeHarvesterContractTest.CALLS.maxRetries(), Duration.ofMillis(1),
+				Duration.ofMillis(500));
+		YouTubePlatform quickToTimeOut =
+				YouTubeHarvesterContractTest.platformFor(youTubeApi, Clock.fixed(NOW, ZoneOffset.UTC), calls);
 		youTubeApi.enqueue(new MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
-				.body("{}").headersDelay(3, TimeUnit.SECONDS).build());
+				.body("{}").headersDelay(2, TimeUnit.SECONDS).build());
 		queueTheNbaHarvest();
 
-		StepVerifier.create(youTube.harvester().harvest(request(), FakeRateLimitCounter.unlimited()))
+		StepVerifier.create(quickToTimeOut.harvester().harvest(request(), FakeRateLimitCounter.unlimited()))
 				.assertNext(harvest -> assertThat(harvest.posts()).hasSize(3))
 				.verifyComplete();
 		assertThat(youTubeApi.requestsReceived()).isEqualTo(5);
