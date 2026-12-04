@@ -19,9 +19,11 @@ import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
 import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
+import com.harvester.socialmediaharvester.support.TestClock;
 
 import mockwebserver3.RecordedRequest;
 
@@ -44,6 +46,9 @@ class HandleControllerTest {
 
 	@Autowired
 	HandleRows handleRows;
+
+	@Autowired
+	AuthorizationRows authorizationRows;
 
 	@Autowired
 	RateLimitService rateLimits;
@@ -223,6 +228,31 @@ class HandleControllerTest {
 				.jsonPath("$[0].platforms[0].handles").isEqualTo(1)
 				.jsonPath("$[0].platforms[0].authorized").isEqualTo(0)
 				.jsonPath("$[0].platforms[0].stopped").isEqualTo(1);
+	}
+
+	@Test
+	void theBrandsListCountsHandlesWhoseAuthorizationNeedsAReconnectOrWasRevoked() {
+		WebTestClient admin = admin();
+		long handle = addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
+		long authorization = authorizationRows.authorize(handle, "access", "refresh", TestClock.START.plusSeconds(3600));
+		authorizationRows.expire(authorization, TestClock.START);
+
+		admin.get().uri("/api/brands").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[0].platforms[0].authorized").isEqualTo(0)
+				.jsonPath("$[0].platforms[0].needsReconnect").isEqualTo(1)
+				.jsonPath("$[0].platforms[0].revoked").isEqualTo(0);
+
+		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
+		admin.post().uri("/api/authorizations/{id}/disconnection", authorization).exchange()
+				.expectStatus().is2xxSuccessful();
+
+		admin.get().uri("/api/brands").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[0].platforms[0].needsReconnect").isEqualTo(0)
+				.jsonPath("$[0].platforms[0].revoked").isEqualTo(1);
 	}
 
 	@Test

@@ -70,7 +70,7 @@ public class BrandController {
 
 	private PlatformHandles toPlatformHandles(BrandPlatformCount count) {
 		return new PlatformHandles(count.platformKey(), platforms.displayName(count.platformKey()), count.handles(),
-				count.authorized(), count.stopped());
+				count.authorized(), count.stopped(), count.needsReconnect(), count.revoked());
 	}
 
 	private static BrandResponse toResponse(Brand brand) {

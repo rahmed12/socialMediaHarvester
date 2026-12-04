@@ -59,7 +59,9 @@ beforeEach(() => {
   forgetCsrfToken()
   brands = [{
     id: 1, name: 'NBA',
-    platforms: [{ platform: 'youtube', platformName: 'YouTube', handles: 2, authorized: 0, stopped: 1 }],
+    platforms: [{
+      platform: 'youtube', platformName: 'YouTube', handles: 2, authorized: 0, stopped: 1, needsReconnect: 0, revoked: 0,
+    }],
   }]
   handles = []
   requests = []
@@ -79,7 +81,24 @@ test('the Brands list shows Handles per Platform, how many are Authorized, and a
   const row = link.closest('tr')
   expect(within(row).getByText(/YouTube: 2 Handles, 0 Authorized/)).toBeInTheDocument()
   expect(within(row).getByText('1 Stopped')).toBeInTheDocument()
+  expect(within(row).queryByText(/reconnect|Revoked/)).not.toBeInTheDocument()
   expect(screen.queryByRole('form', { name: 'Add Brand' })).not.toBeInTheDocument()
+})
+
+test('the Brands list shows a chip for Handles whose Authorization needs a reconnect or was revoked', async () => {
+  brands = [{
+    id: 1, name: 'NBA',
+    platforms: [{
+      platform: 'youtube', platformName: 'YouTube', handles: 3, authorized: 0, stopped: 0,
+      needsReconnect: 2, revoked: 1,
+    }],
+  }]
+  render(<BrandsPage canChange={false} />)
+
+  const row = (await screen.findByRole('link', { name: 'NBA' })).closest('tr')
+  expect(within(row).getByText('2 Need reconnect')).toBeInTheDocument()
+  expect(within(row).getByText('1 Revoked')).toBeInTheDocument()
+  expect(within(row).queryByText(/Stopped/)).not.toBeInTheDocument()
 })
 
 test('an Admin adds a Brand', async () => {
