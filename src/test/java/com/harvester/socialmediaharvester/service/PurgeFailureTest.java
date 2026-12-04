@@ -113,7 +113,7 @@ class PurgeFailureTest {
 		@Override
 		public PlatformScheduling scheduling() {
 			return new PlatformScheduling(new CollectionSchedule(List.of(LocalTime.NOON), new DayRule.EveryDay()),
-					null);
+					null, Duration.ofMinutes(10));
 		}
 
 		@Override
