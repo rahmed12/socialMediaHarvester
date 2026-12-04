@@ -193,7 +193,9 @@ class CollectionRunControllerTest {
 				.jsonPath("$[0].latestMetrics.views").value(nullValue())
 				.jsonPath("$[0].latestMetrics.likes").isEqualTo(40211)
 				.jsonPath("$[0].durationSeconds").value(nullValue());
-		assertThat(output.getOut()).contains("/statistics/viewCount").contains("four minutes");
+		String logs = output.getOut();
+		assertThat(logs.contains("/statistics/viewCount")).as("the unreadable field is logged").isTrue();
+		assertThat(logs.contains("four minutes")).as("the unreadable value is logged").isTrue();
 	}
 
 	@Test
@@ -216,7 +218,9 @@ class CollectionRunControllerTest {
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(2)
 				.jsonPath("$[0].metricSnapshots").isEqualTo(1);
-		assertThat(output.getOut()).contains("Could not normalize").contains(TOP_PLAYS);
+		String logs = output.getOut();
+		assertThat(logs.contains("Could not normalize")).as("the failure is logged").isTrue();
+		assertThat(logs.contains(TOP_PLAYS)).as("the failing post is logged").isTrue();
 	}
 
 	@Test

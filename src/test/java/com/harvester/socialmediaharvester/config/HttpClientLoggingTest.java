@@ -47,8 +47,10 @@ class HttpClientLoggingTest {
 				.block();
 
 		String logs = output.getAll();
-		assertThat(logs).contains("GET").contains("/v3/videos").contains("part=snippet")
-				.contains("key=****").contains("access_token=****").contains("appsecret_proof=****");
+		for (String shown : new String[] { "GET", "/v3/videos", "part=snippet", "key=****", "access_token=****",
+				"appsecret_proof=****" }) {
+			assertThat(logs.contains(shown)).as("the logs show %s", shown).isTrue();
+		}
 		for (String secret : new String[] { BEARER_TOKEN, GOOGLE_API_KEY, ACCESS_TOKEN, QUERY_KEY, APP_SECRET_PROOF }) {
 			assertThat(logs.contains(secret)).as("a credential appears in the logs").isFalse();
 		}

@@ -64,7 +64,7 @@ class AuthorizedCollectionRunTest {
 			RecordedRequest request = platformApi.takeRequest();
 			assertThat(("Bearer " + ACCESS_TOKEN).equals(request.getHeaders().get("Authorization")))
 					.as("call %d is made with the owner's token, not refreshed first", call).isTrue();
-			assertThat(request.getHeaders().get(API_KEY_HEADER)).isNull();
+			assertThat(request.getHeaders().get(API_KEY_HEADER) == null).as("call %d sends no API key", call).isTrue();
 		}
 		String with = " authorization=" + authorization;
 		assertThat(collectedRows.authorizationsOfRawPayloads(run)).containsExactlyInAnyOrder(
@@ -124,7 +124,7 @@ class AuthorizedCollectionRunTest {
 
 		RecordedRequest refresh = platformApi.takeRequest();
 		assertThat(refresh.getUrl().encodedPath()).isEqualTo("/google/token");
-		assertThat(refresh.getBody().utf8()).contains("grant_type=refresh_token");
+		assertThat(refresh.getBody().utf8().contains("grant_type=refresh_token")).as("a refresh grant").isTrue();
 		RecordedRequest channel = platformApi.takeRequest();
 		assertThat(("Bearer " + REFRESHED_ACCESS_TOKEN).equals(channel.getHeaders().get("Authorization")))
 				.as("the run reads with the refreshed token").isTrue();
@@ -150,7 +150,7 @@ class AuthorizedCollectionRunTest {
 		for (int call = 0; call < 4; call++) {
 			RecordedRequest request = platformApi.takeRequest();
 			assertThat(request.getHeaders().get(API_KEY_HEADER)).as("call %d uses the API key", call).isNotNull();
-			assertThat(request.getHeaders().get("Authorization")).isNull();
+			assertThat(request.getHeaders().get("Authorization") == null).as("call %d sends no token", call).isTrue();
 		}
 		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(4)
 				.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null"));

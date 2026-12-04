@@ -147,7 +147,8 @@ class InstagramHandleTest {
 
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.status").isEqualTo("ACTIVE");
-		assertThat(output.getAll()).contains("Instagram's System Credential failed");
+		assertThat(output.getAll().contains("Instagram's System Credential failed")).as("the failure is logged")
+				.isTrue();
 		assertThat(output.getAll().contains(SYSTEM_USER_TOKEN)).as("the token is logged").isFalse();
 	}
 
