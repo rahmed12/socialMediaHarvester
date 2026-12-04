@@ -1,5 +1,6 @@
 package com.harvester.socialmediaharvester.service;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,7 +24,9 @@ import reactor.core.publisher.Mono;
 
 /**
  * A daily purge (ADR 0009) that failed or didn't run, until a later purge succeeds. A due time counts as missed once
- * it is recorded Missed, or once {@code purge-overdue-after} has passed with no record of it starting. A problem
+ * it is recorded Missed, or once {@code purge-overdue-after} has passed with no record of it starting; with no
+ * purge recorded at all, due times count from the app's start, when its purge timer runs. A purge still recorded running
+ * {@code purge-running-too-long-after} it started counts as failed: its app instance stopped mid-purge. A problem
  * that cleared before any check saw it (a purge missed while the app was down, then a successful one) still gets
  * its alert, so the Admins hear of it; the next check closes it.
  */
@@ -37,13 +40,16 @@ public class PurgeAlerts implements AlertRule {
 	private final AlertRepository alerts;
 	private final PurgeSchedule schedule;
 	private final AlertProperties settings;
+	/** When the app started, if its purge timer runs; {@code null} when it doesn't. */
+	private final Instant appStartedAt;
 
 	public PurgeAlerts(PurgeRunRepository purgeRuns, AlertRepository alerts, PurgeProperties purgeSettings,
-			AlertProperties settings) {
+			AlertProperties settings, Clock clock) {
 		this.purgeRuns = purgeRuns;
 		this.alerts = alerts;
 		this.schedule = new PurgeSchedule(purgeSettings.hourUtc());
 		this.settings = settings;
+		this.appStartedAt = purgeSettings.timerEnabled() ? clock.instant() : null;
 	}
 
 	@Override
@@ -73,12 +79,19 @@ public class PurgeAlerts implements AlertRule {
 			if (run.status() == PurgeRunStatus.FAILED && (uncleared || unheardOf)) {
 				problems.add(failed(run));
 			}
+			if (run.status() == PurgeRunStatus.RUNNING && uncleared
+					&& !now.isBefore(run.startedAt().plus(settings.purgeRunningTooLongAfter()))) {
+				problems.add(stillRunning(run));
+			}
 			if (run.status() == PurgeRunStatus.MISSED && (uncleared || unheardOf)) {
 				problems.add(missed(run.scheduledFor()));
 			}
 		}
 		if (!newestFirst.isEmpty()) {
 			problems.addAll(overdueAfter(newestFirst.getFirst().scheduledFor(), now));
+		}
+		else if (appStartedAt != null) {
+			problems.addAll(overdueAfter(schedule.latestDueAt(appStartedAt), now));
 		}
 		return problems;
 	}
@@ -99,6 +112,12 @@ public class PurgeAlerts implements AlertRule {
 		return new AlertProblem(AlertKind.PURGE_FAILED, subject(run.scheduledFor()), null, "The daily purge due at "
 				+ run.scheduledFor() + " failed (" + run.failure() + "). YouTube's deletion deadlines are at stake "
 				+ "until a purge succeeds.");
+	}
+
+	private static AlertProblem stillRunning(PurgeRun run) {
+		return new AlertProblem(AlertKind.PURGE_FAILED, subject(run.scheduledFor()), null, "The daily purge due at "
+				+ run.scheduledFor() + " has been still running since " + run.startedAt()
+				+ ", so it stopped without finishing. YouTube's deletion deadlines are at stake until a purge succeeds.");
 	}
 
 	private static AlertProblem missed(Instant due) {

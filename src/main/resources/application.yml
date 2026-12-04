@@ -46,7 +46,8 @@ harvester:
     shown-log-entries: 200
   # Alerts (#43, config.AlertProperties): every check-interval the timer looks for problems, raises an alert for each
   # new one and closes those whose problem cleared. A purge with no record of starting purge-overdue-after its due
-  # time counts as missed. The Alerts screen shows the latest shown-closed closed alerts. A failed or missed purge
+  # time counts as missed, and one still running purge-running-too-long-after it started counts as failed. The
+  # first due time after the app starts counts too, so a purge that never ran is alerted. The Alerts screen shows the latest shown-closed closed alerts. A failed or missed purge
   # is also emailed to every Admin from mail-from, through the SMTP server in SPRING_MAIL_HOST (with
   # SPRING_MAIL_PORT, SPRING_MAIL_USERNAME and SPRING_MAIL_PASSWORD as the server needs); without it the alert is
   # still raised and the email waits.
@@ -54,6 +55,7 @@ harvester:
     check-interval: 1m
     timer-enabled: true
     purge-overdue-after: 1h
+    purge-running-too-long-after: 6h
     shown-closed: 100
     mail-from: ${HARVESTER_MAIL_FROM:harvester@localhost}
   # The Collection Runs screen (config.CollectionRunsScreenProperties): how many of the latest runs it lists.

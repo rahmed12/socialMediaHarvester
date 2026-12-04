@@ -10,16 +10,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.config.AlertProperties;
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.config.PurgeProperties;
+import com.harvester.socialmediaharvester.model.AlertKind;
 import com.harvester.socialmediaharvester.model.PurgeRun;
 import com.harvester.socialmediaharvester.model.PurgeRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.model.UserAccount;
+import com.harvester.socialmediaharvester.repository.AlertRepository;
 import com.harvester.socialmediaharvester.repository.PurgeRunRepository;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.RecordingMailSender;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
+
+import reactor.test.StepVerifier;
 
 /**
  * Purge alerts (#43): a daily purge that failed or didn't run is an alert and an email to every Admin. The purge is
@@ -48,6 +54,15 @@ class PurgeAlertsTest {
 
 	@Autowired
 	FirstAdminProperties firstAdmin;
+
+	@Autowired
+	AlertProperties alertSettings;
+
+	@Autowired
+	PurgeProperties purgeSettings;
+
+	@Autowired
+	AlertRepository alertRows;
 
 	@Autowired
 	SignIn signIn;
@@ -148,6 +163,41 @@ class PurgeAlertsTest {
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)
 				.jsonPath("$[0].state").isEqualTo("CLOSED");
+	}
+
+	@Test
+	void aPurgeThatNeverRanSinceTheAppStartedWithItsTimerIsMissed() {
+		PurgeAlerts startedWithTheTimer = new PurgeAlerts(purgeRuns, alertRows,
+				new PurgeProperties(purgeSettings.hourUtc(), purgeSettings.batchSize(), purgeSettings.checkInterval(),
+						true, purgeSettings.shownLogEntries()),
+				alertSettings, clock);
+		Instant overdue = TODAY_DUE.plus(alertSettings.purgeOverdueAfter());
+
+		StepVerifier.create(startedWithTheTimer.problemsAt(overdue.minusSeconds(60))).verifyComplete();
+		StepVerifier.create(startedWithTheTimer.problemsAt(overdue.plusSeconds(60)))
+				.assertNext(problem -> {
+					assertThat(problem.kind()).isEqualTo(AlertKind.PURGE_MISSED);
+					assertThat(problem.message()).contains("2026-01-01T03:00:00Z");
+				})
+				.verifyComplete();
+	}
+
+	@Test
+	void aPurgeStillRunningLongAfterItStartedFailed() {
+		purgeRuns.start(YESTERDAY_DUE, YESTERDAY_DUE).block();
+		clock.setInstant(YESTERDAY_DUE.plus(alertSettings.purgeRunningTooLongAfter()).minusSeconds(60));
+		alerts.check().block();
+		assertThat(alerts.shown().collectList().block()).isEmpty();
+
+		clock.setInstant(YESTERDAY_DUE.plus(alertSettings.purgeRunningTooLongAfter()).plusSeconds(60));
+		alerts.check().block();
+
+		signIn.asA(Role.ADMIN).get().uri("/api/alerts").exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].kind").isEqualTo("PURGE_FAILED")
+				.jsonPath("$[0].message").value(message ->
+						assertThat((String) message).contains("2025-12-31T03:00:00Z", "still running"));
 	}
 
 	@Test
