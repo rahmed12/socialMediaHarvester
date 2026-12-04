@@ -123,6 +123,28 @@ class CollectionRunQueueRepositoryTest {
 	}
 
 	@Test
+	void aManualRunQueuedWhileOneIsWaitingKeepsItsPlaceButTakesANewOverride() {
+		long handleId = queueRunsOfNewHandles(1).getFirst();
+		CollectionRun waiting = queue.queueManual(handleId, 30, 14, NOW).block();
+
+		StepVerifier.create(queue.queueManual(handleId, 60, 14, NOW.plusSeconds(60)))
+				.assertNext(run -> {
+					assertThat(run.id()).isEqualTo(waiting.id());
+					assertThat(run.dueAt()).isEqualTo(NOW);
+					assertThat(run.overrideDays()).isEqualTo(60);
+					assertThat(run.trackingWindowDays()).isEqualTo(60);
+				})
+				.verifyComplete();
+		StepVerifier.create(queue.queueManual(handleId, null, 14, NOW.plusSeconds(120)))
+				.assertNext(run -> {
+					assertThat(run.id()).isEqualTo(waiting.id());
+					assertThat(run.overrideDays()).isEqualTo(60);
+					assertThat(run.trackingWindowDays()).isEqualTo(60);
+				})
+				.verifyComplete();
+	}
+
+	@Test
 	void manualRunsWaitWhileTheRateLimitHasNoRoomForThem() {
 		List<Long> handleIds = queueRunsOfNewHandles(1);
 		queue.queueManual(handleIds.getFirst(), null, 14, NOW).block();

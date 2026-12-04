@@ -93,7 +93,8 @@ public class CollectionRunQueueRepository {
 	/**
 	 * Queues a Manual Run over {@code overrideDays}, or when that is {@code null} over the Handle's own Tracking
 	 * Window or else {@code platformDefaultDays}, and emits it. A Handle that already has a Manual Run waiting keeps
-	 * that one, which is emitted instead.
+	 * that one and its place in the queue, which is emitted instead; an {@code overrideDays} given replaces that
+	 * run's window, and none keeps it.
 	 */
 	public Mono<CollectionRun> queueManual(long handleId, Integer overrideDays, int platformDefaultDays,
 			Instant dueAt) {
@@ -103,7 +104,10 @@ public class CollectionRunQueueRepository {
 				       COALESCE(CAST(:override AS INT), h.tracking_window_days, :defaultDays), :override, :due
 				FROM handle h WHERE h.id = :handle
 				ON CONFLICT (handle_id) WHERE status = 'QUEUED' AND kind = 'MANUAL'
-				DO UPDATE SET due_at = collection_run.due_at
+				DO UPDATE SET tracking_window_days = CASE WHEN EXCLUDED.override_days IS NULL
+				                                          THEN collection_run.tracking_window_days
+				                                          ELSE EXCLUDED.tracking_window_days END,
+				              override_days = COALESCE(EXCLUDED.override_days, collection_run.override_days)
 				RETURNING *
 				""")
 				.bind("handle", handleId)
