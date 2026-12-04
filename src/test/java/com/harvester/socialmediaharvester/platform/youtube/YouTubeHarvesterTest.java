@@ -108,7 +108,7 @@ class YouTubeHarvesterTest {
 			RecordedRequest request = youTubeApi.takeRequest();
 			assertThat(("Bearer " + OWNER_TOKEN.reveal()).equals(request.getHeaders().get("Authorization")))
 					.as("the owner's token is sent").isTrue();
-			assertThat(request.getHeaders().get("X-goog-api-key")).as("no API key").isNull();
+			assertThat(request.getHeaders().get("X-goog-api-key") == null).as("no API key").isTrue();
 		}
 	}
 

@@ -18,6 +18,8 @@ import com.harvester.socialmediaharvester.support.RecordingMailSender;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
+import reactor.test.StepVerifier;
+
 /**
  * An Authorization that became Expired is an alert for Operators, with the countdown to the day it becomes Revoked
  * (YouTube: 21 days); the alert closes once it is reconnected or Revoked.
@@ -54,7 +56,7 @@ class ExpiredAuthorizationAlertsTest {
 				"1//alert-test-refresh-token", TestClock.START.plus(Duration.ofHours(1)));
 		authorizationRows.expire(authorization, TestClock.START);
 
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		admin.get().uri("/api/alerts").exchange()
 				.expectBody()
@@ -69,8 +71,8 @@ class ExpiredAuthorizationAlertsTest {
 
 		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
 		clock.advance(Duration.ofDays(21));
-		authorizations.revokeLongExpired().block();
-		alerts.check().block();
+		StepVerifier.create(authorizations.revokeLongExpired()).expectNext(1L).verifyComplete();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		admin.get().uri("/api/alerts").exchange()
 				.expectBody()

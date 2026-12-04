@@ -78,8 +78,8 @@ class PurgeAlertsTest {
 		accounts.create("operator@harvester.test", "operator-password", Role.OPERATOR).block();
 		failedPurge(YESTERDAY_DUE);
 
-		alerts.check().block();
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		WebTestClient admin = signIn.asA(Role.ADMIN);
 		admin.get().uri("/api/alerts").exchange()
@@ -94,13 +94,15 @@ class PurgeAlertsTest {
 		assertThat(sent).hasSize(1);
 		assertThat(sent.getFirst().getTo())
 				.containsExactlyInAnyOrder(firstAdmin.email(), "second.admin@harvester.test");
-		assertThat(sent.getFirst().getFrom()).isEqualTo("harvester@harvester.test");
+		assertThat(sent.getFirst().getFrom()).isEqualTo(alertSettings.mailFrom());
 		assertThat(sent.getFirst().getSubject()).contains("purge");
 		assertThat(sent.getFirst().getText()).contains("2025-12-31T03:00:00Z");
 
 		clock.setInstant(TODAY_DUE.plusSeconds(60));
-		assertThat(purges.runIfDue().block().status()).isEqualTo(PurgeRunStatus.SUCCEEDED);
-		alerts.check().block();
+		StepVerifier.create(purges.runIfDue())
+				.assertNext(run -> assertThat(run.status()).isEqualTo(PurgeRunStatus.SUCCEEDED))
+				.verifyComplete();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		admin.get().uri("/api/alerts").exchange()
 				.expectBody()
@@ -111,11 +113,11 @@ class PurgeAlertsTest {
 
 	@Test
 	void aPurgeMissedWhileTheAppWasDownIsAlertedAndEmailedEvenThoughTheNextPurgeSucceeded() {
-		purges.runIfDue().block();
+		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 		clock.setInstant(Instant.parse("2026-01-02T05:00:00Z"));
-		purges.runIfDue().block();
+		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		WebTestClient admin = signIn.asA(Role.ADMIN);
 		admin.get().uri("/api/alerts").exchange()
@@ -127,8 +129,8 @@ class PurgeAlertsTest {
 		assertThat(mail.sent()).hasSize(1);
 
 		clock.setInstant(Instant.parse("2026-01-02T05:01:00Z"));
-		alerts.check().block();
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		admin.get().uri("/api/alerts").exchange()
 				.expectBody()
@@ -139,14 +141,14 @@ class PurgeAlertsTest {
 
 	@Test
 	void aPurgeThatHasNotStartedAnHourAfterItsDueTimeIsMissed() {
-		purges.runIfDue().block();
+		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
 		clock.setInstant(TODAY_DUE.plusSeconds(59 * 60));
-		alerts.check().block();
-		assertThat(alerts.shown().collectList().block()).isEmpty();
+		StepVerifier.create(alerts.check()).verifyComplete();
+		StepVerifier.create(alerts.shown()).verifyComplete();
 
 		clock.setInstant(TODAY_DUE.plusSeconds(61 * 60));
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		WebTestClient admin = signIn.asA(Role.ADMIN);
 		admin.get().uri("/api/alerts").exchange()
@@ -157,8 +159,8 @@ class PurgeAlertsTest {
 						assertThat((String) message).contains("2026-01-01T03:00:00Z"));
 		assertThat(mail.sent()).hasSize(1);
 
-		purges.runIfDue().block();
-		alerts.check().block();
+		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
+		StepVerifier.create(alerts.check()).verifyComplete();
 		admin.get().uri("/api/alerts").exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)
@@ -186,11 +188,11 @@ class PurgeAlertsTest {
 	void aPurgeStillRunningLongAfterItStartedFailed() {
 		purgeRuns.start(YESTERDAY_DUE, YESTERDAY_DUE).block();
 		clock.setInstant(YESTERDAY_DUE.plus(alertSettings.purgeRunningTooLongAfter()).minusSeconds(60));
-		alerts.check().block();
-		assertThat(alerts.shown().collectList().block()).isEmpty();
+		StepVerifier.create(alerts.check()).verifyComplete();
+		StepVerifier.create(alerts.shown()).verifyComplete();
 
 		clock.setInstant(YESTERDAY_DUE.plus(alertSettings.purgeRunningTooLongAfter()).plusSeconds(60));
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
 
 		signIn.asA(Role.ADMIN).get().uri("/api/alerts").exchange()
 				.expectBody()
@@ -205,11 +207,11 @@ class PurgeAlertsTest {
 		failedPurge(YESTERDAY_DUE);
 		mail.refuseEmails(true);
 
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
 		assertThat(mail.sent()).isEmpty();
 
 		mail.refuseEmails(false);
-		alerts.check().block();
+		StepVerifier.create(alerts.check()).verifyComplete();
 		assertThat(mail.sent()).hasSize(1);
 	}
 

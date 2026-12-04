@@ -76,7 +76,7 @@ class RunFailuresTest {
 		assertThat(platformApi.requestsReceived() - requestsBefore).isEqualTo(attempts);
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.status").isEqualTo("ACTIVE");
-		assertThat(output.getOut().contains("youtube-api-key-for-tests")).as("the API key is not logged").isFalse();
+		assertThat(output.getOut().contains(youTubeSettings.apiKey().reveal())).as("the API key is not logged").isFalse();
 	}
 
 	@Test

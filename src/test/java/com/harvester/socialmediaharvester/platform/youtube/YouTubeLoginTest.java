@@ -96,8 +96,9 @@ class YouTubeLoginTest {
 		RecordedRequest token = google.takeRequest();
 		assertThat(token.getUrl().encodedPath()).isEqualTo("/google/token");
 		String form = token.getBody().utf8();
-		assertThat(form).contains("grant_type=authorization_code", "code=code-from-google",
-				"client_id=" + CLIENT_ID);
+		assertThat(form.contains("grant_type=authorization_code")).as("an authorization code grant").isTrue();
+		assertThat(form.contains("code=code-from-google")).as("the code is sent").isTrue();
+		assertThat(form.contains("client_id=" + CLIENT_ID)).as("the client id is sent").isTrue();
 		assertThat(form.contains("client_secret=" + CLIENT_SECRET)).as("the client secret is sent").isTrue();
 		RecordedRequest userInfo = google.takeRequest();
 		assertThat(userInfo.getUrl().encodedPath()).isEqualTo("/google/userinfo");
@@ -207,7 +208,8 @@ class YouTubeLoginTest {
 				.verifyComplete();
 
 		String form = google.takeRequest().getBody().utf8();
-		assertThat(form).contains("grant_type=refresh_token", "client_id=" + CLIENT_ID);
+		assertThat(form.contains("grant_type=refresh_token")).as("a refresh grant").isTrue();
+		assertThat(form.contains("client_id=" + CLIENT_ID)).as("the client id is sent").isTrue();
 		assertThat(form.contains("refresh_token=" + REFRESH_TOKEN.replace("/", "%2F"))).as("the refresh token is sent")
 				.isTrue();
 	}

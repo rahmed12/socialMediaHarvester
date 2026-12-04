@@ -14,6 +14,7 @@ import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 import mockwebserver3.MockResponse;
+import reactor.test.StepVerifier;
 
 /** HTTP client logging shows each Platform call without the credentials it carries. */
 @AppTest
@@ -37,18 +38,20 @@ class HttpClientLoggingTest {
 	void logsThePlatformCallWithItsCredentialsMasked(CapturedOutput output) {
 		platformApi.enqueue(new MockResponse.Builder().code(200).body("{}").build());
 
-		// Blocking is fine here: the test thread is not a reactive one.
-		webClients.baseUrl(platformApi.baseUrl()).build()
+		StepVerifier.create(webClients.baseUrl(platformApi.baseUrl()).build()
 				.get().uri("/v3/videos?part=snippet&key={key}&access_token={token}&appsecret_proof={proof}", QUERY_KEY,
 						ACCESS_TOKEN, APP_SECRET_PROOF)
 				.header("Authorization", "Bearer " + BEARER_TOKEN)
 				.header("X-goog-api-key", GOOGLE_API_KEY)
-				.retrieve().toBodilessEntity()
-				.block();
+				.retrieve().toBodilessEntity())
+				.expectNextCount(1)
+				.verifyComplete();
 
 		String logs = output.getAll();
-		assertThat(logs).contains("GET").contains("/v3/videos").contains("part=snippet")
-				.contains("key=****").contains("access_token=****").contains("appsecret_proof=****");
+		for (String shown : new String[] { "GET", "/v3/videos", "part=snippet", "key=****", "access_token=****",
+				"appsecret_proof=****" }) {
+			assertThat(logs.contains(shown)).as("the logs show %s", shown).isTrue();
+		}
 		for (String secret : new String[] { BEARER_TOKEN, GOOGLE_API_KEY, ACCESS_TOKEN, QUERY_KEY, APP_SECRET_PROOF }) {
 			assertThat(logs.contains(secret)).as("a credential appears in the logs").isFalse();
 		}

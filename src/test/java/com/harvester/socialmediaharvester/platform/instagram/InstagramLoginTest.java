@@ -119,12 +119,13 @@ class InstagramLoginTest {
 		assertThat(code.getMethod()).isEqualTo("POST");
 		assertThat(code.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/oauth/access_token");
 		String codeForm = code.getBody().utf8();
-		assertThat(codeForm).contains("code=code-from-meta", "client_id=" + META_APP_ID);
+		assertThat(codeForm.contains("code=code-from-meta")).as("the code is sent").isTrue();
+		assertThat(codeForm.contains("client_id=" + META_APP_ID)).as("the app id is sent").isTrue();
 		assertThat(codeForm.contains("client_secret=" + APP_SECRET)).as("the app secret is sent in the body").isTrue();
 		assertThat(code.getUrl().toString().contains(APP_SECRET)).as("the app secret is in the URL").isFalse();
 		RecordedRequest exchange = meta.takeRequest();
 		String exchangeForm = exchange.getBody().utf8();
-		assertThat(exchangeForm).contains("grant_type=fb_exchange_token");
+		assertThat(exchangeForm.contains("grant_type=fb_exchange_token")).as("a token exchange").isTrue();
 		assertThat(exchangeForm.contains("fb_exchange_token=" + SHORT_LIVED_USER_TOKEN)).isTrue();
 		RecordedRequest permissions = meta.takeRequest();
 		assertThat(permissions.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/me/permissions");

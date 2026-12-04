@@ -81,9 +81,13 @@ class PlatformPurgeTest {
 		purge();
 
 		assertThat(postCount(youTube)).isZero();
-		assertThat(collected.rawPayloadsOfRun(youTubeRun)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(youTubeRun))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		assertThat(postCount(instagram)).isEqualTo(4);
-		assertThat(collected.rawPayloadsOfRun(instagramRun)).isNotEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(instagramRun))
+				.assertNext(rows -> assertThat(rows).isNotEmpty())
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}", youTube).exchange()
 				.expectStatus().isOk();
 		admin.get().uri("/api/purges").exchange()
