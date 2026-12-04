@@ -152,8 +152,11 @@ public class Normalizer {
 
 	private static PostContent postContent(PayloadFields fields, NormalizerMapping.PostFields paths,
 			DerivedPostFields derived) {
+		String text = derived.text() != null ? derived.text() : fields.text(paths.text());
+		String thumbnailUrl = derived.thumbnailUrl() != null ? derived.thumbnailUrl()
+				: fields.text(paths.thumbnailUrl());
 		return new PostContent(fields.instant(paths.publishedAt()), derived.permalink(), fields.text(paths.title()),
-				fields.text(paths.text()), fields.text(paths.thumbnailUrl()), fields.text(paths.mediaUrl()),
+				text, thumbnailUrl, fields.text(paths.mediaUrl()),
 				derived.durationSeconds(), derived.postType(), derived.nativeType());
 	}
 

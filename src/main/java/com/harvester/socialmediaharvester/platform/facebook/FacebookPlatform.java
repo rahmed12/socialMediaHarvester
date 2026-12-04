@@ -167,15 +167,16 @@ public class FacebookPlatform implements Platform {
 	/**
 	 * A feed Post's type comes from its {@code status_type}: {@code added_photos} an image, {@code added_video} a
 	 * video, {@code shared_story} a link, {@code mobile_status_update} text. An item of the {@code video_reels} edge
-	 * (no {@code status_type}, a {@code length}) is a reel, with that length as its duration. Meta gives a Reel's
-	 * permalink without the host, which is added.
+	 * (no {@code status_type}, a {@code length}) is a reel, with that length as its duration, its {@code description}
+	 * as text and its {@code picture} as thumbnail. Meta gives a Reel's permalink without the host, which is added.
 	 */
 	@Override
 	public DerivedPostFields derivePostFields(JsonNode post) {
 		String permalink = permalink(text(post.path("permalink_url")));
 		String statusType = text(post.path("status_type"));
 		if (statusType == null && post.path("length").isNumber()) {
-			return new DerivedPostFields(PostType.REEL, "reel", permalink, post.path("length").decimalValue());
+			return new DerivedPostFields(PostType.REEL, "reel", permalink, post.path("length").decimalValue(),
+					text(post.path("description")), text(post.path("picture")));
 		}
 		return new DerivedPostFields(postType(statusType), statusType, permalink, null);
 	}

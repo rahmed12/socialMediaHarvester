@@ -111,6 +111,8 @@ class FacebookHandleTest {
 				.jsonPath("$[1].nativeType").isEqualTo("reel")
 				.jsonPath("$[1].durationSeconds").isEqualTo(27.4)
 				.jsonPath("$[1].permalink").isEqualTo("https://www.facebook.com/reel/1234567890123401/")
+				.jsonPath("$[1].text").isEqualTo("Warm-up routine before the big game")
+				.jsonPath("$[1].thumbnailUrl").isEqualTo("https://scontent.xx.fbcdn.net/v/t15.5256-10/warmup_n.jpg")
 				.jsonPath("$[1].latestMetrics.likes").isEqualTo(130)
 				.jsonPath("$[1].latestMetrics.shares").doesNotExist()
 				.jsonPath("$[2].postType").isEqualTo("TEXT")
