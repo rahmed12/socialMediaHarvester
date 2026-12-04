@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.harvester.socialmediaharvester.dto.CollectionRunInListResponse;
 import com.harvester.socialmediaharvester.dto.CollectionRunResponse;
 import com.harvester.socialmediaharvester.dto.CollectionRunsResponse;
+import com.harvester.socialmediaharvester.mapper.CollectionRunMapper;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunInList;
-import com.harvester.socialmediaharvester.model.CollectionRunSummary;
 import com.harvester.socialmediaharvester.service.CollectionRunService;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
 
@@ -33,7 +33,7 @@ public class CollectionRunController {
 
 	@GetMapping("/api/handles/{handleId}/runs")
 	Flux<CollectionRunResponse> list(@PathVariable long handleId) {
-		return runs.findAllOfHandle(handleId).map(CollectionRunController::toResponse);
+		return runs.findAllOfHandle(handleId).map(CollectionRunMapper::toResponse);
 	}
 
 	@GetMapping("/api/collection-runs")
@@ -49,12 +49,5 @@ public class CollectionRunController {
 				listed.brandName(), listed.platformKey(), platforms.displayName(listed.platformKey()), run.kind(),
 				run.status(), run.trackingWindowDays(), run.overrideDays(), run.cost(), run.postsCollected(),
 				run.dueAt(), run.startedAt(), run.endedAt());
-	}
-
-	private static CollectionRunResponse toResponse(CollectionRunSummary summary) {
-		CollectionRun run = summary.run();
-		return new CollectionRunResponse(run.id(), run.handleId(), run.kind(), run.status(), run.trackingWindowDays(),
-				run.overrideDays(), run.cost(), run.postsCollected(), summary.followers(), summary.postCount(),
-				run.startedAt(), run.endedAt(), run.dueAt());
 	}
 }

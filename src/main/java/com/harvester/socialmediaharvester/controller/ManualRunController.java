@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.harvester.socialmediaharvester.dto.CollectionRunResponse;
 import com.harvester.socialmediaharvester.dto.ManualRunEstimateResponse;
 import com.harvester.socialmediaharvester.dto.ManualRunRequest;
-import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.mapper.CollectionRunMapper;
 import com.harvester.socialmediaharvester.model.ManualRunEstimate;
 import com.harvester.socialmediaharvester.service.ManualRunService;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
@@ -38,7 +38,7 @@ public class ManualRunController {
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	Flux<CollectionRunResponse> start(@Valid @RequestBody ManualRunRequest request) {
 		return manualRuns.start(request.handleId(), request.brandId(), request.platform(), request.overrideDays())
-				.map(ManualRunController::toResponse);
+				.map(CollectionRunMapper::toResponse);
 	}
 
 	@GetMapping("/api/manual-runs/estimate")
@@ -51,11 +51,5 @@ public class ManualRunController {
 		return new ManualRunEstimateResponse(estimate.platformKey(), platforms.displayName(estimate.platformKey()),
 				estimate.handles(), estimate.expectedCost(), estimate.handlesWithoutEstimate(),
 				estimate.remainingReserve(), estimate.remainingForManualRuns());
-	}
-
-	private static CollectionRunResponse toResponse(CollectionRun run) {
-		return new CollectionRunResponse(run.id(), run.handleId(), run.kind(), run.status(), run.trackingWindowDays(),
-				run.overrideDays(), run.cost(), run.postsCollected(), null, null, run.startedAt(), run.endedAt(),
-				run.dueAt());
 	}
 }
