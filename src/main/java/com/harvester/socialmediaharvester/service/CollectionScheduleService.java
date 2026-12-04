@@ -2,6 +2,7 @@ package com.harvester.socialmediaharvester.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -11,9 +12,11 @@ import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.exception.InvalidScheduleException;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
+import com.harvester.socialmediaharvester.model.DayRule;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.HandleSchedule;
 import com.harvester.socialmediaharvester.model.HandleStatus;
+import com.harvester.socialmediaharvester.model.ScheduleDraft;
 import com.harvester.socialmediaharvester.model.ScheduleOverview;
 import com.harvester.socialmediaharvester.model.SchedulePush;
 import com.harvester.socialmediaharvester.repository.CollectionScheduleRepository;
@@ -76,10 +79,16 @@ public class CollectionScheduleService {
 	}
 
 	/**
-	 * Replaces the Handle's Collection Schedule; its next run is the new schedule's first time from now. Fails with
-	 * {@link HandleNotFoundException}, or with {@link InvalidScheduleException} when the schedule would never run.
+	 * Replaces the Handle's Collection Schedule with the one entered; its next run is the new schedule's first time
+	 * from now. Fails with {@link HandleNotFoundException}, or with {@link InvalidScheduleException} when the entry
+	 * misses what its day rule needs or the schedule would never run.
 	 */
-	public Mono<ScheduleOverview> save(long handleId, CollectionSchedule schedule) {
+	public Mono<ScheduleOverview> save(long handleId, ScheduleDraft draft) {
+		return Mono.fromCallable(() -> scheduleOf(draft))
+				.flatMap(schedule -> save(handleId, schedule));
+	}
+
+	private Mono<ScheduleOverview> save(long handleId, CollectionSchedule schedule) {
 		return findHandle(handleId)
 				.flatMap(handle -> transactions.transactional(slotPlans.lockPlatform(handle.platformKey())
 						.then(staggering.placeEdited(handle, schedule))
@@ -97,6 +106,17 @@ public class CollectionScheduleService {
 		return findHandle(handleId)
 				.flatMap(handle -> handles.save(handle.withTrackingWindow(days)))
 				.then(overviewOf(handleId));
+	}
+
+	private static CollectionSchedule scheduleOf(ScheduleDraft draft) {
+		try {
+			List<LocalTime> times = draft.times().stream().map(LocalTime::parse).toList();
+			return new CollectionSchedule(times, DayRule.of(draft.dayRule(), draft.weekdays(), draft.monthDays(),
+					draft.everyDays(), draft.startDate()));
+		}
+		catch (IllegalArgumentException invalid) {
+			throw new InvalidScheduleException(invalid.getMessage());
+		}
 	}
 
 	private Mono<Void> recordPushes(Handle handle, PlacedSchedule placed) {
