@@ -1,12 +1,8 @@
 package com.harvester.socialmediaharvester.repository;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
 
-import com.harvester.socialmediaharvester.model.ConnectLink;
 import com.harvester.socialmediaharvester.model.ConnectLinkOfBrand;
 
 import io.r2dbc.spi.Readable;
@@ -37,13 +33,6 @@ public class ConnectLinkListRepository {
 	}
 
 	private static ConnectLinkOfBrand linkOfBrand(Readable row) {
-		return new ConnectLinkOfBrand(new ConnectLink(row.get("id", Long.class), row.get("token", String.class),
-				row.get("brand_id", Long.class), instantOf(row, "created_at"), instantOf(row, "expires_at"),
-				instantOf(row, "cancelled_at")), row.get("brand_name", String.class));
-	}
-
-	private static Instant instantOf(Readable row, String column) {
-		OffsetDateTime value = row.get(column, OffsetDateTime.class);
-		return value == null ? null : value.toInstant();
+		return new ConnectLinkOfBrand(ConnectLinkRepository.link(row), row.get("brand_name", String.class));
 	}
 }
