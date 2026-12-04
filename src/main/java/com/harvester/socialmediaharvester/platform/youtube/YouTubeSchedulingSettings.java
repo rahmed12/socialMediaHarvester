@@ -31,7 +31,7 @@ import jakarta.validation.constraints.Positive;
 public record YouTubeSchedulingSettings(@NotNull @Valid DefaultSchedule defaultSchedule,
 		@Positive Integer maxParallelRuns, @NotNull Duration slotLength) {
 
-	public static final String PREFIX = "harvester.platforms.youtube.scheduling";
+	public static final String PREFIX = YouTubeSettings.PREFIX + ".scheduling";
 
 	/**
 	 * UTC times plus one day rule; only the fields of that rule's kind are read.
