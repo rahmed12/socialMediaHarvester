@@ -234,7 +234,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		 * again with the API key, as every later one.
 		 */
 		Mono<JsonNode> dataCall(String endpoint, String resource, Map<String, String> query) {
-			return call(endpoint, () -> rateLimit.charge(YouTubeDataApi.LIST_COST), YouTubeDataApi.LIST_COST,
+			return call(endpoint, null, () -> rateLimit.charge(YouTubeDataApi.LIST_COST), YouTubeDataApi.LIST_COST,
 					() -> api.list(resource, query, JsonNode.class, ownerToken))
 					.onErrorResume(AuthorizationRejectedException.class, rejected -> {
 						ownerTokenRejected();
@@ -243,7 +243,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		}
 
 		Mono<JsonNode> analyticsCall(Supplier<Mono<JsonNode>> request) {
-			return call(REPORTS,
+			return call(REPORTS, YouTubeAnalyticsApi.QUOTA_BUCKET,
 					() -> rateLimit.charge(YouTubeAnalyticsApi.QUOTA_BUCKET, YouTubeAnalyticsApi.REPORT_COST),
 					YouTubeAnalyticsApi.REPORT_COST, request);
 		}
@@ -252,7 +252,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		 * Makes the call if the Rate Limit allows it; once refused, by the counter or by YouTube itself, makes no
 		 * call at all and stays empty.
 		 */
-		private <T> Mono<T> call(String endpoint, Supplier<Mono<Boolean>> charge, int units,
+		private <T> Mono<T> call(String endpoint, String bucket, Supplier<Mono<Boolean>> charge, int units,
 				Supplier<Mono<T>> request) {
 			if (stoppedAtRateLimit) {
 				return Mono.empty();
@@ -262,7 +262,7 @@ class YouTubeHarvester implements PlatformHarvester {
 					stoppedAtRateLimit = true;
 					return Mono.empty();
 				}
-				calls.add(new CallCost(endpoint, units));
+				calls.add(new CallCost(endpoint, bucket, units));
 				return request.get().onErrorResume(PlatformRateLimitReachedException.class, refused -> {
 					stoppedAtRateLimit = true;
 					return Mono.empty();

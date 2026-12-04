@@ -37,6 +37,20 @@ public final class HandleRows {
 				.then();
 	}
 
+	/** Gives the Handle a Completed Manual Run over {@code windowDays}, without calling the Platform. */
+	public Mono<Void> recordCompletedManualRun(long handleId, int cost, int windowDays, Instant endedAt) {
+		return database.sql("""
+				INSERT INTO collection_run (handle_id, kind, status, tracking_window_days, override_days, cost,
+				                            posts_collected, started_at, ended_at)
+				VALUES (:id, 'MANUAL', 'COMPLETED', :days, :days, :cost, 0, :endedAt, :endedAt)
+				""")
+				.bind("id", handleId)
+				.bind("cost", cost)
+				.bind("days", windowDays)
+				.bind("endedAt", endedAt)
+				.then();
+	}
+
 	/** Gives the Handle a scheduled run that ended Completed, Partial or Failed, without calling the Platform. */
 	public Mono<Long> recordEndedRun(long handleId, CollectionRunStatus status, Instant endedAt) {
 		return database.sql("""
