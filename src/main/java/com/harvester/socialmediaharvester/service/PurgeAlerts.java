@@ -107,20 +107,20 @@ public class PurgeAlerts implements AlertRule {
 
 	private static AlertProblem failed(PurgeRun run) {
 		return new AlertProblem(AlertKind.PURGE_FAILED, subject(run.scheduledFor()), null, "The daily purge due at "
-				+ run.scheduledFor() + " failed (" + run.failure() + "). YouTube's deletion deadlines are at stake "
-				+ "until a purge succeeds.");
+				+ run.scheduledFor() + " failed (" + run.failure() + "). The Platforms' deletion deadlines are at "
+				+ "stake until a purge succeeds.");
 	}
 
 	private static AlertProblem stillRunning(PurgeRun run) {
 		return new AlertProblem(AlertKind.PURGE_FAILED, subject(run.scheduledFor()), null, "The daily purge due at "
 				+ run.scheduledFor() + " has been still running since " + run.startedAt()
 				+ ", so it stopped without finishing. "
-				+ "YouTube's deletion deadlines are at stake until a purge succeeds.");
+				+ "The Platforms' deletion deadlines are at stake until a purge succeeds.");
 	}
 
 	private static AlertProblem missed(Instant due) {
 		return new AlertProblem(AlertKind.PURGE_MISSED, subject(due), null, "The daily purge due at " + due
-				+ " didn't run. YouTube's deletion deadlines are at stake until a purge succeeds.");
+				+ " didn't run. The Platforms' deletion deadlines are at stake until a purge succeeds.");
 	}
 
 	private static String subject(Instant due) {
