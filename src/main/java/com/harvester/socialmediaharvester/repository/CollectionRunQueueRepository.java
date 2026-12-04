@@ -31,13 +31,15 @@ public class CollectionRunQueueRepository {
 	/**
 	 * Manual Runs ahead of scheduled ones, then most overdue first; each kind only while the Rate Limit has room for
 	 * it, and never a run of a Handle that has one running or is not active. A Retention Refresh has the room of a
-	 * scheduled run, and starts only once no Collection Run is waiting on the Platform. {@code LIMIT NULL} is no
-	 * limit. The runs are selected once, in a materialized CTE: inside {@code WHERE id IN (…)} PostgreSQL may run
-	 * the selection again for each row, and {@code SKIP LOCKED} then passes over the runs already claimed to the next.
+	 * scheduled run, and starts only once no Collection Run is waiting on the Platform. A Handle can have a run of
+	 * each kind waiting, so only its first one in that order is claimed: a Handle has at most one running run.
+	 * {@code LIMIT NULL} is no limit. The runs are selected once, in materialized CTEs: inside
+	 * {@code WHERE id IN (…)} PostgreSQL may run the selection again for each row, and {@code SKIP LOCKED} then
+	 * passes over the runs already claimed to the next.
 	 */
 	private static final String CLAIM = """
-			WITH claimable AS MATERIALIZED (
-			    SELECT r.id FROM collection_run r JOIN handle h ON h.id = r.handle_id
+			WITH waiting AS MATERIALIZED (
+			    SELECT r.id, r.handle_id, r.kind, r.due_at FROM collection_run r JOIN handle h ON h.id = r.handle_id
 			    WHERE r.status = 'QUEUED' AND r.due_at <= :now AND h.platform_key = :platform AND h.status = 'ACTIVE'
 			      AND (r.kind = 'MANUAL' AND :manualMayStart OR r.kind = 'SCHEDULED' AND :scheduledMayStart
 			           OR r.kind = 'RETENTION_REFRESH' AND :scheduledMayStart
@@ -48,12 +50,17 @@ public class CollectionRunQueueRepository {
 			                                AND wh.status = 'ACTIVE'))
 			      AND NOT EXISTS (SELECT 1 FROM collection_run running
 			                      WHERE running.handle_id = r.handle_id AND running.status = 'RUNNING')
-			    ORDER BY r.kind = 'MANUAL' DESC, r.kind = 'RETENTION_REFRESH', r.due_at, r.id
+			    FOR UPDATE OF r SKIP LOCKED),
+			first_of_handle AS MATERIALIZED (
+			    SELECT DISTINCT ON (handle_id) id, kind, due_at FROM waiting
+			    ORDER BY handle_id, kind = 'MANUAL' DESC, kind = 'RETENTION_REFRESH', due_at, id),
+			claimable AS MATERIALIZED (
+			    SELECT id FROM first_of_handle
+			    ORDER BY kind = 'MANUAL' DESC, kind = 'RETENTION_REFRESH', due_at, id
 			    LIMIT CASE WHEN CAST(:maxRunning AS INT) IS NULL THEN NULL
 			               ELSE GREATEST(CAST(:maxRunning AS INT) - (
 			                   SELECT count(*) FROM collection_run running JOIN handle rh ON rh.id = running.handle_id
-			                   WHERE running.status = 'RUNNING' AND rh.platform_key = :platform), 0) END
-			    FOR UPDATE OF r SKIP LOCKED)
+			                   WHERE running.status = 'RUNNING' AND rh.platform_key = :platform), 0) END)
 			UPDATE collection_run c SET status = 'RUNNING', started_at = :now, claimed_by = :claimer
 			FROM claimable WHERE c.id = claimable.id
 			RETURNING c.*
