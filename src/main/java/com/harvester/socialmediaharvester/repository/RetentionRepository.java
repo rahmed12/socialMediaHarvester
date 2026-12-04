@@ -21,12 +21,26 @@ public class RetentionRepository {
 	private static final String ANY_HANDLE = "TRUE";
 
 	/**
-	 * Handles without an Active or Expired Authorization, given the alias of the row's {@code handle_id}. An Expired
-	 * one deletes nothing until it becomes Revoked (ADR 0005).
+	 * Handle Snapshots of Handles without an Active or Expired Authorization, given the snapshot's alias: they record
+	 * no Authorization of their own. An Expired one deletes nothing until it becomes Revoked (ADR 0005).
 	 */
 	private static final String PLAIN_HANDLE = """
 			NOT EXISTS (SELECT 1 FROM handle_authorization a
 			            WHERE a.handle_id = %s.handle_id AND a.state IN ('ACTIVE', 'EXPIRED'))""";
+
+	/**
+	 * Rows not fetched under an Active or Expired Authorization, given the alias of a row with an
+	 * {@code authorization_id}: what the System Credential fetched stays plain-Handle data, also once the Handle is
+	 * Authorized.
+	 */
+	private static final String NOT_FETCHED_UNDER_AUTHORIZATION = """
+			NOT EXISTS (SELECT 1 FROM handle_authorization a
+			            WHERE a.id = %s.authorization_id AND a.state IN ('ACTIVE', 'EXPIRED'))""";
+
+	/** Posts whose latest Raw Payload was not fetched under an Active or Expired Authorization. */
+	private static final String POST_NOT_FETCHED_UNDER_AUTHORIZATION = """
+			NOT EXISTS (SELECT 1 FROM raw_payload l JOIN handle_authorization a ON a.id = l.authorization_id
+			            WHERE l.id = p.latest_raw_payload_id AND a.state IN ('ACTIVE', 'EXPIRED'))""";
 
 	/**
 	 * Rows fetched under a Revoked Authorization that its Platform's rule deletes: all Private ones, and the others
@@ -143,7 +157,8 @@ public class RetentionRepository {
 	 */
 	public Mono<DeletedRows> deletePostsLastFetchedBefore(String platformKey, Instant cutoff, boolean plainHandlesOnly,
 			int batch) {
-		return deleted(database.sql(DELETE_POSTS.formatted("p.last_seen_at < :cutoff", handles("p", plainHandlesOnly)))
+		return deleted(database.sql(DELETE_POSTS.formatted("p.last_seen_at < :cutoff",
+				plainHandlesOnly ? POST_NOT_FETCHED_UNDER_AUTHORIZATION : ANY_HANDLE))
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
 				.bind("batch", batch));
@@ -153,7 +168,7 @@ public class RetentionRepository {
 	public Mono<DeletedRows> deleteMetricSnapshotsObservedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, int batch) {
 		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(OBSERVED_BEFORE.formatted("m"),
-				handles("p", plainHandlesOnly)))
+				plainHandlesOnly ? NOT_FETCHED_UNDER_AUTHORIZATION.formatted("m") : ANY_HANDLE))
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
 				.bind("batch", batch));
@@ -163,7 +178,7 @@ public class RetentionRepository {
 	public Mono<DeletedRows> deleteHandleSnapshotsObservedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, int batch) {
 		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(OBSERVED_BEFORE.formatted("s"),
-				handles("s", plainHandlesOnly)))
+				plainHandlesOnly ? PLAIN_HANDLE.formatted("s") : ANY_HANDLE))
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
 				.bind("batch", batch));
@@ -175,7 +190,8 @@ public class RetentionRepository {
 	 */
 	public Mono<DeletedRows> deleteRawPayloadsFetchedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, boolean keepLatest, int batch) {
-		String sql = DELETE_RAW_PAYLOADS.formatted("r.fetched_at < :cutoff", handles("r", plainHandlesOnly),
+		String sql = DELETE_RAW_PAYLOADS.formatted("r.fetched_at < :cutoff",
+				plainHandlesOnly ? NOT_FETCHED_UNDER_AUTHORIZATION.formatted("r") : ANY_HANDLE,
 				keepLatest ? NOT_LATEST_OF_HANDLE_OR_PRIVATE_OF_POST : ANY_HANDLE);
 		return deleted(database.sql(sql)
 				.bind("platform", platformKey)
@@ -259,10 +275,6 @@ public class RetentionRepository {
 		return deleted(database.sql(DELETE_RAW_PAYLOADS.formatted(ANY_HANDLE, ANY_HANDLE, ANY_HANDLE))
 				.bind("platform", platformKey)
 				.bind("batch", batch));
-	}
-
-	private static String handles(String alias, boolean plainHandlesOnly) {
-		return plainHandlesOnly ? PLAIN_HANDLE.formatted(alias) : ANY_HANDLE;
 	}
 
 	private static Mono<DeletedRows> deleted(DatabaseClient.GenericExecuteSpec statement) {

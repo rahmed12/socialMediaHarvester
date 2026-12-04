@@ -127,6 +127,29 @@ class PurgeServiceTest {
 	}
 
 	@Test
+	void whatAHandleFetchedBeforeItsAuthorizationStillGoesThirtyDaysAfterItsFetch() {
+		long handle = addYouTubeHandle("@NBA");
+		collect(handle);
+		clock.advance(Duration.ofDays(2));
+		authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+		authorizedHandles.add(handle);
+		collect(handle);
+
+		clock.advance(Duration.ofDays(29).plusHours(1));
+		purge();
+
+		// The first run's Public Metric Snapshots are gone; the second run's Public and Private ones stay.
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(3)
+				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(2, 2, 2));
+		admin.get().uri("/api/deletion-log").exchange()
+				.expectBody()
+				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].metricSnapshots").isEqualTo(List.of(3));
+	}
+
+	@Test
 	void anExpiredAuthorizationKeepsTheHandlesHistoryUntilItBecomesRevoked() {
 		long handle = addYouTubeHandle("@NBA");
 		long authorization = authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
