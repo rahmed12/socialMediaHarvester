@@ -6,10 +6,7 @@
 - Adding or moving a class: also run `LayerBoundariesTest`.
 - Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
-
-### Building in a worktree
-
-Start every subagent that builds or runs tests in its own worktree (`isolation: "worktree"`); a `WorktreeCreate` hook puts it on `/fastbuild`. When the agent finishes, move its commit onto the issue branch, then remove its worktree with `worktree-remove.sh` (in `/workspaces/audiobook-ai-docker-image/myProjects/devcontainer-config/`).
+- Start subagents that build or run tests with `isolation: "worktree"`, and remove their worktree with `/workspaces/audiobook-ai-docker-image/myProjects/devcontainer-config/worktree-remove.sh` when you've taken their commit.
 
 ### Seeing the app run
 
