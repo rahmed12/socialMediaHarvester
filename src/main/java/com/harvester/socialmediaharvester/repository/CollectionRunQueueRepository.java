@@ -32,11 +32,11 @@ public class CollectionRunQueueRepository {
 	 * Manual Runs ahead of scheduled ones, then most overdue first; each kind only while the Rate Limit has room for
 	 * it, and never a run of a Handle that has one running or is not active. A Retention Refresh has the room of a
 	 * scheduled run, and starts only once no Collection Run is waiting on the Platform. {@code LIMIT NULL} is no
-	 * limit.
+	 * limit. The runs are selected once, in a materialized CTE: inside {@code WHERE id IN (…)} PostgreSQL may run
+	 * the selection again for each row, and {@code SKIP LOCKED} then passes over the runs already claimed to the next.
 	 */
 	private static final String CLAIM = """
-			UPDATE collection_run SET status = 'RUNNING', started_at = :now, claimed_by = :claimer
-			WHERE id IN (
+			WITH claimable AS MATERIALIZED (
 			    SELECT r.id FROM collection_run r JOIN handle h ON h.id = r.handle_id
 			    WHERE r.status = 'QUEUED' AND r.due_at <= :now AND h.platform_key = :platform AND h.status = 'ACTIVE'
 			      AND (r.kind = 'MANUAL' AND :manualMayStart OR r.kind = 'SCHEDULED' AND :scheduledMayStart
@@ -54,7 +54,9 @@ public class CollectionRunQueueRepository {
 			                   SELECT count(*) FROM collection_run running JOIN handle rh ON rh.id = running.handle_id
 			                   WHERE running.status = 'RUNNING' AND rh.platform_key = :platform), 0) END
 			    FOR UPDATE OF r SKIP LOCKED)
-			RETURNING *
+			UPDATE collection_run c SET status = 'RUNNING', started_at = :now, claimed_by = :claimer
+			FROM claimable WHERE c.id = claimable.id
+			RETURNING c.*
 			""";
 
 	private final DatabaseClient database;

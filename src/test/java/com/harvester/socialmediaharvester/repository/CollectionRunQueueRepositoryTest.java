@@ -7,9 +7,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.transaction.reactive.TransactionalOperator;
 
 import com.harvester.socialmediaharvester.model.Brand;
@@ -20,6 +22,7 @@ import com.harvester.socialmediaharvester.model.HandleStatus;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.TestClock;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
@@ -42,6 +45,9 @@ class CollectionRunQueueRepositoryTest {
 
 	@Autowired
 	TransactionalOperator transactions;
+
+	@Autowired
+	DatabaseClient database;
 
 	@Test
 	void twoInstancesClaimingAtOnceNeverGetTheSameRun() {
@@ -77,7 +83,7 @@ class CollectionRunQueueRepositoryTest {
 
 	@Test
 	void scheduledRunsWaitWhileTheRateLimitHasNoRoomForThem() {
-		queueRunsOfNewHandles(2);
+		queueRunsOfNewHandles(NOW.minus(Duration.ofMinutes(1)), NOW);
 
 		List<CollectionRun> claimed = transactions.transactional(
 				queue.claim("youtube", OptionalInt.empty(), true, false, NOW, "instance-a").collectList()).block();
@@ -112,6 +118,32 @@ class CollectionRunQueueRepositoryTest {
 		assertThat(claimed).isEmpty();
 	}
 
+	@Test
+	void maxParallelRunsHoldsWhateverPlanPostgresqlPicksForTheClaim() {
+		// The run to claim is stored first, so a plan selecting again for each later row would find a second one.
+		queueRunsOfNewHandles(NOW.minus(Duration.ofMinutes(1)), NOW);
+
+		List<CollectionRun> claimed = transactions.transactional(
+				planSelectingTheRunsToClaimOncePerRow()
+						.thenMany(queue.claim("youtube", OptionalInt.of(1), true, true, NOW, "instance-a"))
+						.collectList())
+				.block();
+
+		assertThat(claimed).hasSize(1);
+	}
+
+	/**
+	 * Steers PostgreSQL, until the transaction ends, to a nested-loop semi join that runs a claim's selection of
+	 * runs again for each queue row it checks. It picks that plan only once its statistics show a small queue.
+	 */
+	private Mono<Void> planSelectingTheRunsToClaimOncePerRow() {
+		return database.sql("ANALYZE collection_run").then()
+				.thenMany(Flux.just("enable_hashagg", "enable_sort", "enable_material", "enable_hashjoin",
+						"enable_mergejoin", "enable_indexscan"))
+				.concatMap(setting -> database.sql("SET LOCAL " + setting + " = off").then())
+				.then();
+	}
+
 	/** Instance A holds its claim transaction open while instance B claims too. */
 	private List<List<CollectionRun>> claimAtOnce(OptionalInt maxRunning) {
 		Mono<List<CollectionRun>> a = transactions.transactional(
@@ -125,12 +157,19 @@ class CollectionRunQueueRepositoryTest {
 
 	/** One queued scheduled run per new Handle; each later Handle's run fell due a minute earlier. */
 	private List<Long> queueRunsOfNewHandles(int count) {
+		return queueRunsOfNewHandles(IntStream.range(0, count)
+				.mapToObj(i -> NOW.minus(Duration.ofMinutes(i)))
+				.toArray(Instant[]::new));
+	}
+
+	/** One queued scheduled run per new Handle, the first due at the first of {@code dueAts}, and so on. */
+	private List<Long> queueRunsOfNewHandles(Instant... dueAts) {
 		long brand = brands.save(new Brand(null, "NBA", NOW, null)).block().id();
 		List<Long> handleIds = new ArrayList<>();
-		for (int i = 0; i < count; i++) {
+		for (int i = 0; i < dueAts.length; i++) {
 			long handle = handles.save(new Handle(null, brand, "youtube", "channel-" + i, "@handle" + i,
 					HandleStatus.ACTIVE, NOW, null)).block().id();
-			queue.queueScheduled(handle, 14, NOW.minus(Duration.ofMinutes(i))).block();
+			queue.queueScheduled(handle, 14, dueAts[i]).block();
 			handleIds.add(handle);
 		}
 		return handleIds;
