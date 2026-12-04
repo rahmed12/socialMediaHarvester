@@ -6,7 +6,7 @@
 - Adding or moving a class: also run `LayerBoundariesTest`.
 - Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
-- Start subagents that build or run tests with `isolation: "worktree"`, and remove their worktree with `/workspaces/audiobook-ai-docker-image/myProjects/devcontainer-config/worktree-remove.sh` when you've taken their commit.
+- Start subagents that build or run tests with `isolation: "worktree"`. Once you've taken their commit, remove their worktree and its branch: `git worktree remove --force <path>`, then `git branch -D <branch>`.
 
 ### Seeing the app run
 
