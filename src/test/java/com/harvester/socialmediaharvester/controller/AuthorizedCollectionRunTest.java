@@ -113,7 +113,7 @@ class AuthorizedCollectionRunTest {
 				// The Handle lookup's unit, then the run's four.
 				.jsonPath("$[?(@.bucket == 'data-api')].used").isEqualTo(List.of(5))
 				.jsonPath("$[?(@.bucket == 'analytics-api')].used").isEqualTo(List.of(1));
-		// The run's cost, which expected costs are compared with the main bucket's budget by, is the main bucket's.
+		// The run's cost, which expected costs are compared with the main bucket's Rate Limit by, is the main bucket's.
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].cost").isEqualTo(4);

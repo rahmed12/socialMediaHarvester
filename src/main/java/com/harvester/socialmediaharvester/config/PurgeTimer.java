@@ -37,7 +37,7 @@ public class PurgeTimer implements SmartLifecycle {
 		// The application lifecycle owns this subscription; stop() cancels it.
 		checks = Flux.interval(settings.checkInterval())
 				.onBackpressureDrop()
-				.concatMap(tick -> purges.runIfDue().onErrorResume(failure -> {
+				.concatMap(check -> purges.runIfDue().onErrorResume(failure -> {
 					log.error("Could not check whether the daily purge is due", failure);
 					return Mono.empty();
 				}), 0)

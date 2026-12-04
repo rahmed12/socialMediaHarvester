@@ -16,7 +16,7 @@ import com.harvester.socialmediaharvester.service.UserAccountService;
  */
 public final class SignIn {
 
-	private static final String MEMBER_PASSWORD = "team-member-test-password";
+	private static final String MEMBER_PASSWORD = "member-test-password";
 
 	private final WebTestClient client;
 	private final FirstAdminProperties firstAdmin;

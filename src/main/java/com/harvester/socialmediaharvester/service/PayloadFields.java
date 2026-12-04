@@ -17,12 +17,13 @@ import tools.jackson.databind.node.MissingNode;
 /**
  * Reads fixed fields out of one Raw Payload by JSON Pointer. A step written {@code [name=views]} picks the array's
  * first element whose {@code name} is {@code views}, for answers such as Meta's Insights that list metrics in an
- * order they don't promise; with no such element the value is not given. A path that is absent, or no path at all, is a value
- * not given ({@code null}); a value present in a form that can't be read is also {@code null}, with a warning.
+ * order they don't promise; with no such element the value is not given. A path that is absent, or no path at all,
+ * is a value not given ({@code null}); a value present in a form that can't be read is also {@code null}, with a
+ * warning.
  */
 final class PayloadFields {
 
-	private static final Logger log = LoggerFactory.getLogger(Normalizer.class);
+	private static final Logger log = LoggerFactory.getLogger(PayloadFields.class);
 	private static final Pattern SELECTOR = Pattern.compile("/\\[([^=\\]]+)=([^\\]]*)\\]");
 	private static final DateTimeFormatter OFFSET_WITHOUT_COLON =
 			DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXX");

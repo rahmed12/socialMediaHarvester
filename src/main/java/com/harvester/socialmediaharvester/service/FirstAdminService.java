@@ -42,7 +42,8 @@ public class FirstAdminService {
 	}
 
 	private Mono<Void> createAdmin() {
-		if (!StringUtils.hasText(firstAdmin.email()) || (firstAdmin.password() == null || !StringUtils.hasText(firstAdmin.password().reveal()))) {
+		if (!StringUtils.hasText(firstAdmin.email()) || firstAdmin.password() == null
+				|| !StringUtils.hasText(firstAdmin.password().reveal())) {
 			return Mono.error(new IllegalStateException("The database has no user accounts, so the first Admin "
 					+ "must be created, but " + FirstAdminProperties.PREFIX + ".email or " + FirstAdminProperties.PREFIX
 					+ ".password is missing. Set HARVESTER_FIRST_ADMIN_EMAIL and HARVESTER_FIRST_ADMIN_PASSWORD."));

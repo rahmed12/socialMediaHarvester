@@ -56,7 +56,7 @@ harvester:
         # An Expired Authorization becomes Revoked this many days later unless the owner reconnects (ADR 0005).
         expired-revoked-days: 30
       # Collection Schedules (ADR 0008), bound to platform.facebook.FacebookSchedulingSettings. As for Instagram,
-      # Meta's budget isn't counted in units, so slots (slot-length) don't move times entered; new Handles still go
+      # Meta's Rate Limit isn't counted in units, so slots (slot-length) don't move times entered; new Handles still go
       # to the least busy slot.
       scheduling:
         slot-length: 10m

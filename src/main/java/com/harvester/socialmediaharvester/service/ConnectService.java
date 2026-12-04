@@ -9,7 +9,7 @@ import com.harvester.socialmediaharvester.config.ConnectProperties;
 import com.harvester.socialmediaharvester.model.Brand;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.ConnectOffer;
-import com.harvester.socialmediaharvester.model.ConnectedAccount;
+import com.harvester.socialmediaharvester.model.AuthorizedHandle;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 
 import reactor.core.publisher.Mono;
@@ -51,7 +51,7 @@ public class ConnectService {
 	}
 
 	/** The Platform's consent page; the owner comes back to the callback with {@code state} unchanged. */
-	public Mono<URI> startLogin(String linkToken, String platformKey, String state) {
+	public Mono<URI> startPlatformLogin(String linkToken, String platformKey, String state) {
 		return links.findUsable(linkToken)
 				.map(link -> platforms.loginFor(platformKey).consentPage(returnAddress(platformKey), state));
 	}
@@ -61,14 +61,14 @@ public class ConnectService {
 	 * Also fails with {@code MissingPermissionsException}, {@code PlatformRateLimitReachedException} and
 	 * {@code PlatformCallFailedException}.
 	 */
-	public Mono<PlatformGrant> finishLogin(String linkToken, String platformKey, String code) {
+	public Mono<PlatformGrant> finishPlatformLogin(String linkToken, String platformKey, String code) {
 		return links.findUsable(linkToken)
 				.flatMap(link -> platforms.loginFor(platformKey).finish(code, returnAddress(platformKey),
 						rateLimits.counterFor(platforms.switchedOn(platformKey), CollectionRunKind.MANUAL)));
 	}
 
 	/** Makes each picked account of the grant an Authorized Handle; see {@link AuthorizationService#grant}. */
-	public Mono<List<ConnectedAccount>> connect(String linkToken, String platformKey, PlatformGrant grant,
+	public Mono<List<AuthorizedHandle>> connect(String linkToken, String platformKey, PlatformGrant grant,
 			List<String> pickedAccountIds) {
 		return links.findUsable(linkToken)
 				.flatMap(link -> authorizations.grant(link, platformKey, grant, pickedAccountIds));

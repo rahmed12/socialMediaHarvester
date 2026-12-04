@@ -20,7 +20,7 @@ import com.harvester.socialmediaharvester.model.Authorization;
 import com.harvester.socialmediaharvester.model.AuthorizationRecord;
 import com.harvester.socialmediaharvester.model.AuthorizationState;
 import com.harvester.socialmediaharvester.model.ConnectLink;
-import com.harvester.socialmediaharvester.model.ConnectedAccount;
+import com.harvester.socialmediaharvester.model.AuthorizedHandle;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -73,12 +73,12 @@ public class AuthorizationService {
 	 * Brand. All picks are saved together or not at all.
 	 */
 	@Transactional
-	public Mono<List<ConnectedAccount>> grant(ConnectLink link, String platformKey, PlatformGrant grant,
+	public Mono<List<AuthorizedHandle>> grant(ConnectLink link, String platformKey, PlatformGrant grant,
 			List<String> pickedAccountIds) {
 		Instant now = clock.instant();
 		return Flux.fromIterable(grant.accounts())
 				.filter(account -> pickedAccountIds.contains(account.accountId()))
-				.concatMap(account -> handles.forConnectedAccount(link.brandId(), platformKey, account)
+				.concatMap(account -> handles.forGrantedAccount(link.brandId(), platformKey, account)
 						.flatMap(handle -> authorize(handle, link, grant, grant.tokensFor(account), now)
 								.thenReturn(connected(account, handle, link))))
 				.collectList();
@@ -96,8 +96,8 @@ public class AuthorizationService {
 				.flatMap(authorizations::save);
 	}
 
-	private static ConnectedAccount connected(GrantableAccount account, Handle handle, ConnectLink link) {
-		return new ConnectedAccount(account, handle.id(), handle.brandId() != link.brandId());
+	private static AuthorizedHandle connected(GrantableAccount account, Handle handle, ConnectLink link) {
+		return new AuthorizedHandle(account, handle.id(), handle.brandId() != link.brandId());
 	}
 
 	/**

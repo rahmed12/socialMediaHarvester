@@ -60,8 +60,8 @@ harvester:
         # A Revoked Instagram Authorization deletes nothing; only a Meta Data Deletion Request does.
         expired-revoked-days: 30
       # Collection Schedules (ADR 0008), bound to platform.instagram.InstagramSchedulingSettings; the same form as
-      # YouTube's. Meta's budget is app-wide and hourly (#17), so few Instagram runs run at once. The app doesn't
-      # count Meta's budget in units, so slots (slot-length) don't move times entered; new Handles still go to the
+      # YouTube's. Meta's Rate Limit is app-wide and hourly (#17), so few Instagram runs run at once. The app doesn't
+      # count Meta's Rate Limit in units, so slots (slot-length) don't move times entered; new Handles still go to the
       # least busy slot.
       scheduling:
         slot-length: 10m

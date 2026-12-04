@@ -66,7 +66,7 @@ public class SlotStaggering {
 					.findFirst()
 					.map(own -> costOf(own, fallbackCost))
 					.orElse(fallbackCost);
-			SlotPlan plan = new SlotPlan(platform.scheduling().slotLength(), dailyBudget(platform), bookings);
+			SlotPlan plan = new SlotPlan(platform.scheduling().slotLength(), dailyRateLimit(platform), bookings);
 			List<SlotPlacement> placements = schedule.times().stream()
 					.map(time -> newHandle ? plan.placeNew(time, expectedCost) : plan.placeEdited(time, expectedCost))
 					.toList();
@@ -82,8 +82,8 @@ public class SlotStaggering {
 		});
 	}
 
-	/** The units the Platform's scheduled runs may use in a day, or empty when the app doesn't count its budget. */
-	private static OptionalLong dailyBudget(Platform platform) {
+	/** The units the Platform's scheduled runs may use in a day, or empty when the app doesn't count its Rate Limit. */
+	private static OptionalLong dailyRateLimit(Platform platform) {
 		return platform.countedRateLimit()
 				.map(limit -> OptionalLong.of(limit.limitFor(CollectionRunKind.SCHEDULED)))
 				.orElseGet(OptionalLong::empty);

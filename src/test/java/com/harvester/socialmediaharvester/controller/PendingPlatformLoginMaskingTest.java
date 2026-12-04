@@ -7,7 +7,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.controller.ConnectPageController.PendingGrant;
-import com.harvester.socialmediaharvester.controller.ConnectPageController.PendingLogin;
+import com.harvester.socialmediaharvester.controller.ConnectPageController.PendingPlatformLogin;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.PlatformUser;
 import com.harvester.socialmediaharvester.model.Secret;
@@ -20,7 +20,7 @@ class PendingPlatformLoginMaskingTest {
 
 	@Test
 	void aPlatformLoginUnderWayPrintsTheLinkTokenAndTheStateMasked() {
-		String printed = new PendingLogin(new Secret(LINK_TOKEN), "youtube", new Secret(STATE)).toString();
+		String printed = new PendingPlatformLogin(new Secret(LINK_TOKEN), "youtube", new Secret(STATE)).toString();
 
 		assertThat(printed.contains(LINK_TOKEN)).as("the link token is not printed").isFalse();
 		assertThat(printed.contains(STATE)).as("the state is not printed").isFalse();
@@ -38,7 +38,7 @@ class PendingPlatformLoginMaskingTest {
 
 	@Test
 	void theStateMatchesOnlyTheSameValueOnTheSamePlatform() {
-		PendingLogin pending = new PendingLogin(new Secret(LINK_TOKEN), "youtube", new Secret(STATE));
+		PendingPlatformLogin pending = new PendingPlatformLogin(new Secret(LINK_TOKEN), "youtube", new Secret(STATE));
 
 		assertThat(pending.matches("youtube", STATE)).isTrue();
 		assertThat(pending.matches("youtube", STATE + "x")).isFalse();

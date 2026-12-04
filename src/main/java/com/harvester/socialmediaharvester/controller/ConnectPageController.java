@@ -34,7 +34,7 @@ import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedExce
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.ConnectLink;
-import com.harvester.socialmediaharvester.model.ConnectedAccount;
+import com.harvester.socialmediaharvester.model.AuthorizedHandle;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.service.ConnectService;
@@ -52,7 +52,8 @@ public class ConnectPageController {
 
 	private static final Logger log = LoggerFactory.getLogger(ConnectPageController.class);
 
-	private static final String PENDING_LOGIN = ConnectPageController.class.getName() + ".pendingLogin";
+	private static final String PENDING_PLATFORM_LOGIN =
+			ConnectPageController.class.getName() + ".pendingPlatformLogin";
 	private static final String PENDING_GRANT = ConnectPageController.class.getName() + ".pendingGrant";
 	private static final String LINK_NOT_USABLE = "This Connect Link has expired or was cancelled. "
 			+ "Ask the person who sent it for a new one.";
@@ -80,7 +81,7 @@ public class ConnectPageController {
 		return "/connect/" + linkToken;
 	}
 
-	private static String loginPath(String linkToken, String platformKey) {
+	private static String platformLoginPath(String linkToken, String platformKey) {
 		return linkPath(linkToken) + "/" + platformKey;
 	}
 
@@ -91,21 +92,21 @@ public class ConnectPageController {
 						"brandName", offer.brandName(),
 						"options", offer.platforms().stream()
 								.map(platform -> new ConnectOption(platform.name(),
-										loginPath(linkToken, platform.key())))
+										platformLoginPath(linkToken, platform.key())))
 								.toList())))
 				.onErrorResume(failure -> problem(exchange, failure, null));
 	}
 
 	@PostMapping("/connect/{linkToken}/{platformKey}")
-	Mono<ResponseEntity<String>> startLogin(@PathVariable String linkToken, @PathVariable String platformKey,
+	Mono<ResponseEntity<String>> startPlatformLogin(@PathVariable String linkToken, @PathVariable String platformKey,
 			ServerWebExchange exchange) {
 		Secret state = newState();
-		return connect.startLogin(linkToken, platformKey, state.reveal())
+		return connect.startPlatformLogin(linkToken, platformKey, state.reveal())
 				.flatMap(consentPage -> exchange.getSession()
 						.doOnNext(session -> {
 							session.getAttributes().remove(PENDING_GRANT);
-							session.getAttributes().put(PENDING_LOGIN, new PendingLogin(new Secret(linkToken),
-									platformKey, state));
+							session.getAttributes().put(PENDING_PLATFORM_LOGIN,
+									new PendingPlatformLogin(new Secret(linkToken), platformKey, state));
 						})
 						.thenReturn(ResponseEntity.status(HttpStatus.SEE_OTHER).location(consentPage).<String>build()))
 				.onErrorResume(failure -> problem(exchange, failure, null));
@@ -113,22 +114,22 @@ public class ConnectPageController {
 
 	/** Where the Platform sends the owner back, with a code, or with {@code error} when they declined. */
 	@GetMapping(ConnectService.CALLBACK_PATH + "{platformKey}")
-	Mono<ResponseEntity<String>> finishLogin(@PathVariable String platformKey,
+	Mono<ResponseEntity<String>> finishPlatformLogin(@PathVariable String platformKey,
 			@RequestParam(required = false) String code, @RequestParam(required = false) String state,
 			@RequestParam(required = false) String error, ServerWebExchange exchange) {
 		return exchange.getSession().flatMap(session -> {
-			PendingLogin pending = session.getAttribute(PENDING_LOGIN);
+			PendingPlatformLogin pending = session.getAttribute(PENDING_PLATFORM_LOGIN);
 			if (pending == null || !pending.matches(platformKey, state)) {
 				return problem(exchange, HttpStatus.BAD_REQUEST, NOT_MATCHED, List.of(), null);
 			}
-			session.getAttributes().remove(PENDING_LOGIN);
+			session.getAttributes().remove(PENDING_PLATFORM_LOGIN);
 			String linkToken = pending.linkToken().reveal();
-			String retry = loginPath(linkToken, platformKey);
+			String retry = platformLoginPath(linkToken, platformKey);
 			if (error != null || code == null) {
 				return problem(exchange, HttpStatus.BAD_REQUEST, "You did not grant access, so nothing was connected.",
 						List.of(), retry);
 			}
-			return connect.finishLogin(linkToken, platformKey, code)
+			return connect.finishPlatformLogin(linkToken, platformKey, code)
 					.flatMap(grant -> {
 						session.getAttributes().put(PENDING_GRANT, new PendingGrant(pending.linkToken(), platformKey,
 								grant));
@@ -158,7 +159,7 @@ public class ConnectPageController {
 					.doOnNext(connected -> session.getAttributes().remove(PENDING_GRANT))
 					.flatMap(connected -> page(exchange, HttpStatus.OK, "connect-done", Map.of(
 							"platformName", platforms.displayName(platformKey),
-							"connected", connected.stream().map(ConnectedAccount::account).toList(),
+							"connected", connected.stream().map(AuthorizedHandle::account).toList(),
 							"back", linkPath(linkToken))))
 					.onErrorResume(failure -> problem(exchange, failure, null));
 		});
@@ -223,7 +224,7 @@ public class ConnectPageController {
 	 * A Platform Login under way: the link it started from and the OAuth {@code state} it must come back with. Both
 	 * are bearer values, held as {@link Secret} so the session never prints them.
 	 */
-	record PendingLogin(Secret linkToken, String platformKey, Secret state) {
+	record PendingPlatformLogin(Secret linkToken, String platformKey, Secret state) {
 
 		boolean matches(String returnedPlatformKey, String returnedState) {
 			return platformKey.equals(returnedPlatformKey) && returnedState != null && MessageDigest.isEqual(

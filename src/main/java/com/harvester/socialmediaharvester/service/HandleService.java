@@ -101,7 +101,7 @@ public class HandleService {
 	 * The Handle for an account an owner connected through a Connect Link of this Brand: a new Handle under that
 	 * Brand, a removed one brought back under it, or the tracked one, which keeps its own Brand.
 	 */
-	public Mono<Handle> forConnectedAccount(long linkBrandId, String platformKey, GrantableAccount account) {
+	public Mono<Handle> forGrantedAccount(long linkBrandId, String platformKey, GrantableAccount account) {
 		return handles.findByPlatformKeyAndPlatformAccountId(platformKey, account.accountId())
 				.flatMap(existing -> existing.isRemoved()
 						? handles.save(existing.addedAgain(linkBrandId, account.name()))

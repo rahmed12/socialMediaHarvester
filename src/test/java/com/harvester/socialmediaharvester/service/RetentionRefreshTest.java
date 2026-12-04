@@ -132,7 +132,7 @@ class RetentionRefreshTest {
 		clock.advance(Duration.ofDays(26));
 		ManualRuns.start(admin, Map.of("handleId", other));
 
-		// The other channel's run ends at its first call; only which run goes first matters here.
+		// The other Handle's run ends at its first call; only which run goes first matters here.
 		platformApi.enqueueRecorded("youtube/channels-for-handle-unknown.json");
 		List<CollectionRun> first = scheduler.wakeUp();
 		enqueueRefresh(VideosAnswer.NONE);
