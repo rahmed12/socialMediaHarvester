@@ -84,17 +84,18 @@ public class CollectionRunService {
 	 * its Tracking Window Override.
 	 */
 	public Mono<CollectionRun> runClaimed(CollectionRun claimed) {
-		return handles.findById(claimed.handleId()).flatMap(handle -> {
-			Platform platform;
-			try {
-				platform = platforms.switchedOn(handle.platformKey());
-			}
-			catch (RuntimeException switchedOffSinceClaimed) {
-				log.warn("Collection Run {} could not start: {}", claimed.id(), switchedOffSinceClaimed.toString());
-				return Mono.fromSupplier(() -> claimed.failed(clock.instant())).flatMap(runs::save);
-			}
-			return collect(claimed, handle, platform).flatMap(ended -> queueFreshRunIfPartial(ended, platform));
-		});
+		return handles.findById(claimed.handleId())
+				.flatMap(handle -> Mono.fromSupplier(() -> platforms.findSwitchedOn(handle.platformKey()))
+						.flatMap(platform -> platform
+								.map(on -> collect(claimed, handle, on)
+										.flatMap(ended -> queueFreshRunIfPartial(ended, on)))
+								.orElseGet(() -> switchedOffSinceClaimed(claimed, handle))));
+	}
+
+	private Mono<CollectionRun> switchedOffSinceClaimed(CollectionRun claimed, Handle handle) {
+		log.warn("Collection Run {} could not start: Platform {} is unknown or switched off", claimed.id(),
+				handle.platformKey());
+		return Mono.fromSupplier(() -> claimed.failed(clock.instant())).flatMap(runs::save);
 	}
 
 	/** A partial Retention Refresh is not re-queued: the scheduler queues another while Posts are still due. */

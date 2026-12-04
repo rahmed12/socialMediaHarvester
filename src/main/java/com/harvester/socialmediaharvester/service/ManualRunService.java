@@ -152,7 +152,8 @@ public class ManualRunService {
 					.switchIfEmpty(Mono.error(HandleNotFoundException::new))
 					.filter(handle -> !handle.isStopped())
 					.switchIfEmpty(Mono.error(HandleStoppedException::new))
-					.doOnNext(handle -> platforms.switchedOn(handle.platformKey()))
+					.flatMap(handle -> Mono.fromSupplier(() -> platforms.switchedOn(handle.platformKey()))
+							.thenReturn(handle))
 					.flux();
 			case ManualRunScope.BrandOnPlatform brandOnPlatform -> findBrand(brandOnPlatform.brandId())
 					.then(Mono.fromSupplier(() -> platforms.switchedOn(brandOnPlatform.platformKey())))
