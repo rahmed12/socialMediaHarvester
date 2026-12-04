@@ -51,8 +51,8 @@ class FacebookGraphApi {
 			+ "," + REACTIONS;
 
 	/**
-	 * A Post's lifetime Insights, in this order: Meta answers in the order asked, and the Normalizer's
-	 * {@code private-metrics} paths in {@code platforms/facebook.yml} count on it. {@code post_media_view} (views)
+	 * A Post's lifetime Insights; the Normalizer's {@code private-metrics} paths in {@code platforms/facebook.yml}
+	 * pick each one by its name. {@code post_media_view} (views)
 	 * and {@code post_total_media_view_unique} (reach) replaced the impressions metrics in 2025.
 	 */
 	static final String INSIGHTS_METRICS = "post_media_view,post_total_media_view_unique";

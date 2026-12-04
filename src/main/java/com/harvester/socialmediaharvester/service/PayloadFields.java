@@ -5,19 +5,25 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.MissingNode;
 
 /**
- * Reads fixed fields out of one Raw Payload by JSON Pointer. A path that is absent, or no path at all, is a value
+ * Reads fixed fields out of one Raw Payload by JSON Pointer. A step written {@code [name=views]} picks the array's
+ * first element whose {@code name} is {@code views}, for answers such as Meta's Insights that list metrics in an
+ * order they don't promise; with no such element the value is not given. A path that is absent, or no path at all, is a value
  * not given ({@code null}); a value present in a form that can't be read is also {@code null}, with a warning.
  */
 final class PayloadFields {
 
 	private static final Logger log = LoggerFactory.getLogger(Normalizer.class);
+	private static final Pattern SELECTOR = Pattern.compile("/\\[([^=\\]]+)=([^\\]]*)\\]");
 	private static final DateTimeFormatter OFFSET_WITHOUT_COLON =
 			DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXX");
 
@@ -109,8 +115,26 @@ final class PayloadFields {
 		if (path == null) {
 			return null;
 		}
-		JsonNode node = content.at(path);
+		JsonNode node = content;
+		Matcher selector = SELECTOR.matcher(path);
+		int from = 0;
+		while (selector.find()) {
+			node = elementWith(node.at(path.substring(from, selector.start())), selector.group(1), selector.group(2));
+			from = selector.end();
+		}
+		node = node.at(path.substring(from));
 		return node.isMissingNode() || node.isNull() ? null : node;
+	}
+
+	private static JsonNode elementWith(JsonNode array, String field, String value) {
+		if (array.isArray()) {
+			for (JsonNode element : array) {
+				if (value.equals(element.path(field).asString(null))) {
+					return element;
+				}
+			}
+		}
+		return MissingNode.getInstance();
 	}
 
 	private <T> T unreadable(String path, JsonNode node, String expected) {

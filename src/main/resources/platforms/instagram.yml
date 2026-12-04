@@ -87,12 +87,12 @@ harvester:
         # One Post's lifetime Insights (IG Media Insights), read for Authorized Handles with the owner's Page token.
         # The metrics are asked for in this order (platform.instagram.OwnerReads), and Meta answers in it.
         private-metrics:
-          views: /data/0/values/0/value
-          reach: /data/1/values/0/value
-          likes: /data/2/values/0/value
-          comments: /data/3/values/0/value
-          shares: /data/4/values/0/value
-          saves: /data/5/values/0/value
+          views: /data/[name=views]/values/0/value
+          reach: /data/[name=reach]/values/0/value
+          likes: /data/[name=likes]/values/0/value
+          comments: /data/[name=comments]/values/0/value
+          shares: /data/[name=shares]/values/0/value
+          saves: /data/[name=saved]/values/0/value
         # The Business Discovery account, without its media, or the IG User read with the owner's Page token.
         handle:
           followers: /followers_count

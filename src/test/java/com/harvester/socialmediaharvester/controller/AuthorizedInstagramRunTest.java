@@ -80,6 +80,25 @@ class AuthorizedInstagramRunTest {
 	}
 
 	@Test
+	void eachInsightsMetricIsReadByItsNameSoOneMetaLeavesOutIsNotGivenRatherThanAnother() {
+		long handle = nbaHandle();
+		long authorization = authorizationRows.authorize(handle, PAGE_TOKEN, null, null);
+		platformApi.enqueueRecorded("instagram/owner-account.json");
+		platformApi.enqueueRecorded("instagram/owner-media-page-1.json");
+		platformApi.enqueueRecorded("instagram/owner-media-page-2.json");
+		for (int post = 0; post < 4; post++) {
+			platformApi.enqueueRecorded("instagram/media-insights.json",
+					insights -> insights.replaceFirst("(?s)\\{\\s*\"name\": \"views\".*?\\},\\s*(\\{\\s*\"name\")", "$1"));
+		}
+
+		long run = startRun(handle, "COMPLETED");
+
+		assertThat(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER)).first().isEqualTo(
+				"run=" + run + " PRIVATE views=null likes=184301 comments=1534 shares=20417 "
+						+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization);
+	}
+
+	@Test
 	void everyCallIsMadeWithThePageTokenAndEveryRawPayloadRecordsTheAuthorization() throws InterruptedException {
 		long handle = nbaHandle();
 		long authorization = authorizationRows.authorize(handle, PAGE_TOKEN, null, null);

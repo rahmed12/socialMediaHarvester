@@ -84,10 +84,8 @@ harvester:
         # Reel's are its Page Post's (post_id). The metrics are asked for in this order
         # (platform.facebook.FacebookGraphApi.INSIGHTS_METRICS), and Meta answers in it.
         private-metrics:
-          # post_media_view
-          views: /data/0/values/0/value
-          # post_total_media_view_unique
-          reach: /data/1/values/0/value
+          views: /data/[name=post_media_view]/values/0/value
+          reach: /data/[name=post_total_media_view_unique]/values/0/value
         # The Page.
         handle:
           followers: /followers_count
