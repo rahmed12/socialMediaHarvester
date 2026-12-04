@@ -34,9 +34,10 @@ import tools.jackson.databind.JsonNode;
 public class FacebookPlatform implements Platform {
 
 	/** Why a Page we don't own is refused while the public-pages flag is off. */
-	static final String NOT_OUR_PAGE = "Only our own Facebook Pages can be collected while "
-			+ FacebookSettings.PUBLIC_PAGES_FLAG + " is off (Meta hasn't approved Page Public Content Access yet), "
-			+ "and this Page isn't one of ours";
+	static AccountNotCollectableException notOurPage() {
+		return new AccountNotCollectableException(FacebookGraphApi.DISPLAY_NAME, "Page",
+				FacebookSettings.PUBLIC_PAGES_FLAG, "Meta", "Page Public Content Access");
+	}
 
 	private static final String FACEBOOK = "https://www.facebook.com";
 
@@ -90,7 +91,7 @@ public class FacebookPlatform implements Platform {
 		return Mono.justOrEmpty(FacebookGraphApi.pageName(handleName))
 				.flatMap(name -> ownPage(name, null)
 						.switchIfEmpty(Mono.defer(() -> settings.publicPagesEnabled() ? publicPage(name)
-								: Mono.error(new AccountNotCollectableException(NOT_OUR_PAGE)))));
+								: Mono.error(notOurPage()))));
 	}
 
 	/** Our Page with this username or id, looked for a page of our Pages at a time. */

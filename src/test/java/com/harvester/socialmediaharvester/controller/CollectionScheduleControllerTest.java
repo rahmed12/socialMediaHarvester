@@ -116,6 +116,23 @@ class CollectionScheduleControllerTest {
 	}
 
 	@Test
+	void aRefusedScheduleSaysInTheAppsOwnWordsWhatItsDayRuleMisses() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long handle = nbaHandle(admin);
+
+		save(admin, handle, Map.of("times", List.of("09:00"), "dayRule", "MONTH_DAYS", "monthDays", List.of(0, 32)))
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("Pick days of the month from 1 to 31");
+		save(admin, handle, Map.of("times", List.of("09:00"), "dayRule", "EVERY_N_DAYS", "everyDays", 367,
+				"startDate", "2026-01-01"))
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("Every N days needs N from 1 to 366");
+		save(admin, handle, Map.of("times", List.of("09:00"), "dayRule", "EVERY_N_DAYS", "everyDays", 7))
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("Every N days needs a start date");
+	}
+
+	@Test
 	void onlyAdminsChangeASchedule() {
 		long handle = nbaHandle(signedInAs(Role.ADMIN));
 

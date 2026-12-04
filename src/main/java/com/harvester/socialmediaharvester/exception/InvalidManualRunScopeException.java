@@ -4,6 +4,6 @@ package com.harvester.socialmediaharvester.exception;
 public class InvalidManualRunScopeException extends RuntimeException {
 
 	public InvalidManualRunScopeException() {
-		super("A Manual Run covers one Handle, one Brand (on one Platform or all of them) or one whole Platform");
+		super("Manual Run request names no scope or more than one");
 	}
 }

@@ -19,7 +19,6 @@ import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Error;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
-import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.model.CallCost;
@@ -129,7 +128,7 @@ class FacebookHarvester implements PlatformHarvester {
 						return tokenFor(pageId, next.get(), harvest);
 					}
 					return publicPagesEnabled ? api.systemUserToken()
-							: Mono.error(new AccountNotCollectableException(FacebookPlatform.NOT_OUR_PAGE));
+							: Mono.error(FacebookPlatform.notOurPage());
 				});
 	}
 
