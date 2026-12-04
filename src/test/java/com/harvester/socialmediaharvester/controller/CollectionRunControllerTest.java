@@ -18,6 +18,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
@@ -304,10 +305,15 @@ class CollectionRunControllerTest {
 		return HandleControllerTest.addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
 	}
 
-	/** Spends today's units through the Rate Limit counter, as earlier runs would have. */
+	/**
+	 * Spends today's units through the Rate Limit counter, as earlier runs would have, up to two short of the cap;
+	 * units already used today, such as the Handle lookup's, count.
+	 */
 	private void useUpAllButTwoUnits() {
-		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.MANUAL)
-				.charge(youTubeSettings.rateLimit().dailyCap() - 2)
+		Platform youTube = platforms.switchedOn("youtube");
+		int used = rateLimits.usageOf(youTube).block().used();
+		rateLimits.counterFor(youTube, CollectionRunKind.MANUAL)
+				.charge(youTubeSettings.rateLimit().dailyCap() - 2 - used)
 				.block();
 	}
 
