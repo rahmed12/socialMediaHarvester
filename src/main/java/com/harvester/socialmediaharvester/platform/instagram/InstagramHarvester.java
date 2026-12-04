@@ -203,10 +203,7 @@ class InstagramHarvester implements PlatformHarvester {
 		 * here; any other answer, refused or not, is the caller's to read.
 		 */
 		Mono<Answer> call(String endpoint, Mono<Answer> request) {
-			if (stoppedAtRateLimit) {
-				return Mono.empty();
-			}
-			return rateLimit.charge(CALL_COST)
+			return Mono.defer(() -> stoppedAtRateLimit ? Mono.<Boolean>empty() : rateLimit.charge(CALL_COST))
 					.flatMap(allowed -> {
 						if (!allowed) {
 							stoppedAtRateLimit = true;

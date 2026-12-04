@@ -254,10 +254,7 @@ class YouTubeHarvester implements PlatformHarvester {
 		 */
 		private <T> Mono<T> call(String endpoint, String bucket, Supplier<Mono<Boolean>> charge, int units,
 				Supplier<Mono<T>> request) {
-			if (stoppedAtRateLimit) {
-				return Mono.empty();
-			}
-			return charge.get().flatMap(allowed -> {
+			return Mono.defer(() -> stoppedAtRateLimit ? Mono.<Boolean>empty() : charge.get()).flatMap(allowed -> {
 				if (!allowed) {
 					stoppedAtRateLimit = true;
 					return Mono.empty();

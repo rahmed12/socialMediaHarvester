@@ -40,7 +40,7 @@ public class HandleController {
 
 	@GetMapping("/api/platforms")
 	Flux<PlatformResponse> platforms() {
-		return Flux.fromIterable(platforms.describeAll())
+		return Flux.defer(() -> Flux.fromIterable(platforms.describeAll()))
 				.map(platform -> new PlatformResponse(platform.key(), platform.name(), platform.enabled()));
 	}
 
