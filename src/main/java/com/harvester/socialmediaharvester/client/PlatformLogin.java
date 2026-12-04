@@ -22,11 +22,12 @@ public interface PlatformLogin {
 	URI consentPage(URI returnAddress, String state);
 
 	/**
-	 * Turns the code the owner came back with into a grant. Fails with {@code MissingPermissionsException} when the
-	 * owner left out a required permission, and with {@code PlatformCallFailedException} when the Platform can't be
-	 * asked.
+	 * Turns the code the owner came back with into a grant, charging each call to the Platform's API to
+	 * {@code rateLimit} first, as a Harvester does. Fails with {@code MissingPermissionsException} when the owner left
+	 * out a required permission, with {@code PlatformRateLimitReachedException}, making no further call, when the
+	 * counter refuses one, and with {@code PlatformCallFailedException} when the Platform can't be asked.
 	 */
-	Mono<PlatformGrant> finish(String code, URI returnAddress);
+	Mono<PlatformGrant> finish(String code, URI returnAddress, RateLimitCounter rateLimit);
 
 	/**
 	 * A fresh access token for an Authorization, from its refresh token; the refresh token in the answer is null

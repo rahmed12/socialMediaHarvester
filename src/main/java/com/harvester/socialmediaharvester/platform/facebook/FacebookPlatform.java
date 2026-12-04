@@ -11,6 +11,7 @@ import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
@@ -86,16 +87,16 @@ public class FacebookPlatform implements Platform {
 	 * {@link AccountNotCollectableException}. Empty for a Page Meta doesn't know or a name no Page can have.
 	 */
 	@Override
-	public Mono<String> lookUpAccountId(String handleName) {
+	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
 		return Mono.justOrEmpty(FacebookGraphApi.pageName(handleName))
-				.flatMap(name -> ownPage(name, null)
-						.switchIfEmpty(Mono.defer(() -> settings.publicPagesEnabled() ? publicPage(name)
+				.flatMap(name -> ownPage(name, null, rateLimit)
+						.switchIfEmpty(Mono.defer(() -> settings.publicPagesEnabled() ? publicPage(name, rateLimit)
 								: Mono.error(new AccountNotCollectableException(NOT_OUR_PAGE)))));
 	}
 
 	/** Our Page with this username or id, looked for a page of our Pages at a time. */
-	private Mono<String> ownPage(String name, String afterCursor) {
-		return graphApi.ownPages("id,name,username", afterCursor)
+	private Mono<String> ownPage(String name, String afterCursor, RateLimitCounter rateLimit) {
+		return graphApi.graph().charged(rateLimit, () -> graphApi.ownPages("id,name,username", afterCursor))
 				.flatMap(answer -> {
 					if (answer.refused()) {
 						return Mono.error(answer.error().failure(FacebookGraphApi.DISPLAY_NAME));
@@ -109,12 +110,13 @@ public class FacebookPlatform implements Platform {
 					}
 					JsonNode paging = body.path("paging");
 					String next = paging.at("/cursors/after").asString("");
-					return paging.path("next").isMissingNode() || next.isEmpty() ? Mono.empty() : ownPage(name, next);
+					return paging.path("next").isMissingNode() || next.isEmpty() ? Mono.empty()
+							: ownPage(name, next, rateLimit);
 				});
 	}
 
-	private Mono<String> publicPage(String name) {
-		return graphApi.pageByName(name)
+	private Mono<String> publicPage(String name, RateLimitCounter rateLimit) {
+		return graphApi.graph().charged(rateLimit, () -> graphApi.pageByName(name))
 				.flatMap(answer -> {
 					if (!answer.refused()) {
 						return Mono.justOrEmpty(text(answer.body().path("id")));

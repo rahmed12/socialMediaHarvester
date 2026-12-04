@@ -20,9 +20,11 @@ import org.springframework.web.util.UriComponentsBuilder;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.PlatformUser;
 import com.harvester.socialmediaharvester.model.Secret;
+import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 import mockwebserver3.MockResponse;
@@ -79,7 +81,7 @@ class YouTubeLoginTest {
 		google.enqueueRecorded("youtube/oauth-userinfo.json");
 		google.enqueueRecorded("youtube/channels-mine.json");
 
-		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.assertNext(grant -> {
 					assertThat(grant.grantedBy()).isEqualTo(new PlatformUser("110248495921238986420", "Jane Owner"));
 					assertThat(grant.accounts()).containsExactly(
@@ -109,11 +111,37 @@ class YouTubeLoginTest {
 	}
 
 	@Test
+	void listingTheOwnersChannelsIsChargedAUnitAPage() {
+		google.enqueueRecorded("youtube/oauth-token-granted.json");
+		google.enqueueRecorded("youtube/oauth-userinfo.json");
+		google.enqueueRecorded("youtube/channels-mine.json");
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS, rateLimit))
+				.expectNextCount(1)
+				.verifyComplete();
+
+		assertThat(rateLimit.charged()).containsExactly(1);
+	}
+
+	@Test
+	void theOwnersChannelsAreNotListedWhenTheRateLimitHasNoRoom() {
+		google.enqueueRecorded("youtube/oauth-token-granted.json");
+		google.enqueueRecorded("youtube/oauth-userinfo.json");
+
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS, FakeRateLimitCounter.allowing(0)))
+				.expectError(PlatformRateLimitReachedException.class)
+				.verify();
+
+		assertThat(google.requestsReceived()).as("the token and user info only").isEqualTo(2);
+	}
+
+	@Test
 	void aLoginWithoutTheAnalyticsPermissionIsRefusedNamingIt() {
 		google.enqueueRecorded("youtube/oauth-token-without-analytics.json");
 		google.enqueueRecorded("youtube/oauth-revoked.json");
 
-		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> assertThat(failure)
 						.isInstanceOfSatisfying(MissingPermissionsException.class, missing -> assertThat(
 								missing.missingPermissions()).isEqualTo(
@@ -126,7 +154,7 @@ class YouTubeLoginTest {
 		google.enqueueRecorded("youtube/oauth-token-without-analytics.json");
 		google.enqueueRecorded("youtube/oauth-revoked.json");
 
-		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectError(MissingPermissionsException.class)
 				.verify();
 
@@ -142,7 +170,7 @@ class YouTubeLoginTest {
 		google.enqueueRecorded("youtube/oauth-token-without-analytics.json");
 		google.enqueue(new MockResponse.Builder().code(503).build());
 
-		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("code-from-google", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectError(MissingPermissionsException.class)
 				.verify();
 	}
@@ -188,7 +216,7 @@ class YouTubeLoginTest {
 		google.enqueue(new MockResponse.Builder().code(400).addHeader("Content-Type", "application/json")
 				.body("{\"error\":\"invalid_grant\",\"error_description\":\"Bad Request\"}").build());
 
-		StepVerifier.create(login.finish("used-code", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("used-code", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectError(PlatformCallFailedException.class)
 				.verify();
 	}
@@ -259,7 +287,7 @@ class YouTubeLoginTest {
 						google.baseUrl() + "/google/revoke"),
 				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
 
-		StepVerifier.create(withoutClientSecret.finish("code", RETURN_ADDRESS))
+		StepVerifier.create(withoutClientSecret.finish("code", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> assertThat(failure)
 						.isInstanceOf(IllegalStateException.class)
 						.hasMessageContaining("PLATFORM_SEC_YT_CLIENT_SECRET"))

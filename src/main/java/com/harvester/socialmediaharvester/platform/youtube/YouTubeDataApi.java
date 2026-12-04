@@ -10,6 +10,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
@@ -71,6 +72,17 @@ class YouTubeDataApi {
 						failure -> new PlatformRateLimitReachedException(DISPLAY_NAME))
 				.onErrorMap(failure -> failure instanceof WebClientException || failure instanceof TimeoutException,
 						failure -> new PlatformCallFailedException(DISPLAY_NAME, failure));
+	}
+
+	/**
+	 * Like {@link #list(String, Map, Class, Secret)}, once {@code rateLimit} allows its {@link #LIST_COST}. Fails
+	 * with {@link PlatformRateLimitReachedException}, making no call, when the counter refuses.
+	 */
+	<T> Mono<T> chargedList(String resource, Map<String, String> query, Class<T> answerType, Secret ownerToken,
+			RateLimitCounter rateLimit) {
+		return rateLimit.charge(LIST_COST)
+				.flatMap(allowed -> allowed ? list(resource, query, answerType, ownerToken)
+						: Mono.error(new PlatformRateLimitReachedException(DISPLAY_NAME)));
 	}
 
 	private void credential(HttpHeaders headers, Secret ownerToken) {

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -25,6 +26,7 @@ import org.springframework.web.reactive.function.client.WebClientException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
 import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.model.Secret;
@@ -48,6 +50,7 @@ public class MetaGraphApi {
 	/** The variable holding the Meta app secret. */
 	public static final String APP_SECRET_VARIABLE = "PLATFORM_SEC_FB_APP_SECRET";
 
+	private static final int CALL_COST = 1;
 	private static final String APP_USAGE_HEADER = "X-App-Usage";
 	private static final String BUSINESS_USAGE_HEADER = "X-Business-Use-Case-Usage";
 	private static final String HMAC = "HmacSHA256";
@@ -76,6 +79,19 @@ public class MetaGraphApi {
 	/** The Graph API version every call names, such as {@code v27.0}. */
 	public String version() {
 		return apiVersion;
+	}
+
+	/**
+	 * Makes {@code call} once {@code rateLimit} allows it, charged as one call (Meta's Rate Limit is reported, not
+	 * counted in units), and passes on the usage Meta reports with the answer. Fails with
+	 * {@link PlatformRateLimitReachedException}, making no call, when the counter refuses.
+	 */
+	public Mono<Answer> charged(RateLimitCounter rateLimit, Supplier<Mono<Answer>> call) {
+		return rateLimit.charge(CALL_COST)
+				.flatMap(allowed -> allowed ? call.get()
+						: Mono.error(new PlatformRateLimitReachedException(platformName)))
+				.flatMap(answer -> answer.usage() == null ? Mono.just(answer)
+						: rateLimit.reportUsage(answer.usage()).thenReturn(answer));
 	}
 
 	/** A time as Meta writes it, such as {@code 2025-12-31T22:15:00+0000}, or empty when it isn't one. */

@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Primary;
 
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
 import com.harvester.socialmediaharvester.model.DayRule;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
@@ -91,7 +92,7 @@ class PurgeFailureTest {
 		}
 
 		@Override
-		public Mono<String> lookUpAccountId(String handleName) {
+		public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
 			return Mono.empty();
 		}
 

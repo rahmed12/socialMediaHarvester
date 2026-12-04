@@ -51,7 +51,8 @@ class RateLimitControllerTest {
 				.jsonPath("$[0].platform").isEqualTo("youtube")
 				.jsonPath("$[0].platformName").isEqualTo("YouTube")
 				.jsonPath("$[0].bucket").isEqualTo("data-api")
-				.jsonPath("$[0].used").isEqualTo(4)
+				// The Handle lookup's unit, then the run's four calls.
+				.jsonPath("$[0].used").isEqualTo(5)
 				.jsonPath("$[0].cap").isEqualTo(cap)
 				.jsonPath("$[0].reserve").isEqualTo(cap * youTubeSettings.rateLimit().reservePercent() / 100)
 				.jsonPath("$[0].resetsAt").isEqualTo("2026-01-01T08:00:00Z")

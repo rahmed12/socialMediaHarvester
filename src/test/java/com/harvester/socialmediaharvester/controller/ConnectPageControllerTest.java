@@ -23,11 +23,15 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.platform.facebook.FacebookLoginSettings;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
+import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.security.TokenEncryptor;
 import com.harvester.socialmediaharvester.service.AlertService;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.AuthorizationRows.StoredTokens;
@@ -81,6 +85,15 @@ class ConnectPageControllerTest {
 
 	@Autowired
 	AlertService alerts;
+
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
+
+	@Autowired
+	YouTubeSettings youTubeSettings;
 
 	@Test
 	void theLinkOffersConnectYouTubeAsAFormCarryingTheCsrfToken() {
@@ -176,6 +189,25 @@ class ConnectPageControllerTest {
 				.contains("View YouTube Analytics reports for your YouTube content")
 				.contains("Try again");
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
+	}
+
+	@Test
+	void theOwnersChannelsAreListedOnlyWhileYouTubesRateLimitHasRoom() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "NBA")));
+		owner.startYouTube();
+		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.MANUAL)
+				.charge(youTubeSettings.rateLimit().dailyCap())
+				.block();
+		platformApi.enqueueRecorded("youtube/oauth-token-granted.json");
+		platformApi.enqueueRecorded("youtube/oauth-userinfo.json");
+
+		String page = owner.callback("code=code-from-google&state=" + owner.state)
+				.expectStatus().isEqualTo(503)
+				.expectBody(String.class).returnResult().getResponseBody();
+
+		assertThat(page).contains("YouTube has reached its limit for today").contains("Try again");
+		assertThat(platformApi.requestsReceived()).as("the token and user info only").isEqualTo(2);
 	}
 
 	@Test

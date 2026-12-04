@@ -84,40 +84,46 @@ public class MetaLogin {
 	/**
 	 * Turns the code into the owner who granted it and their long-lived user token. Fails with
 	 * {@link MissingPermissionsException} naming, as worded in {@code requiredPermissions}, each permission they
-	 * didn't grant, and with {@link PlatformCallFailedException} when Meta can't be asked or refuses.
+	 * didn't grant, with {@code PlatformRateLimitReachedException} when {@code rateLimit} refuses a Graph API read
+	 * ({@link MetaGraphApi#charged}), and with {@link PlatformCallFailedException} when Meta can't be asked or
+	 * refuses.
 	 */
-	public Mono<Owner> finish(String code, URI returnAddress, Map<String, String> requiredPermissions) {
+	public Mono<Owner> finish(String code, URI returnAddress, Map<String, String> requiredPermissions,
+			RateLimitCounter rateLimit) {
 		return Mono.fromRunnable(this::requireApp)
 				.then(Mono.defer(() -> token(Map.of("client_id", appId, "client_secret", appSecret.reveal(),
 						"redirect_uri", returnAddress.toString(), "code", code))))
 				.flatMap(shortLived -> token(Map.of("grant_type", "fb_exchange_token", "client_id", appId,
 						"client_secret", appSecret.reveal(), "fb_exchange_token", shortLived.reveal())))
-				.flatMap(userToken -> withEveryPermission(userToken, requiredPermissions)
-						.then(read("me", Map.of("fields", "id,name"), userToken))
+				.flatMap(userToken -> withEveryPermission(userToken, requiredPermissions, rateLimit)
+						.then(read("me", Map.of("fields", "id,name"), userToken, rateLimit))
 						.map(me -> new Owner(new PlatformUser(me.path("id").asString(),
 								me.path("name").asString(me.path("id").asString())), userToken)));
 	}
 
-	/** Every Page the owner manages ({@code me/accounts}), with {@code fields}, following Meta's cursors. */
-	public Mono<List<JsonNode>> pages(Secret userToken, String fields) {
-		return pagesAfter(userToken, fields, null, new ArrayList<>());
+	/**
+	 * Every Page the owner manages ({@code me/accounts}), with {@code fields}, following Meta's cursors, each read
+	 * charged to {@code rateLimit}.
+	 */
+	public Mono<List<JsonNode>> pages(Secret userToken, String fields, RateLimitCounter rateLimit) {
+		return pagesAfter(userToken, fields, rateLimit, null, new ArrayList<>());
 	}
 
-	private Mono<List<JsonNode>> pagesAfter(Secret userToken, String fields, String afterCursor,
-			List<JsonNode> pages) {
+	private Mono<List<JsonNode>> pagesAfter(Secret userToken, String fields, RateLimitCounter rateLimit,
+			String afterCursor, List<JsonNode> pages) {
 		Map<String, String> query = new LinkedHashMap<>();
 		query.put("fields", fields);
 		query.put("limit", Integer.toString(PAGES_PER_CALL));
 		if (afterCursor != null) {
 			query.put("after", afterCursor);
 		}
-		return read("me/accounts", query, userToken).flatMap(answer -> {
+		return read("me/accounts", query, userToken, rateLimit).flatMap(answer -> {
 			answer.path("data").forEach(pages::add);
 			String next = answer.at("/paging/cursors/after").asString(null);
 			if (answer.at("/paging/next").isMissingNode() || next == null || answer.path("data").isEmpty()) {
 				return Mono.just(pages);
 			}
-			return pagesAfter(userToken, fields, next, pages);
+			return pagesAfter(userToken, fields, rateLimit, next, pages);
 		});
 	}
 
@@ -129,8 +135,9 @@ public class MetaLogin {
 		return MetaSignedRequest.userOf(signedRequest, appSecret);
 	}
 
-	private Mono<Void> withEveryPermission(Secret userToken, Map<String, String> requiredPermissions) {
-		return read("me/permissions", Map.of(), userToken).flatMap(answer -> {
+	private Mono<Void> withEveryPermission(Secret userToken, Map<String, String> requiredPermissions,
+			RateLimitCounter rateLimit) {
+		return read("me/permissions", Map.of(), userToken, rateLimit).flatMap(answer -> {
 			Set<String> granted = StreamSupport.stream(answer.path("data").spliterator(), false)
 					.filter(permission -> "granted".equals(permission.path("status").asString(null)))
 					.map(permission -> permission.path("permission").asString(null))
@@ -152,8 +159,9 @@ public class MetaLogin {
 				.map(Secret::new);
 	}
 
-	private Mono<JsonNode> read(String path, Map<String, String> query, Secret userToken) {
-		return graph.get(path, query, userToken).flatMap(this::body);
+	private Mono<JsonNode> read(String path, Map<String, String> query, Secret userToken,
+			RateLimitCounter rateLimit) {
+		return graph.charged(rateLimit, () -> graph.get(path, query, userToken)).flatMap(this::body);
 	}
 
 	private Mono<JsonNode> body(Answer answer) {

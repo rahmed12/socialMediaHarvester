@@ -26,6 +26,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
@@ -96,11 +97,11 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	@Override
-	public Mono<PlatformGrant> finish(String code, URI returnAddress) {
+	public Mono<PlatformGrant> finish(String code, URI returnAddress, RateLimitCounter rateLimit) {
 		return Mono.fromRunnable(this::requireClient)
 				.then(Mono.defer(() -> tokensFor(code, returnAddress)))
 				.flatMap(this::withEveryRequiredPermission)
-				.flatMap(tokens -> grantedBy(tokens).flatMap(owner -> channels(tokens)
+				.flatMap(tokens -> grantedBy(tokens).flatMap(owner -> channels(tokens, rateLimit)
 						.map(channels -> new PlatformGrant(owner, ownerTokens(tokens), channels))))
 				.onErrorMap(YouTubeLogin::isCallFailure,
 						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
@@ -212,12 +213,12 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	/** {@code channels.list?mine=true}, every page: the channels the owner's Google account manages. */
-	private Mono<List<GrantableAccount>> channels(TokenResponse tokens) {
-		return channelsAfter(new Secret(tokens.accessToken()), null, new ArrayList<>());
+	private Mono<List<GrantableAccount>> channels(TokenResponse tokens, RateLimitCounter rateLimit) {
+		return channelsAfter(new Secret(tokens.accessToken()), rateLimit, null, new ArrayList<>());
 	}
 
-	private Mono<List<GrantableAccount>> channelsAfter(Secret accessToken, String pageToken,
-			List<GrantableAccount> channels) {
+	private Mono<List<GrantableAccount>> channelsAfter(Secret accessToken, RateLimitCounter rateLimit,
+			String pageToken, List<GrantableAccount> channels) {
 		Map<String, String> query = new LinkedHashMap<>();
 		query.put("part", "snippet");
 		query.put("mine", "true");
@@ -225,11 +226,11 @@ public class YouTubeLogin implements PlatformLogin {
 		if (pageToken != null) {
 			query.put("pageToken", pageToken);
 		}
-		return dataApi.list("channels", query, MyChannels.class, accessToken)
+		return dataApi.chargedList("channels", query, MyChannels.class, accessToken, rateLimit)
 				.flatMap(page -> {
 					channels.addAll(page.accounts());
 					return page.nextPageToken() == null ? Mono.just(channels)
-							: channelsAfter(accessToken, page.nextPageToken(), channels);
+							: channelsAfter(accessToken, rateLimit, page.nextPageToken(), channels);
 				});
 	}
 

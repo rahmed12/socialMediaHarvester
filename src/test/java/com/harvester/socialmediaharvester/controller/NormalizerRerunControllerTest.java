@@ -25,6 +25,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.Retention;
@@ -370,8 +371,8 @@ class NormalizerRerunControllerTest {
 		}
 
 		@Override
-		public Mono<String> lookUpAccountId(String handleName) {
-			return youTube.lookUpAccountId(handleName);
+		public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
+			return youTube.lookUpAccountId(handleName, rateLimit);
 		}
 
 		@Override

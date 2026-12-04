@@ -13,8 +13,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -42,6 +45,12 @@ class HandleControllerTest {
 	@Autowired
 	HandleRows handleRows;
 
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
+
 	@Test
 	void anAdminAddsAYouTubeHandleByNameAndItIsResolvedToItsChannel() throws InterruptedException {
 		WebTestClient admin = admin();
@@ -65,6 +74,37 @@ class HandleControllerTest {
 		// Compared as a boolean, so a failure never prints the key.
 		assertThat(youTubeSettings.apiKey().reveal().equals(lookup.getHeaders().get("X-goog-api-key")))
 				.as("the configured API key is sent").isTrue();
+	}
+
+	@Test
+	void theLookupIsChargedToYouTubesRateLimitAsAManualRunsUnit() {
+		WebTestClient admin = admin();
+		addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
+
+		admin.get().uri("/api/rate-limits").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[0].bucket").isEqualTo("data-api")
+				.jsonPath("$[0].used").isEqualTo(1);
+	}
+
+	@Test
+	void noLookupIsMadeOnceTheDaysUnitsAreUsedUp() {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "NBA");
+		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.MANUAL)
+				.charge(youTubeSettings.rateLimit().dailyCap())
+				.block();
+
+		admin.post().uri("/api/brands/{id}/handles", brand).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("platform", "youtube", "name", "@NBA")).exchange()
+				.expectStatus().isEqualTo(503)
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody().jsonPath("$.detail")
+				.isEqualTo("YouTube's Rate Limit for today is used up; try again after it resets");
+
+		assertThat(platformApi.requestsReceived()).as("calls made to YouTube").isZero();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
 	@Test

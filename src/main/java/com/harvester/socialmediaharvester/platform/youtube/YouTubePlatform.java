@@ -17,6 +17,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.model.CountedRateLimit;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.DerivedMetricFields;
@@ -87,8 +88,9 @@ public class YouTubePlatform implements Platform {
 
 	/** {@code channels.list?forHandle}, 1 unit; YouTube accepts the name with or without its {@code @}. */
 	@Override
-	public Mono<String> lookUpAccountId(String handleName) {
-		return dataApi.list("channels", Map.of("part", "id", "forHandle", handleName), ChannelListResponse.class)
+	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
+		return dataApi.chargedList("channels", Map.of("part", "id", "forHandle", handleName),
+				ChannelListResponse.class, null, rateLimit)
 				.flatMap(response -> Mono.justOrEmpty(response.firstChannelId()));
 	}
 
