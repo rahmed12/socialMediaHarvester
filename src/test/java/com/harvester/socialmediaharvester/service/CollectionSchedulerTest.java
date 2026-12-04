@@ -21,7 +21,7 @@ import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -47,7 +47,7 @@ class CollectionSchedulerTest {
 	TestClock clock;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	@Autowired
 	RateLimitService rateLimits;
@@ -74,11 +74,11 @@ class CollectionSchedulerTest {
 				.jsonPath("$.trackingWindowDays").isEqualTo(youTubeSettings.defaultTrackingWindowDays())
 				.jsonPath("$.nextRunAt").isEqualTo("2026-01-01T09:00:00Z");
 		clock.setInstant(NINE.minusSeconds(1));
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 
 		clock.setInstant(NINE);
 		queueTheNbaHarvest();
-		List<CollectionRun> ran = scheduler.tick();
+		List<CollectionRun> ran = scheduler.wakeUp();
 
 		assertThat(ran).singleElement().satisfies(run -> {
 			assertThat(run.kind()).isEqualTo(CollectionRunKind.SCHEDULED);
@@ -100,7 +100,7 @@ class CollectionSchedulerTest {
 		clock.setInstant(Instant.parse("2026-01-01T09:04:00Z"));
 		queueTheNbaHarvest();
 
-		assertThat(scheduler.tick()).hasSize(1);
+		assertThat(scheduler.wakeUp()).hasSize(1);
 
 		admin.get().uri("/api/handles/{id}/schedule", handle).exchange()
 				.expectBody().jsonPath("$.nextRunAt").isEqualTo("2026-01-02T09:00:00Z");
@@ -117,7 +117,7 @@ class CollectionSchedulerTest {
 		int requestsBefore = platformApi.requestsReceived();
 		clock.setInstant(Instant.parse("2026-01-01T13:00:00Z"));
 
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 
 		assertThat(platformApi.requestsReceived()).as("no call to YouTube").isEqualTo(requestsBefore);
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
@@ -133,9 +133,9 @@ class CollectionSchedulerTest {
 		saveSchedule(admin, handle, Map.of("times", List.of("09:00", "10:00"), "dayRule", "EVERY_DAY"));
 		clock.setInstant(NINE);
 		useUpWhatScheduledRunsMayUse();
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 		clock.setInstant(Instant.parse("2026-01-01T10:00:00Z"));
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)
@@ -146,7 +146,7 @@ class CollectionSchedulerTest {
 		clock.setInstant(NEXT_PACIFIC_DAY);
 		queueTheNbaHarvest();
 
-		assertThat(scheduler.tick()).singleElement()
+		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED));
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
@@ -163,16 +163,16 @@ class CollectionSchedulerTest {
 		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.SCHEDULED)
 				.charge(scheduledLimit() - 2).block();
 		queueTheNbaHarvest();
-		assertThat(scheduler.tick()).singleElement()
+		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.status()).isEqualTo(CollectionRunStatus.PARTIAL));
 		platformApi.reset();
 		clock.setInstant(NEXT_PACIFIC_DAY.minusSeconds(1));
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 
 		clock.setInstant(NEXT_PACIFIC_DAY);
 		queueTheNbaHarvest();
 
-		assertThat(scheduler.tick()).singleElement()
+		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED));
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
@@ -190,7 +190,7 @@ class CollectionSchedulerTest {
 		handleRows.markStopped(handle).block();
 		clock.setInstant(NINE);
 
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody().jsonPath("$.length()").isEqualTo(0);

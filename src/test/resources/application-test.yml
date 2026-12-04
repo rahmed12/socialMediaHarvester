@@ -28,7 +28,7 @@ harvester:
   # Tests make long-Expired Authorizations Revoked themselves (AuthorizationService.revokeLongExpired).
   authorizations:
     expiry-timer-enabled: false
-  # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerTicks).
+  # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerWakeUps).
   scheduler:
     enabled: false
   # Platform APIs are the stub server (support.PlatformApiStub), which never sees a real key.
@@ -71,6 +71,10 @@ harvester:
         consent-page-url: https://www.facebook.test/v27.0/dialog/oauth
 
 spring:
+  # No 2-second wait per cached context when a test JVM shuts down; production keeps Netty's default.
+  reactor:
+    netty:
+      shutdown-quiet-period: 0s
   flyway:
     clean-disabled: false
     # Flyway migrates, and cleans, only this run's schema; @AppTest supplies its name.

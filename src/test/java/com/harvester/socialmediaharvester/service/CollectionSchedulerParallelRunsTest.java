@@ -20,7 +20,7 @@ import com.harvester.socialmediaharvester.platform.youtube.YouTubeSchedulingSett
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -39,7 +39,7 @@ class CollectionSchedulerParallelRunsTest {
 	TestClock clock;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	@Autowired
 	RateLimitService rateLimits;
@@ -62,15 +62,15 @@ class CollectionSchedulerParallelRunsTest {
 				.expectStatus().isOk();
 		clock.setInstant(Instant.parse("2026-01-01T08:30:00Z"));
 		useUpWhatScheduledRunsMayUse();
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 		clock.setInstant(Instant.parse("2026-01-01T09:00:00Z"));
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 
 		clock.setInstant(Instant.parse("2026-01-02T08:00:00Z"));
 		queueTheNbaHarvest();
-		List<CollectionRun> first = scheduler.tick();
+		List<CollectionRun> first = scheduler.wakeUp();
 		queueTheNbaHarvest();
-		List<CollectionRun> second = scheduler.tick();
+		List<CollectionRun> second = scheduler.wakeUp();
 
 		assertThat(first).extracting(CollectionRun::handleId).containsExactly(nbaTv);
 		assertThat(second).extracting(CollectionRun::handleId).containsExactly(nba);

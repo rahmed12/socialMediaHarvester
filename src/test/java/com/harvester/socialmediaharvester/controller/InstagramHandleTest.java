@@ -21,7 +21,7 @@ import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -43,7 +43,7 @@ class InstagramHandleTest {
 	ManualRuns manualRuns;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	@Autowired
 	PlatformApiStub platformApi;
@@ -184,12 +184,12 @@ class InstagramHandleTest {
 		clock.setInstant(clock.instant().plus(pause).minusSeconds(1));
 		int requestsBefore = platformApi.requestsReceived();
 		ManualRuns.start(admin, Map.of("handleId", handle));
-		assertThat(scheduler.tick()).as("Manual Runs wait while paused").isEmpty();
+		assertThat(scheduler.wakeUp()).as("Manual Runs wait while paused").isEmpty();
 		assertThat(platformApi.requestsReceived()).as("no call while paused").isEqualTo(requestsBefore);
 
 		clock.setInstant(clock.instant().plusSeconds(1));
 		queueTheNbaPages(Map.of());
-		assertThat(scheduler.tick()).singleElement()
+		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED));
 	}
 

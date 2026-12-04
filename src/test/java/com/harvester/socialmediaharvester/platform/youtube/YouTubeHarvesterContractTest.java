@@ -33,7 +33,7 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 					null, null, null),
 			4, Duration.ofMinutes(10));
 
-	/** Three retries without the wait, and a timeout short enough for a test to reach. */
+	/** Three retries without the wait, and a timeout no ordinary call to the stub reaches. */
 	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
 	static final YouTubeRetentionSettings RETENTION = new YouTubeRetentionSettings(30, 730, 30, 21, 25);
 
@@ -43,15 +43,23 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock) {
-		YouTubeSettings settings = settingsFor(stub.baseUrl());
+		return platformFor(stub, clock, CALLS);
+	}
+
+	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock, PlatformCalls calls) {
+		YouTubeSettings settings = settingsFor(stub.baseUrl(), calls);
 		return new YouTubePlatform(settings, analyticsSettingsFor(stub.baseUrl()), WebClient.builder(), clock,
 				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock),
 				SCHEDULING, RETENTION);
 	}
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {
+		return settingsFor(stubBaseUrl, CALLS);
+	}
+
+	static YouTubeSettings settingsFor(String stubBaseUrl, PlatformCalls calls) {
 		return new YouTubeSettings(true, stubBaseUrl + "/youtube/v3", new Secret("youtube-api-key-for-contract-test"),
-				14, null, CALLS, null);
+				14, null, calls, null);
 	}
 
 	static YouTubeAnalyticsSettings analyticsSettingsFor(String stubBaseUrl) {

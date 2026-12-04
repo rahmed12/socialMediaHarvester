@@ -115,6 +115,10 @@ _Avoid_: Sync, crawl, scrape, job
 A Handle's own set of clock times at which its regular Collection Runs start (e.g. every day at 09:00, or every day at 01:00 and 17:00). Each Handle has its own, so Handles start at different times. Manual Runs are not part of it and don't change it.
 _Avoid_: Cron, job, interval, frequency
 
+**Scheduler Wake-up**:
+One of the scheduler's regular checks (every 30 seconds unless its settings say otherwise): it queues the Collection Runs whose Collection Schedule time has come and starts those that may start now, Manual Runs first.
+_Avoid_: Tick
+
 **Slot**:
 A fixed stretch of a Platform's day (10 minutes unless its settings file says otherwise) that owns an even share of the budget its scheduled runs may use in a day. A time entered in a Collection Schedule moves forward to the first Slot with room for the Handle's Expected Cost, and a new Handle goes to the least busy Slot; the time it ends up at is its assigned time. A time moved because its own Slot was full was *pushed*, a sign of Rate Limit pressure.
 _Avoid_: Bucket (a quota bucket is YouTube's), window, pinned time

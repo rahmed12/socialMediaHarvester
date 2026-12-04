@@ -26,7 +26,7 @@ import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.ManualRuns.QueuedRun;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -49,7 +49,7 @@ class ManualRunControllerTest {
 	PlatformApiStub platformApi;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	@Autowired
 	TestClock clock;
@@ -67,7 +67,7 @@ class ManualRunControllerTest {
 	HandleRows handleRows;
 
 	@Test
-	void aManualRunOnOneHandleIsQueuedAndRunsOnTheNextTick() {
+	void aManualRunOnOneHandleIsQueuedAndRunsOnTheNextWakeUp() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = nbaHandle(admin);
 		int requestsBefore = platformApi.requestsReceived();
@@ -80,9 +80,9 @@ class ManualRunControllerTest {
 			assertThat(run.trackingWindowDays()).isEqualTo(youTubeSettings.defaultTrackingWindowDays());
 			assertThat(run.overrideDays()).isNull();
 		});
-		assertThat(platformApi.requestsReceived()).as("nothing called before a tick").isEqualTo(requestsBefore);
+		assertThat(platformApi.requestsReceived()).as("nothing called before a Wake-up").isEqualTo(requestsBefore);
 		queueTheNbaHarvest();
-		assertThat(scheduler.tick()).singleElement().satisfies(run -> {
+		assertThat(scheduler.wakeUp()).singleElement().satisfies(run -> {
 			assertThat(run.kind()).isEqualTo(CollectionRunKind.MANUAL);
 			assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED);
 		});
@@ -99,7 +99,7 @@ class ManualRunControllerTest {
 			assertThat(run.trackingWindowDays()).isEqualTo(100);
 			assertThat(run.overrideDays()).isEqualTo(100);
 		});
-		assertThat(scheduler.tick()).singleElement()
+		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.trackingWindowDays()).isEqualTo(100));
 		admin.get().uri("/api/handles/{id}/schedule", handle).exchange()
 				.expectBody()
@@ -159,7 +159,7 @@ class ManualRunControllerTest {
 		ManualRuns.start(admin, Map.of("handleId", handle));
 		queueTheNbaHarvest();
 
-		List<CollectionRun> ran = scheduler.tick();
+		List<CollectionRun> ran = scheduler.wakeUp();
 
 		assertThat(ran).singleElement().satisfies(run -> {
 			assertThat(run.kind()).isEqualTo(CollectionRunKind.MANUAL);
@@ -185,7 +185,7 @@ class ManualRunControllerTest {
 				.charge(youTubeSettings.rateLimit().dailyCap() - 2).block();
 		ManualRuns.start(admin, Map.of("handleId", handle, "overrideDays", 20));
 		queueTheNbaHarvest();
-		assertThat(scheduler.tick()).singleElement()
+		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.status()).isEqualTo(CollectionRunStatus.PARTIAL));
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
@@ -195,12 +195,12 @@ class ManualRunControllerTest {
 				.jsonPath("$[0].dueAt").isEqualTo("2026-01-01T08:00:00Z");
 		platformApi.reset();
 		clock.setInstant(NEXT_PACIFIC_DAY.minusSeconds(1));
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 
 		clock.setInstant(NEXT_PACIFIC_DAY);
 		queueTheNbaHarvest();
 
-		assertThat(scheduler.tick()).singleElement().satisfies(run -> {
+		assertThat(scheduler.wakeUp()).singleElement().satisfies(run -> {
 			assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED);
 			assertThat(run.kind()).isEqualTo(CollectionRunKind.MANUAL);
 			assertThat(run.trackingWindowDays()).isEqualTo(20);
@@ -227,7 +227,7 @@ class ManualRunControllerTest {
 				.jsonPath("$[0].remainingForManualRuns").isEqualTo(10000);
 		queueTheNbaHarvest();
 		ManualRuns.start(operator, Map.of("handleId", nba));
-		assertThat(scheduler.tick()).singleElement().satisfies(run -> assertThat(run.cost()).isEqualTo(4));
+		assertThat(scheduler.wakeUp()).singleElement().satisfies(run -> assertThat(run.cost()).isEqualTo(4));
 		addYouTubeHandle(admin, nbaBrand, "@NBATV", "TVnbaTVnbaTVnbaTVnbaTV");
 
 		// @NBA's last run cost 4 over 14 days; @NBATV has no run, so the Platform's average stands in for it.
@@ -310,7 +310,7 @@ class ManualRunControllerTest {
 
 		ManualRuns.start(admin, Map.of("handleId", handle));
 
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].status").isEqualTo("QUEUED")

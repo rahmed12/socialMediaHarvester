@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.flywaydb.core.Flyway;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -60,11 +59,6 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
-	DatabaseReset databaseReset(DatabaseClient database, Flyway flyway) {
-		return new DatabaseReset(database, flyway.getConfiguration().getTable());
-	}
-
-	@Bean
 	@Primary
 	TestClock testClock() {
 		return new TestClock();
@@ -102,12 +96,12 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
-	SchedulerTicks schedulerTicks(CollectionScheduler scheduler) {
-		return new SchedulerTicks(scheduler);
+	SchedulerWakeUps schedulerWakeUps(CollectionScheduler scheduler) {
+		return new SchedulerWakeUps(scheduler);
 	}
 
 	@Bean
-	ManualRuns manualRuns(SchedulerTicks scheduler) {
+	ManualRuns manualRuns(SchedulerWakeUps scheduler) {
 		return new ManualRuns(scheduler);
 	}
 

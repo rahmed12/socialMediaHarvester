@@ -130,7 +130,7 @@ public final class AppFromJar implements AutoCloseable {
 				"server.port", String.valueOf(port),
 				// Manual Runs wait in the queue for the scheduler, which the test profile switches off.
 				SchedulerProperties.PREFIX + ".enabled", "true",
-				SchedulerProperties.PREFIX + ".tick-interval", "1s")
+				SchedulerProperties.PREFIX + ".wake-up-interval", "1s")
 				.forEach((key, value) -> command.add("--" + key + "=" + value));
 		return command;
 	}

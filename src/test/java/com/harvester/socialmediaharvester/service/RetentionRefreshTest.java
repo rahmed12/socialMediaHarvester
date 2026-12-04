@@ -21,7 +21,7 @@ import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -55,7 +55,7 @@ class RetentionRefreshTest {
 	ManualRuns manualRuns;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	@Autowired
 	PurgeService purges;
@@ -73,11 +73,11 @@ class RetentionRefreshTest {
 		collect(handle, true);
 
 		clock.advance(Duration.ofDays(24));
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 
 		clock.advance(Duration.ofDays(2));
 		enqueueRefresh(VideosAnswer.NONE);
-		List<CollectionRun> ran = scheduler.tick();
+		List<CollectionRun> ran = scheduler.wakeUp();
 
 		assertThat(ran).singleElement().satisfies(refresh -> {
 			assertThat(refresh.kind()).isEqualTo(CollectionRunKind.RETENTION_REFRESH);
@@ -92,7 +92,7 @@ class RetentionRefreshTest {
 				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(4, 4, 4));
 		// Refreshed, the Posts are not due again the next day.
 		clock.advance(Duration.ofDays(1));
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 	}
 
 	@Test
@@ -101,7 +101,7 @@ class RetentionRefreshTest {
 		collect(handle, true);
 		clock.advance(Duration.ofDays(26));
 		enqueueRefresh(VideosAnswer.WITHOUT_OLDEST_VIDEO);
-		scheduler.tick();
+		scheduler.wakeUp();
 
 		StepVerifier.create(purges.runIfDue()).thenConsumeWhile(ran -> true).verifyComplete();
 
@@ -119,7 +119,7 @@ class RetentionRefreshTest {
 
 		clock.advance(Duration.ofDays(26));
 
-		assertThat(scheduler.tick()).isEmpty();
+		assertThat(scheduler.wakeUp()).isEmpty();
 		assertThat(platformApi.requestsReceived()).isEqualTo(requestsBefore);
 	}
 
@@ -133,9 +133,9 @@ class RetentionRefreshTest {
 
 		// The other channel's run ends at its first call; only which run goes first matters here.
 		platformApi.enqueueRecorded("youtube/channels-for-handle-unknown.json");
-		List<CollectionRun> first = scheduler.tick();
+		List<CollectionRun> first = scheduler.wakeUp();
 		enqueueRefresh(VideosAnswer.NONE);
-		List<CollectionRun> second = scheduler.tick();
+		List<CollectionRun> second = scheduler.wakeUp();
 
 		assertThat(first).extracting(CollectionRun::kind).containsExactly(CollectionRunKind.MANUAL);
 		assertThat(second).extracting(CollectionRun::kind).containsExactly(CollectionRunKind.RETENTION_REFRESH);

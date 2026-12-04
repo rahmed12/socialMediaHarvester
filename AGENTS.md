@@ -1,16 +1,12 @@
 # Social Media Harvester
 
-## Verification checks
+## Build and test
 
-Run these checks in this order:
-
-1. `./mvnw test -Dtest=LayerBoundariesTest -Dskip.npm`: layer boundaries, the Java `lint:boundaries`. Fast, needs no database.
-2. While iterating, after each change: `./mvnw test -Dtest=<Class> -Dskip.npm`, only the test class for the code being changed. After deleting or renaming a file, add `clean`: Maven leaves the old copy of a resource (a YAML file, a template, a migration) in `target/classes`, so tests still see it. If compile errors appear in files you didn't touch, rerun with `clean`: they usually come from stale classes left in `target/` by an earlier build. Whenever you add `clean`, drop `-Dskip.npm`: `clean` deletes the built React app, and without it the tests that serve the React page fail though the code is fine.
-3. `./mvnw clean verify`, which compiles, builds the React app, and runs every Java and frontend test with BlockHound. Run it without `-q`, then read the pass/fail counts with `scripts/test-summary`. A subagent in a worktree skips this step. The main session runs it after merging each worktree, one merge at a time, on the branch it merged into, so a failure points to the worktree just merged. When you change code without a subagent, run it once before you report the change as complete. Run it in a worktree on `/fastbuild`, not the main checkout, which sits on a slow Windows mount: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>` (`--detach` works even when the main checkout has that branch checked out). Remove it afterwards with `git worktree remove`, not `worktree-remove.sh`, which is for agents' worktrees and deletes their branch.
-
-### Building in a worktree
-
-Start every subagent that builds or runs tests in its own worktree (`isolation: "worktree"`). It runs checks 1–2 only: `LayerBoundariesTest` and the test classes for its own change. In this dev container a `WorktreeCreate` hook puts worktrees on `/fastbuild`. When the agent finishes, move its commit onto the issue branch, then remove its worktree with `worktree-remove.sh`: Claude Code leaves finished agents' worktrees behind. The hook scripts and their setup are in `/workspaces/audiobook-ai-docker-image/myProjects/devcontainer-config/`.
+- While working: `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes you changed. After deleting or renaming files, use `./mvnw clean test -Dtest=<Class>` (no `-Dskip.npm`: `clean` deletes the built React app).
+- Adding or moving a class: also run `LayerBoundariesTest`.
+- Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it.
+- When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
+- Start subagents that build or run tests with `isolation: "worktree"`. Once you've taken their commit, remove their worktree and its branch: `git worktree remove --force <path>`, then `git branch -D <branch>`.
 
 ### Seeing the app run
 
