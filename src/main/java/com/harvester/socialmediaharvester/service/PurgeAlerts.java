@@ -24,11 +24,11 @@ import reactor.core.publisher.Mono;
 
 /**
  * A daily purge (ADR 0009) that failed or didn't run, until a later purge succeeds. A due time counts as missed once
- * it is recorded Missed, or once {@code purge-overdue-after} has passed with no record of it starting; with no
- * purge recorded at all, due times count from the app's start, when its purge timer runs. A purge still recorded running
+ * it is recorded Missed, or once {@code purge-overdue-after} has passed with no record of it starting; with no purge
+ * recorded at all, due times count from the app's start, when its purge timer runs. A purge still recorded running
  * {@code purge-running-too-long-after} it started counts as failed: its app instance stopped mid-purge. A problem
- * that cleared before any check saw it (a purge missed while the app was down, then a successful one) still gets
- * its alert, so the Admins hear of it; the next check closes it.
+ * that cleared before any check saw it (a purge missed while the app was down, then a successful one) still gets its
+ * alert, so the Admins hear of it; the next check closes it.
  */
 @Service
 public class PurgeAlerts implements AlertRule {
@@ -114,7 +114,8 @@ public class PurgeAlerts implements AlertRule {
 	private static AlertProblem stillRunning(PurgeRun run) {
 		return new AlertProblem(AlertKind.PURGE_FAILED, subject(run.scheduledFor()), null, "The daily purge due at "
 				+ run.scheduledFor() + " has been still running since " + run.startedAt()
-				+ ", so it stopped without finishing. YouTube's deletion deadlines are at stake until a purge succeeds.");
+				+ ", so it stopped without finishing. "
+				+ "YouTube's deletion deadlines are at stake until a purge succeeds.");
 	}
 
 	private static AlertProblem missed(Instant due) {

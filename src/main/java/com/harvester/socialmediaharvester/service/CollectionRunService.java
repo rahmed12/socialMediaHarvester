@@ -62,8 +62,8 @@ public class CollectionRunService {
 	public CollectionRunService(HandleRepository handles, CollectionRunRepository runs,
 			CollectionRunListRepository runLists, RawPayloadRepository rawPayloads, PostRepository posts,
 			Normalizer normalizer, PlatformRegistry platforms, RateLimitService rateLimits,
-			AuthorizationService authorizations, CollectionRunQueueRepository queue, CollectionRunsScreenProperties screen,
-			Clock clock) {
+			AuthorizationService authorizations, CollectionRunQueueRepository queue,
+			CollectionRunsScreenProperties screen, Clock clock) {
 		this.handles = handles;
 		this.screen = screen;
 		this.runs = runs;
