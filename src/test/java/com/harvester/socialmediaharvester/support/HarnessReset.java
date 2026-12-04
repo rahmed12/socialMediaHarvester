@@ -1,10 +1,6 @@
 package com.harvester.socialmediaharvester.support;
 
-import java.util.List;
-
-import org.flywaydb.core.Flyway;
 import org.springframework.context.ApplicationContext;
-import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestExecutionListener;
@@ -12,12 +8,11 @@ import org.springframework.test.context.TestExecutionListener;
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.model.Role;
 
-import reactor.core.publisher.Mono;
-
 /**
  * Puts every {@link AppTest} back to the same state before each test method: the test clock at
  * {@link TestClock#START}, an empty {@link PlatformApiStub}, and every table except Flyway's history
- * empty apart from the first Admin. Runs on the JUnit thread, so blocking here is fine.
+ * empty apart from the first Admin, ids starting again from the first ({@link DatabaseReset}). Runs on the JUnit
+ * thread, so blocking here is fine.
  */
 public class HarnessReset implements TestExecutionListener {
 
@@ -42,28 +37,13 @@ public class HarnessReset implements TestExecutionListener {
 	}
 
 	private static void resetDatabase(ApplicationContext context) {
-		DatabaseClient database = context.getBean(DatabaseClient.class);
-		String flywayHistory = context.getBean(Flyway.class).getConfiguration().getTable();
 		FirstAdminProperties firstAdmin = context.getBean(FirstAdminProperties.class);
 		String passwordHash = firstAdminPasswordHash(context.getBean(PasswordEncoder.class), firstAdmin.password());
 
-		database.sql("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename <> :history")
-				.bind("history", flywayHistory)
-				.map(row -> row.get("tablename", String.class))
-				.all()
-				.collectList()
-				.flatMap(tables -> truncate(database, tables))
+		context.getBean(DatabaseReset.class).emptyEveryTable()
 				.then(context.getBean(UserAccountRows.class)
 						.insert(firstAdmin.email(), passwordHash, Role.ADMIN, TestClock.START))
 				.block();
-	}
-
-	private static Mono<Void> truncate(DatabaseClient database, List<String> tables) {
-		if (tables.isEmpty()) {
-			return Mono.empty();
-		}
-		List<String> quoted = tables.stream().map(table -> '"' + table.replace("\"", "\"\"") + '"').toList();
-		return database.sql("TRUNCATE " + String.join(", ", quoted) + " RESTART IDENTITY CASCADE").then();
 	}
 
 	/**

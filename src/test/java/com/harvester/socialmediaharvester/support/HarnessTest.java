@@ -9,7 +9,11 @@ import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.web.reactive.function.client.WebClient;
+
+import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.service.UserAccountService;
 
 import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
@@ -30,6 +34,15 @@ class HarnessTest {
 
 	@Autowired
 	PlatformApiStub platformApi;
+
+	@Autowired
+	UserAccountService accounts;
+
+	@Autowired
+	DatabaseClient database;
+
+	@Autowired
+	SignIn signIn;
 
 	@Test
 	void theAppsClockIsTheTestClockAndOnlyMovesWhenTold() {
@@ -78,5 +91,20 @@ class HarnessTest {
 			.subscribeOn(Schedulers.parallel());
 
 		StepVerifier.create(random).verifyComplete();
+	}
+
+	@Test
+	void theAppHashesPasswordsWithBcryptAtItsLowestStrength() {
+		String email = "low.strength@harvester.test";
+		accounts.create(email, "low-strength-password", Role.VIEWER).block();
+
+		StepVerifier.create(database.sql("SELECT password_hash FROM user_account WHERE email = :email")
+				.bind("email", email)
+				.map(row -> row.get("password_hash", String.class))
+				.one()
+				.map(hash -> hash.startsWith("{bcrypt}$2a$0" + TestHarnessConfig.LOWEST_BCRYPT_STRENGTH + "$")))
+				.expectNext(true)
+				.verifyComplete();
+		signIn.as(email, "low-strength-password").get().uri("/api/me").exchange().expectStatus().isOk();
 	}
 }

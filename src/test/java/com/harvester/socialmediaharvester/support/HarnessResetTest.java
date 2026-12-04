@@ -57,6 +57,11 @@ class HarnessResetTest {
 		StepVerifier.create(rows.deleteAll()
 				.then(rows.insert(STRAY_EMAIL, "not-a-hash", Role.VIEWER, clock.instant())))
 				.verifyComplete();
+		StepVerifier.create(insertBrand().then(database.sql("""
+				INSERT INTO handle (brand_id, platform_key, platform_account_id, name, status, created_at)
+				SELECT id, 'youtube', 'stray-account', 'Stray handle', 'ACTIVE', created_at FROM brand
+				""").then()))
+				.verifyComplete();
 
 		assertThat(clock.instant()).isNotEqualTo(TestClock.START);
 	}
@@ -73,7 +78,32 @@ class HarnessResetTest {
 				.all())
 				.expectNext(signIn.firstAdminEmail())
 				.verifyComplete();
+		StepVerifier.create(count("handle").concatWith(count("brand")))
+				.as("a row referencing another is gone, and so is the row it referenced")
+				.expectNext(0L, 0L)
+				.verifyComplete();
 		signIn.asFirstAdmin().get().uri("/api/me").exchange().expectStatus().isOk();
+	}
+
+	@Test
+	@Order(3)
+	void idsStartAgainFromTheFirst() {
+		StepVerifier.create(database.sql("SELECT id FROM user_account").map(row -> row.get("id", Long.class)).one())
+				.as("the first Admin's id")
+				.expectNext(1L)
+				.verifyComplete();
+		StepVerifier.create(insertBrand()).expectNext(1L).verifyComplete();
+	}
+
+	private Mono<Long> insertBrand() {
+		return database.sql("INSERT INTO brand (name, created_at) VALUES ('Stray brand', :createdAt) RETURNING id")
+				.bind("createdAt", clock.instant())
+				.map(row -> row.get("id", Long.class))
+				.one();
+	}
+
+	private Mono<Long> count(String table) {
+		return database.sql("SELECT count(*) AS total FROM " + table).map(row -> row.get("total", Long.class)).one();
 	}
 
 	private Mono<String> get(String path) {
