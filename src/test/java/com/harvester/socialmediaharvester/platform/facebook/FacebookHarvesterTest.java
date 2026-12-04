@@ -121,6 +121,24 @@ class FacebookHarvesterTest {
 	}
 
 	@Test
+	void aReelTheFeedAlsoListsIsHarvestedOnceAsTheReelAndIsNotGone() {
+		String reelsPagePost = TEST_PAGE + "_122100000000000010";
+		graphApi.enqueueRecorded("facebook/me-accounts.json");
+		graphApi.enqueueRecorded("facebook/page.json");
+		graphApi.enqueueRecorded("facebook/feed-page-1.json",
+				answer -> answer.replace(TEST_PAGE + "_122100000000000002", reelsPagePost));
+		graphApi.enqueueRecorded("facebook/feed-page-2.json");
+		graphApi.enqueueRecorded("facebook/reels-page-1.json");
+
+		Harvest harvest = harvest(ownPagesOnly, testPageRequest(List.of(reelsPagePost)));
+
+		assertThat(harvest.posts()).extracting(HarvestedPayload::platformPostId)
+				.doesNotContain(reelsPagePost)
+				.containsOnlyOnce("1234567890123401");
+		assertThat(harvest.gone()).isEmpty();
+	}
+
+	@Test
 	void anAuthorizedPageIsReadWithTheOwnersPageTokenInTheHeaderAndItsPostsLifetimeInsightsAsked()
 			throws InterruptedException {
 		queueTheOwnersTestPageHarvest(graphApi);
