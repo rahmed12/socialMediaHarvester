@@ -20,6 +20,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
@@ -40,7 +41,6 @@ class FacebookHandleTest {
 
 	private static final String TEST_PAGE = "109876543210987";
 	private static final String TEST_PAGE_TOKEN = "page-token-for-harvester-test-page";
-	private static final String SYSTEM_USER_TOKEN = "facebook-system-user-token-for-tests";
 
 	@Autowired
 	SignIn signIn;
@@ -56,6 +56,9 @@ class FacebookHandleTest {
 
 	@Autowired
 	SchedulerWakeUps scheduler;
+
+	@Autowired
+	FacebookSettings facebookSettings;
 
 	@Test
 	void anAdminAddsOurOwnTestPage() {
@@ -137,7 +140,7 @@ class FacebookHandleTest {
 				.contains("reactions_love").contains("reactions_haha");
 		assertThat(rawPayload.contains("access_token")).as("a Raw Payload holds a token").isFalse();
 		assertThat(output.getAll().contains(TEST_PAGE_TOKEN)).as("the Page token is logged").isFalse();
-		assertThat(output.getAll().contains(SYSTEM_USER_TOKEN)).as("the System User token is logged").isFalse();
+		assertThat(output.getAll().contains(systemUserToken())).as("the System User token is logged").isFalse();
 	}
 
 	@Test
@@ -207,5 +210,9 @@ class FacebookHandleTest {
 
 	private WebTestClient admin() {
 		return signIn.asFirstAdmin().mutateWith(csrf());
+	}
+
+	private String systemUserToken() {
+		return facebookSettings.systemUserToken().reveal();
 	}
 }

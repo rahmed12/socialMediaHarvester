@@ -23,6 +23,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.harvester.socialmediaharvester.config.ConnectProperties;
 import com.harvester.socialmediaharvester.platform.facebook.FacebookLoginSettings;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
@@ -66,6 +67,9 @@ class ConnectPageControllerTest {
 	TestClock clock;
 
 	@Autowired
+	ConnectProperties connect;
+
+	@Autowired
 	YouTubeLoginSettings youTubeLogin;
 
 	@Autowired
@@ -107,7 +111,7 @@ class ConnectPageControllerTest {
 		assertThat(consent.getHost()).isEqualTo("accounts.google.test");
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(youTubeLogin.clientId());
-		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo("http://harvester.test/connect/callback/youtube");
+		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo(connect.publicUrl() + "/connect/callback/youtube");
 		assertThat(decoded(query.getFirst("scope"))).contains("https://www.googleapis.com/auth/youtube.readonly",
 				"https://www.googleapis.com/auth/yt-analytics.readonly");
 	}
@@ -349,7 +353,7 @@ class ConnectPageControllerTest {
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(instagramLogin.appId());
 		assertThat(decoded(query.getFirst("redirect_uri")))
-				.isEqualTo("http://harvester.test/connect/callback/instagram");
+				.isEqualTo(connect.publicUrl() + "/connect/callback/instagram");
 		assertThat(decoded(query.getFirst("scope"))).contains("instagram_basic", "instagram_manage_insights");
 	}
 
@@ -429,7 +433,7 @@ class ConnectPageControllerTest {
 		assertThat(consent.getHost()).isEqualTo("www.facebook.test");
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(facebookLogin.appId());
-		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo("http://harvester.test/connect/callback/facebook");
+		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo(connect.publicUrl() + "/connect/callback/facebook");
 		assertThat(decoded(query.getFirst("scope"))).contains("pages_show_list", "pages_read_engagement",
 				"read_insights").doesNotContain("instagram");
 	}

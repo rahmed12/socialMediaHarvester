@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.service.AuthorizationService;
 import com.harvester.socialmediaharvester.service.PurgeService;
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -36,7 +37,6 @@ class AuthorizedInstagramRunTest {
 
 	private static final String BUZZER_BEATER = "18047712345678901";
 	private static final String PAGE_TOKEN = "owner-page-token-for-instagram-run-test";
-	private static final String SYSTEM_USER_TOKEN = "instagram-system-user-token-for-tests";
 
 	@Autowired
 	SignIn signIn;
@@ -61,6 +61,9 @@ class AuthorizedInstagramRunTest {
 
 	@Autowired
 	TestClock clock;
+
+	@Autowired
+	InstagramSettings instagramSettings;
 
 	private WebTestClient admin;
 
@@ -140,7 +143,7 @@ class AuthorizedInstagramRunTest {
 		platformApi.takeRequest();
 		for (int call = 0; call < 2; call++) {
 			RecordedRequest request = platformApi.takeRequest();
-			assertThat(("Bearer " + SYSTEM_USER_TOKEN).equals(request.getHeaders().get("Authorization")))
+			assertThat(("Bearer " + systemUserToken()).equals(request.getHeaders().get("Authorization")))
 					.as("call %d is made with the System User token", call).isTrue();
 		}
 		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
@@ -231,5 +234,9 @@ class AuthorizedInstagramRunTest {
 		for (int post = 0; post < 4; post++) {
 			platformApi.enqueueRecorded("instagram/media-insights.json");
 		}
+	}
+
+	private String systemUserToken() {
+		return instagramSettings.systemUserToken().reveal();
 	}
 }

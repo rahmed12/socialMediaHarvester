@@ -94,7 +94,7 @@ class PurgeAlertsTest {
 		assertThat(sent).hasSize(1);
 		assertThat(sent.getFirst().getTo())
 				.containsExactlyInAnyOrder(firstAdmin.email(), "second.admin@harvester.test");
-		assertThat(sent.getFirst().getFrom()).isEqualTo("harvester@harvester.test");
+		assertThat(sent.getFirst().getFrom()).isEqualTo(alertSettings.mailFrom());
 		assertThat(sent.getFirst().getSubject()).contains("purge");
 		assertThat(sent.getFirst().getText()).contains("2025-12-31T03:00:00Z");
 

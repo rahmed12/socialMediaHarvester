@@ -34,7 +34,6 @@ import com.harvester.socialmediaharvester.support.TestClock;
 class InstagramHandleTest {
 
 	private static final String USAGE = "X-App-Usage";
-	private static final String SYSTEM_USER_TOKEN = "instagram-system-user-token-for-tests";
 
 	@Autowired
 	SignIn signIn;
@@ -85,7 +84,7 @@ class InstagramHandleTest {
 				.isEqualTo("Instagram's System Credential failed; "
 						+ "an Admin must fix it before anything can be read there");
 
-		assertThat(output.getAll().contains(SYSTEM_USER_TOKEN)).as("the token is logged").isFalse();
+		assertThat(output.getAll().contains(systemUserToken())).as("the token is logged").isFalse();
 	}
 
 	@Test
@@ -149,7 +148,7 @@ class InstagramHandleTest {
 				.expectBody().jsonPath("$.status").isEqualTo("ACTIVE");
 		assertThat(output.getAll().contains("Instagram's System Credential failed")).as("the failure is logged")
 				.isTrue();
-		assertThat(output.getAll().contains(SYSTEM_USER_TOKEN)).as("the token is logged").isFalse();
+		assertThat(output.getAll().contains(systemUserToken())).as("the token is logged").isFalse();
 	}
 
 	@Test
@@ -218,5 +217,9 @@ class InstagramHandleTest {
 
 	private WebTestClient admin() {
 		return signIn.asFirstAdmin().mutateWith(csrf());
+	}
+
+	private String systemUserToken() {
+		return instagramSettings.systemUserToken().reveal();
 	}
 }

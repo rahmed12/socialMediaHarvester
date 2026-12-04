@@ -12,6 +12,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -38,6 +39,9 @@ class SecretMaskingTest {
 
 	@Autowired
 	Environment environment;
+
+	@Autowired
+	FacebookSettings facebook;
 
 	@ParameterizedTest
 	@ValueSource(strings = { PLATFORM_SECRET_VARIABLE, "harvester.masking-example.client",
@@ -70,9 +74,9 @@ class SecretMaskingTest {
 		assertThat(body.contains(environment.getProperty("DB_PASSWORD_HARVEST_TEST")))
 				.as("the database password appears").isFalse();
 		assertThat(body.contains("a-plain-token-value")).as("a value under a token key appears").isFalse();
-		assertThat(body.contains("facebook-system-user-token-for-tests")).as("Facebook's System User token appears")
+		assertThat(body.contains(facebook.systemUserToken().reveal())).as("Facebook's System User token appears")
 				.isFalse();
-		assertThat(body.contains("meta-app-secret-for-tests")).as("the Meta app secret appears").isFalse();
+		assertThat(body.contains(facebook.appSecret().reveal())).as("the Meta app secret appears").isFalse();
 	}
 
 	@Test

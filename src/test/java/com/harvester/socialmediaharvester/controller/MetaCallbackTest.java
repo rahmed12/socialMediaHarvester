@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.reactive.function.BodyInserters;
 
+import com.harvester.socialmediaharvester.config.ConnectProperties;
 import com.harvester.socialmediaharvester.exception.InvalidSignedRequestException;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.service.PurgeService;
@@ -66,6 +67,9 @@ class MetaCallbackTest {
 
 	@Autowired
 	InstagramSettings instagram;
+
+	@Autowired
+	ConnectProperties connect;
 
 	@Autowired
 	TestClock clock;
@@ -138,7 +142,7 @@ class MetaCallbackTest {
 
 		String code = (String) answer.get("confirmation_code");
 		assertThat(code).matches("[A-Za-z0-9_-]{16,}");
-		assertThat(answer.get("url")).isEqualTo("http://harvester.test/data-deletion/" + code);
+		assertThat(answer.get("url")).isEqualTo(connect.publicUrl() + "/data-deletion/" + code);
 		StepVerifier.create(stateOf(nba))
 				.assertNext(state -> assertThat(state).isEqualTo("REVOKED"))
 				.verifyComplete();
