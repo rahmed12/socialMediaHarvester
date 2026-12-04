@@ -69,6 +69,11 @@ public class PlatformRegistry {
 		return find(key).orElseThrow(UnknownPlatformException::new);
 	}
 
+	/** The Platform with this key when it is known and switched on; empty otherwise. */
+	public Optional<Platform> findSwitchedOn(String key) {
+		return find(key).filter(Platform::enabled);
+	}
+
 	/** Every switched-on Platform, by key. */
 	public List<Platform> allSwitchedOn() {
 		return platformsByKey.values().stream()

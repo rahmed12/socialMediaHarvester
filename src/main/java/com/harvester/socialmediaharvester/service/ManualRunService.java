@@ -172,6 +172,6 @@ public class ManualRunService {
 	}
 
 	private boolean onSwitchedOnPlatform(Handle handle) {
-		return platforms.allSwitchedOn().stream().anyMatch(platform -> platform.key().equals(handle.platformKey()));
+		return platforms.findSwitchedOn(handle.platformKey()).isPresent();
 	}
 }
