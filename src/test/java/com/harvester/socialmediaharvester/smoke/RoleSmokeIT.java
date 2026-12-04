@@ -88,7 +88,7 @@ class RoleSmokeIT {
 	/** One Brand with one collected YouTube Handle, and an account for each role. */
 	private Map<String, Object> seedData() throws InterruptedException {
 		FirstAdminProperties firstAdmin = app.firstAdmin();
-		ApiSession admin = ApiSession.signIn(app.baseUrl(), firstAdmin.email(), firstAdmin.password());
+		ApiSession admin = ApiSession.signIn(app.baseUrl(), firstAdmin.email(), firstAdmin.password().reveal());
 
 		JsonNode brand = admin.create("/api/brands", Map.of("name", "NBA"));
 		app.platformApi().enqueueRecorded("youtube/channels-for-handle-known.json");
@@ -103,7 +103,7 @@ class RoleSmokeIT {
 		JsonNode post = postWithId(admin.get("/api/posts"), TOP_PLAYS);
 
 		Map<String, Object> accounts = new LinkedHashMap<>();
-		accounts.put("ADMIN", account(firstAdmin.email(), firstAdmin.password()));
+		accounts.put("ADMIN", account(firstAdmin.email(), firstAdmin.password().reveal()));
 		for (String role : List.of("VIEWER", "OPERATOR")) {
 			String email = role.toLowerCase() + ".smoke@harvester.test";
 			admin.create("/api/users", Map.of("email", email, "temporaryPassword", MEMBER_PASSWORD, "role", role));

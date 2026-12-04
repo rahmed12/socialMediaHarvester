@@ -43,7 +43,7 @@ public final class SignIn {
 	}
 
 	public WebTestClient asFirstAdmin() {
-		return as(firstAdmin.email(), firstAdmin.password());
+		return as(firstAdmin.email(), firstAdmin.password().reveal());
 	}
 
 	public WebTestClient as(String email, String password) {
@@ -78,7 +78,7 @@ public final class SignIn {
 
 	/** Submits the sign-in form as the first Admin, with the right password. */
 	public WebTestClient.ResponseSpec submitAsFirstAdmin() {
-		return submit(firstAdmin.email(), firstAdmin.password());
+		return submit(firstAdmin.email(), firstAdmin.password().reveal());
 	}
 
 	public String firstAdminEmail() {
@@ -86,6 +86,6 @@ public final class SignIn {
 	}
 
 	public String firstAdminPassword() {
-		return firstAdmin.password();
+		return firstAdmin.password().reveal();
 	}
 }
