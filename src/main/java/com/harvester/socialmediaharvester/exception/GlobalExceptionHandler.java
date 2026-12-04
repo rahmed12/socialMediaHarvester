@@ -14,6 +14,8 @@ import org.springframework.web.reactive.result.method.annotation.ResponseEntityE
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebSession;
 
+import com.harvester.socialmediaharvester.model.DayRule;
+
 import reactor.core.publisher.Mono;
 
 /**
@@ -109,11 +111,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				exchange);
 	}
 
-	/** The wording comes from the Platform plug-in, which knows why the account can't be collected. */
+	/** The Platform plug-in names the account kind, the switch and the approval it waits for. */
 	@ExceptionHandler(AccountNotCollectableException.class)
 	Mono<ResponseEntity<Object>> accountNotCollectable(AccountNotCollectableException failure,
 			ServerWebExchange exchange) {
-		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.getMessage(), exchange);
+		return withDetail(failure, HttpStatus.BAD_REQUEST, "Only our own " + failure.platformName() + " "
+				+ failure.accountKind() + "s can be collected while " + failure.switchKey() + " is off ("
+				+ failure.approver() + " hasn't approved " + failure.permission() + " yet), and this "
+				+ failure.accountKind() + " isn't one of ours", exchange);
 	}
 
 	@ExceptionHandler(HandleNameOfAnotherAccountException.class)
@@ -172,16 +177,26 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				exchange);
 	}
 
-	/** The wording comes from the schedule's own rules (model.DayRule, model.CollectionSchedule). */
 	@ExceptionHandler(InvalidScheduleException.class)
 	Mono<ResponseEntity<Object>> invalidSchedule(InvalidScheduleException failure, ServerWebExchange exchange) {
-		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.getMessage(), exchange);
+		String detail = switch (failure.reason()) {
+			case NO_TIMES -> "A Collection Schedule needs at least one time";
+			case NO_DAY_RULE -> "Pick a day rule";
+			case NO_WEEKDAYS -> "Pick at least one weekday";
+			case MONTH_DAYS_OUT_OF_RANGE -> "Pick days of the month from 1 to 31";
+			case EVERY_N_DAYS_OUT_OF_RANGE -> "Every N days needs N from 1 to " + DayRule.MOST_DAYS_APART;
+			case NO_START_DATE -> "Every N days needs a start date";
+			case NEVER_RUNS -> "This schedule never runs";
+		};
+		return withDetail(failure, HttpStatus.BAD_REQUEST, detail, exchange);
 	}
 
 	@ExceptionHandler(InvalidManualRunScopeException.class)
 	Mono<ResponseEntity<Object>> invalidManualRunScope(InvalidManualRunScopeException failure,
 			ServerWebExchange exchange) {
-		return withDetail(failure, HttpStatus.BAD_REQUEST, failure.getMessage(), exchange);
+		return withDetail(failure, HttpStatus.BAD_REQUEST,
+				"A Manual Run covers one Handle, one Brand (on one Platform or all of them) or one whole Platform",
+				exchange);
 	}
 
 	@ExceptionHandler(PlatformPurgeNotConfirmedException.class)
@@ -197,6 +212,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		log.warn("{} API call failed", failure.platformName(), failure);
 		return withDetail(failure, HttpStatus.BAD_GATEWAY,
 				failure.platformName() + " did not answer as expected; try again later", exchange);
+	}
+
+	/** A lookup the Platform's Rate Limit has no room for: 503, as the room comes back when the limit resets. */
+	@ExceptionHandler(PlatformRateLimitReachedException.class)
+	Mono<ResponseEntity<Object>> platformRateLimitReached(PlatformRateLimitReachedException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.SERVICE_UNAVAILABLE,
+				failure.platformName() + "'s Rate Limit for today is used up; try again after it resets", exchange);
 	}
 
 	private Mono<ResponseEntity<Object>> withDetail(Exception failure, HttpStatus status, String detail,

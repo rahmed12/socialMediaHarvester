@@ -66,21 +66,24 @@ public class SlotStaggering {
 					.findFirst()
 					.map(own -> costOf(own, fallbackCost))
 					.orElse(fallbackCost);
-			SlotPlan plan = new SlotPlan(platform.scheduling().slotLength(), dailyBudget(platform), bookings);
+			SlotPlan plan = new SlotPlan(platform.scheduling().slotLength(), dailyRateLimit(platform), bookings);
 			List<SlotPlacement> placements = schedule.times().stream()
 					.map(time -> newHandle ? plan.placeNew(time, expectedCost) : plan.placeEdited(time, expectedCost))
 					.toList();
-			placements.stream().filter(SlotPlacement::pushed).forEach(push -> log.info(
-					"Handle {}: {} UTC pushed to {} UTC, its slot had no room for an expected cost of {}",
-					handle.id(), push.requested(), push.assigned(), expectedCost));
+			for (SlotPlacement push : placements) {
+				if (push.pushed()) {
+					log.info("Handle {}: {} UTC pushed to {} UTC, its slot had no room for an expected cost of {}",
+							handle.id(), push.requested(), push.assigned(), expectedCost);
+				}
+			}
 			CollectionSchedule assigned = new CollectionSchedule(
 					placements.stream().map(SlotPlacement::assigned).toList(), schedule.dayRule());
 			return new PlacedSchedule(assigned, placements, expectedCost);
 		});
 	}
 
-	/** The units the Platform's scheduled runs may use in a day, or empty when the app doesn't count its budget. */
-	private static OptionalLong dailyBudget(Platform platform) {
+	/** The units the Platform's scheduled runs may use in a day, or empty when the app doesn't count its Rate Limit. */
+	private static OptionalLong dailyRateLimit(Platform platform) {
 		return platform.countedRateLimit()
 				.map(limit -> OptionalLong.of(limit.limitFor(CollectionRunKind.SCHEDULED)))
 				.orElseGet(OptionalLong::empty);

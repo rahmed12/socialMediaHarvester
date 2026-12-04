@@ -23,17 +23,23 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.harvester.socialmediaharvester.config.ConnectProperties;
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.platform.facebook.FacebookLoginSettings;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
+import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.security.TokenEncryptor;
 import com.harvester.socialmediaharvester.service.AlertService;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
-import com.harvester.socialmediaharvester.support.AuthorizationRows.StoredTokens;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
+
+import reactor.test.StepVerifier;
 
 /**
  * An account owner, not a user of the app, opens a Connect Link, uses Connect YouTube (Google OAuth, stubbed) or
@@ -65,6 +71,9 @@ class ConnectPageControllerTest {
 	TestClock clock;
 
 	@Autowired
+	ConnectProperties connect;
+
+	@Autowired
 	YouTubeLoginSettings youTubeLogin;
 
 	@Autowired
@@ -81,6 +90,15 @@ class ConnectPageControllerTest {
 
 	@Autowired
 	AlertService alerts;
+
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
+
+	@Autowired
+	YouTubeSettings youTubeSettings;
 
 	@Test
 	void theLinkOffersConnectYouTubeAsAFormCarryingTheCsrfToken() {
@@ -106,7 +124,7 @@ class ConnectPageControllerTest {
 		assertThat(consent.getHost()).isEqualTo("accounts.google.test");
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(youTubeLogin.clientId());
-		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo("http://harvester.test/connect/callback/youtube");
+		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo(connect.publicUrl() + "/connect/callback/youtube");
 		assertThat(decoded(query.getFirst("scope"))).contains("https://www.googleapis.com/auth/youtube.readonly",
 				"https://www.googleapis.com/auth/yt-analytics.readonly");
 	}
@@ -152,12 +170,16 @@ class ConnectPageControllerTest {
 		owner.comeBackFromGoogle();
 		owner.pick(NBA_CHANNEL);
 
-		StoredTokens stored = authorizationRows.tokensOfHandle(onlyHandleId(admin)).block().getFirst();
-
-		assertThat(new String(stored.accessToken(), StandardCharsets.ISO_8859_1).contains(ACCESS_TOKEN)).isFalse();
-		assertThat(new String(stored.refreshToken(), StandardCharsets.ISO_8859_1).contains(REFRESH_TOKEN)).isFalse();
-		assertThat(ACCESS_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal())).isTrue();
-		assertThat(REFRESH_TOKEN.equals(encryptor.decrypt(stored.refreshToken()).reveal())).isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(onlyHandleId(admin)).map(List::getFirst))
+				.assertNext(stored -> {
+					assertThat(new String(stored.accessToken(), StandardCharsets.ISO_8859_1).contains(ACCESS_TOKEN))
+							.isFalse();
+					assertThat(new String(stored.refreshToken(), StandardCharsets.ISO_8859_1).contains(REFRESH_TOKEN))
+							.isFalse();
+					assertThat(ACCESS_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal())).isTrue();
+					assertThat(REFRESH_TOKEN.equals(encryptor.decrypt(stored.refreshToken()).reveal())).isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test
@@ -176,6 +198,25 @@ class ConnectPageControllerTest {
 				.contains("View YouTube Analytics reports for your YouTube content")
 				.contains("Try again");
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
+	}
+
+	@Test
+	void theOwnersChannelsAreListedOnlyWhileYouTubesRateLimitHasRoom() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "NBA")));
+		owner.startYouTube();
+		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.MANUAL)
+				.charge(youTubeSettings.rateLimit().dailyCap())
+				.block();
+		platformApi.enqueueRecorded("youtube/oauth-token-granted.json");
+		platformApi.enqueueRecorded("youtube/oauth-userinfo.json");
+
+		String page = owner.callback("code=code-from-google&state=" + owner.state)
+				.expectStatus().isEqualTo(503)
+				.expectBody(String.class).returnResult().getResponseBody();
+
+		assertThat(page).contains("YouTube has reached its limit for today").contains("Try again");
+		assertThat(platformApi.requestsReceived()).as("the token and user info only").isEqualTo(2);
 	}
 
 	@Test
@@ -225,11 +266,14 @@ class ConnectPageControllerTest {
 				.jsonPath("$[0].grantedAt").isEqualTo("2026-01-01T00:10:00Z")
 				.jsonPath("$[1].state").isEqualTo("REPLACED")
 				.jsonPath("$[1].endedAt").isEqualTo("2026-01-01T00:10:00Z");
-		List<StoredTokens> stored = authorizationRows.tokensOfHandle(handle).block();
-		assertThat(stored.get(0).state()).isEqualTo("REPLACED");
-		assertThat(stored.get(0).accessToken() == null && stored.get(0).refreshToken() == null)
-				.as("the Replaced Authorization's tokens are wiped").isTrue();
-		assertThat(stored.get(1).accessToken() != null).isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle))
+				.assertNext(stored -> {
+					assertThat(stored.get(0).state()).isEqualTo("REPLACED");
+					assertThat(stored.get(0).accessToken() == null && stored.get(0).refreshToken() == null)
+							.as("the Replaced Authorization's tokens are wiped").isTrue();
+					assertThat(stored.get(1).accessToken() != null).isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test
@@ -259,9 +303,10 @@ class ConnectPageControllerTest {
 				.jsonPath("$[1].state").isEqualTo("REPLACED")
 				.jsonPath("$[1].endedAt").isEqualTo("2026-01-01T00:00:00Z")
 				.jsonPath("$[1].revokesAt").doesNotExist();
-		List<StoredTokens> stored = authorizationRows.tokensOfHandle(handle).block();
-		assertThat(stored.getFirst().accessToken() == null && stored.getFirst().refreshToken() == null)
-				.as("the Replaced Authorization's tokens are wiped").isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle).map(List::getFirst))
+				.assertNext(replaced -> assertThat(replaced.accessToken() == null && replaced.refreshToken() == null)
+						.as("the Replaced Authorization's tokens are wiped").isTrue())
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.authorization").isEqualTo("AUTHORIZED");
 		alerts.check().block();
@@ -340,7 +385,7 @@ class ConnectPageControllerTest {
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(instagramLogin.appId());
 		assertThat(decoded(query.getFirst("redirect_uri")))
-				.isEqualTo("http://harvester.test/connect/callback/instagram");
+				.isEqualTo(connect.publicUrl() + "/connect/callback/instagram");
 		assertThat(decoded(query.getFirst("scope"))).contains("instagram_basic", "instagram_manage_insights");
 	}
 
@@ -370,10 +415,13 @@ class ConnectPageControllerTest {
 				.jsonPath("$[0].state").isEqualTo("ACTIVE")
 				.jsonPath("$[0].grantedByUserId").isEqualTo("10161234567890123")
 				.jsonPath("$[0].grantedByName").isEqualTo("Jane Owner");
-		StoredTokens stored = authorizationRows.tokensOfHandle(handle).block().getFirst();
-		assertThat(NBA_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
-				.as("the Authorization holds the Page token").isTrue();
-		assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle).map(List::getFirst))
+				.assertNext(stored -> {
+					assertThat(NBA_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
+							.as("the Authorization holds the Page token").isTrue();
+					assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test
@@ -417,7 +465,7 @@ class ConnectPageControllerTest {
 		assertThat(consent.getHost()).isEqualTo("www.facebook.test");
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(facebookLogin.appId());
-		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo("http://harvester.test/connect/callback/facebook");
+		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo(connect.publicUrl() + "/connect/callback/facebook");
 		assertThat(decoded(query.getFirst("scope"))).contains("pages_show_list", "pages_read_engagement",
 				"read_insights").doesNotContain("instagram");
 	}
@@ -448,10 +496,13 @@ class ConnectPageControllerTest {
 				.jsonPath("$[0].state").isEqualTo("ACTIVE")
 				.jsonPath("$[0].grantedByUserId").isEqualTo("10161234567890123")
 				.jsonPath("$[0].grantedByName").isEqualTo("Jane Owner");
-		StoredTokens stored = authorizationRows.tokensOfHandle(handle).block().getFirst();
-		assertThat(TEST_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
-				.as("the Authorization holds the Page token").isTrue();
-		assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle).map(List::getFirst))
+				.assertNext(stored -> {
+					assertThat(TEST_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
+							.as("the Authorization holds the Page token").isTrue();
+					assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test

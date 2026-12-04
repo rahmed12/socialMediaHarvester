@@ -13,6 +13,7 @@ import com.harvester.socialmediaharvester.exception.ConnectLinkNotUsableExceptio
 import com.harvester.socialmediaharvester.model.ConnectLink;
 import com.harvester.socialmediaharvester.model.ConnectLinkOfBrand;
 import com.harvester.socialmediaharvester.model.ConnectLinkState;
+import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.repository.ConnectLinkListRepository;
 import com.harvester.socialmediaharvester.repository.ConnectLinkRepository;
 
@@ -49,8 +50,7 @@ public class ConnectLinkService {
 		return brands.find(brandId)
 				.flatMap(brand -> {
 					Instant now = clock.instant();
-					return links.save(new ConnectLink(null, newToken(), brand.id(), now,
-							now.plus(settings.linkLifetime()), null))
+					return links.create(newToken(), brand.id(), now, now.plus(settings.linkLifetime()))
 							.map(link -> new ConnectLinkOfBrand(link, brand.name()));
 				});
 	}
@@ -71,9 +71,7 @@ public class ConnectLinkService {
 	public Mono<Void> cancel(long id) {
 		return links.findById(id)
 				.switchIfEmpty(Mono.error(ConnectLinkNotFoundException::new))
-				.map(link -> link.cancelledAt(clock.instant()))
-				.flatMap(links::save)
-				.then();
+				.flatMap(link -> links.cancel(link.id(), clock.instant()));
 	}
 
 	/** The link with this token while it works. Fails with {@link ConnectLinkNotUsableException}. */
@@ -87,9 +85,9 @@ public class ConnectLinkService {
 		return link.stateAt(clock.instant());
 	}
 
-	private String newToken() {
+	private Secret newToken() {
 		byte[] bytes = new byte[TOKEN_BYTES];
 		random.nextBytes(bytes);
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+		return new Secret(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
 	}
 }

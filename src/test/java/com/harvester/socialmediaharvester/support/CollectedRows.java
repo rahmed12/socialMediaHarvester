@@ -5,6 +5,8 @@ import java.util.List;
 
 import org.springframework.r2dbc.core.DatabaseClient;
 
+import reactor.core.publisher.Mono;
+
 /**
  * Reads what a Collection Run stored that no API serves to the tests yet: its Raw Payloads, whose content only
  * Admins will see, in the Post side panel (#33), and every Metric Snapshot of a Post.
@@ -21,8 +23,7 @@ public final class CollectedRows {
 	 * Each Raw Payload of the run as {@code "<platform> <label> <endpoint> <api version> <fetched at> post=<id>"},
 	 * followed by the id inside its stored content, as {@code channel=<id>} for the Handle's or {@code video=<id>}.
 	 */
-	public List<String> rawPayloadsOfRun(long collectionRunId) {
-		// Read on the JUnit thread, after the run has ended.
+	public Mono<List<String>> rawPayloadsOfRun(long collectionRunId) {
 		return database.sql("""
 				SELECT platform_key, label, endpoint, api_version, fetched_at, platform_post_id,
 				       content ->> 'id' AS content_id
@@ -37,16 +38,14 @@ public final class CollectedRows {
 							postId == null ? "channel" : "video", row.get("content_id", String.class));
 				})
 				.all()
-				.collectList()
-				.block();
+				.collectList();
 	}
 
 	/**
 	 * Each Raw Payload of the run as {@code "<label> <endpoint> post=<id> authorization=<id>"}: the Authorization
 	 * it was fetched with, {@code null} when the System Credential fetched it.
 	 */
-	public List<String> authorizationsOfRawPayloads(long collectionRunId) {
-		// Read on the JUnit thread, after the run has ended.
+	public Mono<List<String>> authorizationsOfRawPayloads(long collectionRunId) {
 		return database.sql("""
 				SELECT label, endpoint, platform_post_id, authorization_id
 				FROM raw_payload WHERE collection_run_id = :run
@@ -56,16 +55,14 @@ public final class CollectedRows {
 						row.get("endpoint", String.class), row.get("platform_post_id", String.class),
 						row.get("authorization_id", Long.class)))
 				.all()
-				.collectList()
-				.block();
+				.collectList();
 	}
 
 	/**
 	 * Every Metric Snapshot of the Post with its label, by Collection Run, as {@code "run=<id> <label> views=<n>
 	 * likes=<n> comments=<n> shares=<n> watchTimeSeconds=<n> averageViewDurationSeconds=<n> authorization=<id>"}.
 	 */
-	public List<String> labelledMetricSnapshotsOfPost(String platformPostId) {
-		// Read on the JUnit thread, after the request has ended.
+	public Mono<List<String>> labelledMetricSnapshotsOfPost(String platformPostId) {
 		return database.sql("""
 				SELECT m.collection_run_id, m.label, m.views, m.likes, m.comments, m.shares,
 				       m.watch_time_seconds::text AS watch_time, m.average_view_duration_seconds::text AS duration,
@@ -83,16 +80,14 @@ public final class CollectedRows {
 								row.get("watch_time", String.class), row.get("duration", String.class),
 								row.get("authorization_id", Long.class)))
 				.all()
-				.collectList()
-				.block();
+				.collectList();
 	}
 
 	/**
 	 * Every Metric Snapshot of the Post with its label and reach, by Collection Run, as {@code "run=<id> <label>
 	 * views=<n> reach=<n> likes=<n> authorization=<id>"}.
 	 */
-	public List<String> reachSnapshotsOfPost(String platformPostId) {
-		// Read on the JUnit thread, after the request has ended.
+	public Mono<List<String>> reachSnapshotsOfPost(String platformPostId) {
 		return database.sql("""
 				SELECT m.collection_run_id, m.label, m.views, m.reach, m.likes, m.authorization_id
 				FROM metric_snapshot m JOIN post p ON p.id = m.post_id
@@ -105,16 +100,14 @@ public final class CollectedRows {
 						row.get("views", Long.class), row.get("reach", Long.class), row.get("likes", Long.class),
 						row.get("authorization_id", Long.class)))
 				.all()
-				.collectList()
-				.block();
+				.collectList();
 	}
 
 	/**
 	 * Every Metric Snapshot of the Post, by Collection Run, as {@code "run=<id> views=<n> likes=<n>"}; the Posts tab
 	 * shows only the latest.
 	 */
-	public List<String> metricSnapshotsOfPost(String platformPostId) {
-		// Read on the JUnit thread, after the request has ended.
+	public Mono<List<String>> metricSnapshotsOfPost(String platformPostId) {
 		return database.sql("""
 				SELECT m.collection_run_id, m.views, m.likes
 				FROM metric_snapshot m JOIN post p ON p.id = m.post_id
@@ -125,7 +118,6 @@ public final class CollectedRows {
 				.map(row -> "run=%s views=%s likes=%s".formatted(row.get("collection_run_id", Long.class),
 						row.get("views", Long.class), row.get("likes", Long.class)))
 				.all()
-				.collectList()
-				.block();
+				.collectList();
 	}
 }

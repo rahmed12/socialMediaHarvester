@@ -40,18 +40,27 @@ class YouTubeSchedulingSettingsTest {
 	}
 
 	@Test
-	void slotsAreTenMinutesUnlessTheSettingsSayOtherwise() {
-		Map<String, String> daily = Map.of(PREFIX + ".default-schedule.times[0]", "09:00",
-				PREFIX + ".default-schedule.day-rule", "EVERY_DAY");
-		Map<String, String> fifteenMinutes = new HashMap<>(daily);
-		fifteenMinutes.put(PREFIX + ".slot-length", "15m");
+	void theSlotLengthComesFromTheSettings() {
+		PlatformScheduling scheduling = bind(Map.of(PREFIX + ".default-schedule.times[0]", "09:00",
+				PREFIX + ".default-schedule.day-rule", "EVERY_DAY", PREFIX + ".slot-length", "15m"));
 
-		assertThat(bind(daily).slotLength()).isEqualTo(Duration.ofMinutes(10));
-		assertThat(bind(fifteenMinutes).slotLength()).isEqualTo(Duration.ofMinutes(15));
+		assertThat(scheduling.slotLength()).isEqualTo(Duration.ofMinutes(15));
 	}
 
+	@Test
+	void theCodeHasNoSlotLengthOfItsOwn() {
+		Map<String, String> noSlotLength = Map.of(PREFIX + ".default-schedule.times[0]", "09:00",
+				PREFIX + ".default-schedule.day-rule", "EVERY_DAY");
+		Binder binder = new Binder(List.of(new MapConfigurationPropertySource(noSlotLength)));
+
+		assertThat(binder.bind(PREFIX, YouTubeSchedulingSettings.class).get().slotLength()).isNull();
+	}
+
+	/** Binds the settings, with {@code platforms/youtube.yml}'s 10-minute slots unless they name a slot length. */
 	private static PlatformScheduling bind(Map<String, String> settings) {
-		Binder binder = new Binder(List.of(new MapConfigurationPropertySource(settings)));
+		Map<String, String> withSlotLength = new HashMap<>(settings);
+		withSlotLength.putIfAbsent(PREFIX + ".slot-length", "10m");
+		Binder binder = new Binder(List.of(new MapConfigurationPropertySource(withSlotLength)));
 		return binder.bind(PREFIX, YouTubeSchedulingSettings.class).get().toScheduling();
 	}
 }

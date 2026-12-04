@@ -45,7 +45,6 @@ import reactor.core.publisher.Mono;
 public class PurgeService {
 
 	private static final Logger log = LoggerFactory.getLogger(PurgeService.class);
-	private static final int RECENT_RUNS = 14;
 
 	private final RetentionRepository deletions;
 	private final PurgeRunRepository purgeRuns;
@@ -93,7 +92,8 @@ public class PurgeService {
 
 	/** The last and next purge, the latest due times and the whole-Platform purges waiting for the next purge. */
 	public Mono<PurgeOverview> overview() {
-		return Mono.zip(purgeRuns.findLatest(RECENT_RUNS).collectList(), platformPurges.findPending().collectList())
+		return Mono.zip(purgeRuns.findLatest(settings.shownRuns()).collectList(),
+				platformPurges.findPending().collectList())
 				.map(found -> {
 					List<PurgeRun> recent = found.getT1();
 					Instant due = schedule.latestDueAt(clock.instant());

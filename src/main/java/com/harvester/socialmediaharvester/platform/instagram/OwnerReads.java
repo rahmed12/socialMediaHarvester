@@ -18,10 +18,7 @@ final class OwnerReads {
 	/** Only the fields the Normalizer reads: response time is what Meta's Rate Limit counts (#17). */
 	private static final String MEDIA_FIELDS = "id,caption,media_type,media_product_type,timestamp,permalink,"
 			+ "thumbnail_url,media_url,like_count,comments_count";
-	/**
-	 * Lifetime totals, in this order: Meta answers in the order asked, and the Normalizer's {@code private-metrics}
-	 * paths in {@code platforms/instagram.yml} count on it.
-	 */
+	/** Lifetime totals; the Normalizer's {@code private-metrics} paths pick each one by its name. */
 	private static final String INSIGHTS_METRICS = "views,reach,likes,comments,shares,saved";
 
 	private OwnerReads() {

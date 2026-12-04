@@ -20,6 +20,7 @@ import com.harvester.socialmediaharvester.model.PurgeRun;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
 import com.harvester.socialmediaharvester.service.PurgeService;
 
+import jakarta.validation.Valid;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -49,7 +50,7 @@ public class PurgeController {
 	@PostMapping("/api/platforms/{platformKey}/purges")
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	Mono<PlatformPurgeResponse> requestPlatformPurge(@PathVariable String platformKey,
-			@RequestBody PlatformPurgeRequest request) {
+			@Valid @RequestBody PlatformPurgeRequest request) {
 		return purges.requestPlatformPurge(platformKey, request.confirmation()).map(this::toResponse);
 	}
 

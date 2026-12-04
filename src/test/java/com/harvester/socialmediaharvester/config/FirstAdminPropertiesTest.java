@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Configuration;
 class FirstAdminPropertiesTest {
 
 	private static final String EMAIL = FirstAdminProperties.PREFIX + ".email";
+	private static final String PASSWORD = FirstAdminProperties.PREFIX + ".password";
 	private static final String STARTUP_TIMEOUT = FirstAdminProperties.PREFIX + ".startup-timeout";
 
 	private final ApplicationContextRunner context = new ApplicationContextRunner()
@@ -32,6 +33,16 @@ class FirstAdminPropertiesTest {
 	void aMalformedEmailFailsStartup() {
 		context.withPropertyValues(EMAIL + "=not-an-email")
 				.run(started -> assertThat(started).getFailure().hasStackTraceContaining(EMAIL));
+	}
+
+	@Test
+	void thePasswordIsBoundAsASecretAndNeverPrinted() {
+		String password = "first-admin-password-value";
+		context.withPropertyValues(PASSWORD + "=" + password).run(started -> {
+			FirstAdminProperties properties = started.getBean(FirstAdminProperties.class);
+			assertThat(password.equals(properties.password().reveal())).isTrue();
+			assertThat(properties.toString().contains(password)).isFalse();
+		});
 	}
 
 	@Test

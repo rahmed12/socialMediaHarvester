@@ -45,7 +45,7 @@ class AlertTimerTest {
 	}
 
 	private static AlertProperties settings(boolean timerEnabled) {
-		return new AlertProperties(Duration.ofMillis(5), timerEnabled, Duration.ofHours(1), 100,
-				"harvester@harvester.test");
+		return new AlertProperties(Duration.ofMillis(5), timerEnabled, Duration.ofHours(1), Duration.ofHours(6), 100,
+				"harvester@harvester.test", 2, 14);
 	}
 }

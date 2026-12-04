@@ -83,8 +83,9 @@ class RetentionRefreshTest {
 			assertThat(refresh.kind()).isEqualTo(CollectionRunKind.RETENTION_REFRESH);
 			assertThat(refresh.status()).isEqualTo(CollectionRunStatus.COMPLETED);
 			assertThat(refresh.postsCollected()).isEqualTo(3);
-			// channels.list, one playlistItems.list page and one videos.list, then one Analytics report.
-			assertThat(refresh.cost()).isEqualTo(4);
+			// channels.list, one playlistItems.list page and one videos.list; the Analytics report is charged to
+			// its own bucket, not the run's cost.
+			assertThat(refresh.cost()).isEqualTo(3);
 		});
 		// One more Public and one more Private Metric Snapshot per Post.
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
@@ -131,7 +132,7 @@ class RetentionRefreshTest {
 		clock.advance(Duration.ofDays(26));
 		ManualRuns.start(admin, Map.of("handleId", other));
 
-		// The other channel's run ends at its first call; only which run goes first matters here.
+		// The other Handle's run ends at its first call; only which run goes first matters here.
 		platformApi.enqueueRecorded("youtube/channels-for-handle-unknown.json");
 		List<CollectionRun> first = scheduler.wakeUp();
 		enqueueRefresh(VideosAnswer.NONE);

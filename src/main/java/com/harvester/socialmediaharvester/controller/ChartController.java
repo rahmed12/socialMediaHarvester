@@ -12,7 +12,7 @@ import com.harvester.socialmediaharvester.dto.FollowersPointResponse;
 import com.harvester.socialmediaharvester.dto.HandleChartsResponse;
 import com.harvester.socialmediaharvester.dto.PlatformChartResponse;
 import com.harvester.socialmediaharvester.model.ChartDay;
-import com.harvester.socialmediaharvester.model.DataLabel;
+import com.harvester.socialmediaharvester.model.ChartSource;
 import com.harvester.socialmediaharvester.model.HandleCharts;
 import com.harvester.socialmediaharvester.model.HandleSeries;
 import com.harvester.socialmediaharvester.model.HandleSnapshot;
@@ -83,7 +83,7 @@ public class ChartController {
 		return series.days().stream().map(day -> metric.apply(day.totals())).toList();
 	}
 
-	private static List<DataLabel> sourcesOf(HandleSeries series, Function<MetricSources, DataLabel> metric) {
+	private static List<ChartSource> sourcesOf(HandleSeries series, Function<MetricSources, ChartSource> metric) {
 		return series.days().stream().map(day -> metric.apply(day.sources())).toList();
 	}
 }

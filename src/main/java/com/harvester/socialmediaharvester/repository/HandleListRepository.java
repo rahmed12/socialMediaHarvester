@@ -58,20 +58,28 @@ public class HandleListRepository {
 				.all();
 	}
 
-	/** Authorized Handles are those with an Active Authorization. */
+	/**
+	 * Authorized Handles are those with an Active Authorization; a Handle needs a reconnect, or was revoked, when its
+	 * latest Authorization is Expired, or Revoked, as the Handle tables' badges read it.
+	 */
 	public Flux<BrandPlatformCount> countPerBrandAndPlatform() {
 		return database.sql("""
 				SELECT h.brand_id, h.platform_key, count(*) AS handles,
 				       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM handle_authorization a
 				                                      WHERE a.handle_id = h.id AND a.state = 'ACTIVE')) AS authorized,
-				       count(*) FILTER (WHERE h.status = 'STOPPED') AS stopped
+				       count(*) FILTER (WHERE h.status = 'STOPPED') AS stopped,
+				       count(*) FILTER (WHERE latest.state = 'EXPIRED') AS needs_reconnect,
+				       count(*) FILTER (WHERE latest.state = 'REVOKED') AS revoked
 				FROM handle h
+				LEFT JOIN LATERAL (SELECT a.state FROM handle_authorization a WHERE a.handle_id = h.id
+				                   ORDER BY a.granted_at DESC, a.id DESC LIMIT 1) latest ON true
 				WHERE h.status <> 'REMOVED'
 				GROUP BY h.brand_id, h.platform_key
 				ORDER BY h.brand_id, h.platform_key
 				""")
 				.map(row -> new BrandPlatformCount(longOf(row, "brand_id"), row.get("platform_key", String.class),
-						longOf(row, "handles"), longOf(row, "authorized"), longOf(row, "stopped")))
+						longOf(row, "handles"), longOf(row, "authorized"), longOf(row, "stopped"),
+						longOf(row, "needs_reconnect"), longOf(row, "revoked")))
 				.all();
 	}
 

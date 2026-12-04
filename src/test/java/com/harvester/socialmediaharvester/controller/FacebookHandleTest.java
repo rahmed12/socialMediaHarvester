@@ -20,12 +20,15 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
+
+import reactor.test.StepVerifier;
 
 /**
  * Facebook Pages end to end: adding our own test Page and refusing others while the public-pages flag is off, a
@@ -38,7 +41,6 @@ class FacebookHandleTest {
 
 	private static final String TEST_PAGE = "109876543210987";
 	private static final String TEST_PAGE_TOKEN = "page-token-for-harvester-test-page";
-	private static final String SYSTEM_USER_TOKEN = "facebook-system-user-token-for-tests";
 
 	@Autowired
 	SignIn signIn;
@@ -54,6 +56,9 @@ class FacebookHandleTest {
 
 	@Autowired
 	SchedulerWakeUps scheduler;
+
+	@Autowired
+	FacebookSettings facebookSettings;
 
 	@Test
 	void anAdminAddsOurOwnTestPage() {
@@ -111,6 +116,8 @@ class FacebookHandleTest {
 				.jsonPath("$[1].nativeType").isEqualTo("reel")
 				.jsonPath("$[1].durationSeconds").isEqualTo(27.4)
 				.jsonPath("$[1].permalink").isEqualTo("https://www.facebook.com/reel/1234567890123401/")
+				.jsonPath("$[1].text").isEqualTo("Warm-up routine before the big game")
+				.jsonPath("$[1].thumbnailUrl").isEqualTo("https://scontent.xx.fbcdn.net/v/t15.5256-10/warmup_n.jpg")
 				.jsonPath("$[1].latestMetrics.likes").isEqualTo(130)
 				.jsonPath("$[1].latestMetrics.shares").doesNotExist()
 				.jsonPath("$[2].postType").isEqualTo("TEXT")
@@ -121,8 +128,10 @@ class FacebookHandleTest {
 				.jsonPath("$[4].postType").isEqualTo("VIDEO");
 
 		long runId = run.id();
-		assertThat(collectedRows.rawPayloadsOfRun(runId)).extracting(payload -> payload.split(" ")[2])
-				.containsExactlyInAnyOrder("page", "feed", "feed", "feed", "feed", "video_reels");
+		StepVerifier.create(collectedRows.rawPayloadsOfRun(runId))
+				.assertNext(rows -> assertThat(rows).extracting(payload -> payload.split(" ")[2])
+						.containsExactlyInAnyOrder("page", "feed", "feed", "feed", "feed", "video_reels"))
+				.verifyComplete();
 		List<?> posts = admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody(List.class).returnResult().getResponseBody();
 		Object newestPost = ((Map<?, ?>) posts.get(0)).get("id");
@@ -133,7 +142,7 @@ class FacebookHandleTest {
 				.contains("reactions_love").contains("reactions_haha");
 		assertThat(rawPayload.contains("access_token")).as("a Raw Payload holds a token").isFalse();
 		assertThat(output.getAll().contains(TEST_PAGE_TOKEN)).as("the Page token is logged").isFalse();
-		assertThat(output.getAll().contains(SYSTEM_USER_TOKEN)).as("the System User token is logged").isFalse();
+		assertThat(output.getAll().contains(systemUserToken())).as("the System User token is logged").isFalse();
 	}
 
 	@Test
@@ -203,5 +212,9 @@ class FacebookHandleTest {
 
 	private WebTestClient admin() {
 		return signIn.asFirstAdmin().mutateWith(csrf());
+	}
+
+	private String systemUserToken() {
+		return facebookSettings.systemUserToken().reveal();
 	}
 }

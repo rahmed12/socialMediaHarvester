@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.OptionalLong;
 
 /**
- * One Platform's day cut into slots, each owning an even share of the budget scheduled runs may use in a day (ADR
+ * One Platform's day cut into slots, each owning an even share of the Rate Limit scheduled runs may use in a day (ADR
  * 0008). Room is measured in expected cost, not in Handles, since one big Handle can cost as much as ten small ones.
  * Every run time counts in its slot every day, whatever its day rule: the plan errs towards spreading too much.
  * Placing a time books it, so a schedule's later times see the room its earlier ones took.
@@ -16,21 +16,21 @@ public final class SlotPlan {
 	private static final long MINUTES_PER_DAY = Duration.ofDays(1).toMinutes();
 
 	private final long slotMinutes;
-	private final OptionalLong dailyBudget;
+	private final OptionalLong dailyRateLimit;
 	private final long[] load;
 
 	/**
 	 * @param slotLength whole minutes that cut the day evenly
-	 * @param dailyBudget the units scheduled runs may use in a day, or empty when the Platform's budget isn't
+	 * @param dailyRateLimit the units scheduled runs may use in a day, or empty when the Platform's Rate Limit isn't
 	 *        counted: then every time fits, and only new Handles are spread out
 	 * @param bookings the run times already in the plan
 	 */
-	public SlotPlan(Duration slotLength, OptionalLong dailyBudget, List<SlotBooking> bookings) {
+	public SlotPlan(Duration slotLength, OptionalLong dailyRateLimit, List<SlotBooking> bookings) {
 		if (!isValidSlotLength(slotLength)) {
 			throw new IllegalArgumentException("The slot length must be whole minutes that cut the day evenly");
 		}
 		this.slotMinutes = slotLength.toMinutes();
-		this.dailyBudget = dailyBudget;
+		this.dailyRateLimit = dailyRateLimit;
 		this.load = new long[(int) (MINUTES_PER_DAY / slotMinutes)];
 		bookings.forEach(booking -> load[slotOf(booking.time())] += booking.expectedCost());
 	}
@@ -73,9 +73,9 @@ public final class SlotPlan {
 		return new SlotPlacement(requested, assigned, slot != own && ownSlotWasFull);
 	}
 
-	/** Whether the slot's share of the budget has room for the cost: load + cost <= budget / slots. */
+	/** Whether the slot's share of the Rate Limit has room for the cost: load + cost <= daily Rate Limit / slots. */
 	private boolean fits(int slot, long expectedCost) {
-		return dailyBudget.isEmpty() || (load[slot] + expectedCost) * load.length <= dailyBudget.getAsLong();
+		return dailyRateLimit.isEmpty() || (load[slot] + expectedCost) * load.length <= dailyRateLimit.getAsLong();
 	}
 
 	private int leastBusyFrom(int first) {

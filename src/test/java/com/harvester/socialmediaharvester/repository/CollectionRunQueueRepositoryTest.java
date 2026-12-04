@@ -24,6 +24,7 @@ import com.harvester.socialmediaharvester.support.TestClock;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
 
 /**
  * Claiming runs from the queue in the database: two app instances claiming at the same moment never get the same
@@ -53,42 +54,45 @@ class CollectionRunQueueRepositoryTest {
 	void twoInstancesClaimingAtOnceNeverGetTheSameRun() {
 		queueRunsOfNewHandles(3);
 
-		List<List<CollectionRun>> claims = claimAtOnce(OptionalInt.empty());
-
-		List<Long> claimedIds = new ArrayList<>();
-		claims.forEach(claim -> claim.forEach(run -> claimedIds.add(run.id())));
-		assertThat(claimedIds).hasSize(3).doesNotHaveDuplicates();
-		assertThat(claims.get(0)).allSatisfy(run -> assertThat(run.claimedBy()).isEqualTo("instance-a"));
-		assertThat(claims.get(1)).allSatisfy(run -> assertThat(run.claimedBy()).isEqualTo("instance-b"));
+		StepVerifier.create(claimAtOnce(OptionalInt.empty()))
+				.assertNext(claims -> {
+					List<Long> claimedIds = new ArrayList<>();
+					claims.forEach(claim -> claim.forEach(run -> claimedIds.add(run.id())));
+					assertThat(claimedIds).hasSize(3).doesNotHaveDuplicates();
+					assertThat(claims.get(0)).allSatisfy(run -> assertThat(run.claimedBy()).isEqualTo("instance-a"));
+					assertThat(claims.get(1)).allSatisfy(run -> assertThat(run.claimedBy()).isEqualTo("instance-b"));
+				})
+				.verifyComplete();
 	}
 
 	@Test
 	void twoInstancesTogetherStayWithinMaxParallelRuns() {
 		queueRunsOfNewHandles(3);
 
-		List<List<CollectionRun>> claims = claimAtOnce(OptionalInt.of(2));
-
-		assertThat(claims.get(0).size() + claims.get(1).size()).isEqualTo(2);
+		StepVerifier.create(claimAtOnce(OptionalInt.of(2)))
+				.assertNext(claims -> assertThat(claims.get(0).size() + claims.get(1).size()).isEqualTo(2))
+				.verifyComplete();
 	}
 
 	@Test
 	void theMostOverdueRunIsClaimedFirst() {
 		List<Long> handleIds = queueRunsOfNewHandles(3);
 
-		List<CollectionRun> claimed = transactions.transactional(
-				queue.claim("youtube", OptionalInt.of(1), true, true, NOW, "instance-a").collectList()).block();
-
-		assertThat(claimed).extracting(CollectionRun::handleId).containsExactly(handleIds.getLast());
+		StepVerifier.create(transactions.transactional(
+				queue.claim("youtube", OptionalInt.of(1), true, true, NOW, "instance-a").collectList()))
+				.assertNext(claimed -> assertThat(claimed).extracting(CollectionRun::handleId)
+						.containsExactly(handleIds.getLast()))
+				.verifyComplete();
 	}
 
 	@Test
 	void scheduledRunsWaitWhileTheRateLimitHasNoRoomForThem() {
 		queueRunsOfNewHandles(NOW.minus(Duration.ofMinutes(1)), NOW);
 
-		List<CollectionRun> claimed = transactions.transactional(
-				queue.claim("youtube", OptionalInt.empty(), true, false, NOW, "instance-a").collectList()).block();
-
-		assertThat(claimed).isEmpty();
+		StepVerifier.create(transactions.transactional(
+				queue.claim("youtube", OptionalInt.empty(), true, false, NOW, "instance-a").collectList()))
+				.assertNext(claimed -> assertThat(claimed).isEmpty())
+				.verifyComplete();
 	}
 
 	@Test
@@ -96,15 +100,48 @@ class CollectionRunQueueRepositoryTest {
 		List<Long> handleIds = queueRunsOfNewHandles(3);
 		CollectionRun manual = queue.queueManual(handleIds.getFirst(), 30, 14, NOW).block();
 
-		List<CollectionRun> claimed = transactions.transactional(
-				queue.claim("youtube", OptionalInt.of(1), true, false, NOW, "instance-a").collectList()).block();
+		StepVerifier.create(transactions.transactional(
+				queue.claim("youtube", OptionalInt.of(1), true, false, NOW, "instance-a").collectList()))
+				.assertNext(claimed -> assertThat(claimed).singleElement().satisfies(run -> {
+					assertThat(run.id()).isEqualTo(manual.id());
+					assertThat(run.kind()).isEqualTo(CollectionRunKind.MANUAL);
+					assertThat(run.trackingWindowDays()).isEqualTo(30);
+					assertThat(run.overrideDays()).isEqualTo(30);
+				}))
+				.verifyComplete();
+	}
 
-		assertThat(claimed).singleElement().satisfies(run -> {
-			assertThat(run.id()).isEqualTo(manual.id());
-			assertThat(run.kind()).isEqualTo(CollectionRunKind.MANUAL);
-			assertThat(run.trackingWindowDays()).isEqualTo(30);
-			assertThat(run.overrideDays()).isEqualTo(30);
-		});
+	@Test
+	void aHandleWithAManualAndAScheduledRunWaitingHasOnlyOneClaimed() {
+		List<Long> handleIds = queueRunsOfNewHandles(1);
+		CollectionRun manual = queue.queueManual(handleIds.getFirst(), null, 14, NOW).block();
+
+		StepVerifier.create(transactions.transactional(
+				queue.claim("youtube", OptionalInt.empty(), true, true, NOW, "instance-a").collectList()))
+				.assertNext(claimed -> assertThat(claimed).extracting(CollectionRun::id).containsExactly(manual.id()))
+				.verifyComplete();
+	}
+
+	@Test
+	void aManualRunQueuedWhileOneIsWaitingKeepsItsPlaceButTakesANewOverride() {
+		long handleId = queueRunsOfNewHandles(1).getFirst();
+		CollectionRun waiting = queue.queueManual(handleId, 30, 14, NOW).block();
+
+		StepVerifier.create(queue.queueManual(handleId, 60, 14, NOW.plusSeconds(60)))
+				.assertNext(run -> {
+					assertThat(run.id()).isEqualTo(waiting.id());
+					assertThat(run.dueAt()).isEqualTo(NOW);
+					assertThat(run.overrideDays()).isEqualTo(60);
+					assertThat(run.trackingWindowDays()).isEqualTo(60);
+				})
+				.verifyComplete();
+		StepVerifier.create(queue.queueManual(handleId, null, 14, NOW.plusSeconds(120)))
+				.assertNext(run -> {
+					assertThat(run.id()).isEqualTo(waiting.id());
+					assertThat(run.overrideDays()).isEqualTo(60);
+					assertThat(run.trackingWindowDays()).isEqualTo(60);
+				})
+				.verifyComplete();
 	}
 
 	@Test
@@ -112,10 +149,10 @@ class CollectionRunQueueRepositoryTest {
 		List<Long> handleIds = queueRunsOfNewHandles(1);
 		queue.queueManual(handleIds.getFirst(), null, 14, NOW).block();
 
-		List<CollectionRun> claimed = transactions.transactional(
-				queue.claim("youtube", OptionalInt.empty(), false, false, NOW, "instance-a").collectList()).block();
-
-		assertThat(claimed).isEmpty();
+		StepVerifier.create(transactions.transactional(
+				queue.claim("youtube", OptionalInt.empty(), false, false, NOW, "instance-a").collectList()))
+				.assertNext(claimed -> assertThat(claimed).isEmpty())
+				.verifyComplete();
 	}
 
 	@Test
@@ -123,13 +160,12 @@ class CollectionRunQueueRepositoryTest {
 		// The run to claim is stored first, so a plan selecting again for each later row would find a second one.
 		queueRunsOfNewHandles(NOW.minus(Duration.ofMinutes(1)), NOW);
 
-		List<CollectionRun> claimed = transactions.transactional(
+		StepVerifier.create(transactions.transactional(
 				planSelectingTheRunsToClaimOncePerRow()
 						.thenMany(queue.claim("youtube", OptionalInt.of(1), true, true, NOW, "instance-a"))
-						.collectList())
-				.block();
-
-		assertThat(claimed).hasSize(1);
+						.collectList()))
+				.assertNext(claimed -> assertThat(claimed).hasSize(1))
+				.verifyComplete();
 	}
 
 	/**
@@ -145,14 +181,14 @@ class CollectionRunQueueRepositoryTest {
 	}
 
 	/** Instance A holds its claim transaction open while instance B claims too. */
-	private List<List<CollectionRun>> claimAtOnce(OptionalInt maxRunning) {
+	private Mono<List<List<CollectionRun>>> claimAtOnce(OptionalInt maxRunning) {
 		Mono<List<CollectionRun>> a = transactions.transactional(
 				queue.claim("youtube", maxRunning, true, true, NOW, "instance-a").collectList()
 						.delayUntil(claimed -> Mono.delay(Duration.ofMillis(300))));
 		Mono<List<CollectionRun>> b = transactions.transactional(
 				queue.claim("youtube", maxRunning, true, true, NOW, "instance-b").collectList())
 				.delaySubscription(Duration.ofMillis(100));
-		return Mono.zip(a, b).map(both -> List.of(both.getT1(), both.getT2())).block();
+		return Mono.zip(a, b).map(both -> List.of(both.getT1(), both.getT2()));
 	}
 
 	/** One queued scheduled run per new Handle; each later Handle's run fell due a minute earlier. */

@@ -87,7 +87,9 @@ class PurgeServiceTest {
 		purge();
 
 		assertThat(postCount(handle)).isZero();
-		assertThat(collected.rawPayloadsOfRun(run)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		// Newest first: this purge's entry, then the one from day 29, which deleted nothing.
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectStatus().isOk()
@@ -109,9 +111,13 @@ class PurgeServiceTest {
 		clock.advance(Duration.ofDays(30).plusHours(1));
 		purge();
 
-		assertThat(collected.rawPayloadsOfRun(firstRun)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(firstRun))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		// Each Post's latest Public and latest Private Raw Payload, and the Handle's latest.
-		assertThat(collected.rawPayloadsOfRun(secondRun)).hasSize(7);
+		StepVerifier.create(collected.rawPayloadsOfRun(secondRun))
+				.assertNext(rows -> assertThat(rows).hasSize(7))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(3)
@@ -124,6 +130,29 @@ class PurgeServiceTest {
 				.isEqualTo(List.of(7))
 				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'RAW_PAYLOAD_AGE')].posts").isEqualTo(List.of(0))
 				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].rawPayloads").isEqualTo(List.of(0));
+	}
+
+	@Test
+	void whatAHandleFetchedBeforeItsAuthorizationStillGoesThirtyDaysAfterItsFetch() {
+		long handle = addYouTubeHandle("@NBA");
+		collect(handle);
+		clock.advance(Duration.ofDays(2));
+		authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+		authorizedHandles.add(handle);
+		collect(handle);
+
+		clock.advance(Duration.ofDays(29).plusHours(1));
+		purge();
+
+		// The first run's Public Metric Snapshots are gone; the second run's Public and Private ones stay.
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(3)
+				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(2, 2, 2));
+		admin.get().uri("/api/deletion-log").exchange()
+				.expectBody()
+				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].metricSnapshots").isEqualTo(List.of(3));
 	}
 
 	@Test
@@ -160,7 +189,9 @@ class PurgeServiceTest {
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(1, 1, 1));
-		assertThat(collected.rawPayloadsOfRun(run)).hasSize(4);
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).hasSize(4))
+				.verifyComplete();
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
 				.jsonPath("$[?(@.reason == 'REVOKED_AUTHORIZATION')].scope")
@@ -208,7 +239,9 @@ class PurgeServiceTest {
 		purge();
 
 		// The Handle's latest, and each Post's latest Public and latest Private one.
-		assertThat(collected.rawPayloadsOfRun(run)).hasSize(7);
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).hasSize(7))
+				.verifyComplete();
 		assertThat(postCount(handle)).isEqualTo(3);
 	}
 
@@ -225,7 +258,9 @@ class PurgeServiceTest {
 		purge();
 
 		assertThat(postCount(handle)).isZero();
-		assertThat(collected.rawPayloadsOfRun(run)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
 				.jsonPath("$[0].reason").isEqualTo("RAW_PAYLOAD_AGE")

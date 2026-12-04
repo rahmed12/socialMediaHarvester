@@ -27,6 +27,9 @@ public interface HandleRepository extends ReactiveCrudRepository<Handle, Long> {
 
 	Mono<Handle> findByPlatformKeyAndPlatformAccountId(String platformKey, String platformAccountId);
 
+	@Query("SELECT id FROM handle WHERE brand_id = :brandId AND status <> 'REMOVED'")
+	Flux<Long> findIdsNotRemovedOfBrand(long brandId);
+
 	@Modifying
 	@Query("UPDATE handle SET status = 'REMOVED' WHERE brand_id = :brandId AND status <> 'REMOVED'")
 	Mono<Long> removeAllOfBrand(long brandId);

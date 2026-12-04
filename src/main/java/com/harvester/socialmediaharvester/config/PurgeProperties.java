@@ -18,11 +18,12 @@ import jakarta.validation.constraints.Positive;
  * @param checkInterval how often the timer checks whether the purge is due
  * @param timerEnabled whether the timer runs; tests switch it off and check the purge themselves
  * @param shownLogEntries how many of the latest Deletion Log entries the purge screen shows
+ * @param shownRuns how many of the latest purge due times the purge screen shows
  */
 @Validated
 @ConfigurationProperties(PurgeProperties.PREFIX)
 public record PurgeProperties(@Min(0) @Max(23) int hourUtc, @Positive int batchSize, @NotNull Duration checkInterval,
-		boolean timerEnabled, @Positive int shownLogEntries) {
+		boolean timerEnabled, @Positive int shownLogEntries, @Positive int shownRuns) {
 
 	public static final String PREFIX = "harvester.purge";
 }

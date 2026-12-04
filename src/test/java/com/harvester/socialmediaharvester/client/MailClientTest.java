@@ -20,7 +20,8 @@ class MailClientTest {
 	@Test
 	void anEmailWithoutAnSmtpServerFailsNamingTheVariableToSet() {
 		MailClient mail = new MailClient(new StaticListableBeanFactory().getBeanProvider(JavaMailSender.class),
-				new AlertProperties(Duration.ofMinutes(1), false, Duration.ofHours(1), 100, "harvester@harvester.test"));
+				new AlertProperties(Duration.ofMinutes(1), false, Duration.ofHours(1), Duration.ofHours(6), 100,
+						"harvester@harvester.test", 2, 14));
 
 		StepVerifier.create(mail.send(List.of("admin@harvester.test"), "Subject", "Text"))
 				.expectErrorSatisfies(failure -> assertThat(failure)

@@ -37,7 +37,7 @@ public class AlertTimer implements SmartLifecycle {
 		// The application lifecycle owns this subscription; stop() cancels it.
 		checks = Flux.interval(settings.checkInterval())
 				.onBackpressureDrop()
-				.concatMap(tick -> alerts.check().onErrorResume(failure -> {
+				.concatMap(check -> alerts.check().onErrorResume(failure -> {
 					log.error("Could not check for alerts", failure);
 					return Mono.empty();
 				}), 0)

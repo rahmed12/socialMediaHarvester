@@ -109,9 +109,7 @@ public class CollectionScheduler {
 	 * after now, so a late Wake-up never shifts later ones.
 	 */
 	private Mono<Void> queueOrSkip(HandleSchedule due, Instant now) {
-		Optional<Platform> platform = platforms.allSwitchedOn().stream()
-				.filter(candidate -> candidate.key().equals(due.platformKey()))
-				.findFirst();
+		Optional<Platform> platform = platforms.findSwitchedOn(due.platformKey());
 		boolean missed = due.nextRunAt().plus(settings.missedAfter()).isBefore(now);
 		Mono<Boolean> queued = Mono.just(false);
 		if (missed) {

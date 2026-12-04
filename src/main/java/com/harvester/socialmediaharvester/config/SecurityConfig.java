@@ -46,12 +46,14 @@ public class SecurityConfig {
 			ReactiveUserDetailsService users, ISpringWebFluxTemplateEngine templates) {
 		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(),
 				new ProblemDetailAuthenticationEntryPoint(problems));
-		DelegatingServerAuthenticationEntryPoint entryPoint = new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
+		DelegatingServerAuthenticationEntryPoint entryPoint =
+				new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
 		entryPoint.setDefaultEntryPoint(new RedirectServerAuthenticationEntryPoint("/login"));
 
 		return http
 				.authorizeExchange(exchanges -> exchanges
-						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**").permitAll()
+						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**")
+								.permitAll()
 						// Account owners are not users of the app: a usable Connect Link is their only access.
 						.pathMatchers("/connect/**").permitAll()
 						// Meta's callbacks (#50) prove themselves with Meta's signed request; a deletion's status

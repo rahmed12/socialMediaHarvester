@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
 import com.harvester.socialmediaharvester.service.AuthorizationService;
 import com.harvester.socialmediaharvester.service.PurgeService;
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -39,7 +40,6 @@ class AuthorizedFacebookRunTest {
 	private static final String WARM_UP_REEL = "1234567890123401";
 	private static final String OWNER_PAGE_TOKEN = "owner-page-token-for-facebook-run-test";
 	private static final String SYSTEM_USERS_PAGE_TOKEN = "page-token-for-harvester-test-page";
-	private static final String SYSTEM_USER_TOKEN = "facebook-system-user-token-for-tests";
 	private static final int POSTS_IN_WINDOW = 5;
 
 	@Autowired
@@ -66,6 +66,9 @@ class AuthorizedFacebookRunTest {
 	@Autowired
 	TestClock clock;
 
+	@Autowired
+	FacebookSettings facebookSettings;
+
 	private WebTestClient admin;
 
 	@Test
@@ -76,13 +79,17 @@ class AuthorizedFacebookRunTest {
 
 		long run = startRun(handle, "COMPLETED");
 
-		assertThat(collectedRows.reachSnapshotsOfPost(ARENA_POST)).containsExactly(
-				"run=" + run + " PRIVATE views=4210 reach=2875 likes=null authorization=" + authorization,
-				"run=" + run + " PUBLIC views=null reach=null likes=57 authorization=" + authorization);
-		assertThat(collectedRows.reachSnapshotsOfPost(WARM_UP_REEL)).as("a Reel's Insights are its Page Post's")
-				.containsExactly(
+		StepVerifier.create(collectedRows.reachSnapshotsOfPost(ARENA_POST))
+				.assertNext(rows -> assertThat(rows).containsExactly(
 						"run=" + run + " PRIVATE views=4210 reach=2875 likes=null authorization=" + authorization,
-						"run=" + run + " PUBLIC views=null reach=null likes=130 authorization=" + authorization);
+						"run=" + run + " PUBLIC views=null reach=null likes=57 authorization=" + authorization))
+				.verifyComplete();
+		StepVerifier.create(collectedRows.reachSnapshotsOfPost(WARM_UP_REEL))
+				.assertNext(rows -> assertThat(rows).as("a Reel's Insights are its Page Post's")
+						.containsExactly(
+								"run=" + run + " PRIVATE views=4210 reach=2875 likes=null authorization=" + authorization,
+								"run=" + run + " PUBLIC views=null reach=null likes=130 authorization=" + authorization))
+				.verifyComplete();
 	}
 
 	@Test
@@ -99,9 +106,11 @@ class AuthorizedFacebookRunTest {
 			assertThat(("Bearer " + OWNER_PAGE_TOKEN).equals(request.getHeaders().get("Authorization")))
 					.as("call %d is made with the owner's Page token", call).isTrue();
 		}
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(1 + 2 * POSTS_IN_WINDOW)
-				.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization))
-				.filteredOn(payload -> payload.startsWith("PRIVATE post.insights")).hasSize(POSTS_IN_WINDOW);
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(1 + 2 * POSTS_IN_WINDOW)
+						.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization))
+						.filteredOn(payload -> payload.startsWith("PRIVATE post.insights")).hasSize(POSTS_IN_WINDOW))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("ACTIVE")
@@ -122,15 +131,17 @@ class AuthorizedFacebookRunTest {
 		long run = startRun(handle, "COMPLETED");
 
 		platformApi.takeRequest();
-		assertThat(("Bearer " + SYSTEM_USER_TOKEN).equals(platformApi.takeRequest().getHeaders().get("Authorization")))
+		assertThat(("Bearer " + systemUserToken()).equals(platformApi.takeRequest().getHeaders().get("Authorization")))
 				.as("our Pages are listed with the System User token").isTrue();
 		for (int call = 0; call < 4; call++) {
 			RecordedRequest request = platformApi.takeRequest();
 			assertThat(("Bearer " + SYSTEM_USERS_PAGE_TOKEN).equals(request.getHeaders().get("Authorization")))
 					.as("call %d is made with the Page token the System User holds", call).isTrue();
 		}
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(1 + POSTS_IN_WINDOW)
-				.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null"));
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(1 + POSTS_IN_WINDOW)
+						.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null")))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("EXPIRED")
@@ -163,15 +174,20 @@ class AuthorizedFacebookRunTest {
 		long run = startRun(handle, "COMPLETED");
 		admin.post().uri("/api/authorizations/{id}/disconnection", authorization).exchange()
 				.expectStatus().is2xxSuccessful();
-		List<String> collected = collectedRows.reachSnapshotsOfPost(ARENA_POST);
-		int rawPayloads = collectedRows.authorizationsOfRawPayloads(run).size();
+		// Setup: what was collected before the purge, to compare with after it.
+		List<String> collected = collectedRows.reachSnapshotsOfPost(ARENA_POST).block();
+		int rawPayloads = collectedRows.authorizationsOfRawPayloads(run).block().size();
 
 		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
 		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
 		assertThat(collected).hasSize(2);
-		assertThat(collectedRows.reachSnapshotsOfPost(ARENA_POST)).isEqualTo(collected);
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(rawPayloads);
+		StepVerifier.create(collectedRows.reachSnapshotsOfPost(ARENA_POST))
+				.assertNext(rows -> assertThat(rows).isEqualTo(collected))
+				.verifyComplete();
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(rawPayloads))
+				.verifyComplete();
 	}
 
 	private long testPageHandle() {
@@ -209,5 +225,9 @@ class AuthorizedFacebookRunTest {
 		for (int post = 0; post < POSTS_IN_WINDOW; post++) {
 			platformApi.enqueueRecorded("facebook/post-insights.json");
 		}
+	}
+
+	private String systemUserToken() {
+		return facebookSettings.systemUserToken().reveal();
 	}
 }

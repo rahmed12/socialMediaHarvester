@@ -26,7 +26,8 @@ public class PlatformRegistry {
 	private final Map<String, Platform> platformsByKey;
 
 	public PlatformRegistry(List<Platform> platforms) {
-		this.platformsByKey = platforms.stream().collect(Collectors.toUnmodifiableMap(Platform::key, Function.identity()));
+		this.platformsByKey = platforms.stream()
+				.collect(Collectors.toUnmodifiableMap(Platform::key, Function.identity()));
 	}
 
 	/** Every Platform, switched on or off, by name. */
@@ -66,6 +67,11 @@ public class PlatformRegistry {
 	 */
 	public Platform known(String key) {
 		return find(key).orElseThrow(UnknownPlatformException::new);
+	}
+
+	/** The Platform with this key when it is known and switched on; empty otherwise. */
+	public Optional<Platform> findSwitchedOn(String key) {
+		return find(key).filter(Platform::enabled);
 	}
 
 	/** Every switched-on Platform, by key. */

@@ -3,7 +3,7 @@ package com.harvester.socialmediaharvester.dto;
 import java.time.LocalDate;
 import java.util.List;
 
-import com.harvester.socialmediaharvester.model.DataLabel;
+import com.harvester.socialmediaharvester.model.ChartSource;
 
 /**
  * A Brand's chart for one Platform: each Handle's values for each of {@code days}, for the metric picker's choices.
@@ -17,7 +17,7 @@ public record PlatformChartResponse(String platformKey, String platformName, Lis
 			Sources sources) {
 	}
 
-	/** Private or Public for each day's value of each metric; {@code null} when the value is not given. */
-	public record Sources(List<DataLabel> views, List<DataLabel> likes, List<DataLabel> comments) {
+	/** Private, Public or Mixed for each day's value of each metric; {@code null} when the value is not given. */
+	public record Sources(List<ChartSource> views, List<ChartSource> likes, List<ChartSource> comments) {
 	}
 }

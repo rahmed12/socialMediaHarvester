@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.service.AuthorizationService;
 import com.harvester.socialmediaharvester.service.PurgeService;
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -36,7 +37,6 @@ class AuthorizedInstagramRunTest {
 
 	private static final String BUZZER_BEATER = "18047712345678901";
 	private static final String PAGE_TOKEN = "owner-page-token-for-instagram-run-test";
-	private static final String SYSTEM_USER_TOKEN = "instagram-system-user-token-for-tests";
 
 	@Autowired
 	SignIn signIn;
@@ -62,6 +62,9 @@ class AuthorizedInstagramRunTest {
 	@Autowired
 	TestClock clock;
 
+	@Autowired
+	InstagramSettings instagramSettings;
+
 	private WebTestClient admin;
 
 	@Test
@@ -72,11 +75,34 @@ class AuthorizedInstagramRunTest {
 
 		long run = startRun(handle, "COMPLETED");
 
-		assertThat(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER)).containsExactly(
-				"run=" + run + " PRIVATE views=2415870 likes=184301 comments=1534 shares=20417 "
-						+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization,
-				"run=" + run + " PUBLIC views=null likes=184301 comments=1534 shares=null "
-						+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization);
+		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
+				.assertNext(rows -> assertThat(rows).containsExactly(
+						"run=" + run + " PRIVATE views=2415870 likes=184301 comments=1534 shares=20417 "
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization,
+						"run=" + run + " PUBLIC views=null likes=184301 comments=1534 shares=null "
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization))
+				.verifyComplete();
+	}
+
+	@Test
+	void eachInsightsMetricIsReadByItsNameSoOneMetaLeavesOutIsNotGivenRatherThanAnother() {
+		long handle = nbaHandle();
+		long authorization = authorizationRows.authorize(handle, PAGE_TOKEN, null, null);
+		platformApi.enqueueRecorded("instagram/owner-account.json");
+		platformApi.enqueueRecorded("instagram/owner-media-page-1.json");
+		platformApi.enqueueRecorded("instagram/owner-media-page-2.json");
+		for (int post = 0; post < 4; post++) {
+			platformApi.enqueueRecorded("instagram/media-insights.json",
+					insights -> insights.replaceFirst("(?s)\\{\\s*\"name\": \"views\".*?\\},\\s*(\\{\\s*\"name\")", "$1"));
+		}
+
+		long run = startRun(handle, "COMPLETED");
+
+		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
+				.assertNext(rows -> assertThat(rows).first().isEqualTo(
+						"run=" + run + " PRIVATE views=null likes=184301 comments=1534 shares=20417 "
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization))
+				.verifyComplete();
 	}
 
 	@Test
@@ -92,9 +118,11 @@ class AuthorizedInstagramRunTest {
 			assertThat(("Bearer " + PAGE_TOKEN).equals(request.getHeaders().get("Authorization")))
 					.as("call %d is made with the owner's Page token", call).isTrue();
 		}
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(9)
-				.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization))
-				.filteredOn(payload -> payload.startsWith("PRIVATE ig_media.insights")).hasSize(4);
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(9)
+						.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization))
+						.filteredOn(payload -> payload.startsWith("PRIVATE ig_media.insights")).hasSize(4))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("ACTIVE")
@@ -115,11 +143,13 @@ class AuthorizedInstagramRunTest {
 		platformApi.takeRequest();
 		for (int call = 0; call < 2; call++) {
 			RecordedRequest request = platformApi.takeRequest();
-			assertThat(("Bearer " + SYSTEM_USER_TOKEN).equals(request.getHeaders().get("Authorization")))
+			assertThat(("Bearer " + systemUserToken()).equals(request.getHeaders().get("Authorization")))
 					.as("call %d is made with the System User token", call).isTrue();
 		}
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(5)
-				.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null"));
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(5)
+						.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null")))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("EXPIRED")
@@ -152,15 +182,20 @@ class AuthorizedInstagramRunTest {
 		long run = startRun(handle, "COMPLETED");
 		admin.post().uri("/api/authorizations/{id}/disconnection", authorization).exchange()
 				.expectStatus().is2xxSuccessful();
-		List<String> collected = collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER);
-		int rawPayloads = collectedRows.authorizationsOfRawPayloads(run).size();
+		// Setup: what was collected before the purge, to compare with after it.
+		List<String> collected = collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER).block();
+		int rawPayloads = collectedRows.authorizationsOfRawPayloads(run).block().size();
 
 		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
 		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
 		assertThat(collected).hasSize(2);
-		assertThat(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER)).isEqualTo(collected);
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(rawPayloads);
+		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
+				.assertNext(rows -> assertThat(rows).isEqualTo(collected))
+				.verifyComplete();
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(rawPayloads))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody().jsonPath("$.length()").isEqualTo(4);
 	}
@@ -199,5 +234,9 @@ class AuthorizedInstagramRunTest {
 		for (int post = 0; post < 4; post++) {
 			platformApi.enqueueRecorded("instagram/media-insights.json");
 		}
+	}
+
+	private String systemUserToken() {
+		return instagramSettings.systemUserToken().reveal();
 	}
 }

@@ -20,7 +20,7 @@ import com.harvester.socialmediaharvester.model.Authorization;
 import com.harvester.socialmediaharvester.model.AuthorizationRecord;
 import com.harvester.socialmediaharvester.model.AuthorizationState;
 import com.harvester.socialmediaharvester.model.ConnectLink;
-import com.harvester.socialmediaharvester.model.ConnectedAccount;
+import com.harvester.socialmediaharvester.model.AuthorizedHandle;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -73,15 +73,15 @@ public class AuthorizationService {
 	 * Brand. All picks are saved together or not at all.
 	 */
 	@Transactional
-	public Mono<List<ConnectedAccount>> grant(ConnectLink link, String platformKey, PlatformGrant grant,
+	public Mono<List<AuthorizedHandle>> grant(ConnectLink link, String platformKey, PlatformGrant grant,
 			List<String> pickedAccountIds) {
-		Instant now = clock.instant();
-		return Flux.fromIterable(grant.accounts())
-				.filter(account -> pickedAccountIds.contains(account.accountId()))
-				.concatMap(account -> handles.forConnectedAccount(link.brandId(), platformKey, account)
-						.flatMap(handle -> authorize(handle, link, grant, grant.tokensFor(account), now)
-								.thenReturn(connected(account, handle, link))))
-				.collectList();
+		return Mono.fromSupplier(clock::instant)
+				.flatMap(now -> Flux.fromIterable(grant.accounts())
+						.filter(account -> pickedAccountIds.contains(account.accountId()))
+						.concatMap(account -> handles.forGrantedAccount(link.brandId(), platformKey, account)
+								.flatMap(handle -> authorize(handle, link, grant, grant.tokensFor(account), now)
+										.thenReturn(connected(account, handle, link))))
+						.collectList());
 	}
 
 	private Mono<Authorization> authorize(Handle handle, ConnectLink link, PlatformGrant grant, OwnerTokens tokens,
@@ -96,8 +96,8 @@ public class AuthorizationService {
 				.flatMap(authorizations::save);
 	}
 
-	private static ConnectedAccount connected(GrantableAccount account, Handle handle, ConnectLink link) {
-		return new ConnectedAccount(account, handle.id(), handle.brandId() != link.brandId());
+	private static AuthorizedHandle connected(GrantableAccount account, Handle handle, ConnectLink link) {
+		return new AuthorizedHandle(account, handle.id(), handle.brandId() != link.brandId());
 	}
 
 	/**
@@ -119,10 +119,10 @@ public class AuthorizationService {
 	 * last verified time is stamped.
 	 */
 	public Mono<Void> afterRun(OwnerAccess access, Harvest harvest) {
-		Instant now = clock.instant();
 		return authorizations.findById(access.authorizationId())
 				.filter(authorization -> authorization.state() == AuthorizationState.ACTIVE)
 				.flatMap(authorization -> {
+					Instant now = clock.instant();
 					if (harvest.ownerTokenRejected()) {
 						return expire(authorization, now);
 					}
@@ -201,14 +201,15 @@ public class AuthorizationService {
 	}
 
 	/**
-	 * Makes Revoked every Expired Authorization not reconnected within its Platform's set number of days (YouTube
-	 * 21, Meta 30), so the Platform's deletion deadline is met. Gives how many became Revoked.
+	 * Makes Revoked every Expired Authorization not reconnected within its Platform's set number of days (the
+	 * {@code expired-revoked-days} in its settings file), so the Platform's deletion deadline is met. Gives how many
+	 * became Revoked.
 	 */
 	public Mono<Long> revokeLongExpired() {
-		Instant now = clock.instant();
-		return Flux.fromIterable(platforms.all())
-				.concatMap(platform -> authorizations.findExpiredOfPlatform(platform.key(),
-						now.minus(platform.retention().expiredRevokedAge())))
+		return Mono.fromSupplier(clock::instant)
+				.flatMapMany(now -> Flux.fromIterable(platforms.all())
+						.concatMap(platform -> authorizations.findExpiredOfPlatform(platform.key(),
+								now.minus(platform.retention().expiredRevokedAge()))))
 				.concatMap(authorization -> revoker.revoke(authorization).thenReturn(authorization))
 				.count();
 	}

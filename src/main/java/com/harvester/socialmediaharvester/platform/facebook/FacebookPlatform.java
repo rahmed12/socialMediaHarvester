@@ -11,6 +11,7 @@ import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
@@ -34,9 +35,10 @@ import tools.jackson.databind.JsonNode;
 public class FacebookPlatform implements Platform {
 
 	/** Why a Page we don't own is refused while the public-pages flag is off. */
-	static final String NOT_OUR_PAGE = "Only our own Facebook Pages can be collected while "
-			+ FacebookSettings.PUBLIC_PAGES_FLAG + " is off (Meta hasn't approved Page Public Content Access yet), "
-			+ "and this Page isn't one of ours";
+	static AccountNotCollectableException notOurPage() {
+		return new AccountNotCollectableException(FacebookGraphApi.DISPLAY_NAME, "Page",
+				FacebookSettings.PUBLIC_PAGES_FLAG, "Meta", "Page Public Content Access");
+	}
 
 	private static final String FACEBOOK = "https://www.facebook.com";
 
@@ -86,16 +88,16 @@ public class FacebookPlatform implements Platform {
 	 * {@link AccountNotCollectableException}. Empty for a Page Meta doesn't know or a name no Page can have.
 	 */
 	@Override
-	public Mono<String> lookUpAccountId(String handleName) {
+	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
 		return Mono.justOrEmpty(FacebookGraphApi.pageName(handleName))
-				.flatMap(name -> ownPage(name, null)
-						.switchIfEmpty(Mono.defer(() -> settings.publicPagesEnabled() ? publicPage(name)
-								: Mono.error(new AccountNotCollectableException(NOT_OUR_PAGE)))));
+				.flatMap(name -> ownPage(name, null, rateLimit)
+						.switchIfEmpty(Mono.defer(() -> settings.publicPagesEnabled() ? publicPage(name, rateLimit)
+								: Mono.error(notOurPage()))));
 	}
 
 	/** Our Page with this username or id, looked for a page of our Pages at a time. */
-	private Mono<String> ownPage(String name, String afterCursor) {
-		return graphApi.ownPages("id,name,username", afterCursor)
+	private Mono<String> ownPage(String name, String afterCursor, RateLimitCounter rateLimit) {
+		return graphApi.graph().charged(rateLimit, () -> graphApi.ownPages("id,name,username", afterCursor))
 				.flatMap(answer -> {
 					if (answer.refused()) {
 						return Mono.error(answer.error().failure(FacebookGraphApi.DISPLAY_NAME));
@@ -109,12 +111,13 @@ public class FacebookPlatform implements Platform {
 					}
 					JsonNode paging = body.path("paging");
 					String next = paging.at("/cursors/after").asString("");
-					return paging.path("next").isMissingNode() || next.isEmpty() ? Mono.empty() : ownPage(name, next);
+					return paging.path("next").isMissingNode() || next.isEmpty() ? Mono.empty()
+							: ownPage(name, next, rateLimit);
 				});
 	}
 
-	private Mono<String> publicPage(String name) {
-		return graphApi.pageByName(name)
+	private Mono<String> publicPage(String name, RateLimitCounter rateLimit) {
+		return graphApi.graph().charged(rateLimit, () -> graphApi.pageByName(name))
 				.flatMap(answer -> {
 					if (!answer.refused()) {
 						return Mono.justOrEmpty(text(answer.body().path("id")));
@@ -167,15 +170,16 @@ public class FacebookPlatform implements Platform {
 	/**
 	 * A feed Post's type comes from its {@code status_type}: {@code added_photos} an image, {@code added_video} a
 	 * video, {@code shared_story} a link, {@code mobile_status_update} text. An item of the {@code video_reels} edge
-	 * (no {@code status_type}, a {@code length}) is a reel, with that length as its duration. Meta gives a Reel's
-	 * permalink without the host, which is added.
+	 * (no {@code status_type}, a {@code length}) is a reel, with that length as its duration, its {@code description}
+	 * as text and its {@code picture} as thumbnail. Meta gives a Reel's permalink without the host, which is added.
 	 */
 	@Override
 	public DerivedPostFields derivePostFields(JsonNode post) {
 		String permalink = permalink(text(post.path("permalink_url")));
 		String statusType = text(post.path("status_type"));
 		if (statusType == null && post.path("length").isNumber()) {
-			return new DerivedPostFields(PostType.REEL, "reel", permalink, post.path("length").decimalValue());
+			return new DerivedPostFields(PostType.REEL, "reel", permalink, post.path("length").decimalValue(),
+					text(post.path("description")), text(post.path("picture")));
 		}
 		return new DerivedPostFields(postType(statusType), statusType, permalink, null);
 	}

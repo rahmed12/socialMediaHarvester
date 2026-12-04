@@ -13,9 +13,6 @@ import java.util.OptionalInt;
  */
 public record PlatformScheduling(CollectionSchedule defaultSchedule, Integer maxParallelRuns, Duration slotLength) {
 
-	/** The slot length when a settings file names none. */
-	public static final Duration DEFAULT_SLOT_LENGTH = Duration.ofMinutes(10);
-
 	public PlatformScheduling {
 		if (maxParallelRuns != null && maxParallelRuns < 1) {
 			throw new IllegalArgumentException("max-parallel-runs must be 1 or more, or left empty for no limit");
@@ -23,11 +20,6 @@ public record PlatformScheduling(CollectionSchedule defaultSchedule, Integer max
 		if (!SlotPlan.isValidSlotLength(slotLength)) {
 			throw new IllegalArgumentException("slot-length must be whole minutes that cut the day evenly");
 		}
-	}
-
-	/** Scheduling with the default 10-minute slots. */
-	public PlatformScheduling(CollectionSchedule defaultSchedule, Integer maxParallelRuns) {
-		this(defaultSchedule, maxParallelRuns, DEFAULT_SLOT_LENGTH);
 	}
 
 	/** How many runs may run at once, or empty when there is no limit. */

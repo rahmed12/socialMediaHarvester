@@ -7,7 +7,6 @@ import java.time.LocalTime;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
@@ -25,14 +24,14 @@ import jakarta.validation.constraints.Positive;
  *
  * @param defaultSchedule the Collection Schedule a new YouTube Handle gets
  * @param maxParallelRuns how many YouTube runs may run at once; left empty for no limit
- * @param slotLength the slots slot staggering cuts YouTube's day into (ADR 0008), 10 minutes unless set
+ * @param slotLength the slots slot staggering cuts YouTube's day into (ADR 0008)
  */
 @ConfigurationProperties(YouTubeSchedulingSettings.PREFIX)
 @Validated
 public record YouTubeSchedulingSettings(@NotNull @Valid DefaultSchedule defaultSchedule,
-		@Positive Integer maxParallelRuns, @DefaultValue("10m") Duration slotLength) {
+		@Positive Integer maxParallelRuns, @NotNull Duration slotLength) {
 
-	public static final String PREFIX = "harvester.platforms.youtube.scheduling";
+	public static final String PREFIX = YouTubeSettings.PREFIX + ".scheduling";
 
 	/**
 	 * UTC times plus one day rule; only the fields of that rule's kind are read.

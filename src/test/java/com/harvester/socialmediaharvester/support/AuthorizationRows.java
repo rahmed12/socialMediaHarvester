@@ -99,16 +99,15 @@ public final class AuthorizationRows {
 	}
 
 	/** Whether the Handle's Active Authorization now holds this access token; a boolean, so no token is printed. */
-	public boolean activeAccessTokenIs(long handleId, String accessToken) {
-		// Read on the JUnit thread, after the request has ended.
-		byte[] stored = database.sql("""
+	public Mono<Boolean> activeAccessTokenIs(long handleId, String accessToken) {
+		return database.sql("""
 				SELECT access_token FROM handle_authorization WHERE handle_id = :handleId AND state = 'ACTIVE'
 				""")
 				.bind("handleId", handleId)
 				.map(row -> row.get("access_token", byte[].class))
 				.one()
-				.block();
-		return stored != null && accessToken.equals(encryptor.decrypt(stored).reveal());
+				.map(stored -> accessToken.equals(encryptor.decrypt(stored).reveal()))
+				.defaultIfEmpty(false);
 	}
 
 }

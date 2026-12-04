@@ -16,13 +16,13 @@ import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.service.AuthorizationService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
-import com.harvester.socialmediaharvester.support.AuthorizationRows.StoredTokens;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
+import reactor.test.StepVerifier;
 
 /**
  * How Authorizations end (ADR 0005): an Admin disconnects one, removing a Handle revokes its Authorization, and an
@@ -134,6 +134,25 @@ class AuthorizationLifecycleTest {
 	}
 
 	@Test
+	void removingABrandRevokesTheAuthorizationsOfItsHandles() throws InterruptedException {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long brand = addBrand(admin, "NBA");
+		long handle = HandleControllerTest.addYouTubeHandle(admin, platformApi, brand, "@NBA");
+		platformApi.takeRequest();
+		authorize(handle);
+		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
+
+		admin.delete().uri("/api/brands/{id}", brand).exchange().expectStatus().isNoContent();
+
+		admin.get().uri("/api/authorizations").exchange()
+				.expectBody()
+				.jsonPath("$[0].handleId").isEqualTo(handle)
+				.jsonPath("$[0].state").isEqualTo("REVOKED");
+		assertTokensWiped(handle);
+		assertRevokedAtGoogle();
+	}
+
+	@Test
 	void anExpiredAuthorizationShowsItsCountdownAndBecomesRevokedAfterThePlatformsDays()
 			throws InterruptedException {
 		long handle = nbaHandle();
@@ -148,10 +167,10 @@ class AuthorizationLifecycleTest {
 				.expectBody().jsonPath("$[0].authorization").isEqualTo("NEEDS_RECONNECT");
 
 		clock.advance(YOUTUBE_EXPIRED_TO_REVOKED.minusMinutes(1));
-		assertThat(authorizations.revokeLongExpired().block()).isZero();
+		StepVerifier.create(authorizations.revokeLongExpired()).expectNext(0L).verifyComplete();
 		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
 		clock.advance(Duration.ofMinutes(1));
-		assertThat(authorizations.revokeLongExpired().block()).isEqualTo(1);
+		StepVerifier.create(authorizations.revokeLongExpired()).expectNext(1L).verifyComplete();
 
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
@@ -215,11 +234,14 @@ class AuthorizationLifecycleTest {
 	}
 
 	private void assertTokensWiped(long handle) {
-		List<StoredTokens> stored = authorizationRows.tokensOfHandle(handle).block();
-		assertThat(stored).hasSize(1);
-		assertThat(stored.getFirst().state()).isEqualTo("REVOKED");
-		assertThat(stored.getFirst().accessToken() == null && stored.getFirst().refreshToken() == null)
-				.as("the Revoked Authorization's tokens are wiped").isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle))
+				.assertNext(stored -> {
+					assertThat(stored).hasSize(1);
+					assertThat(stored.getFirst().state()).isEqualTo("REVOKED");
+					assertThat(stored.getFirst().accessToken() == null && stored.getFirst().refreshToken() == null)
+							.as("the Revoked Authorization's tokens are wiped").isTrue();
+				})
+				.verifyComplete();
 	}
 
 	private void assertRevokedAtGoogle() throws InterruptedException {

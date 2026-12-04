@@ -29,6 +29,7 @@ import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.PlatformUser;
 import com.harvester.socialmediaharvester.model.Secret;
+import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 import mockwebserver3.RecordedRequest;
@@ -91,7 +92,7 @@ class InstagramLoginTest {
 		queueAGrantWith("meta/permissions-instagram-granted.json");
 		meta.enqueueRecorded("instagram/me-accounts-with-instagram.json");
 
-		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.assertNext(grant -> {
 					assertThat(grant.grantedBy()).isEqualTo(new PlatformUser("10161234567890123", "Jane Owner"));
 					assertThat(grant.accounts()).extracting(GrantableAccount::accountId, GrantableAccount::name)
@@ -113,18 +114,21 @@ class InstagramLoginTest {
 		queueAGrantWith("meta/permissions-instagram-granted.json");
 		meta.enqueueRecorded("instagram/me-accounts-with-instagram.json");
 
-		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS)).expectNextCount(1).verifyComplete();
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS,
+				FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1).verifyComplete();
 
 		RecordedRequest code = meta.takeRequest();
 		assertThat(code.getMethod()).isEqualTo("POST");
 		assertThat(code.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/oauth/access_token");
 		String codeForm = code.getBody().utf8();
-		assertThat(codeForm).contains("code=code-from-meta", "client_id=" + META_APP_ID);
+		assertThat(codeForm.contains("code=code-from-meta")).as("the code is sent").isTrue();
+		assertThat(codeForm.contains("client_id=" + META_APP_ID)).as("the app id is sent").isTrue();
 		assertThat(codeForm.contains("client_secret=" + APP_SECRET)).as("the app secret is sent in the body").isTrue();
 		assertThat(code.getUrl().toString().contains(APP_SECRET)).as("the app secret is in the URL").isFalse();
 		RecordedRequest exchange = meta.takeRequest();
 		String exchangeForm = exchange.getBody().utf8();
-		assertThat(exchangeForm).contains("grant_type=fb_exchange_token");
+		assertThat(exchangeForm.contains("grant_type=fb_exchange_token")).as("a token exchange").isTrue();
 		assertThat(exchangeForm.contains("fb_exchange_token=" + SHORT_LIVED_USER_TOKEN)).isTrue();
 		RecordedRequest permissions = meta.takeRequest();
 		assertThat(permissions.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/me/permissions");
@@ -141,7 +145,7 @@ class InstagramLoginTest {
 	void aLoginWithoutTheInsightsPermissionIsRefusedNamingItAndListsNoPages() {
 		queueAGrantWith("meta/permissions-instagram-without-insights.json");
 
-		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> assertThat(failure)
 						.isInstanceOfSatisfying(MissingPermissionsException.class, missing -> assertThat(
 								missing.missingPermissions()).isEqualTo(
@@ -154,7 +158,7 @@ class InstagramLoginTest {
 	void aCodeMetaRefusesFailsTheLoginWithoutShowingTheAppSecret() {
 		meta.enqueueRecorded("meta/error-code-expired.json", 400, Map.of());
 
-		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS))
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(PlatformCallFailedException.class);
 					assertThat(String.valueOf(failure.getMessage()).contains(APP_SECRET)).isFalse();
@@ -180,6 +184,10 @@ class InstagramLoginTest {
 
 		assertThatThrownBy(() -> unconfigured.consentPage(RETURN_ADDRESS, "state"))
 				.hasMessageContaining("META_APP_ID");
+		StepVerifier.create(unconfigured.finish("code", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> assertThat(failure).hasMessageContaining("META_APP_ID"))
+				.verify();
+		assertThat(meta.requestsReceived()).isZero();
 	}
 
 	@Test

@@ -120,7 +120,7 @@ One of the scheduler's regular checks (every 30 seconds unless its settings say 
 _Avoid_: Tick
 
 **Slot**:
-A fixed stretch of a Platform's day (10 minutes unless its settings file says otherwise) that owns an even share of the budget its scheduled runs may use in a day. A time entered in a Collection Schedule moves forward to the first Slot with room for the Handle's Expected Cost, and a new Handle goes to the least busy Slot; the time it ends up at is its assigned time. A time moved because its own Slot was full was *pushed*, a sign of Rate Limit pressure.
+A fixed stretch of a Platform's day (10 minutes unless its settings file says otherwise) that owns an even share of the Rate Limit its scheduled runs may use in a day. A time entered in a Collection Schedule moves forward to the first Slot with room for the Handle's Expected Cost, and a new Handle goes to the least busy Slot; the time it ends up at is its assigned time. A time moved because its own Slot was full was *pushed*, a sign of Rate Limit pressure.
 _Avoid_: Bucket (a quota bucket is YouTube's), window, pinned time
 
 **Expected Cost**:

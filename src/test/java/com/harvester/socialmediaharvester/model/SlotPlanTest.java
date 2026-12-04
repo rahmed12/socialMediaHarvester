@@ -11,17 +11,17 @@ import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * Slot staggering (ADR 0008): the day is cut into slots, each owning an even share of the Platform's daily budget.
+ * Slot staggering (ADR 0008): the day is cut into slots, each owning an even share of the Platform's daily Rate Limit.
  * Here 10-minute slots share 1,440 units, so each slot owns 10.
  */
 class SlotPlanTest {
 
 	private static final Duration TEN_MINUTES = Duration.ofMinutes(10);
-	private static final OptionalLong BUDGET = OptionalLong.of(1440);
+	private static final OptionalLong DAILY_RATE_LIMIT = OptionalLong.of(1440);
 
 	@Test
 	void aTimeWhoseSlotHasRoomKeepsItsMinute() {
-		SlotPlan plan = new SlotPlan(TEN_MINUTES, BUDGET, List.of(new SlotBooking(time("09:00"), 4)));
+		SlotPlan plan = new SlotPlan(TEN_MINUTES, DAILY_RATE_LIMIT, List.of(new SlotBooking(time("09:00"), 4)));
 
 		assertThat(plan.placeEdited(time("09:05"), 6))
 				.isEqualTo(new SlotPlacement(time("09:05"), time("09:05"), false));
@@ -29,7 +29,7 @@ class SlotPlanTest {
 
 	@Test
 	void aTimeMovesForwardToTheStartOfTheFirstSlotWhereItsCostFits() {
-		SlotPlan plan = new SlotPlan(TEN_MINUTES, BUDGET, List.of(new SlotBooking(time("09:00"), 6),
+		SlotPlan plan = new SlotPlan(TEN_MINUTES, DAILY_RATE_LIMIT, List.of(new SlotBooking(time("09:00"), 6),
 				new SlotBooking(time("09:10"), 8), new SlotBooking(time("09:20"), 2)));
 
 		assertThat(plan.placeEdited(time("09:05"), 5))
@@ -38,7 +38,7 @@ class SlotPlanTest {
 
 	@Test
 	void theLastSlotsOfTheDayMoveOnToTheFirstOnes() {
-		SlotPlan plan = new SlotPlan(TEN_MINUTES, BUDGET, List.of(new SlotBooking(time("23:50"), 10)));
+		SlotPlan plan = new SlotPlan(TEN_MINUTES, DAILY_RATE_LIMIT, List.of(new SlotBooking(time("23:50"), 10)));
 
 		assertThat(plan.placeEdited(time("23:55"), 1))
 				.isEqualTo(new SlotPlacement(time("23:55"), time("00:00"), true));
@@ -55,7 +55,7 @@ class SlotPlanTest {
 
 	@Test
 	void eachPlacedTimeTakesRoomFromTheNextOne() {
-		SlotPlan plan = new SlotPlan(TEN_MINUTES, BUDGET, List.of());
+		SlotPlan plan = new SlotPlan(TEN_MINUTES, DAILY_RATE_LIMIT, List.of());
 
 		plan.placeEdited(time("09:00"), 7);
 
@@ -64,7 +64,7 @@ class SlotPlanTest {
 
 	@Test
 	void aNewHandleGoesToTheLeastBusySlotFromItsDefaultTimeOn() {
-		SlotPlan plan = new SlotPlan(TEN_MINUTES, BUDGET, List.of(new SlotBooking(time("09:00"), 1),
+		SlotPlan plan = new SlotPlan(TEN_MINUTES, DAILY_RATE_LIMIT, List.of(new SlotBooking(time("09:00"), 1),
 				new SlotBooking(time("09:10"), 1), new SlotBooking(time("09:30"), 1)));
 
 		assertThat(plan.placeNew(time("09:00"), 1))
@@ -73,14 +73,14 @@ class SlotPlanTest {
 
 	@Test
 	void aNewHandleMovedOffAFullSlotCountsAsPushed() {
-		SlotPlan plan = new SlotPlan(TEN_MINUTES, BUDGET, List.of(new SlotBooking(time("09:00"), 10)));
+		SlotPlan plan = new SlotPlan(TEN_MINUTES, DAILY_RATE_LIMIT, List.of(new SlotBooking(time("09:00"), 10)));
 
 		assertThat(plan.placeNew(time("09:00"), 3))
 				.isEqualTo(new SlotPlacement(time("09:00"), time("09:10"), true));
 	}
 
 	@Test
-	void withoutABudgetTimesStayButNewHandlesStillSpreadOut() {
+	void withoutACountedRateLimitTimesStayButNewHandlesStillSpreadOut() {
 		SlotPlan plan = new SlotPlan(TEN_MINUTES, OptionalLong.empty(), List.of(new SlotBooking(time("09:00"), 500)));
 
 		assertThat(plan.placeEdited(time("09:03"), 500))
@@ -91,9 +91,9 @@ class SlotPlanTest {
 
 	@Test
 	void slotsCutTheDayIntoWholeMinutesEvenly() {
-		assertThatThrownBy(() -> new SlotPlan(Duration.ofMinutes(7), BUDGET, List.of()))
+		assertThatThrownBy(() -> new SlotPlan(Duration.ofMinutes(7), DAILY_RATE_LIMIT, List.of()))
 				.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> new SlotPlan(Duration.ofSeconds(90), BUDGET, List.of()))
+		assertThatThrownBy(() -> new SlotPlan(Duration.ofSeconds(90), DAILY_RATE_LIMIT, List.of()))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
 

@@ -33,10 +33,12 @@ public interface Platform {
 
 	/**
 	 * The Platform's account id for a Handle name (e.g. {@code @NBA}), or empty when the Platform knows no such
-	 * Handle. Fails with {@code PlatformCallFailedException} when the Platform can't be asked, and with
+	 * Handle. Each call it makes is charged to {@code rateLimit} first, as a Harvester's are. Fails with
+	 * {@code PlatformRateLimitReachedException}, making no call, when the counter refuses one, with
+	 * {@code PlatformCallFailedException} when the Platform can't be asked, and with
 	 * {@code AccountNotCollectableException} when the app may not collect that account yet.
 	 */
-	Mono<String> lookUpAccountId(String handleName);
+	Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit);
 
 	/** The Platform Login owners grant Authorizations through, when the Platform has one. */
 	default Optional<PlatformLogin> login() {

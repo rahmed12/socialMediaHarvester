@@ -11,10 +11,10 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
+import com.harvester.socialmediaharvester.model.HandleChartDay;
 import com.harvester.socialmediaharvester.model.HandleCharts;
 import com.harvester.socialmediaharvester.model.HandleInBrand;
 import com.harvester.socialmediaharvester.model.HandleSeries;
-import com.harvester.socialmediaharvester.model.LabelledDailyTotals;
 import com.harvester.socialmediaharvester.model.PlatformChart;
 import com.harvester.socialmediaharvester.repository.ChartRepository;
 import com.harvester.socialmediaharvester.repository.HandleSnapshotRepository;
@@ -71,13 +71,13 @@ public class ChartService {
 		return charts.firstObservedDay(handleIds)
 				.map(this::daysFrom)
 				.flatMap(days -> charts.dailyTotals(handleIds, days.getFirst(), days.getLast())
-						.collect(Collectors.groupingBy(LabelledDailyTotals::handleId))
+						.collect(Collectors.groupingBy(HandleChartDay::handleId))
 						.map(totalsByHandle -> chart(platformKey, handlesOfOnePlatform, days, totalsByHandle)))
 				.defaultIfEmpty(chart(platformKey, handlesOfOnePlatform, List.of(), Map.of()));
 	}
 
 	private PlatformChart chart(String platformKey, List<HandleInBrand> handlesOfOnePlatform, List<LocalDate> days,
-			Map<Long, List<LabelledDailyTotals>> totalsByHandle) {
+			Map<Long, List<HandleChartDay>> totalsByHandle) {
 		List<HandleSeries> series = handlesOfOnePlatform.stream()
 				.map(handle -> new HandleSeries(handle.id(), handle.name(),
 						sourceSelection.chartDays(days, totalsByHandle.getOrDefault(handle.id(), List.of()))))

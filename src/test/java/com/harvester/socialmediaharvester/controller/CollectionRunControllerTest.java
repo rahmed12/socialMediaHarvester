@@ -18,6 +18,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
@@ -33,6 +34,7 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 import mockwebserver3.MockResponse;
+import reactor.test.StepVerifier;
 
 /**
  * A Manual Run on one YouTube Handle: the Harvest is stored as Raw Payloads, normalized into Posts, Metric
@@ -101,12 +103,15 @@ class CollectionRunControllerTest {
 
 		long run = manualRuns.run(signedInAs(Role.ADMIN), handle).id();
 
-		assertThat(collectedRows.rawPayloadsOfRun(run)).containsExactlyInAnyOrder(
-				"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ",
-				"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + TOP_PLAYS + " video=" + TOP_PLAYS,
-				"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + POSTGAME_SHOW + " video=" + POSTGAME_SHOW,
-				"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + BUZZER_BEATERS + " video="
-						+ BUZZER_BEATERS);
+		StepVerifier.create(collectedRows.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).containsExactlyInAnyOrder(
+						"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ",
+						"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + TOP_PLAYS + " video=" + TOP_PLAYS,
+						"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + POSTGAME_SHOW + " video="
+								+ POSTGAME_SHOW,
+						"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + BUZZER_BEATERS + " video="
+								+ BUZZER_BEATERS))
+				.verifyComplete();
 	}
 
 	@Test
@@ -193,7 +198,9 @@ class CollectionRunControllerTest {
 				.jsonPath("$[0].latestMetrics.views").value(nullValue())
 				.jsonPath("$[0].latestMetrics.likes").isEqualTo(40211)
 				.jsonPath("$[0].durationSeconds").value(nullValue());
-		assertThat(output.getOut()).contains("/statistics/viewCount").contains("four minutes");
+		String logs = output.getOut();
+		assertThat(logs.contains("/statistics/viewCount")).as("the unreadable field is logged").isTrue();
+		assertThat(logs.contains("four minutes")).as("the unreadable value is logged").isTrue();
 	}
 
 	@Test
@@ -216,7 +223,9 @@ class CollectionRunControllerTest {
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(2)
 				.jsonPath("$[0].metricSnapshots").isEqualTo(1);
-		assertThat(output.getOut()).contains("Could not normalize").contains(TOP_PLAYS);
+		String logs = output.getOut();
+		assertThat(logs.contains("Could not normalize")).as("the failure is logged").isTrue();
+		assertThat(logs.contains(TOP_PLAYS)).as("the failing post is logged").isTrue();
 	}
 
 	@Test
@@ -235,8 +244,10 @@ class CollectionRunControllerTest {
 				.jsonPath("$[1].cost").isEqualTo(2)
 				.jsonPath("$[1].postsCollected").isEqualTo(0)
 				.jsonPath("$[1].followers").isEqualTo(23400000);
-		assertThat(collectedRows.rawPayloadsOfRun(run)).containsExactly(
-				"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ");
+		StepVerifier.create(collectedRows.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).containsExactly(
+						"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ"))
+				.verifyComplete();
 		assertThat(platformApi.requestsReceived()).as("the add lookup, channels.list and one playlist page")
 				.isEqualTo(3);
 	}
@@ -304,10 +315,15 @@ class CollectionRunControllerTest {
 		return HandleControllerTest.addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
 	}
 
-	/** Spends today's units through the Rate Limit counter, as earlier runs would have. */
+	/**
+	 * Spends today's units through the Rate Limit counter, as earlier runs would have, up to two short of the cap;
+	 * units already used today, such as the Handle lookup's, count.
+	 */
 	private void useUpAllButTwoUnits() {
-		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.MANUAL)
-				.charge(youTubeSettings.rateLimit().dailyCap() - 2)
+		Platform youTube = platforms.switchedOn("youtube");
+		int used = rateLimits.usageOf(youTube).block().used();
+		rateLimits.counterFor(youTube, CollectionRunKind.MANUAL)
+				.charge(youTubeSettings.rateLimit().dailyCap() - 2 - used)
 				.block();
 	}
 

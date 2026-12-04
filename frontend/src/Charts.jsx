@@ -21,7 +21,7 @@ function given(value) {
   return value !== null && value !== undefined
 }
 
-const SOURCE_NAMES = { PUBLIC: 'Public', PRIVATE: 'Private' }
+const SOURCE_NAMES = { PUBLIC: 'Public', PRIVATE: 'Private', MIXED: 'Mixed Public and Private' }
 
 // Where a line's source changes between Public and Private Data: the index of each value whose source differs
 // from the last given one before it. Values not given neither start nor end a source.
@@ -49,7 +49,7 @@ function SwitchNotes({ label, sources, xLabels }) {
 }
 
 // A Handle's Charts tab: one chart per metric its Platform gives, summed over its Posts per day, and the
-// follower or subscriber counts from its Handle Snapshots. Each day's value is Private Data when there is some,
+// follower or subscriber counts from its Handle Snapshots. Each Post's value is Private Data when there is some,
 // otherwise Public Data, with a marker where the source switches.
 export function HandleCharts({ handleId }) {
   const [charts, setCharts] = useState(null)

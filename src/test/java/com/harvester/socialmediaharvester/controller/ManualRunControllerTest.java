@@ -224,7 +224,8 @@ class ManualRunControllerTest {
 				.jsonPath("$[0].expectedCost").isEqualTo(0)
 				.jsonPath("$[0].handlesWithoutEstimate").isEqualTo(1)
 				.jsonPath("$[0].remainingReserve").isEqualTo(1000)
-				.jsonPath("$[0].remainingForManualRuns").isEqualTo(10000);
+				// Adding @NBA looked its name up for one unit.
+				.jsonPath("$[0].remainingForManualRuns").isEqualTo(9999);
 		queueTheNbaHarvest();
 		ManualRuns.start(operator, Map.of("handleId", nba));
 		assertThat(scheduler.wakeUp()).singleElement().satisfies(run -> assertThat(run.cost()).isEqualTo(4));
@@ -237,7 +238,8 @@ class ManualRunControllerTest {
 				.jsonPath("$[0].expectedCost").isEqualTo(16)
 				.jsonPath("$[0].handlesWithoutEstimate").isEqualTo(0)
 				.jsonPath("$[0].remainingReserve").isEqualTo(1000)
-				.jsonPath("$[0].remainingForManualRuns").isEqualTo(9996);
+				// Two lookups of a unit each, and @NBA's run of four.
+				.jsonPath("$[0].remainingForManualRuns").isEqualTo(9994);
 	}
 
 	@Test

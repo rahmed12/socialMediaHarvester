@@ -30,10 +30,11 @@ import org.thymeleaf.spring6.ISpringWebFluxTemplateEngine;
 import com.harvester.socialmediaharvester.exception.ConnectLinkNotUsableException;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.ConnectLink;
-import com.harvester.socialmediaharvester.model.ConnectedAccount;
+import com.harvester.socialmediaharvester.model.AuthorizedHandle;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.service.ConnectService;
@@ -51,7 +52,8 @@ public class ConnectPageController {
 
 	private static final Logger log = LoggerFactory.getLogger(ConnectPageController.class);
 
-	private static final String PENDING_LOGIN = ConnectPageController.class.getName() + ".pendingLogin";
+	private static final String PENDING_PLATFORM_LOGIN =
+			ConnectPageController.class.getName() + ".pendingPlatformLogin";
 	private static final String PENDING_GRANT = ConnectPageController.class.getName() + ".pendingGrant";
 	private static final String LINK_NOT_USABLE = "This Connect Link has expired or was cancelled. "
 			+ "Ask the person who sent it for a new one.";
@@ -72,14 +74,14 @@ public class ConnectPageController {
 
 	/** The address an Admin sends the account owner. */
 	static String pathOf(ConnectLink link) {
-		return linkPath(link.token());
+		return linkPath(link.token().reveal());
 	}
 
 	private static String linkPath(String linkToken) {
 		return "/connect/" + linkToken;
 	}
 
-	private static String loginPath(String linkToken, String platformKey) {
+	private static String platformLoginPath(String linkToken, String platformKey) {
 		return linkPath(linkToken) + "/" + platformKey;
 	}
 
@@ -90,20 +92,21 @@ public class ConnectPageController {
 						"brandName", offer.brandName(),
 						"options", offer.platforms().stream()
 								.map(platform -> new ConnectOption(platform.name(),
-										loginPath(linkToken, platform.key())))
+										platformLoginPath(linkToken, platform.key())))
 								.toList())))
 				.onErrorResume(failure -> problem(exchange, failure, null));
 	}
 
 	@PostMapping("/connect/{linkToken}/{platformKey}")
-	Mono<ResponseEntity<String>> startLogin(@PathVariable String linkToken, @PathVariable String platformKey,
+	Mono<ResponseEntity<String>> startPlatformLogin(@PathVariable String linkToken, @PathVariable String platformKey,
 			ServerWebExchange exchange) {
-		String state = newState();
-		return connect.startLogin(linkToken, platformKey, state)
+		Secret state = newState();
+		return connect.startPlatformLogin(linkToken, platformKey, state.reveal())
 				.flatMap(consentPage -> exchange.getSession()
 						.doOnNext(session -> {
 							session.getAttributes().remove(PENDING_GRANT);
-							session.getAttributes().put(PENDING_LOGIN, new PendingLogin(linkToken, platformKey, state));
+							session.getAttributes().put(PENDING_PLATFORM_LOGIN,
+									new PendingPlatformLogin(new Secret(linkToken), platformKey, state));
 						})
 						.thenReturn(ResponseEntity.status(HttpStatus.SEE_OTHER).location(consentPage).<String>build()))
 				.onErrorResume(failure -> problem(exchange, failure, null));
@@ -111,21 +114,22 @@ public class ConnectPageController {
 
 	/** Where the Platform sends the owner back, with a code, or with {@code error} when they declined. */
 	@GetMapping(ConnectService.CALLBACK_PATH + "{platformKey}")
-	Mono<ResponseEntity<String>> finishLogin(@PathVariable String platformKey,
+	Mono<ResponseEntity<String>> finishPlatformLogin(@PathVariable String platformKey,
 			@RequestParam(required = false) String code, @RequestParam(required = false) String state,
 			@RequestParam(required = false) String error, ServerWebExchange exchange) {
 		return exchange.getSession().flatMap(session -> {
-			PendingLogin pending = session.getAttribute(PENDING_LOGIN);
+			PendingPlatformLogin pending = session.getAttribute(PENDING_PLATFORM_LOGIN);
 			if (pending == null || !pending.matches(platformKey, state)) {
 				return problem(exchange, HttpStatus.BAD_REQUEST, NOT_MATCHED, List.of(), null);
 			}
-			session.getAttributes().remove(PENDING_LOGIN);
-			String retry = loginPath(pending.linkToken(), platformKey);
+			session.getAttributes().remove(PENDING_PLATFORM_LOGIN);
+			String linkToken = pending.linkToken().reveal();
+			String retry = platformLoginPath(linkToken, platformKey);
 			if (error != null || code == null) {
 				return problem(exchange, HttpStatus.BAD_REQUEST, "You did not grant access, so nothing was connected.",
 						List.of(), retry);
 			}
-			return connect.finishLogin(pending.linkToken(), platformKey, code)
+			return connect.finishPlatformLogin(linkToken, platformKey, code)
 					.flatMap(grant -> {
 						session.getAttributes().put(PENDING_GRANT, new PendingGrant(pending.linkToken(), platformKey,
 								grant));
@@ -155,7 +159,7 @@ public class ConnectPageController {
 					.doOnNext(connected -> session.getAttributes().remove(PENDING_GRANT))
 					.flatMap(connected -> page(exchange, HttpStatus.OK, "connect-done", Map.of(
 							"platformName", platforms.displayName(platformKey),
-							"connected", connected.stream().map(ConnectedAccount::account).toList(),
+							"connected", connected.stream().map(AuthorizedHandle::account).toList(),
 							"back", linkPath(linkToken))))
 					.onErrorResume(failure -> problem(exchange, failure, null));
 		});
@@ -171,6 +175,9 @@ public class ConnectPageController {
 					switchedOff.platformName() + " cannot be connected at the moment.", List.of(), null);
 			case MissingPermissionsException missing -> problem(exchange, HttpStatus.BAD_REQUEST,
 					"Please grant these permissions, then try again:", missing.missingPermissions(), retry);
+			case PlatformRateLimitReachedException limitReached -> problem(exchange, HttpStatus.SERVICE_UNAVAILABLE,
+					limitReached.platformName() + " has reached its limit for today; please try again tomorrow.",
+					List.of(), retry);
 			case PlatformCallFailedException callFailed -> {
 				log.warn("{} Platform Login failed", callFailed.platformName(), callFailed);
 				yield problem(exchange, HttpStatus.BAD_GATEWAY,
@@ -203,41 +210,39 @@ public class ConnectPageController {
 				});
 	}
 
-	private String newState() {
+	private Secret newState() {
 		byte[] bytes = new byte[32];
 		random.nextBytes(bytes);
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+		return new Secret(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
 	}
 
 	/** One "Connect" option on the link's page: the Platform's name and where its form posts. */
 	record ConnectOption(String platformName, String action) {
 	}
 
-	/** A Platform Login under way: the link it started from and the OAuth {@code state} it must come back with. */
-	private record PendingLogin(String linkToken, String platformKey, String state) {
+	/**
+	 * A Platform Login under way: the link it started from and the OAuth {@code state} it must come back with. Both
+	 * are bearer values, held as {@link Secret} so the session never prints them.
+	 */
+	record PendingPlatformLogin(Secret linkToken, String platformKey, Secret state) {
 
 		boolean matches(String returnedPlatformKey, String returnedState) {
 			return platformKey.equals(returnedPlatformKey) && returnedState != null && MessageDigest.isEqual(
-					state.getBytes(StandardCharsets.UTF_8), returnedState.getBytes(StandardCharsets.UTF_8));
-		}
-
-		@Override
-		public String toString() {
-			return "PendingLogin[linkToken=" + Secret.MASK + ", platformKey=" + platformKey + ", state=" + Secret.MASK
-					+ "]";
+					state.reveal().getBytes(StandardCharsets.UTF_8), returnedState.getBytes(StandardCharsets.UTF_8));
 		}
 	}
 
 	/** A finished Platform Login waiting for the owner to pick accounts. */
-	private record PendingGrant(String linkToken, String platformKey, PlatformGrant grant) {
+	record PendingGrant(Secret linkToken, String platformKey, PlatformGrant grant) {
 
 		boolean matches(String postedLinkToken, String postedPlatformKey) {
-			return linkToken.equals(postedLinkToken) && platformKey.equals(postedPlatformKey);
+			return linkToken.reveal().equals(postedLinkToken) && platformKey.equals(postedPlatformKey);
 		}
 
+		/** Leaves out the grant: it names the person who granted it and the accounts they manage. */
 		@Override
 		public String toString() {
-			return "PendingGrant[linkToken=" + Secret.MASK + ", platformKey=" + platformKey + "]";
+			return "PendingGrant[linkToken=" + linkToken + ", platformKey=" + platformKey + "]";
 		}
 	}
 }

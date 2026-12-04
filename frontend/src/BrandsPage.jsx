@@ -54,6 +54,12 @@ function PlatformCount({ platform }) {
       {platform.platformName}: {platform.handles} {platform.handles === 1 ? 'Handle' : 'Handles'},{' '}
       {platform.authorized} Authorized
       {platform.stopped > 0 && <span className="chip problem">{platform.stopped} Stopped</span>}
+      {platform.needsReconnect > 0 && (
+        <span className="chip problem">
+          {platform.needsReconnect} {platform.needsReconnect === 1 ? 'Needs' : 'Need'} reconnect
+        </span>
+      )}
+      {platform.revoked > 0 && <span className="chip problem">{platform.revoked} Revoked</span>}
     </li>
   )
 }

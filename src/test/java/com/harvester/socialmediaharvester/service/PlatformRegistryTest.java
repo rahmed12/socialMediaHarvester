@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
@@ -30,7 +32,7 @@ class PlatformRegistryTest {
 	private record FakePlatform(String key, String displayName, boolean enabled) implements Platform {
 
 		@Override
-		public Mono<String> lookUpAccountId(String handleName) {
+		public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
 			return Mono.empty();
 		}
 
@@ -52,7 +54,7 @@ class PlatformRegistryTest {
 		@Override
 		public PlatformScheduling scheduling() {
 			return new PlatformScheduling(new CollectionSchedule(List.of(LocalTime.NOON), new DayRule.EveryDay()),
-					null);
+					null, Duration.ofMinutes(10));
 		}
 
 		@Override

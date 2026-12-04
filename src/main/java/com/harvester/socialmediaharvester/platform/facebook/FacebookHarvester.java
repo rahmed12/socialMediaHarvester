@@ -19,7 +19,6 @@ import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Error;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
-import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.model.CallCost;
@@ -129,7 +128,7 @@ class FacebookHarvester implements PlatformHarvester {
 						return tokenFor(pageId, next.get(), harvest);
 					}
 					return publicPagesEnabled ? api.systemUserToken()
-							: Mono.error(new AccountNotCollectableException(FacebookPlatform.NOT_OUR_PAGE));
+							: Mono.error(FacebookPlatform.notOurPage());
 				});
 	}
 
@@ -196,6 +195,8 @@ class FacebookHarvester implements PlatformHarvester {
 		private final List<HarvestedPayload> posts = new ArrayList<>();
 		/** Each listed Post's id and the Page Post whose Insights are its Private Data, in listing order. */
 		private final Map<String, String> insightsOf = new LinkedHashMap<>();
+		/** Feed Posts dropped because they are a listed Reel's Page Post: still listed, never gone. */
+		private final Set<String> listedAsReels = new HashSet<>();
 		private HarvestedPayload account;
 		private boolean stoppedAtRateLimit;
 		private boolean feedListed;
@@ -263,7 +264,11 @@ class FacebookHarvester implements PlatformHarvester {
 			return Mono.error(error.failure(FacebookGraphApi.DISPLAY_NAME));
 		}
 
-		/** Keeps the page's Posts inside the window; whether the listing is complete, so no next page is read. */
+		/**
+		 * Keeps the page's Posts inside the window; whether the listing is complete, so no next page is read. The
+		 * feed is read before the Reels, so a Reel whose Page Post the feed also listed replaces that feed Post: one
+		 * Post, its Insights read once.
+		 */
 		boolean collect(JsonNode answer, Instant windowStart, String endpoint) {
 			JsonNode data = answer.path("data");
 			for (JsonNode post : data) {
@@ -271,11 +276,23 @@ class FacebookHarvester implements PlatformHarvester {
 					return true;
 				}
 				text(post.path("id")).ifPresent(id -> {
+					Optional<String> pagePost = pagePostOf(id, endpoint, post);
+					if (FacebookGraphApi.REELS.equals(endpoint)) {
+						pagePost.ifPresent(this::dropFeedPost);
+					}
 					posts.add(payload(id, endpoint, post));
-					pagePostOf(id, endpoint, post).ifPresent(pagePost -> insightsOf.putIfAbsent(id, pagePost));
+					pagePost.ifPresent(postId -> insightsOf.putIfAbsent(id, postId));
 				});
 			}
 			return data.isEmpty() || nextCursor(answer).isEmpty();
+		}
+
+		private void dropFeedPost(String pagePost) {
+			if (posts.removeIf(post -> pagePost.equals(post.platformPostId())
+					&& FacebookGraphApi.FEED.equals(post.endpoint()))) {
+				insightsOf.remove(pagePost);
+				listedAsReels.add(pagePost);
+			}
 		}
 
 		/** A feed Post is a Page Post itself; a Reel names its Page Post in {@code post_id}. */
@@ -302,6 +319,7 @@ class FacebookHarvester implements PlatformHarvester {
 			account = null;
 			posts.clear();
 			insightsOf.clear();
+			listedAsReels.clear();
 			feedListed = false;
 			reelsListed = false;
 		}
@@ -315,6 +333,7 @@ class FacebookHarvester implements PlatformHarvester {
 			if (feedListed && reelsListed && !stoppedAtRateLimit) {
 				Set<String> listed = new HashSet<>();
 				posts.forEach(post -> listed.add(post.platformPostId()));
+				listed.addAll(listedAsReels);
 				gone = trackedPostIds.stream().filter(id -> !listed.contains(id)).toList();
 			}
 			return new Harvest(account, posts, calls, stoppedAtRateLimit, gone, ownerTokenRejected);

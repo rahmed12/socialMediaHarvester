@@ -5,8 +5,9 @@ harvester:
     youtube:
       enabled: true
       base-url: https://www.googleapis.com/youtube/v3
-      # System Credential for Public Data; no default, so startup names the variable when it is missing.
-      api-key: ${PLATFORM_SEC_YT_API_KEY}
+      # System Credential for Public Data. Needed only once YouTube is asked something with it: until it is set,
+      # adding or running a YouTube Handle fails as a System Credential failure naming the variable.
+      api-key: ${PLATFORM_SEC_YT_API_KEY:}
       # How many days back a Collection Run looks (the Tracking Window).
       default-tracking-window-days: 14
       # Every Data API call: how long one attempt may take, and how often a temporary failure (5xx, timeout, network)
@@ -36,7 +37,7 @@ harvester:
         plain-handle-days: 30
         # Authorized Handles keep their history while the Authorization is Active or Expired (2-year cap), but YouTube
         # wants their Frozen Posts refreshed every 30 days: a Retention Refresh re-fetches a Frozen Post once its last
-        # fetch is this many days old, after the Collection Runs waiting and within the budget. A Revoked
+        # fetch is this many days old, after the Collection Runs waiting and within the Rate Limit. A Revoked
         # Authorization's Private Data goes in the next purge, with what was fetched under it before the
         # plain-Handle cap.
         retention-refresh-days: 25

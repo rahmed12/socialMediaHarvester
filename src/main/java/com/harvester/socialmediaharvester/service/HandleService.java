@@ -10,6 +10,7 @@ import com.harvester.socialmediaharvester.exception.HandleNameOfAnotherAccountEx
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.exception.UnknownHandleNameException;
 import com.harvester.socialmediaharvester.model.Brand;
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.HandleInBrand;
@@ -34,12 +35,14 @@ public class HandleService {
 	private final PlatformRegistry platforms;
 	private final CollectionScheduleService schedules;
 	private final AuthorizationRevoker revoker;
+	private final RateLimitService rateLimits;
 	private final Clock clock;
 
 	public HandleService(HandleRepository handles, HandleListRepository handleLists, BrandService brands,
 			PlatformRegistry platforms, CollectionScheduleService schedules, AuthorizationRevoker revoker,
-			Clock clock) {
+			RateLimitService rateLimits, Clock clock) {
 		this.handles = handles;
+		this.rateLimits = rateLimits;
 		this.revoker = revoker;
 		this.schedules = schedules;
 		this.handleLists = handleLists;
@@ -50,8 +53,9 @@ public class HandleService {
 
 	/**
 	 * Adds the account with this name on the Platform to the Brand. Fails with {@code BrandNotFoundException},
-	 * {@code UnknownPlatformException}, {@code PlatformSwitchedOffException}, {@link UnknownHandleNameException} or,
-	 * when the account is already a Handle, {@link HandleAlreadyTrackedException}.
+	 * {@code UnknownPlatformException}, {@code PlatformSwitchedOffException}, {@link UnknownHandleNameException},
+	 * {@code PlatformRateLimitReachedException} when the Platform's Rate Limit has no room for the lookup or, when the
+	 * account is already a Handle, {@link HandleAlreadyTrackedException}.
 	 */
 	public Mono<HandleInBrand> add(long brandId, String platformKey, String name) {
 		String trimmedName = name.trim();
@@ -97,7 +101,7 @@ public class HandleService {
 	 * The Handle for an account an owner connected through a Connect Link of this Brand: a new Handle under that
 	 * Brand, a removed one brought back under it, or the tracked one, which keeps its own Brand.
 	 */
-	public Mono<Handle> forConnectedAccount(long linkBrandId, String platformKey, GrantableAccount account) {
+	public Mono<Handle> forGrantedAccount(long linkBrandId, String platformKey, GrantableAccount account) {
 		return handles.findByPlatformKeyAndPlatformAccountId(platformKey, account.accountId())
 				.flatMap(existing -> existing.isRemoved()
 						? handles.save(existing.addedAgain(linkBrandId, account.name()))
@@ -153,8 +157,9 @@ public class HandleService {
 		return handleLists.findInBrand(handle.id());
 	}
 
-	private static Mono<String> accountIdOf(Platform platform, String name) {
-		return platform.lookUpAccountId(name)
+	/** A person is waiting for the lookup, so it is charged like a Manual Run's calls. */
+	private Mono<String> accountIdOf(Platform platform, String name) {
+		return platform.lookUpAccountId(name, rateLimits.counterFor(platform, CollectionRunKind.MANUAL))
 				.switchIfEmpty(Mono.error(() -> new UnknownHandleNameException(platform.displayName())));
 	}
 }

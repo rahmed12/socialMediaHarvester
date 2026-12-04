@@ -12,6 +12,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -25,11 +26,14 @@ import com.harvester.socialmediaharvester.support.SignIn;
 		"harvester.masking-example.api-token=a-plain-token-value",
 		"harvester.masking-example.client-secret=a-plain-secret-value",
 		"harvester.masking-example.signing-key=a-plain-key-value",
+		"SPRING_MAIL_PASSWORD=" + SecretMaskingTest.MAIL_PASSWORD,
+		"spring.mail.password=${SPRING_MAIL_PASSWORD}",
 		"harvester.masking-example.shown=nothing-secret-here" })
 class SecretMaskingTest {
 
 	static final String PLATFORM_SECRET_VARIABLE = "PLATFORM_SEC_MASKING_EXAMPLE";
 	static final String PLATFORM_SECRET = "platform-secret-for-masking-test";
+	static final String MAIL_PASSWORD = "smtp-password-for-masking-test";
 
 	private static final String MASK = "****";
 
@@ -39,11 +43,14 @@ class SecretMaskingTest {
 	@Autowired
 	Environment environment;
 
+	@Autowired
+	FacebookSettings facebook;
+
 	@ParameterizedTest
 	@ValueSource(strings = { PLATFORM_SECRET_VARIABLE, "harvester.masking-example.client",
 			"harvester.masking-example.webhook-url", "harvester.masking-example.api-token",
 			"harvester.masking-example.client-secret", "harvester.masking-example.signing-key",
-			"DB_PASSWORD_HARVEST_TEST", "harvester.db.password" })
+			"DB_PASSWORD_HARVEST_TEST", "harvester.db.password", "SPRING_MAIL_PASSWORD", "spring.mail.password" })
 	void envShowsSecretsMasked(String key) {
 		admin().get().uri("/actuator/env/{key}", key).exchange()
 				.expectStatus().isOk()
@@ -69,10 +76,11 @@ class SecretMaskingTest {
 		assertThat(body.contains(PLATFORM_SECRET)).as("the PLATFORM_SEC_ value appears").isFalse();
 		assertThat(body.contains(environment.getProperty("DB_PASSWORD_HARVEST_TEST")))
 				.as("the database password appears").isFalse();
+		assertThat(body.contains(MAIL_PASSWORD)).as("the SMTP password appears").isFalse();
 		assertThat(body.contains("a-plain-token-value")).as("a value under a token key appears").isFalse();
-		assertThat(body.contains("facebook-system-user-token-for-tests")).as("Facebook's System User token appears")
+		assertThat(body.contains(facebook.systemUserToken().reveal())).as("Facebook's System User token appears")
 				.isFalse();
-		assertThat(body.contains("meta-app-secret-for-tests")).as("the Meta app secret appears").isFalse();
+		assertThat(body.contains(facebook.appSecret().reveal())).as("the Meta app secret appears").isFalse();
 	}
 
 	@Test

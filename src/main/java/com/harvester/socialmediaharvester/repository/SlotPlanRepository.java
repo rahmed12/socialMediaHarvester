@@ -44,13 +44,16 @@ public class SlotPlanRepository {
 				.then();
 	}
 
-	/** The scheduled Handles of the Platform that are not removed, with their last Completed run's cost. */
+	/**
+	 * The scheduled Handles of the Platform that are not removed, with their last Completed scheduled run's cost: a
+	 * Manual Run may have read a longer Tracking Window Override, so its cost says nothing about scheduled ones.
+	 */
 	public Flux<ScheduledHandleCost> scheduledHandles(String platformKey) {
 		return database.sql("""
 				SELECT s.handle_id, h.status, CAST(s.times AS TEXT[]) AS times,
 				       (SELECT r.cost FROM collection_run r
 				        WHERE r.handle_id = s.handle_id AND r.status = 'COMPLETED' AND r.cost IS NOT NULL
-				          AND r.kind <> 'RETENTION_REFRESH'
+				          AND r.kind = 'SCHEDULED'
 				        ORDER BY r.ended_at DESC LIMIT 1) AS last_completed_cost
 				FROM collection_schedule s JOIN handle h ON h.id = s.handle_id
 				WHERE h.platform_key = :platform AND h.status <> 'REMOVED'

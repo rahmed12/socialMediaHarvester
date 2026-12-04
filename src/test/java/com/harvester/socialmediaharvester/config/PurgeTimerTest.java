@@ -45,6 +45,6 @@ class PurgeTimerTest {
 	}
 
 	private static PurgeProperties settings(boolean timerEnabled) {
-		return new PurgeProperties(3, 1000, Duration.ofMillis(5), timerEnabled, 200);
+		return new PurgeProperties(3, 1000, Duration.ofMillis(5), timerEnabled, 200, 14);
 	}
 }

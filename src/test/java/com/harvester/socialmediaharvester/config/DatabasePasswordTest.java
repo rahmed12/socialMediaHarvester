@@ -10,6 +10,8 @@ import org.springframework.test.context.TestPropertySource;
 
 import com.harvester.socialmediaharvester.support.AppTest;
 
+import reactor.test.StepVerifier;
+
 /**
  * R2DBC and Flyway log in with the password held as a {@code Secret} in {@link DatabaseProperties}, not with
  * Spring's own {@code spring.r2dbc.password} / {@code spring.flyway.password}: wrong values there change nothing.
@@ -30,9 +32,9 @@ class DatabasePasswordTest {
 
 	@Test
 	void r2dbcLogsInWithTheSecret() {
-		Integer one = databaseClient.sql("SELECT 1").map(row -> row.get(0, Integer.class)).one().block();
-
-		assertThat(one).isEqualTo(1);
+		StepVerifier.create(databaseClient.sql("SELECT 1").map(row -> row.get(0, Integer.class)).one())
+				.expectNext(1)
+				.verifyComplete();
 	}
 
 	@Test

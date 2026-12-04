@@ -81,9 +81,13 @@ class PlatformPurgeTest {
 		purge();
 
 		assertThat(postCount(youTube)).isZero();
-		assertThat(collected.rawPayloadsOfRun(youTubeRun)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(youTubeRun))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		assertThat(postCount(instagram)).isEqualTo(4);
-		assertThat(collected.rawPayloadsOfRun(instagramRun)).isNotEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(instagramRun))
+				.assertNext(rows -> assertThat(rows).isNotEmpty())
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}", youTube).exchange()
 				.expectStatus().isOk();
 		admin.get().uri("/api/purges").exchange()
@@ -128,6 +132,20 @@ class PlatformPurgeTest {
 				.expectBody()
 				.jsonPath("$.detail").isEqualTo("Type the Platform's name, YouTube, to confirm the purge");
 		requestPurge("nosuchplatform", "nosuchplatform")
+				.expectStatus().isBadRequest();
+		admin.get().uri("/api/purges").exchange()
+				.expectBody()
+				.jsonPath("$.pendingPlatformPurges").isEmpty();
+	}
+
+	@Test
+	void aBlankConfirmationIsRefusedBeforeThePurgeIsConsidered() {
+		requestPurge("youtube", " ")
+				.expectStatus().isBadRequest()
+				.expectBody()
+				.jsonPath("$.detail").doesNotExist();
+		admin.post().uri("/api/platforms/{key}/purges", "youtube").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of()).exchange()
 				.expectStatus().isBadRequest();
 		admin.get().uri("/api/purges").exchange()
 				.expectBody()

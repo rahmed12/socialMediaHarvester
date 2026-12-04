@@ -38,7 +38,7 @@ public class ExpiredAuthorizationTimer implements SmartLifecycle {
 		// The application lifecycle owns this subscription; stop() cancels it.
 		checks = Flux.interval(settings.expiryCheckInterval())
 				.onBackpressureDrop()
-				.concatMap(tick -> authorizations.revokeLongExpired().onErrorResume(failure -> {
+				.concatMap(check -> authorizations.revokeLongExpired().onErrorResume(failure -> {
 					log.error("Could not revoke long-Expired Authorizations", failure);
 					return Mono.empty();
 				}), 0)

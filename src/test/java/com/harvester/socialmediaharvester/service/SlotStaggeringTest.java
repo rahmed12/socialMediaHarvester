@@ -1,6 +1,5 @@
-package com.harvester.socialmediaharvester.controller;
+package com.harvester.socialmediaharvester.service;
 
-import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Instant;
@@ -83,6 +82,22 @@ class SlotStaggeringTest {
 	}
 
 	@Test
+	void aManualRunWithALongerTrackingWindowDoesNotSetTheExpectedCostOfScheduledRuns() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long brand = addBrand(admin, "NBA");
+		long nba = youTubeHandle(admin, brand, "@NBA", "UCnba");
+		long wnba = youTubeHandle(admin, brand, "@WNBA", "UCwnba");
+		handleRows.recordCompletedRun(nba, 40, LATER).block();
+		handleRows.recordCompletedRun(wnba, 10, EARLIER).block();
+		handleRows.recordCompletedManualRun(wnba, 50, 90, LATER).block();
+
+		save(admin, wnba, List.of("09:00"))
+				.expectBody()
+				.jsonPath("$.times").isEqualTo(List.of("09:00"))
+				.jsonPath("$.pushedTimes.length()").isEqualTo(0);
+	}
+
+	@Test
 	void aHandleIsExpectedToCostWhatItsLastCompletedRunCostOrElseThePlatformAverage() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long brand = addBrand(admin, "NBA");
@@ -125,6 +140,14 @@ class SlotStaggeringTest {
 				.expectStatus().isCreated()
 				.expectBody(Map.class).returnResult().getResponseBody();
 		return ((Number) handle.get("id")).longValue();
+	}
+
+	private static long addBrand(WebTestClient admin, String name) {
+		Map<?, ?> brand = admin.post().uri("/api/brands").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("name", name)).exchange()
+				.expectStatus().isCreated()
+				.expectBody(Map.class).returnResult().getResponseBody();
+		return ((Number) brand.get("id")).longValue();
 	}
 
 	private WebTestClient signedInAs(Role role) {

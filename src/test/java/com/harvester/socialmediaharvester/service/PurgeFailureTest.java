@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Primary;
 
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
 import com.harvester.socialmediaharvester.model.DayRule;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
@@ -91,7 +92,7 @@ class PurgeFailureTest {
 		}
 
 		@Override
-		public Mono<String> lookUpAccountId(String handleName) {
+		public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
 			return Mono.empty();
 		}
 
@@ -113,7 +114,7 @@ class PurgeFailureTest {
 		@Override
 		public PlatformScheduling scheduling() {
 			return new PlatformScheduling(new CollectionSchedule(List.of(LocalTime.NOON), new DayRule.EveryDay()),
-					null);
+					null, Duration.ofMinutes(10));
 		}
 
 		@Override
