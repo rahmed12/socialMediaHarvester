@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.flywaydb.core.Flyway;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -57,11 +56,6 @@ public class TestHarnessConfig {
 				Map.of(BCRYPT, new BCryptPasswordEncoder(LOWEST_BCRYPT_STRENGTH)));
 		encoder.setDefaultPasswordEncoderForMatches(PasswordEncoderFactories.createDelegatingPasswordEncoder());
 		return encoder;
-	}
-
-	@Bean
-	DatabaseReset databaseReset(DatabaseClient database, Flyway flyway) {
-		return new DatabaseReset(database, flyway.getConfiguration().getTable());
 	}
 
 	@Bean
