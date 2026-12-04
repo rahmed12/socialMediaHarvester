@@ -34,6 +34,8 @@
 		<frontend-maven-plugin.version>2.0.2</frontend-maven-plugin.version>
 		<frontend.node.version>v22.22.0</frontend.node.version>
 		<frontend.npm.version>10.9.4</frontend.npm.version>
+		<!-- A property, not a literal in Surefire's configuration, so -DforkCount=1 still overrides it -->
+		<forkCount>2</forkCount>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -190,6 +192,11 @@
 				<configuration>
 					<!-- BlockHound instruments JDK classes; JDK 13+ needs this flag -->
 					<argLine>-XX:+AllowRedefinitionToAddDeleteMethods -XX:+EnableDynamicAgentLoading</argLine>
+					<!--
+						Two test JVMs, each with its own schema (ADR 0013). With more than one fork Surefire also loads
+						BlockHound's listener in Maven's JVM, which takes the same flags from .mvn/jvm.config.
+					-->
+					<forkCount>${forkCount}</forkCount>
 				</configuration>
 			</plugin>
 		</plugins>
