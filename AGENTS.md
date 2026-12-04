@@ -6,10 +6,11 @@ Run these checks in this order:
 
 1. `./mvnw test -Dtest=LayerBoundariesTest -Dskip.npm`: layer boundaries, the Java `lint:boundaries`. Fast, needs no database.
 2. While iterating, after each change: `./mvnw test -Dtest=<Class> -Dskip.npm`, only the test class for the code being changed. After deleting or renaming a file, add `clean`: Maven leaves the old copy of a resource (a YAML file, a template, a migration) in `target/classes`, so tests still see it. If compile errors appear in files you didn't touch, rerun with `clean`: they usually come from stale classes left in `target/` by an earlier build. Whenever you add `clean`, drop `-Dskip.npm`: `clean` deletes the built React app, and without it the tests that serve the React page fail though the code is fine.
-3. Once, at the end, before you report the change as complete: `./mvnw clean verify`, which compiles, builds the React app, and runs every Java and frontend test with BlockHound. Run it without `-q`, then read the pass/fail counts with `scripts/test-summary`.
+3. Once, on the issue branch, before you report the change as complete: `./mvnw clean verify`, which compiles, builds the React app, and runs every Java and frontend test with BlockHound. Run it without `-q`, then read the pass/fail counts with `scripts/test-summary`. A subagent in a worktree skips this step. The main session runs it once after merging each batch of about 3–4 worktrees onto the issue branch. If it fails, the failing test's name usually points to the worktree responsible; if not, take one worktree's commit out at a time and rebuild.
+
 ### Building in a worktree
 
-Start every subagent that builds or runs tests in its own worktree (`isolation: "worktree"`). In this dev container a `WorktreeCreate` hook puts worktrees on `/fastbuild`. When the agent finishes, move its commit onto the issue branch, then remove its worktree with `worktree-remove.sh`: Claude Code leaves finished agents' worktrees behind. The hook scripts and their setup are in `/workspaces/audiobook-ai-docker-image/myProjects/devcontainer-config/`.
+Start every subagent that builds or runs tests in its own worktree (`isolation: "worktree"`). It runs checks 1–2 only: `LayerBoundariesTest` and the test classes for its own change. In this dev container a `WorktreeCreate` hook puts worktrees on `/fastbuild`. When the agent finishes, move its commit onto the issue branch, then remove its worktree with `worktree-remove.sh`: Claude Code leaves finished agents' worktrees behind. The hook scripts and their setup are in `/workspaces/audiobook-ai-docker-image/myProjects/devcontainer-config/`.
 
 ### Seeing the app run
 
