@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.OwnerTokens;
@@ -50,9 +51,9 @@ class InstagramLogin implements PlatformLogin {
 	}
 
 	@Override
-	public Mono<PlatformGrant> finish(String code, URI returnAddress) {
-		return meta.finish(code, returnAddress, REQUIRED_PERMISSIONS)
-				.flatMap(owner -> meta.pages(owner.userToken(), PAGE_FIELDS)
+	public Mono<PlatformGrant> finish(String code, URI returnAddress, RateLimitCounter rateLimit) {
+		return meta.finish(code, returnAddress, REQUIRED_PERMISSIONS, rateLimit)
+				.flatMap(owner -> meta.pages(owner.userToken(), PAGE_FIELDS, rateLimit)
 						.map(pages -> new PlatformGrant(owner.user(), null, instagramAccounts(pages))));
 	}
 

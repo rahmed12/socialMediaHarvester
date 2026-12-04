@@ -10,6 +10,7 @@ import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformScheduling;
@@ -68,9 +69,10 @@ public class InstagramPlatform implements Platform {
 	 * with {@code SystemCredentialFailedException}, any other refusal with {@code PlatformCallFailedException}.
 	 */
 	@Override
-	public Mono<String> lookUpAccountId(String handleName) {
+	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
 		return Mono.justOrEmpty(BusinessDiscovery.username(handleName))
-				.flatMap(username -> graphApi.discover(BusinessDiscovery.accountId(username)))
+				.flatMap(username -> graphApi.graph().charged(rateLimit,
+						() -> graphApi.discover(BusinessDiscovery.accountId(username))))
 				.flatMap(answer -> {
 					if (!answer.refused()) {
 						return Mono.justOrEmpty(text(answer.body().at("/business_discovery/id")));

@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
+import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
 import com.harvester.socialmediaharvester.model.Secret;
+import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 import mockwebserver3.MockResponse;
@@ -49,7 +52,7 @@ class YouTubePlatformTest {
 	void resolvesAKnownHandleToItsChannelIdWithTheApiKey() throws InterruptedException {
 		youTubeApi.enqueueRecorded("youtube/channels-for-handle-known.json");
 
-		StepVerifier.create(youTube.lookUpAccountId("@NBA"))
+		StepVerifier.create(youTube.lookUpAccountId("@NBA", FakeRateLimitCounter.unlimited()))
 				.expectNext("UCWJ2lWNubArHWmf3FIHbfcQ")
 				.verifyComplete();
 
@@ -62,10 +65,47 @@ class YouTubePlatformTest {
 	}
 
 	@Test
+	void theLookupIsChargedOneUnit() {
+		youTubeApi.enqueueRecorded("youtube/channels-for-handle-known.json");
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+
+		StepVerifier.create(youTube.lookUpAccountId("@NBA", rateLimit)).expectNextCount(1).verifyComplete();
+
+		assertThat(rateLimit.charged()).containsExactly(1);
+	}
+
+	@Test
+	void noLookupIsMadeWhenTheRateLimitHasNoRoom() {
+		StepVerifier.create(youTube.lookUpAccountId("@NBA", FakeRateLimitCounter.allowing(0)))
+				.expectError(PlatformRateLimitReachedException.class)
+				.verify();
+
+		assertThat(youTubeApi.requestsReceived()).as("calls made to YouTube").isZero();
+	}
+
+	@Test
+	void withoutAnApiKeyTheLookupFailsAsAFailedSystemCredentialNamingTheVariable() {
+		YouTubeSettings withoutKey = new YouTubeSettings(true, settings.baseUrl(), new Secret(""), 14, null,
+				YouTubeHarvesterContractTest.CALLS, null);
+		YouTubePlatform youTubeWithoutKey = new YouTubePlatform(withoutKey,
+				YouTubeHarvesterContractTest.analyticsSettingsFor(youTubeApi.baseUrl()), WebClient.builder(),
+				Clock.systemUTC(), new YouTubeLogin(withoutKey, YouTubeLoginTest.loginSettings(youTubeApi),
+						WebClient.builder(), Clock.systemUTC()),
+				YouTubeHarvesterContractTest.SCHEDULING, YouTubeHarvesterContractTest.RETENTION);
+
+		StepVerifier.create(youTubeWithoutKey.lookUpAccountId("@NBA", FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> assertThat(failure)
+						.isInstanceOf(SystemCredentialFailedException.class)
+						.hasMessageContaining(YouTubeSettings.API_KEY_VARIABLE))
+				.verify();
+		assertThat(youTubeApi.requestsReceived()).as("calls made to YouTube").isZero();
+	}
+
+	@Test
 	void anUnknownHandleResolvesToNothing() {
 		youTubeApi.enqueueRecorded("youtube/channels-for-handle-unknown.json");
 
-		StepVerifier.create(youTube.lookUpAccountId("@no-such-handle-anywhere"))
+		StepVerifier.create(youTube.lookUpAccountId("@no-such-handle-anywhere", FakeRateLimitCounter.unlimited()))
 				.verifyComplete();
 	}
 
@@ -73,7 +113,7 @@ class YouTubePlatformTest {
 	void aFailingApiIsReportedAsAFailedPlatformCall() {
 		youTubeApi.enqueue(new MockResponse.Builder().code(503).body("{}").build());
 
-		StepVerifier.create(youTube.lookUpAccountId("@NBA"))
+		StepVerifier.create(youTube.lookUpAccountId("@NBA", FakeRateLimitCounter.unlimited()))
 				.expectError(PlatformCallFailedException.class)
 				.verify();
 	}

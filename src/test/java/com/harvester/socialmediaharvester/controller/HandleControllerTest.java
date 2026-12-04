@@ -13,12 +13,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
+import com.harvester.socialmediaharvester.support.TestClock;
 
 import mockwebserver3.RecordedRequest;
 
@@ -41,6 +46,15 @@ class HandleControllerTest {
 
 	@Autowired
 	HandleRows handleRows;
+
+	@Autowired
+	AuthorizationRows authorizationRows;
+
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
 
 	@Test
 	void anAdminAddsAYouTubeHandleByNameAndItIsResolvedToItsChannel() throws InterruptedException {
@@ -65,6 +79,37 @@ class HandleControllerTest {
 		// Compared as a boolean, so a failure never prints the key.
 		assertThat(youTubeSettings.apiKey().reveal().equals(lookup.getHeaders().get("X-goog-api-key")))
 				.as("the configured API key is sent").isTrue();
+	}
+
+	@Test
+	void theLookupIsChargedToYouTubesRateLimitAsAManualRunsUnit() {
+		WebTestClient admin = admin();
+		addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
+
+		admin.get().uri("/api/rate-limits").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[0].bucket").isEqualTo("data-api")
+				.jsonPath("$[0].used").isEqualTo(1);
+	}
+
+	@Test
+	void noLookupIsMadeOnceTheDaysUnitsAreUsedUp() {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "NBA");
+		rateLimits.counterFor(platforms.switchedOn("youtube"), CollectionRunKind.MANUAL)
+				.charge(youTubeSettings.rateLimit().dailyCap())
+				.block();
+
+		admin.post().uri("/api/brands/{id}/handles", brand).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("platform", "youtube", "name", "@NBA")).exchange()
+				.expectStatus().isEqualTo(503)
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody().jsonPath("$.detail")
+				.isEqualTo("YouTube's Rate Limit for today is used up; try again after it resets");
+
+		assertThat(platformApi.requestsReceived()).as("calls made to YouTube").isZero();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
 	@Test
@@ -183,6 +228,31 @@ class HandleControllerTest {
 				.jsonPath("$[0].platforms[0].handles").isEqualTo(1)
 				.jsonPath("$[0].platforms[0].authorized").isEqualTo(0)
 				.jsonPath("$[0].platforms[0].stopped").isEqualTo(1);
+	}
+
+	@Test
+	void theBrandsListCountsHandlesWhoseAuthorizationNeedsAReconnectOrWasRevoked() {
+		WebTestClient admin = admin();
+		long handle = addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
+		long authorization = authorizationRows.authorize(handle, "access", "refresh", TestClock.START.plusSeconds(3600));
+		authorizationRows.expire(authorization, TestClock.START);
+
+		admin.get().uri("/api/brands").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[0].platforms[0].authorized").isEqualTo(0)
+				.jsonPath("$[0].platforms[0].needsReconnect").isEqualTo(1)
+				.jsonPath("$[0].platforms[0].revoked").isEqualTo(0);
+
+		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
+		admin.post().uri("/api/authorizations/{id}/disconnection", authorization).exchange()
+				.expectStatus().is2xxSuccessful();
+
+		admin.get().uri("/api/brands").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[0].platforms[0].needsReconnect").isEqualTo(0)
+				.jsonPath("$[0].platforms[0].revoked").isEqualTo(1);
 	}
 
 	@Test

@@ -30,6 +30,7 @@ import org.thymeleaf.spring6.ISpringWebFluxTemplateEngine;
 import com.harvester.socialmediaharvester.exception.ConnectLinkNotUsableException;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.exception.PlatformSwitchedOffException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.ConnectLink;
@@ -171,6 +172,9 @@ public class ConnectPageController {
 					switchedOff.platformName() + " cannot be connected at the moment.", List.of(), null);
 			case MissingPermissionsException missing -> problem(exchange, HttpStatus.BAD_REQUEST,
 					"Please grant these permissions, then try again:", missing.missingPermissions(), retry);
+			case PlatformRateLimitReachedException limitReached -> problem(exchange, HttpStatus.SERVICE_UNAVAILABLE,
+					limitReached.platformName() + " has reached its limit for today; please try again tomorrow.",
+					List.of(), retry);
 			case PlatformCallFailedException callFailed -> {
 				log.warn("{} Platform Login failed", callFailed.platformName(), callFailed);
 				yield problem(exchange, HttpStatus.BAD_GATEWAY,

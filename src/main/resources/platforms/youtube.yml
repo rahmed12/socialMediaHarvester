@@ -5,8 +5,9 @@ harvester:
     youtube:
       enabled: true
       base-url: https://www.googleapis.com/youtube/v3
-      # System Credential for Public Data; no default, so startup names the variable when it is missing.
-      api-key: ${PLATFORM_SEC_YT_API_KEY}
+      # System Credential for Public Data. Needed only once YouTube is asked something with it: until it is set,
+      # adding or running a YouTube Handle fails as a System Credential failure naming the variable.
+      api-key: ${PLATFORM_SEC_YT_API_KEY:}
       # How many days back a Collection Run looks (the Tracking Window).
       default-tracking-window-days: 14
       # Every Data API call: how long one attempt may take, and how often a temporary failure (5xx, timeout, network)

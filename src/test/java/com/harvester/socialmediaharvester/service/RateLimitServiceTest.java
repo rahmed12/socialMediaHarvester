@@ -252,8 +252,8 @@ class RateLimitServiceTest {
 		}
 
 		@Override
-		public Mono<String> lookUpAccountId(String handleName) {
-			return youTube.lookUpAccountId(handleName);
+		public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
+			return youTube.lookUpAccountId(handleName, rateLimit);
 		}
 
 		@Override

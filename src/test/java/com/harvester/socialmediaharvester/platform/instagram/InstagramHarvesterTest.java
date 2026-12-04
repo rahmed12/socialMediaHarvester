@@ -59,7 +59,9 @@ class InstagramHarvesterTest {
 	void sendsTheSystemUserTokenInAHeaderWithTheAppSecretProofAndNeverTheTokenInTheUrl() throws InterruptedException {
 		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
 
-		StepVerifier.create(instagram.lookUpAccountId("@nba")).expectNextCount(1).verifyComplete();
+		StepVerifier.create(instagram.lookUpAccountId("@nba",
+				FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1).verifyComplete();
 
 		RecordedRequest request = graphApi.takeRequest();
 		assertThat(request.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/17841400000000001");
@@ -148,7 +150,7 @@ class InstagramHarvesterTest {
 					assertThat(failure.getMessage().contains(SYSTEM_USER_TOKEN)).as("the token is named").isFalse();
 				})
 				.verify();
-		StepVerifier.create(instagram.lookUpAccountId("@nba"))
+		StepVerifier.create(instagram.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 				.expectError(SystemCredentialFailedException.class)
 				.verify();
 	}
@@ -159,7 +161,7 @@ class InstagramHarvesterTest {
 				InstagramHarvesterContractTest.LOGIN, WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC),
 				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION);
 
-		StepVerifier.create(withoutToken.lookUpAccountId("@nba"))
+		StepVerifier.create(withoutToken.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
 					assertThat(failure.getMessage()).contains("INSTAGRAM_DISCOVERY_ACCOUNT_ID")
@@ -175,7 +177,7 @@ class InstagramHarvesterTest {
 			graphApi.enqueue(new MockResponse.Builder().code(500).body("{}").build());
 		}
 
-		StepVerifier.create(instagram.lookUpAccountId("@nba"))
+		StepVerifier.create(instagram.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 				.expectError(PlatformCallFailedException.class)
 				.verify();
 		assertThat(graphApi.requestsReceived()).isEqualTo(4);
@@ -183,7 +185,9 @@ class InstagramHarvesterTest {
 
 	@Test
 	void aNameInstagramCannotHaveIsUnknownWithoutAsking() {
-		StepVerifier.create(instagram.lookUpAccountId("nba){id},media{id")).verifyComplete();
+		StepVerifier.create(instagram.lookUpAccountId("nba){id},media{id",
+				FakeRateLimitCounter.unlimited()))
+				.verifyComplete();
 
 		assertThat(graphApi.requestsReceived()).isZero();
 	}

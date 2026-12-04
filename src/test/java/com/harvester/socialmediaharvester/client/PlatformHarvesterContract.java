@@ -243,7 +243,8 @@ public abstract class PlatformHarvesterContract {
 	void looksUpAKnownHandleNameAsItsAccountId() {
 		List<String> nameAndAccountId = queueAKnownHandleName();
 
-		StepVerifier.create(platform(fixedClock()).lookUpAccountId(nameAndAccountId.get(0)))
+		StepVerifier.create(platform(fixedClock()).lookUpAccountId(nameAndAccountId.get(0),
+				FakeRateLimitCounter.unlimited()))
 				.expectNext(nameAndAccountId.get(1))
 				.verifyComplete();
 	}
@@ -252,7 +253,7 @@ public abstract class PlatformHarvesterContract {
 	void looksUpAnUnknownHandleNameAsNothing() {
 		String name = queueAnUnknownHandleName();
 
-		StepVerifier.create(platform(fixedClock()).lookUpAccountId(name))
+		StepVerifier.create(platform(fixedClock()).lookUpAccountId(name, FakeRateLimitCounter.unlimited()))
 				.verifyComplete();
 	}
 

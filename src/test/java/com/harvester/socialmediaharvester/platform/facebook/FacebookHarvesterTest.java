@@ -210,7 +210,8 @@ class FacebookHarvesterTest {
 	void addingAPageWeDoNotOwnIsRefusedWhileThePublicPagesFlagIsOff() {
 		graphApi.enqueueRecorded("facebook/me-accounts.json");
 
-		StepVerifier.create(ownPagesOnly.lookUpAccountId("https://www.facebook.com/someoneelsespage"))
+		StepVerifier.create(ownPagesOnly.lookUpAccountId("https://www.facebook.com/someoneelsespage",
+				FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> assertThat(failure).isInstanceOf(AccountNotCollectableException.class)
 						.hasMessageContaining("Only our own Facebook Pages"))
 				.verify();
@@ -222,8 +223,11 @@ class FacebookHarvesterTest {
 		graphApi.enqueueRecorded("facebook/me-accounts.json");
 		graphApi.enqueueRecorded("facebook/me-accounts.json");
 
-		StepVerifier.create(ownPagesOnly.lookUpAccountId(TEST_PAGE)).expectNext(TEST_PAGE).verifyComplete();
-		StepVerifier.create(ownPagesOnly.lookUpAccountId("facebook.com/HarvesterTestPage/"))
+		StepVerifier.create(ownPagesOnly.lookUpAccountId(TEST_PAGE,
+				FakeRateLimitCounter.unlimited()))
+				.expectNext(TEST_PAGE).verifyComplete();
+		StepVerifier.create(ownPagesOnly.lookUpAccountId("facebook.com/HarvesterTestPage/",
+				FakeRateLimitCounter.unlimited()))
 				.expectNext(TEST_PAGE).verifyComplete();
 	}
 
@@ -283,7 +287,7 @@ class FacebookHarvesterTest {
 	void aRefusedSystemUserTokenIsAFailedSystemCredentialThatNeverShowsTheToken() {
 		graphApi.enqueueRecorded("facebook/error-invalid-access-token.json", 400, Map.of());
 
-		StepVerifier.create(ownPagesOnly.lookUpAccountId("@harvestertestpage"))
+		StepVerifier.create(ownPagesOnly.lookUpAccountId("@harvestertestpage", FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
 					assertThat(failure.getMessage()).contains("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN");
@@ -298,7 +302,7 @@ class FacebookHarvesterTest {
 				WebClient.builder(), clock,
 				FacebookHarvesterContractTest.SCHEDULING, FacebookHarvesterContractTest.RETENTION);
 
-		StepVerifier.create(withoutToken.lookUpAccountId("@harvestertestpage"))
+		StepVerifier.create(withoutToken.lookUpAccountId("@harvestertestpage", FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> assertThat(failure).isInstanceOf(SystemCredentialFailedException.class)
 						.hasMessageContaining("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN"))
 				.verify();
@@ -307,7 +311,9 @@ class FacebookHarvesterTest {
 
 	@Test
 	void aNameNoPageCanHaveIsUnknownWithoutAsking() {
-		StepVerifier.create(publicPagesToo.lookUpAccountId("page?fields=access_token")).verifyComplete();
+		StepVerifier.create(publicPagesToo.lookUpAccountId("page?fields=access_token",
+				FakeRateLimitCounter.unlimited()))
+				.verifyComplete();
 
 		assertThat(graphApi.requestsReceived()).isZero();
 	}

@@ -199,6 +199,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				failure.platformName() + " did not answer as expected; try again later", exchange);
 	}
 
+	/** A lookup the Platform's Rate Limit has no room for: 503, as the room comes back when the limit resets. */
+	@ExceptionHandler(PlatformRateLimitReachedException.class)
+	Mono<ResponseEntity<Object>> platformRateLimitReached(PlatformRateLimitReachedException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.SERVICE_UNAVAILABLE,
+				failure.platformName() + "'s Rate Limit for today is used up; try again after it resets", exchange);
+	}
+
 	private Mono<ResponseEntity<Object>> withDetail(Exception failure, HttpStatus status, String detail,
 			ServerWebExchange exchange) {
 		return super.handleExceptionInternal(failure, problems.build(status, detail, exchange), null, status,

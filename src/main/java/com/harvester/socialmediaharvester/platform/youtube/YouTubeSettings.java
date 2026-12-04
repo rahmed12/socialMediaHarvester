@@ -19,7 +19,8 @@ import jakarta.validation.constraints.Positive;
  *
  * @param enabled whether YouTube is switched on
  * @param baseUrl the YouTube Data API v3 base URL; tests point it at the stub server
- * @param apiKey the System Credential for Public Data, from {@code PLATFORM_SEC_YT_API_KEY}
+ * @param apiKey the System Credential for Public Data, from {@value #API_KEY_VARIABLE}; needed only once YouTube is
+ *        asked something with it, so blank or missing until then
  * @param defaultTrackingWindowDays how many days back a Collection Run looks
  * @param normalizer where the Normalizer finds each fixed field in YouTube's Raw Payloads
  * @param calls each Data API call's timeout and how often a temporary failure is retried
@@ -27,11 +28,18 @@ import jakarta.validation.constraints.Positive;
  */
 @ConfigurationProperties(YouTubeSettings.PREFIX)
 @Validated
-public record YouTubeSettings(boolean enabled, @NotBlank String baseUrl, @NotNull Secret apiKey,
+public record YouTubeSettings(boolean enabled, @NotBlank String baseUrl, Secret apiKey,
 		@Positive int defaultTrackingWindowDays, @NotNull NormalizerMapping normalizer,
 		@NotNull @Valid PlatformCalls calls, @NotNull @Valid RateLimit rateLimit) {
 
 	public static final String PREFIX = "harvester.platforms.youtube";
+
+	/** The variable holding the YouTube Data API key. */
+	public static final String API_KEY_VARIABLE = "PLATFORM_SEC_YT_API_KEY";
+
+	boolean hasApiKey() {
+		return apiKey != null && apiKey.reveal() != null && !apiKey.reveal().isBlank();
+	}
 
 	/**
 	 * @param dailyCap the units YouTube allows the project per day
