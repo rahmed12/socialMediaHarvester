@@ -96,12 +96,12 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
-	SchedulerTicks schedulerTicks(CollectionScheduler scheduler) {
-		return new SchedulerTicks(scheduler);
+	SchedulerWakeUps schedulerWakeUps(CollectionScheduler scheduler) {
+		return new SchedulerWakeUps(scheduler);
 	}
 
 	@Bean
-	ManualRuns manualRuns(SchedulerTicks scheduler) {
+	ManualRuns manualRuns(SchedulerWakeUps scheduler) {
 		return new ManualRuns(scheduler);
 	}
 

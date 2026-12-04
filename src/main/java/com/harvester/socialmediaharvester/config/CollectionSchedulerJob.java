@@ -14,9 +14,9 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Starts the scheduler with the app and stops it on shutdown: every tick queues due runs and claims what may start,
- * and each claimed run runs on its own, so a long run never holds up the next tick. A tick that comes while the
- * previous one is still claiming is dropped.
+ * Starts the scheduler with the app and stops it on shutdown: every Scheduler Wake-up queues due runs and claims
+ * what may start, and each claimed run runs on its own, so a long run never holds up the next Wake-up. A Wake-up
+ * that comes while the previous one is still claiming is dropped.
  */
 @Component
 @ConditionalOnBooleanProperty(name = SchedulerProperties.PREFIX + ".enabled")
@@ -26,7 +26,7 @@ public class CollectionSchedulerJob implements SmartLifecycle {
 
 	private final CollectionScheduler scheduler;
 	private final SchedulerProperties settings;
-	private volatile Disposable ticks;
+	private volatile Disposable wakeUps;
 
 	public CollectionSchedulerJob(CollectionScheduler scheduler, SchedulerProperties settings) {
 		this.scheduler = scheduler;
@@ -36,10 +36,10 @@ public class CollectionSchedulerJob implements SmartLifecycle {
 	@Override
 	public void start() {
 		// The lifecycle boundary: nobody else awaits the scheduler, so it subscribes itself and logs its own errors.
-		ticks = Flux.interval(settings.tickInterval())
+		wakeUps = Flux.interval(settings.wakeUpInterval())
 				.onBackpressureDrop()
-				.concatMap(tick -> scheduler.queueAndClaim().onErrorResume(failure -> {
-					log.warn("Scheduler tick failed: {}", failure.toString());
+				.concatMap(wakeUp -> scheduler.queueAndClaim().onErrorResume(failure -> {
+					log.warn("Scheduler Wake-up failed: {}", failure.toString());
 					return Flux.empty();
 				}), 1)
 				.flatMap(this::run)
@@ -55,15 +55,15 @@ public class CollectionSchedulerJob implements SmartLifecycle {
 
 	@Override
 	public void stop() {
-		Disposable running = ticks;
+		Disposable running = wakeUps;
 		if (running != null) {
 			running.dispose();
 		}
-		ticks = null;
+		wakeUps = null;
 	}
 
 	@Override
 	public boolean isRunning() {
-		return ticks != null && !ticks.isDisposed();
+		return wakeUps != null && !wakeUps.isDisposed();
 	}
 }

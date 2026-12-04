@@ -11,20 +11,20 @@ import com.harvester.socialmediaharvester.model.CollectionRun;
 
 /**
  * Starts Manual Runs through the API, as an Operator's button does, and runs them as the scheduler would: Manual
- * Runs wait in the queue until a tick claims them.
+ * Runs wait in the queue until a Scheduler Wake-up claims them.
  */
 public final class ManualRuns {
 
-	private final SchedulerTicks scheduler;
+	private final SchedulerWakeUps scheduler;
 
-	ManualRuns(SchedulerTicks scheduler) {
+	ManualRuns(SchedulerWakeUps scheduler) {
 		this.scheduler = scheduler;
 	}
 
-	/** Starts a Manual Run on one Handle, then one scheduler tick; gives the run back ended. */
+	/** Starts a Manual Run on one Handle, then one Scheduler Wake-up; gives the run back ended. */
 	public CollectionRun run(WebTestClient client, long handleId) {
 		long queued = start(client, Map.of("handleId", handleId)).getFirst().id();
-		return scheduler.tick().stream()
+		return scheduler.wakeUp().stream()
 				.filter(run -> run.id() == queued)
 				.findFirst()
 				.orElseThrow(() -> new AssertionError("Manual Run " + queued + " was not claimed"));

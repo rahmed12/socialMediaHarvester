@@ -23,10 +23,10 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The scheduler (ADR 0008). Each tick queues the regular runs whose Collection Schedule time has come, then claims
- * from the queue, Platform by Platform, the runs that may start: Manual Runs first, then most overdue first, each
- * kind only while the Rate Limit has room for it, and no more than the Platform's {@code max-parallel-runs} at
- * once. It also queues a Retention Refresh for Authorized Handles whose Frozen Posts are due one (ADR 0009), claimed
+ * The scheduler (ADR 0008). Each Scheduler Wake-up queues the regular runs whose Collection Schedule time has come,
+ * then claims from the queue, Platform by Platform, the runs that may start: Manual Runs first, then most overdue
+ * first, each kind only while the Rate Limit has room for it, and no more than the Platform's {@code max-parallel-runs}
+ * at once. It also queues a Retention Refresh for Authorized Handles whose Frozen Posts are due one (ADR 0009), claimed
  * only once no Collection Run waits on the Platform. Claims happen in the database, so several app instances on one
  * database never run the same run.
  */
@@ -62,8 +62,8 @@ public class CollectionScheduler {
 	}
 
 	/**
-	 * One tick up to the start of runs: queues the runs that fell due and emits the runs this instance claimed, which
-	 * the caller hands to {@link #run}.
+	 * One Scheduler Wake-up up to the start of runs: queues the runs that fell due and emits the runs this instance
+	 * claimed, which the caller hands to {@link #run}.
 	 */
 	public Flux<CollectionRun> queueAndClaim() {
 		return Mono.defer(() -> {
@@ -106,7 +106,7 @@ public class CollectionScheduler {
 	/**
 	 * A run time found more than {@code missed-after} late was missed while the app was down: it is skipped, since
 	 * the next run rescans the whole Tracking Window (ADR 0001). Either way the next time is the schedule's first one
-	 * after now, so a late tick never shifts later ones.
+	 * after now, so a late Wake-up never shifts later ones.
 	 */
 	private Mono<Void> queueOrSkip(HandleSchedule due, Instant now) {
 		Optional<Platform> platform = platforms.allSwitchedOn().stream()

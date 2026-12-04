@@ -22,7 +22,7 @@ import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.PostRows;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -65,7 +65,7 @@ class PurgeServiceTest {
 	ManualRuns manualRuns;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	private WebTestClient admin;
 
@@ -181,7 +181,7 @@ class PurgeServiceTest {
 		// The Posts are Frozen by now: a Tracking Window Override back to Dec 15 reaches them, as the recording does.
 		enqueueHarvest(handle);
 		ManualRuns.start(admin, Map.of("handleId", handle, "overrideDays", 52));
-		scheduler.tick();
+		scheduler.wakeUp();
 		disconnect(revoked);
 		authorizations.authorize(handle, "new-access-token", "new-refresh-token",
 				TestClock.START.plus(Duration.ofDays(3 * 365)));

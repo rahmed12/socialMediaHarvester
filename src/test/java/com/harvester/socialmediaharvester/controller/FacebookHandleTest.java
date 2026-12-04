@@ -24,7 +24,7 @@ import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /**
@@ -53,7 +53,7 @@ class FacebookHandleTest {
 	ManualRuns manualRuns;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	@Test
 	void anAdminAddsOurOwnTestPage() {
@@ -149,7 +149,7 @@ class FacebookHandleTest {
 		int requestsBefore = platformApi.requestsReceived();
 
 		ManualRuns.start(admin, Map.of("handleId", facebook));
-		assertThat(scheduler.tick()).as("the Facebook Manual Run waits while Meta's Rate Limit is paused")
+		assertThat(scheduler.wakeUp()).as("the Facebook Manual Run waits while Meta's Rate Limit is paused")
 				.isEmpty();
 		assertThat(platformApi.requestsReceived()).as("no Facebook call while Meta's Rate Limit is paused")
 				.isEqualTo(requestsBefore);

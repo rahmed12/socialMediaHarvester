@@ -17,7 +17,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerTicks;
+import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -40,7 +40,7 @@ class CollectionScheduleControllerTest {
 	TestClock clock;
 
 	@Autowired
-	SchedulerTicks scheduler;
+	SchedulerWakeUps scheduler;
 
 	@Test
 	void anAdminSetsCertainWeekdaysAndTheTabShowsTheNextRun() {
@@ -137,7 +137,7 @@ class CollectionScheduleControllerTest {
 		clock.setInstant(Instant.parse("2026-01-01T09:00:00Z"));
 		platformApi.enqueue(new MockResponse.Builder().code(400).body("{}").build());
 
-		assertThat(scheduler.tick()).singleElement()
+		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.trackingWindowDays()).isEqualTo(3));
 		admin.get().uri("/api/handles/{id}/schedule", handle).exchange()
 				.expectBody().jsonPath("$.trackingWindowDays").isEqualTo(3);
