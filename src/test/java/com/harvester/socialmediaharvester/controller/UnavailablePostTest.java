@@ -6,6 +6,8 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -38,6 +40,7 @@ class UnavailablePostTest {
 
 	private static final String TOP_PLAYS = "Xq8VlTnD2aA";
 	private static final String POSTGAME_SHOW = "Lw3pQmZ7cFo";
+	private static final String TOP_PLAYS_POST = "$[?(@.platformPostId == '" + TOP_PLAYS + "')]";
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -82,6 +85,24 @@ class UnavailablePostTest {
 				.jsonPath("$[0].metricSnapshots").isEqualTo(1)
 				.jsonPath("$[1].unavailableAt").value(nullValue())
 				.jsonPath("$[1].metricSnapshots").isEqualTo(2);
+	}
+
+	@Test
+	void aTrackedPostWithoutAPublishTimeIsStillFetchedAndCanBecomeUnavailable() {
+		queueAHarvest(UnaryOperator.identity(), withoutPublishTime(TOP_PLAYS));
+		manualRuns.run(admin, handle);
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath(TOP_PLAYS_POST + ".publishedAt").isEqualTo(Collections.singletonList(null))
+				.jsonPath(TOP_PLAYS_POST + ".state").isEqualTo(List.of("TRACKED"));
+		clock.advance(Duration.ofHours(6));
+		queueAHarvest(withoutPlaylistItem(TOP_PLAYS), withoutVideo(TOP_PLAYS));
+
+		manualRuns.run(admin, handle);
+
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath(TOP_PLAYS_POST + ".unavailableAt").isEqualTo(List.of("2026-01-01T12:00:00Z"));
 	}
 
 	@Test
@@ -157,6 +178,18 @@ class UnavailablePostTest {
 
 	private static UnaryOperator<String> withoutVideo(String videoId) {
 		return answer -> withoutItem(answer, item -> videoId.equals(item.path("id").asString()));
+	}
+
+	private static UnaryOperator<String> withoutPublishTime(String videoId) {
+		return answer -> {
+			JsonNode root = JSON.readTree(answer);
+			for (JsonNode item : root.path("items")) {
+				if (videoId.equals(item.path("id").asString())) {
+					((ObjectNode) item.path("snippet")).remove("publishedAt");
+				}
+			}
+			return root.toString();
+		};
 	}
 
 	private static UnaryOperator<String> upcoming(String videoId) {

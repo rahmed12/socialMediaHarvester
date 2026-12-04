@@ -16,11 +16,15 @@ public interface PostRepository extends ReactiveCrudRepository<Post, Long> {
 
 	Mono<Post> findByPlatformKeyAndPlatformPostId(String platformKey, String platformPostId);
 
-	/** The Platform post ids of the Handle's Tracked Posts: published since {@code windowStart}, not Unavailable. */
+	/**
+	 * The Platform post ids of the Handle's Tracked Posts: published since {@code windowStart}, not Unavailable. A
+	 * Post without a publish time counts from when it was first seen, as in {@link PostListRepository}.
+	 */
 	@Query("""
 			SELECT platform_post_id FROM post
-			WHERE handle_id = :handleId AND unavailable_at IS NULL AND published_at >= :windowStart
-			ORDER BY published_at DESC, id
+			WHERE handle_id = :handleId AND unavailable_at IS NULL
+			  AND COALESCE(published_at, first_seen_at) >= :windowStart
+			ORDER BY COALESCE(published_at, first_seen_at) DESC, id
 			""")
 	Flux<String> findTrackedPostIds(long handleId, Instant windowStart);
 
