@@ -25,8 +25,9 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Rate Limit pressure on an active Handle: slot staggering pushed some of its run times to later slots (ADR 0008),
- * or a Partial run of it is still not followed by a Completed one at the next scheduled time after it ended.
+ * Rate Limit pressure on an active Handle: slot staggering pushed some of its run times to later slots (ADR 0008)
+ * and no run of it has Completed since a pushed time first came round, or a Partial run of it is still not followed
+ * by a Completed one at the next scheduled time after it ended.
  */
 @Service
 public class RateLimitPressureAlerts implements AlertRule {
@@ -59,21 +60,28 @@ public class RateLimitPressureAlerts implements AlertRule {
 
 	private Mono<AlertProblem> problem(HandleRunState handle, Map<Long, CollectionSchedule> scheduleOf,
 			Instant now) {
-		return slotPlans.pushesOf(handle.handleId()).collectList().mapNotNull(pushes -> {
-			List<String> pressures = new ArrayList<>();
-			if (!pushes.isEmpty()) {
-				pressures.add("run times pushed to later slots for lack of room in the Rate Limit ("
-						+ pushes.stream().map(RateLimitPressureAlerts::describe).collect(Collectors.joining(", "))
-						+ ")");
-			}
-			partialRunOverdue(handle, scheduleOf.get(handle.handleId()), now)
-					.ifPresent(pressures::add);
-			if (pressures.isEmpty()) {
-				return null;
-			}
-			return AlertProblem.ofHandle(AlertKind.RATE_LIMIT_PRESSURE, handle.handleId(),
-					"Rate Limit pressure on " + handle.name() + ": " + String.join("; ", pressures) + ".");
-		});
+		CollectionSchedule schedule = scheduleOf.get(handle.handleId());
+		return slotPlans.pushesOf(handle.handleId())
+				.filter(push -> !completedSincePushedTimeCameRound(push, schedule, handle))
+				.collectList()
+				.mapNotNull(pushes -> problem(handle, pushes, schedule, now));
+	}
+
+	private static AlertProblem problem(HandleRunState handle, List<SchedulePush> pushes,
+			CollectionSchedule schedule, Instant now) {
+		List<String> pressures = new ArrayList<>();
+		if (!pushes.isEmpty()) {
+			pressures.add("run times pushed to later slots for lack of room in the Rate Limit ("
+					+ pushes.stream().map(RateLimitPressureAlerts::describe).collect(Collectors.joining(", "))
+					+ ")");
+		}
+		partialRunOverdue(handle, schedule, now)
+				.ifPresent(pressures::add);
+		if (pressures.isEmpty()) {
+			return null;
+		}
+		return AlertProblem.ofHandle(AlertKind.RATE_LIMIT_PRESSURE, handle.handleId(),
+				"Rate Limit pressure on " + handle.name() + ": " + String.join("; ", pressures) + ".");
 	}
 
 	private static Optional<String> partialRunOverdue(HandleRunState handle, CollectionSchedule schedule,
@@ -85,6 +93,20 @@ public class RateLimitPressureAlerts implements AlertRule {
 				.filter(nextRunTime -> !now.isBefore(nextRunTime))
 				.map(nextRunTime -> "Partial run #" + handle.partialRunId() + " still not completed by the next "
 						+ "scheduled time, " + nextRunTime);
+	}
+
+	/**
+	 * Whether a run of the Handle Completed once the pushed time first came round after the push: the Rate Limit
+	 * had room for the Handle at its new time, so the push no longer needs attention.
+	 */
+	private static boolean completedSincePushedTimeCameRound(SchedulePush push, CollectionSchedule schedule,
+			HandleRunState handle) {
+		if (handle.lastCompletedAt() == null) {
+			return false;
+		}
+		return new CollectionSchedule(List.of(push.assigned()), schedule.dayRule()).nextAfter(push.pushedAt())
+				.filter(pushedRunTime -> !handle.lastCompletedAt().isBefore(pushedRunTime))
+				.isPresent();
 	}
 
 	private static String describe(SchedulePush push) {

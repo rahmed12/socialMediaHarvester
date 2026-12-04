@@ -237,6 +237,36 @@ class AlertControllerTest {
 	}
 
 	@Test
+	void aPushedTimeIsRateLimitPressureOnlyUntilARunCompletesAtThatTime() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long brand = addBrand(admin, "NBA");
+		long nba = youTubeHandle(admin, brand, "@NBA", "UCnba");
+		long nbaTv = youTubeHandle(admin, brand, "@NBATV", "UCnbatv");
+		handleRows.recordCompletedRun(nba, 40, Instant.parse("2025-12-31T09:00:00Z")).block();
+		handleRows.recordCompletedRun(nbaTv, 30, Instant.parse("2025-12-31T09:00:00Z")).block();
+		saveSchedule(admin, nbaTv, List.of("09:05", "15:00"))
+				.expectBody().jsonPath("$.pushedTimes[0].assigned").isEqualTo("09:10");
+		WebTestClient operator = signedInAs(Role.OPERATOR);
+
+		handleRows.recordCompletedRun(nbaTv, 30, Instant.parse("2026-01-01T09:00:00Z")).block();
+		clock.setInstant(Instant.parse("2026-01-01T09:01:00Z"));
+		alerts.check().block();
+		operator.get().uri("/api/alerts").exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].kind").isEqualTo("RATE_LIMIT_PRESSURE")
+				.jsonPath("$[0].state").isEqualTo("OPEN");
+
+		handleRows.recordCompletedRun(nbaTv, 30, Instant.parse("2026-01-01T09:15:00Z")).block();
+		clock.setInstant(Instant.parse("2026-01-01T09:16:00Z"));
+		alerts.check().block();
+		operator.get().uri("/api/alerts").exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].state").isEqualTo("CLOSED");
+	}
+
+	@Test
 	void aPartialRunNotCompletedByTheNextScheduledTimeIsRateLimitPressure() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
