@@ -171,7 +171,7 @@ class PurgeAlertsTest {
 	void aPurgeThatNeverRanSinceTheAppStartedWithItsTimerIsMissed() {
 		PurgeAlerts startedWithTheTimer = new PurgeAlerts(purgeRuns, alertRows,
 				new PurgeProperties(purgeSettings.hourUtc(), purgeSettings.batchSize(), purgeSettings.checkInterval(),
-						true, purgeSettings.shownLogEntries()),
+						true, purgeSettings.shownLogEntries(), purgeSettings.shownRuns()),
 				alertSettings, clock);
 		Instant overdue = TODAY_DUE.plus(alertSettings.purgeOverdueAfter());
 

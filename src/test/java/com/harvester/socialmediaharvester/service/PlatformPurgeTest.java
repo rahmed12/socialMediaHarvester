@@ -139,6 +139,20 @@ class PlatformPurgeTest {
 	}
 
 	@Test
+	void aBlankConfirmationIsRefusedBeforeThePurgeIsConsidered() {
+		requestPurge("youtube", " ")
+				.expectStatus().isBadRequest()
+				.expectBody()
+				.jsonPath("$.detail").doesNotExist();
+		admin.post().uri("/api/platforms/{key}/purges", "youtube").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of()).exchange()
+				.expectStatus().isBadRequest();
+		admin.get().uri("/api/purges").exchange()
+				.expectBody()
+				.jsonPath("$.pendingPlatformPurges").isEmpty();
+	}
+
+	@Test
 	void onlyAdminsCanStartIt() {
 		for (Role role : List.of(Role.VIEWER, Role.OPERATOR)) {
 			signIn.asA(role).mutateWith(csrf())

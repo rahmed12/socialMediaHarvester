@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -53,7 +54,7 @@ class PlatformRegistryTest {
 		@Override
 		public PlatformScheduling scheduling() {
 			return new PlatformScheduling(new CollectionSchedule(List.of(LocalTime.NOON), new DayRule.EveryDay()),
-					null);
+					null, Duration.ofMinutes(10));
 		}
 
 		@Override

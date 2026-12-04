@@ -13,6 +13,7 @@ import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.exception.BrandNotFoundException;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.exception.HandleStoppedException;
+import com.harvester.socialmediaharvester.exception.InvalidManualRunScopeException;
 import com.harvester.socialmediaharvester.model.CollectionRun;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.ManualRunEstimate;
@@ -58,18 +59,50 @@ public class ManualRunService {
 	 * Queues a Manual Run for each Handle in the scope and emits them; a Handle that already has a Manual Run
 	 * waiting keeps it, and that one is emitted. Fails with {@link HandleNotFoundException},
 	 * {@link HandleStoppedException} for one Stopped Handle, {@link BrandNotFoundException},
-	 * {@code UnknownPlatformException} or {@code PlatformSwitchedOffException}.
+	 * {@code UnknownPlatformException} or {@code PlatformSwitchedOffException}, or with
+	 * {@link InvalidManualRunScopeException} when the request names no scope or more than one (see
+	 * {@link #scopeOf}).
 	 */
-	public Flux<CollectionRun> start(ManualRunScope scope, Integer overrideDays) {
-		return handlesIn(scope).concatMap(handle -> queue.queueManual(handle.id(), overrideDays,
-				platforms.switchedOn(handle.platformKey()).defaultTrackingWindowDays(), clock.instant()));
+	public Flux<CollectionRun> start(Long handleId, Long brandId, String platformKey, Integer overrideDays) {
+		return Mono.fromCallable(() -> scopeOf(handleId, brandId, platformKey))
+				.flatMapMany(scope -> start(scope, overrideDays));
 	}
 
 	/**
 	 * What a Manual Run on the scope is expected to cost, and how much room the Rate Limit has left for it, per
 	 * Platform. Fails as {@link #start} does.
 	 */
-	public Flux<ManualRunEstimate> estimate(ManualRunScope scope, Integer overrideDays) {
+	public Flux<ManualRunEstimate> estimate(Long handleId, Long brandId, String platformKey, Integer overrideDays) {
+		return Mono.fromCallable(() -> scopeOf(handleId, brandId, platformKey))
+				.flatMapMany(scope -> estimate(scope, overrideDays));
+	}
+
+	/**
+	 * The one scope the request names: {@code handleId} alone; {@code brandId} with a Platform (one Brand on one
+	 * Platform); {@code brandId} alone (one Brand on all its Platforms); a Platform alone (a whole Platform). A blank
+	 * Platform key counts as none.
+	 */
+	private static ManualRunScope scopeOf(Long handleId, Long brandId, String platformKey) {
+		boolean platformGiven = platformKey != null && !platformKey.isBlank();
+		if (handleId != null && brandId == null && !platformGiven) {
+			return new ManualRunScope.OneHandle(handleId);
+		}
+		if (handleId == null && brandId != null) {
+			return platformGiven ? new ManualRunScope.BrandOnPlatform(brandId, platformKey)
+					: new ManualRunScope.WholeBrand(brandId);
+		}
+		if (handleId == null && platformGiven) {
+			return new ManualRunScope.WholePlatform(platformKey);
+		}
+		throw new InvalidManualRunScopeException();
+	}
+
+	private Flux<CollectionRun> start(ManualRunScope scope, Integer overrideDays) {
+		return handlesIn(scope).concatMap(handle -> queue.queueManual(handle.id(), overrideDays,
+				platforms.switchedOn(handle.platformKey()).defaultTrackingWindowDays(), clock.instant()));
+	}
+
+	private Flux<ManualRunEstimate> estimate(ManualRunScope scope, Integer overrideDays) {
 		return handlesIn(scope).collectList().flatMapMany(inScope -> {
 			Map<String, List<Handle>> byPlatform = inScope.stream()
 					.collect(Collectors.groupingBy(Handle::platformKey));

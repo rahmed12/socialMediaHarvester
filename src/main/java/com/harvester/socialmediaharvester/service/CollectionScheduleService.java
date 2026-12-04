@@ -2,7 +2,10 @@ package com.harvester.socialmediaharvester.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
@@ -10,10 +13,13 @@ import org.springframework.transaction.reactive.TransactionalOperator;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.exception.InvalidScheduleException;
+import com.harvester.socialmediaharvester.exception.InvalidScheduleException.Reason;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
+import com.harvester.socialmediaharvester.model.DayRule;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.HandleSchedule;
 import com.harvester.socialmediaharvester.model.HandleStatus;
+import com.harvester.socialmediaharvester.model.ScheduleDraft;
 import com.harvester.socialmediaharvester.model.ScheduleOverview;
 import com.harvester.socialmediaharvester.model.SchedulePush;
 import com.harvester.socialmediaharvester.repository.CollectionScheduleRepository;
@@ -76,10 +82,16 @@ public class CollectionScheduleService {
 	}
 
 	/**
-	 * Replaces the Handle's Collection Schedule; its next run is the new schedule's first time from now. Fails with
-	 * {@link HandleNotFoundException}, or with {@link InvalidScheduleException} when the schedule would never run.
+	 * Replaces the Handle's Collection Schedule with the one entered; its next run is the new schedule's first time
+	 * from now. Fails with {@link HandleNotFoundException}, or with {@link InvalidScheduleException} when the entry
+	 * misses what its day rule needs or the schedule would never run.
 	 */
-	public Mono<ScheduleOverview> save(long handleId, CollectionSchedule schedule) {
+	public Mono<ScheduleOverview> save(long handleId, ScheduleDraft draft) {
+		return Mono.fromCallable(() -> scheduleOf(draft))
+				.flatMap(schedule -> save(handleId, schedule));
+	}
+
+	private Mono<ScheduleOverview> save(long handleId, CollectionSchedule schedule) {
 		return findHandle(handleId)
 				.flatMap(handle -> transactions.transactional(slotPlans.lockPlatform(handle.platformKey())
 						.then(staggering.placeEdited(handle, schedule))
@@ -99,6 +111,48 @@ public class CollectionScheduleService {
 				.then(overviewOf(handleId));
 	}
 
+	/**
+	 * The schedule entered, once it has times and everything its day rule needs; the checks name the reason before
+	 * the model's own checks could refuse it.
+	 */
+	private static CollectionSchedule scheduleOf(ScheduleDraft draft) {
+		Optional<Reason> problem = problemWith(draft);
+		if (problem.isPresent()) {
+			throw new InvalidScheduleException(problem.get());
+		}
+		List<LocalTime> times = draft.times().stream().map(LocalTime::parse).toList();
+		return new CollectionSchedule(times, DayRule.of(draft.dayRule(), draft.weekdays(), draft.monthDays(),
+				draft.everyDays(), draft.startDate()));
+	}
+
+	private static Optional<Reason> problemWith(ScheduleDraft draft) {
+		if (draft.times() == null || draft.times().isEmpty()) {
+			return Optional.of(Reason.NO_TIMES);
+		}
+		if (draft.dayRule() == null) {
+			return Optional.of(Reason.NO_DAY_RULE);
+		}
+		return switch (draft.dayRule()) {
+			case EVERY_DAY -> Optional.empty();
+			case WEEKDAYS -> draft.weekdays() == null || draft.weekdays().isEmpty() ? Optional.of(Reason.NO_WEEKDAYS)
+					: Optional.empty();
+			case MONTH_DAYS -> monthDaysInRange(draft.monthDays()) ? Optional.empty()
+					: Optional.of(Reason.MONTH_DAYS_OUT_OF_RANGE);
+			case EVERY_N_DAYS -> everyNDaysProblem(draft.everyDays(), draft.startDate());
+		};
+	}
+
+	private static boolean monthDaysInRange(List<Integer> days) {
+		return days != null && !days.isEmpty() && days.stream().allMatch(day -> day >= 1 && day <= 31);
+	}
+
+	private static Optional<Reason> everyNDaysProblem(Integer days, LocalDate startDate) {
+		if (days == null || days < 1 || days > DayRule.MOST_DAYS_APART) {
+			return Optional.of(Reason.EVERY_N_DAYS_OUT_OF_RANGE);
+		}
+		return startDate == null ? Optional.of(Reason.NO_START_DATE) : Optional.empty();
+	}
+
 	private Mono<Void> recordPushes(Handle handle, PlacedSchedule placed) {
 		return Mono.defer(() -> slotPlans.recordPushes(handle.id(), placed.schedule(), placed.placements(),
 				placed.expectedCost(), clock.instant()));
@@ -106,7 +160,7 @@ public class CollectionScheduleService {
 
 	private Instant nextRunTime(CollectionSchedule schedule) {
 		return schedule.nextAfter(clock.instant())
-				.orElseThrow(() -> new InvalidScheduleException("This schedule never runs"));
+				.orElseThrow(() -> new InvalidScheduleException(Reason.NEVER_RUNS));
 	}
 
 	private ScheduleOverview overview(Handle handle, HandleSchedule stored, List<SchedulePush> pushes) {

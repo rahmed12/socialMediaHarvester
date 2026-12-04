@@ -12,9 +12,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.harvester.socialmediaharvester.dto.ScheduleRequest;
 import com.harvester.socialmediaharvester.dto.ScheduleResponse;
 import com.harvester.socialmediaharvester.dto.TrackingWindowRequest;
-import com.harvester.socialmediaharvester.exception.InvalidScheduleException;
 import com.harvester.socialmediaharvester.model.CollectionSchedule;
 import com.harvester.socialmediaharvester.model.DayRule;
+import com.harvester.socialmediaharvester.model.ScheduleDraft;
 import com.harvester.socialmediaharvester.model.ScheduleOverview;
 import com.harvester.socialmediaharvester.service.CollectionScheduleService;
 
@@ -43,23 +43,15 @@ public class CollectionScheduleController {
 	/** Saves even when the gap between runs is longer than the Tracking Window; the answer then warns. */
 	@PutMapping("/api/handles/{handleId}/schedule")
 	Mono<ScheduleResponse> save(@PathVariable long handleId, @Valid @RequestBody ScheduleRequest request) {
-		return Mono.fromCallable(() -> toSchedule(request))
-				.onErrorMap(IllegalArgumentException.class,
-						invalid -> new InvalidScheduleException(invalid.getMessage()))
-				.flatMap(schedule -> schedules.save(handleId, schedule))
-				.map(CollectionScheduleController::toResponse);
+		ScheduleDraft draft = new ScheduleDraft(request.times(), request.dayRule(), request.weekdays(),
+				request.monthDays(), request.everyDays(), request.startDate());
+		return schedules.save(handleId, draft).map(CollectionScheduleController::toResponse);
 	}
 
 	@PutMapping("/api/handles/{handleId}/tracking-window")
 	Mono<ScheduleResponse> setTrackingWindow(@PathVariable long handleId,
 			@Valid @RequestBody TrackingWindowRequest request) {
 		return schedules.setTrackingWindow(handleId, request.days()).map(CollectionScheduleController::toResponse);
-	}
-
-	private static CollectionSchedule toSchedule(ScheduleRequest request) {
-		List<LocalTime> times = request.times().stream().map(LocalTime::parse).toList();
-		return new CollectionSchedule(times, DayRule.of(request.dayRule(), request.weekdays(), request.monthDays(),
-				request.everyDays(), request.startDate()));
 	}
 
 	private static ScheduleResponse toResponse(ScheduleOverview overview) {

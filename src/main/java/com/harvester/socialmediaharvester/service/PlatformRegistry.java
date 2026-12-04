@@ -26,7 +26,8 @@ public class PlatformRegistry {
 	private final Map<String, Platform> platformsByKey;
 
 	public PlatformRegistry(List<Platform> platforms) {
-		this.platformsByKey = platforms.stream().collect(Collectors.toUnmodifiableMap(Platform::key, Function.identity()));
+		this.platformsByKey = platforms.stream()
+				.collect(Collectors.toUnmodifiableMap(Platform::key, Function.identity()));
 	}
 
 	/** Every Platform, switched on or off, by name. */

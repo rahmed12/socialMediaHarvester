@@ -73,7 +73,7 @@ public class ConnectPageController {
 
 	/** The address an Admin sends the account owner. */
 	static String pathOf(ConnectLink link) {
-		return linkPath(link.token());
+		return linkPath(link.token().reveal());
 	}
 
 	private static String linkPath(String linkToken) {
@@ -99,12 +99,13 @@ public class ConnectPageController {
 	@PostMapping("/connect/{linkToken}/{platformKey}")
 	Mono<ResponseEntity<String>> startLogin(@PathVariable String linkToken, @PathVariable String platformKey,
 			ServerWebExchange exchange) {
-		String state = newState();
-		return connect.startLogin(linkToken, platformKey, state)
+		Secret state = newState();
+		return connect.startLogin(linkToken, platformKey, state.reveal())
 				.flatMap(consentPage -> exchange.getSession()
 						.doOnNext(session -> {
 							session.getAttributes().remove(PENDING_GRANT);
-							session.getAttributes().put(PENDING_LOGIN, new PendingLogin(linkToken, platformKey, state));
+							session.getAttributes().put(PENDING_LOGIN, new PendingLogin(new Secret(linkToken),
+									platformKey, state));
 						})
 						.thenReturn(ResponseEntity.status(HttpStatus.SEE_OTHER).location(consentPage).<String>build()))
 				.onErrorResume(failure -> problem(exchange, failure, null));
@@ -121,12 +122,13 @@ public class ConnectPageController {
 				return problem(exchange, HttpStatus.BAD_REQUEST, NOT_MATCHED, List.of(), null);
 			}
 			session.getAttributes().remove(PENDING_LOGIN);
-			String retry = loginPath(pending.linkToken(), platformKey);
+			String linkToken = pending.linkToken().reveal();
+			String retry = loginPath(linkToken, platformKey);
 			if (error != null || code == null) {
 				return problem(exchange, HttpStatus.BAD_REQUEST, "You did not grant access, so nothing was connected.",
 						List.of(), retry);
 			}
-			return connect.finishLogin(pending.linkToken(), platformKey, code)
+			return connect.finishLogin(linkToken, platformKey, code)
 					.flatMap(grant -> {
 						session.getAttributes().put(PENDING_GRANT, new PendingGrant(pending.linkToken(), platformKey,
 								grant));
@@ -207,41 +209,39 @@ public class ConnectPageController {
 				});
 	}
 
-	private String newState() {
+	private Secret newState() {
 		byte[] bytes = new byte[32];
 		random.nextBytes(bytes);
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+		return new Secret(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
 	}
 
 	/** One "Connect" option on the link's page: the Platform's name and where its form posts. */
 	record ConnectOption(String platformName, String action) {
 	}
 
-	/** A Platform Login under way: the link it started from and the OAuth {@code state} it must come back with. */
-	private record PendingLogin(String linkToken, String platformKey, String state) {
+	/**
+	 * A Platform Login under way: the link it started from and the OAuth {@code state} it must come back with. Both
+	 * are bearer values, held as {@link Secret} so the session never prints them.
+	 */
+	record PendingLogin(Secret linkToken, String platformKey, Secret state) {
 
 		boolean matches(String returnedPlatformKey, String returnedState) {
 			return platformKey.equals(returnedPlatformKey) && returnedState != null && MessageDigest.isEqual(
-					state.getBytes(StandardCharsets.UTF_8), returnedState.getBytes(StandardCharsets.UTF_8));
-		}
-
-		@Override
-		public String toString() {
-			return "PendingLogin[linkToken=" + Secret.MASK + ", platformKey=" + platformKey + ", state=" + Secret.MASK
-					+ "]";
+					state.reveal().getBytes(StandardCharsets.UTF_8), returnedState.getBytes(StandardCharsets.UTF_8));
 		}
 	}
 
 	/** A finished Platform Login waiting for the owner to pick accounts. */
-	private record PendingGrant(String linkToken, String platformKey, PlatformGrant grant) {
+	record PendingGrant(Secret linkToken, String platformKey, PlatformGrant grant) {
 
 		boolean matches(String postedLinkToken, String postedPlatformKey) {
-			return linkToken.equals(postedLinkToken) && platformKey.equals(postedPlatformKey);
+			return linkToken.reveal().equals(postedLinkToken) && platformKey.equals(postedPlatformKey);
 		}
 
+		/** Leaves out the grant: it names the person who granted it and the accounts they manage. */
 		@Override
 		public String toString() {
-			return "PendingGrant[linkToken=" + Secret.MASK + ", platformKey=" + platformKey + "]";
+			return "PendingGrant[linkToken=" + linkToken + ", platformKey=" + platformKey + "]";
 		}
 	}
 }
