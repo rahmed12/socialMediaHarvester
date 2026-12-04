@@ -19,7 +19,6 @@ import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.service.PurgeService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
-import com.harvester.socialmediaharvester.support.AuthorizationRows.StoredTokens;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.MetaSignedRequests;
@@ -27,6 +26,7 @@ import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
+import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 /**
@@ -86,10 +86,19 @@ class MetaCallbackTest {
 
 		post("/api/meta/deauthorize", signedAbout(OWNER)).expectStatus().isOk();
 
-		assertThat(stateOf(nba)).isEqualTo("REVOKED");
-		assertThat(tokensWiped(nba)).isTrue();
-		assertThat(stateOf(wnba)).as("another person's grant").isEqualTo("ACTIVE");
-		assertThat(stateOf(youTube)).as("Google's Authorization, though the user id matches").isEqualTo("ACTIVE");
+		StepVerifier.create(stateOf(nba))
+				.assertNext(state -> assertThat(state).isEqualTo("REVOKED"))
+				.verifyComplete();
+		StepVerifier.create(tokensWiped(nba))
+				.assertNext(wiped -> assertThat(wiped).isTrue())
+				.verifyComplete();
+		StepVerifier.create(stateOf(wnba))
+				.assertNext(state -> assertThat(state).as("another person's grant").isEqualTo("ACTIVE"))
+				.verifyComplete();
+		StepVerifier.create(stateOf(youTube))
+				.assertNext(state -> assertThat(state).as("Google's Authorization, though the user id matches")
+						.isEqualTo("ACTIVE"))
+				.verifyComplete();
 		assertThat(platformApi.requestsReceived()).as("Meta is not asked to revoke anything").isZero();
 	}
 
@@ -108,7 +117,9 @@ class MetaCallbackTest {
 					.expectStatus().isBadRequest();
 		}
 
-		assertThat(stateOf(nba)).isEqualTo("ACTIVE");
+		StepVerifier.create(stateOf(nba))
+				.assertNext(state -> assertThat(state).isEqualTo("ACTIVE"))
+				.verifyComplete();
 		String refusal = post("/api/meta/data-deletion", wronglySigned)
 				.expectBody(String.class).returnResult().getResponseBody();
 		assertThat(refusal.contains(instagram.appSecret().reveal())).as("the app secret stays out").isFalse();
@@ -128,8 +139,12 @@ class MetaCallbackTest {
 		String code = (String) answer.get("confirmation_code");
 		assertThat(code).matches("[A-Za-z0-9_-]{16,}");
 		assertThat(answer.get("url")).isEqualTo("http://harvester.test/data-deletion/" + code);
-		assertThat(stateOf(nba)).isEqualTo("REVOKED");
-		assertThat(tokensWiped(nba)).isTrue();
+		StepVerifier.create(stateOf(nba))
+				.assertNext(state -> assertThat(state).isEqualTo("REVOKED"))
+				.verifyComplete();
+		StepVerifier.create(tokensWiped(nba))
+				.assertNext(wiped -> assertThat(wiped).isTrue())
+				.verifyComplete();
 		assertThat(statusPage(code)).contains(code).contains("Waiting for the next daily purge");
 	}
 
@@ -140,19 +155,24 @@ class MetaCallbackTest {
 		long authorization = authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
 		queueTheOwnersHarvest();
 		long run = manualRuns.run(admin, nba).id();
-		List<String> rawPayloads = collectedRows.authorizationsOfRawPayloads(run);
+		// Setup: what the run collected, to compare with after the purge.
+		List<String> rawPayloads = collectedRows.authorizationsOfRawPayloads(run).block();
 		String code = (String) post("/api/meta/data-deletion", signedAbout(OWNER)).expectStatus().isOk()
 				.expectBody(Map.class).returnResult().getResponseBody().get("confirmation_code");
 
 		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
 		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
-		assertThat(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER)).singleElement().asString()
-				.contains(" PUBLIC ");
-		assertThat(collectedRows.authorizationsOfRawPayloads(run))
-				.hasSize(rawPayloads.size() - 4)
-				.noneMatch(payload -> payload.startsWith("PRIVATE"))
-				.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization));
+		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
+				.assertNext(rows -> assertThat(rows).singleElement().asString()
+						.contains(" PUBLIC "))
+				.verifyComplete();
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows)
+						.hasSize(rawPayloads.size() - 4)
+						.noneMatch(payload -> payload.startsWith("PRIVATE"))
+						.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization)))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/posts", nba).exchange()
 				.expectBody().jsonPath("$.length()").isEqualTo(4);
 		admin.get().uri("/api/deletion-log").exchange()
@@ -183,9 +203,11 @@ class MetaCallbackTest {
 		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
 		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
-		assertThat(collectedRows.authorizationsOfRawPayloads(run))
-				.filteredOn(payload -> payload.startsWith("PRIVATE")).hasSize(4)
-				.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + reconnected));
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows)
+						.filteredOn(payload -> payload.startsWith("PRIVATE")).hasSize(4)
+						.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + reconnected)))
+				.verifyComplete();
 	}
 
 	@Test
@@ -212,13 +234,13 @@ class MetaCallbackTest {
 				.expectBody(String.class).returnResult().getResponseBody();
 	}
 
-	private String stateOf(long handle) {
-		return authorizationRows.tokensOfHandle(handle).block().getFirst().state();
+	private Mono<String> stateOf(long handle) {
+		return authorizationRows.tokensOfHandle(handle).map(stored -> stored.getFirst().state());
 	}
 
-	private boolean tokensWiped(long handle) {
-		StoredTokens tokens = authorizationRows.tokensOfHandle(handle).block().getFirst();
-		return tokens.accessToken() == null && tokens.refreshToken() == null;
+	private Mono<Boolean> tokensWiped(long handle) {
+		return authorizationRows.tokensOfHandle(handle).map(List::getFirst)
+				.map(tokens -> tokens.accessToken() == null && tokens.refreshToken() == null);
 	}
 
 	private long instagramHandle(long brand, String username, String accountId) {

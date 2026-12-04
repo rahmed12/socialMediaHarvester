@@ -87,7 +87,9 @@ class PurgeServiceTest {
 		purge();
 
 		assertThat(postCount(handle)).isZero();
-		assertThat(collected.rawPayloadsOfRun(run)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		// Newest first: this purge's entry, then the one from day 29, which deleted nothing.
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectStatus().isOk()
@@ -109,9 +111,13 @@ class PurgeServiceTest {
 		clock.advance(Duration.ofDays(30).plusHours(1));
 		purge();
 
-		assertThat(collected.rawPayloadsOfRun(firstRun)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(firstRun))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		// Each Post's latest Public and latest Private Raw Payload, and the Handle's latest.
-		assertThat(collected.rawPayloadsOfRun(secondRun)).hasSize(7);
+		StepVerifier.create(collected.rawPayloadsOfRun(secondRun))
+				.assertNext(rows -> assertThat(rows).hasSize(7))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(3)
@@ -183,7 +189,9 @@ class PurgeServiceTest {
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(1, 1, 1));
-		assertThat(collected.rawPayloadsOfRun(run)).hasSize(4);
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).hasSize(4))
+				.verifyComplete();
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
 				.jsonPath("$[?(@.reason == 'REVOKED_AUTHORIZATION')].scope")
@@ -231,7 +239,9 @@ class PurgeServiceTest {
 		purge();
 
 		// The Handle's latest, and each Post's latest Public and latest Private one.
-		assertThat(collected.rawPayloadsOfRun(run)).hasSize(7);
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).hasSize(7))
+				.verifyComplete();
 		assertThat(postCount(handle)).isEqualTo(3);
 	}
 
@@ -248,7 +258,9 @@ class PurgeServiceTest {
 		purge();
 
 		assertThat(postCount(handle)).isZero();
-		assertThat(collected.rawPayloadsOfRun(run)).isEmpty();
+		StepVerifier.create(collected.rawPayloadsOfRun(run))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
 				.jsonPath("$[0].reason").isEqualTo("RAW_PAYLOAD_AGE")

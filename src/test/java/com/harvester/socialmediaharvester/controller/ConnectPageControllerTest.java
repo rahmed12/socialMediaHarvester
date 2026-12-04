@@ -30,10 +30,11 @@ import com.harvester.socialmediaharvester.security.TokenEncryptor;
 import com.harvester.socialmediaharvester.service.AlertService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
-import com.harvester.socialmediaharvester.support.AuthorizationRows.StoredTokens;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
+
+import reactor.test.StepVerifier;
 
 /**
  * An account owner, not a user of the app, opens a Connect Link, uses Connect YouTube (Google OAuth, stubbed) or
@@ -152,12 +153,16 @@ class ConnectPageControllerTest {
 		owner.comeBackFromGoogle();
 		owner.pick(NBA_CHANNEL);
 
-		StoredTokens stored = authorizationRows.tokensOfHandle(onlyHandleId(admin)).block().getFirst();
-
-		assertThat(new String(stored.accessToken(), StandardCharsets.ISO_8859_1).contains(ACCESS_TOKEN)).isFalse();
-		assertThat(new String(stored.refreshToken(), StandardCharsets.ISO_8859_1).contains(REFRESH_TOKEN)).isFalse();
-		assertThat(ACCESS_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal())).isTrue();
-		assertThat(REFRESH_TOKEN.equals(encryptor.decrypt(stored.refreshToken()).reveal())).isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(onlyHandleId(admin)).map(List::getFirst))
+				.assertNext(stored -> {
+					assertThat(new String(stored.accessToken(), StandardCharsets.ISO_8859_1).contains(ACCESS_TOKEN))
+							.isFalse();
+					assertThat(new String(stored.refreshToken(), StandardCharsets.ISO_8859_1).contains(REFRESH_TOKEN))
+							.isFalse();
+					assertThat(ACCESS_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal())).isTrue();
+					assertThat(REFRESH_TOKEN.equals(encryptor.decrypt(stored.refreshToken()).reveal())).isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test
@@ -225,11 +230,14 @@ class ConnectPageControllerTest {
 				.jsonPath("$[0].grantedAt").isEqualTo("2026-01-01T00:10:00Z")
 				.jsonPath("$[1].state").isEqualTo("REPLACED")
 				.jsonPath("$[1].endedAt").isEqualTo("2026-01-01T00:10:00Z");
-		List<StoredTokens> stored = authorizationRows.tokensOfHandle(handle).block();
-		assertThat(stored.get(0).state()).isEqualTo("REPLACED");
-		assertThat(stored.get(0).accessToken() == null && stored.get(0).refreshToken() == null)
-				.as("the Replaced Authorization's tokens are wiped").isTrue();
-		assertThat(stored.get(1).accessToken() != null).isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle))
+				.assertNext(stored -> {
+					assertThat(stored.get(0).state()).isEqualTo("REPLACED");
+					assertThat(stored.get(0).accessToken() == null && stored.get(0).refreshToken() == null)
+							.as("the Replaced Authorization's tokens are wiped").isTrue();
+					assertThat(stored.get(1).accessToken() != null).isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test
@@ -259,9 +267,10 @@ class ConnectPageControllerTest {
 				.jsonPath("$[1].state").isEqualTo("REPLACED")
 				.jsonPath("$[1].endedAt").isEqualTo("2026-01-01T00:00:00Z")
 				.jsonPath("$[1].revokesAt").doesNotExist();
-		List<StoredTokens> stored = authorizationRows.tokensOfHandle(handle).block();
-		assertThat(stored.getFirst().accessToken() == null && stored.getFirst().refreshToken() == null)
-				.as("the Replaced Authorization's tokens are wiped").isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle).map(List::getFirst))
+				.assertNext(replaced -> assertThat(replaced.accessToken() == null && replaced.refreshToken() == null)
+						.as("the Replaced Authorization's tokens are wiped").isTrue())
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.authorization").isEqualTo("AUTHORIZED");
 		alerts.check().block();
@@ -370,10 +379,13 @@ class ConnectPageControllerTest {
 				.jsonPath("$[0].state").isEqualTo("ACTIVE")
 				.jsonPath("$[0].grantedByUserId").isEqualTo("10161234567890123")
 				.jsonPath("$[0].grantedByName").isEqualTo("Jane Owner");
-		StoredTokens stored = authorizationRows.tokensOfHandle(handle).block().getFirst();
-		assertThat(NBA_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
-				.as("the Authorization holds the Page token").isTrue();
-		assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle).map(List::getFirst))
+				.assertNext(stored -> {
+					assertThat(NBA_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
+							.as("the Authorization holds the Page token").isTrue();
+					assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test
@@ -448,10 +460,13 @@ class ConnectPageControllerTest {
 				.jsonPath("$[0].state").isEqualTo("ACTIVE")
 				.jsonPath("$[0].grantedByUserId").isEqualTo("10161234567890123")
 				.jsonPath("$[0].grantedByName").isEqualTo("Jane Owner");
-		StoredTokens stored = authorizationRows.tokensOfHandle(handle).block().getFirst();
-		assertThat(TEST_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
-				.as("the Authorization holds the Page token").isTrue();
-		assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle).map(List::getFirst))
+				.assertNext(stored -> {
+					assertThat(TEST_PAGE_TOKEN.equals(encryptor.decrypt(stored.accessToken()).reveal()))
+							.as("the Authorization holds the Page token").isTrue();
+					assertThat(stored.refreshToken() == null).as("no refresh token, and never the user token").isTrue();
+				})
+				.verifyComplete();
 	}
 
 	@Test

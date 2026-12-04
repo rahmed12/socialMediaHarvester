@@ -27,6 +27,8 @@ import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 
+import reactor.test.StepVerifier;
+
 /**
  * Facebook Pages end to end: adding our own test Page and refusing others while the public-pages flag is off, a
  * Manual Run normalizing the feed and the Reels, Meta's Rate Limit shared with Instagram, and the flag on the Rate
@@ -121,8 +123,10 @@ class FacebookHandleTest {
 				.jsonPath("$[4].postType").isEqualTo("VIDEO");
 
 		long runId = run.id();
-		assertThat(collectedRows.rawPayloadsOfRun(runId)).extracting(payload -> payload.split(" ")[2])
-				.containsExactlyInAnyOrder("page", "feed", "feed", "feed", "feed", "video_reels");
+		StepVerifier.create(collectedRows.rawPayloadsOfRun(runId))
+				.assertNext(rows -> assertThat(rows).extracting(payload -> payload.split(" ")[2])
+						.containsExactlyInAnyOrder("page", "feed", "feed", "feed", "feed", "video_reels"))
+				.verifyComplete();
 		List<?> posts = admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody(List.class).returnResult().getResponseBody();
 		Object newestPost = ((Map<?, ?>) posts.get(0)).get("id");

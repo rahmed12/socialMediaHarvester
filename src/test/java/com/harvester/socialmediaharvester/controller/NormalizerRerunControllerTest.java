@@ -40,6 +40,7 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -130,9 +131,11 @@ class NormalizerRerunControllerTest {
 				.expectBody()
 				.jsonPath("$.metricSnapshots").isEqualTo(6);
 
-		assertThat(collectedRows.metricSnapshotsOfPost(TOP_PLAYS)).containsExactly(
-				"run=" + firstRun + " views=1523004 likes=1523004",
-				"run=" + secondRun + " views=1600000 likes=1600000");
+		StepVerifier.create(collectedRows.metricSnapshotsOfPost(TOP_PLAYS))
+				.assertNext(rows -> assertThat(rows).containsExactly(
+						"run=" + firstRun + " views=1523004 likes=1523004",
+						"run=" + secondRun + " views=1600000 likes=1600000"))
+				.verifyComplete();
 	}
 
 	@Test
@@ -175,12 +178,15 @@ class NormalizerRerunControllerTest {
 		admin.post().uri("/api/handles/{id}/normalizer-reruns", handle).exchange().expectStatus().isOk();
 		String postsAfterOne = postsTab(admin, handle);
 		String runsAfterOne = runsTab(admin, handle);
-		List<String> snapshotsAfterOne = collectedRows.metricSnapshotsOfPost(TOP_PLAYS);
+		// Setup: the snapshots after one rerun, to compare with after the second.
+		List<String> snapshotsAfterOne = collectedRows.metricSnapshotsOfPost(TOP_PLAYS).block();
 		admin.post().uri("/api/handles/{id}/normalizer-reruns", handle).exchange().expectStatus().isOk();
 
 		assertThat(postsTab(admin, handle)).isEqualTo(postsAfterOne);
 		assertThat(runsTab(admin, handle)).isEqualTo(runsAfterOne);
-		assertThat(collectedRows.metricSnapshotsOfPost(TOP_PLAYS)).isEqualTo(snapshotsAfterOne);
+		StepVerifier.create(collectedRows.metricSnapshotsOfPost(TOP_PLAYS))
+				.assertNext(rows -> assertThat(rows).isEqualTo(snapshotsAfterOne))
+				.verifyComplete();
 	}
 
 	@Test

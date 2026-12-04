@@ -20,6 +20,7 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 import mockwebserver3.RecordedRequest;
+import reactor.test.StepVerifier;
 
 /**
  * A Manual Run on an Authorized YouTube Handle: its Public Data is read with the owner's token, its Private Data
@@ -67,14 +68,16 @@ class AuthorizedCollectionRunTest {
 			assertThat(request.getHeaders().get(API_KEY_HEADER) == null).as("call %d sends no API key", call).isTrue();
 		}
 		String with = " authorization=" + authorization;
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).containsExactlyInAnyOrder(
-				"PUBLIC channels.list post=null" + with,
-				"PUBLIC videos.list post=" + TOP_PLAYS + with,
-				"PUBLIC videos.list post=Lw3pQmZ7cFo" + with,
-				"PUBLIC videos.list post=Rt5nYb0kJeU" + with,
-				"PRIVATE reports.query post=" + TOP_PLAYS + with,
-				"PRIVATE reports.query post=Lw3pQmZ7cFo" + with,
-				"PRIVATE reports.query post=Rt5nYb0kJeU" + with);
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).containsExactlyInAnyOrder(
+						"PUBLIC channels.list post=null" + with,
+						"PUBLIC videos.list post=" + TOP_PLAYS + with,
+						"PUBLIC videos.list post=Lw3pQmZ7cFo" + with,
+						"PUBLIC videos.list post=Rt5nYb0kJeU" + with,
+						"PRIVATE reports.query post=" + TOP_PLAYS + with,
+						"PRIVATE reports.query post=Lw3pQmZ7cFo" + with,
+						"PRIVATE reports.query post=Rt5nYb0kJeU" + with))
+				.verifyComplete();
 	}
 
 	@Test
@@ -86,11 +89,14 @@ class AuthorizedCollectionRunTest {
 
 		long run = startRun(handle, "COMPLETED", 3);
 
-		assertThat(collectedRows.labelledMetricSnapshotsOfPost(TOP_PLAYS)).containsExactly(
-				"run=" + run + " PRIVATE views=1530112 likes=40388 comments=2321 shares=5120 "
-						+ "watchTimeSeconds=241280220 averageViewDurationSeconds=158 authorization=" + authorization,
-				"run=" + run + " PUBLIC views=1523004 likes=40211 comments=2310 shares=null "
-						+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization);
+		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(TOP_PLAYS))
+				.assertNext(rows -> assertThat(rows).containsExactly(
+						"run=" + run + " PRIVATE views=1530112 likes=40388 comments=2321 shares=5120 "
+								+ "watchTimeSeconds=241280220 averageViewDurationSeconds=158 authorization="
+								+ authorization,
+						"run=" + run + " PUBLIC views=1523004 likes=40211 comments=2310 shares=null "
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization))
+				.verifyComplete();
 	}
 
 	@Test
@@ -128,8 +134,10 @@ class AuthorizedCollectionRunTest {
 		RecordedRequest channel = platformApi.takeRequest();
 		assertThat(("Bearer " + REFRESHED_ACCESS_TOKEN).equals(channel.getHeaders().get("Authorization")))
 				.as("the run reads with the refreshed token").isTrue();
-		assertThat(authorizationRows.activeAccessTokenIs(handle, REFRESHED_ACCESS_TOKEN))
-				.as("the refreshed token is stored").isTrue();
+		StepVerifier.create(authorizationRows.activeAccessTokenIs(handle, REFRESHED_ACCESS_TOKEN))
+				.assertNext(stored -> assertThat(stored)
+						.as("the refreshed token is stored").isTrue())
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("ACTIVE")
@@ -152,8 +160,10 @@ class AuthorizedCollectionRunTest {
 			assertThat(request.getHeaders().get(API_KEY_HEADER)).as("call %d uses the API key", call).isNotNull();
 			assertThat(request.getHeaders().get("Authorization") == null).as("call %d sends no token", call).isTrue();
 		}
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(4)
-				.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null"));
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(4)
+						.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null")))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("EXPIRED")
@@ -170,8 +180,10 @@ class AuthorizedCollectionRunTest {
 
 		long run = startRun(handle, "COMPLETED", 3);
 
-		assertThat(collectedRows.authorizationsOfRawPayloads(run)).hasSize(4)
-				.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null"));
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
+				.assertNext(rows -> assertThat(rows).hasSize(4)
+						.allSatisfy(payload -> assertThat(payload).startsWith("PUBLIC").endsWith("authorization=null")))
+				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("EXPIRED");
