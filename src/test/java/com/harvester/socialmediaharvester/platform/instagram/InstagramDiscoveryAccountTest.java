@@ -5,7 +5,6 @@ import static com.harvester.socialmediaharvester.platform.instagram.InstagramHar
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.RATE_LIMIT;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.SYSTEM_USER_TOKEN;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.nbaRequest;
-import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.queueTheNbaPages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
@@ -28,8 +27,8 @@ import mockwebserver3.RecordedRequest;
 import reactor.test.StepVerifier;
 
 /**
- * Without {@code INSTAGRAM_DISCOVERY_ACCOUNT_ID}, Instagram finds its discovery account itself: the one Instagram
- * professional account linked to a Page the System User can see ({@code GET /me/accounts}).
+ * Instagram always finds its discovery account itself: the one Instagram professional account linked to a Page the
+ * System User can see ({@code GET /me/accounts}). No setting names it.
  */
 class InstagramDiscoveryAccountTest {
 
@@ -41,7 +40,7 @@ class InstagramDiscoveryAccountTest {
 	private static final String APP_SECRET_PROOF = "7aba1a668814e6d3753c7924d089299d4117bf9d609c57e42e5f3d799ffebeef";
 
 	private final PlatformApiStub graphApi = new PlatformApiStub();
-	private final InstagramPlatform instagram = platform("", SYSTEM_USER_TOKEN, null);
+	private final InstagramPlatform instagram = platform(SYSTEM_USER_TOKEN, null);
 
 	@AfterEach
 	void stopStub() {
@@ -49,7 +48,7 @@ class InstagramDiscoveryAccountTest {
 	}
 
 	@Test
-	void withoutTheSettingTheOnlyLinkedAccountIsFoundThroughEveryPageOfThePagesAndUsed() throws InterruptedException {
+	void theOnlyLinkedAccountIsFoundThroughEveryPageOfThePagesAndUsed() throws InterruptedException {
 		queueTheOneLinkedAccount();
 		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
 		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
@@ -86,7 +85,7 @@ class InstagramDiscoveryAccountTest {
 	}
 
 	@Test
-	void moreThanOneLinkedAccountFailsListingThemAndAsksForTheSettingAndIsNotKept() {
+	void moreThanOneLinkedAccountFailsListingThemAndAsksToLeaveTheSystemUserOnePageAndIsNotKept() {
 		graphApi.enqueueRecorded("instagram/me-accounts-discovery-two-accounts.json");
 		graphApi.enqueueRecorded("instagram/me-accounts-discovery-two-accounts.json");
 
@@ -94,7 +93,9 @@ class InstagramDiscoveryAccountTest {
 			StepVerifier.create(instagram.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 					.expectErrorSatisfies(failure -> {
 						assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
-						assertThat(failure.getMessage()).contains("INSTAGRAM_DISCOVERY_ACCOUNT_ID")
+						assertThat(failure.getMessage())
+								.contains("give the System User access to only one Instagram-linked Page")
+								.contains("Meta Business Settings").doesNotContain("INSTAGRAM_DISCOVERY_ACCOUNT_ID")
 								.contains("Harvester Discovery Page").contains("17841400000000777")
 								.contains("Harvester Second Page").contains("17841400000000888");
 						assertThat(failure.getMessage().contains(SYSTEM_USER_TOKEN)).as("the token is named").isFalse();
@@ -111,29 +112,18 @@ class InstagramDiscoveryAccountTest {
 		StepVerifier.create(instagram.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
-					assertThat(failure.getMessage()).contains("INSTAGRAM_DISCOVERY_ACCOUNT_ID")
-							.contains("PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN").contains("Business Settings");
+					assertThat(failure.getMessage()).contains("give the System User access to that Page")
+							.doesNotContain("INSTAGRAM_DISCOVERY_ACCOUNT_ID").contains("Business Settings");
 				})
 				.verify();
 		assertThat(graphApi.requestsReceived()).isEqualTo(1);
 	}
 
 	@Test
-	void theSettingAlwaysWinsAndNothingIsLookedUp() throws InterruptedException {
-		InstagramPlatform withTheSetting = platform("17841400000000001", SYSTEM_USER_TOKEN, null);
-		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
-
-		StepVerifier.create(withTheSetting.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
-				.expectNextCount(1).verifyComplete();
-
-		assertThat(graphApi.requestsReceived()).isEqualTo(1);
-		assertThat(graphApi.takeRequest().getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/17841400000000001");
-	}
-
-	@Test
 	void aHarvestFindsTheAccountFirstAndCountsTheCalls() {
 		queueTheOneLinkedAccount();
-		queueTheNbaPages(graphApi);
+		graphApi.enqueueRecorded("instagram/business-discovery-page-1.json");
+		graphApi.enqueueRecorded("instagram/business-discovery-page-2.json");
 
 		StepVerifier.create(instagram.harvester().harvest(nbaRequest(List.of()), FakeRateLimitCounter.unlimited()))
 				.assertNext(harvest -> {
@@ -146,7 +136,7 @@ class InstagramDiscoveryAccountTest {
 
 	@Test
 	void whenMetaRejectsInstagramsOwnTokenTheLookupFallsBackToFacebooks() throws InterruptedException {
-		InstagramPlatform withBoth = platform("", SYSTEM_USER_TOKEN, FACEBOOK_SYSTEM_USER_TOKEN);
+		InstagramPlatform withBoth = platform(SYSTEM_USER_TOKEN, FACEBOOK_SYSTEM_USER_TOKEN);
 		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
 		queueTheOneLinkedAccount();
 		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
@@ -166,9 +156,9 @@ class InstagramDiscoveryAccountTest {
 		graphApi.enqueueRecorded("instagram/me-accounts-discovery-page-2.json");
 	}
 
-	private InstagramPlatform platform(String discoveryAccountId, String instagramToken, String facebookToken) {
+	private InstagramPlatform platform(String instagramToken, String facebookToken) {
 		InstagramSettings settings = new InstagramSettings(true, graphApi.baseUrl() + "/facebook-graph", "v27.0",
-				discoveryAccountId, new Secret(instagramToken), new Secret(facebookToken), new Secret(APP_SECRET), 50,
+				new Secret(instagramToken), new Secret(facebookToken), new Secret(APP_SECRET), 50,
 				14, null, CALLS, RATE_LIMIT);
 		return new InstagramPlatform(settings, InstagramHarvesterContractTest.LOGIN, WebClient.builder(),
 				Clock.fixed(NOW, ZoneOffset.UTC), InstagramHarvesterContractTest.SCHEDULING,

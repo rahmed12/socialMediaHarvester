@@ -8,6 +8,7 @@ import static com.harvester.socialmediaharvester.platform.instagram.InstagramHar
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.SYSTEM_USER_TOKEN;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.nbaRequest;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.platformFor;
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.queueOurDiscoveryAccount;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.queueTheNbaPages;
 import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.settingsFor;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,12 +59,14 @@ class InstagramHarvesterTest {
 
 	@Test
 	void sendsTheSystemUserTokenInAHeaderWithTheAppSecretProofAndNeverTheTokenInTheUrl() throws InterruptedException {
+		queueOurDiscoveryAccount(graphApi);
 		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
 
 		StepVerifier.create(instagram.lookUpAccountId("@nba",
 				FakeRateLimitCounter.unlimited()))
 				.expectNextCount(1).verifyComplete();
 
+		graphApi.takeRequest(); // our discovery account's lookup
 		RecordedRequest request = graphApi.takeRequest();
 		assertThat(request.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/17841400000000001");
 		assertThat(request.getUrl().queryParameter("fields")).isEqualTo("business_discovery.username(nba){id}");
@@ -81,6 +84,7 @@ class InstagramHarvesterTest {
 
 		harvest(nbaRequest(List.of()), FakeRateLimitCounter.unlimited());
 
+		graphApi.takeRequest(); // our discovery account's lookup
 		String firstFields = graphApi.takeRequest().getUrl().queryParameter("fields");
 		String secondFields = graphApi.takeRequest().getUrl().queryParameter("fields");
 		assertThat(firstFields).startsWith("business_discovery.username(nba){id,username,name,followers_count,"
@@ -101,6 +105,7 @@ class InstagramHarvesterTest {
 
 	@Test
 	void passesMetasReportedUsageOnAfterEveryCall() {
+		queueOurDiscoveryAccount(graphApi);
 		graphApi.enqueueRecorded("instagram/business-discovery-page-1.json", 200,
 				Map.of(USAGE, "{\"call_count\":3,\"total_time\":12,\"total_cputime\":4}"));
 		graphApi.enqueueRecorded("instagram/business-discovery-page-2.json", 200,
@@ -115,6 +120,7 @@ class InstagramHarvesterTest {
 
 	@Test
 	void metasApplicationRequestLimitEndsThePartialHarvestAndIsReportedWithItsUsage() {
+		queueOurDiscoveryAccount(graphApi);
 		graphApi.enqueueRecorded("instagram/business-discovery-page-1.json");
 		graphApi.enqueueRecorded("instagram/error-application-request-limit.json", 403,
 				Map.of(USAGE, "{\"call_count\":11,\"total_time\":103,\"total_cputime\":40}"));
@@ -127,11 +133,12 @@ class InstagramHarvesterTest {
 		assertThat(harvest.gone()).as("a stopped listing says nothing is gone").isEmpty();
 		assertThat(rateLimit.limitReachedReports()).isEqualTo(1);
 		assertThat(rateLimit.reportedUsages()).containsExactly(new ReportedUsage(11, 103, 40));
-		assertThat(graphApi.requestsReceived()).as("a refusal is not retried").isEqualTo(2);
+		assertThat(graphApi.requestsReceived()).as("a refusal is not retried").isEqualTo(3);
 	}
 
 	@Test
 	void anUnknownUsernameDuringARunIsALastingProblemWithTheHandle() {
+		queueOurDiscoveryAccount(graphApi);
 		graphApi.enqueueRecorded("instagram/error-unknown-username.json", 400, Map.of());
 
 		StepVerifier.create(instagram.harvester().harvest(nbaRequest(List.of()), FakeRateLimitCounter.unlimited()))
@@ -141,6 +148,7 @@ class InstagramHarvesterTest {
 
 	@Test
 	void aRefusedSystemUserTokenIsAFailedSystemCredentialAndNeverAnUnknownHandle() {
+		queueOurDiscoveryAccount(graphApi);
 		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
 		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
 
@@ -166,8 +174,10 @@ class InstagramHarvesterTest {
 		StepVerifier.create(withoutToken.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
-					assertThat(failure.getMessage()).contains("INSTAGRAM_DISCOVERY_ACCOUNT_ID")
-							.contains("PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN").contains("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN");
+					assertThat(failure.getMessage())
+							.contains("PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN (else PLATFORM_SEC_FB_SYSTEM_USER_TOKEN)")
+							.contains("found automatically")
+							.doesNotContain("INSTAGRAM_DISCOVERY_ACCOUNT_ID");
 				})
 				.verify();
 		assertThat(graphApi.requestsReceived()).isZero();
@@ -175,6 +185,7 @@ class InstagramHarvesterTest {
 
 	@Test
 	void aTemporaryErrorIsRetriedThenTheCallFails() {
+		queueOurDiscoveryAccount(graphApi);
 		for (int attempt = 0; attempt < 4; attempt++) {
 			graphApi.enqueue(new MockResponse.Builder().code(500).body("{}").build());
 		}
@@ -182,7 +193,7 @@ class InstagramHarvesterTest {
 		StepVerifier.create(instagram.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 				.expectError(PlatformCallFailedException.class)
 				.verify();
-		assertThat(graphApi.requestsReceived()).isEqualTo(4);
+		assertThat(graphApi.requestsReceived()).isEqualTo(5);
 	}
 
 	@Test
@@ -193,8 +204,8 @@ class InstagramHarvesterTest {
 		StepVerifier.create(withBoth.harvester().harvest(nbaRequest(List.of()), FakeRateLimitCounter.unlimited()))
 				.expectNextCount(1).verifyComplete();
 
-		assertThat(graphApi.requestsReceived()).isEqualTo(2);
-		for (int call = 0; call < 2; call++) {
+		assertThat(graphApi.requestsReceived()).isEqualTo(3);
+		for (int call = 0; call < 3; call++) {
 			assertThat(sentWith(graphApi.takeRequest(), SYSTEM_USER_TOKEN)).as("Instagram's token is sent").isTrue();
 		}
 	}
@@ -202,6 +213,7 @@ class InstagramHarvesterTest {
 	@Test
 	void withoutInstagramsOwnSystemUserTokenFacebooksIsUsed() throws InterruptedException {
 		InstagramPlatform facebookOnly = platformWith(null, FACEBOOK_SYSTEM_USER_TOKEN);
+		queueOurDiscoveryAccount(graphApi);
 		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
 
 		StepVerifier.create(facebookOnly.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
@@ -221,12 +233,12 @@ class InstagramHarvesterTest {
 				.assertNext(harvest -> {
 					assertThat(harvest.account()).isNotNull();
 					assertThat(harvest.posts()).isNotEmpty();
-					assertThat(harvest.calls()).hasSize(3);
+					assertThat(harvest.calls()).hasSize(4);
 				})
 				.verifyComplete();
 
 		assertThat(sentWith(graphApi.takeRequest(), SYSTEM_USER_TOKEN)).as("Instagram's token is tried first").isTrue();
-		for (int call = 0; call < 2; call++) {
+		for (int call = 0; call < 3; call++) {
 			assertThat(sentWith(graphApi.takeRequest(), FACEBOOK_SYSTEM_USER_TOKEN)).as("Facebook's token is sent")
 					.isTrue();
 		}
@@ -236,14 +248,17 @@ class InstagramHarvesterTest {
 	void whenMetaRejectsInstagramsOwnSystemUserTokenTheLookupUsesFacebooks() throws InterruptedException {
 		InstagramPlatform withBoth = platformWith(SYSTEM_USER_TOKEN, FACEBOOK_SYSTEM_USER_TOKEN);
 		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+		queueOurDiscoveryAccount(graphApi);
 		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
 
 		StepVerifier.create(withBoth.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
 				.expectNextCount(1).verifyComplete();
 
 		assertThat(sentWith(graphApi.takeRequest(), SYSTEM_USER_TOKEN)).as("Instagram's token is tried first").isTrue();
-		assertThat(sentWith(graphApi.takeRequest(), FACEBOOK_SYSTEM_USER_TOKEN)).as("Facebook's token is sent")
-				.isTrue();
+		for (int call = 0; call < 2; call++) {
+			assertThat(sentWith(graphApi.takeRequest(), FACEBOOK_SYSTEM_USER_TOKEN)).as("Facebook's token is sent")
+					.isTrue();
+		}
 	}
 
 	@Test
@@ -336,7 +351,7 @@ class InstagramHarvesterTest {
 		Harvest harvest = harvest(nbaRequestWithOwnerToken(), FakeRateLimitCounter.unlimited());
 
 		assertThat(harvest.ownerTokenRejected()).isTrue();
-		assertThat(harvest.calls()).hasSize(6);
+		assertThat(harvest.calls()).hasSize(7);
 		assertThat(harvest.allPayloads()).hasSize(5).allSatisfy(payload -> {
 			assertThat(payload.endpoint()).isEqualTo("business_discovery");
 			assertThat(payload.fetchedWithOwnerToken()).isFalse();

@@ -50,7 +50,6 @@ harvester:
         revoke-url: ${harvester.platform-api-stub.base-url}/google/revoke
     instagram:
       base-url: ${harvester.platform-api-stub.base-url}/facebook-graph
-      discovery-account-id: "17841400000000001"
       system-user-token: instagram-system-user-token-for-tests
       # Business Discovery never falls back to a Facebook token from the environment in tests.
       facebook-system-user-token: ""

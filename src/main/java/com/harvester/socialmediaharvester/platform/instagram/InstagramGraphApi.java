@@ -43,8 +43,9 @@ class InstagramGraphApi {
 
 	/** Never {@code access_token}: the Pages' own tokens are not needed. */
 	private static final String PAGES_FIELDS = "name,instagram_business_account";
-	private static final String CREDENTIAL_NOT_SET = "set " + InstagramSettings.DISCOVERY_ACCOUNT_VARIABLE + " and "
-			+ InstagramSettings.SYSTEM_USER_TOKEN_VARIABLES;
+	/** Names only the token variables: the discovery account is always found through the System User's Pages. */
+	private static final String CREDENTIAL_NOT_SET = "set " + InstagramSettings.SYSTEM_USER_TOKEN_VARIABLES
+			+ "; the discovery account id is found automatically";
 
 	private final InstagramSettings settings;
 	private final MetaGraphApi graph;
@@ -68,10 +69,9 @@ class InstagramGraphApi {
 	}
 
 	/**
-	 * Our own Instagram professional account, through which Business Discovery looks up other accounts:
-	 * {@value InstagramSettings#DISCOVERY_ACCOUNT_VARIABLE} when it is set, with no call made; else the one account
-	 * linked to a Page the System User can see ({@code GET /me/accounts}, every page of it), each call made through
-	 * {@code charged} so it counts against the Rate Limit. Found once and kept for the app's lifetime; a failure is
+	 * Our own Instagram professional account, through which Business Discovery looks up other accounts: the one
+	 * account linked to a Page the System User can see ({@code GET /me/accounts}, every page of it), each call made
+	 * through {@code charged} so it counts against the Rate Limit. Found once and kept for the app's lifetime; a failure is
 	 * not kept. Fails with {@link SystemCredentialFailedException} when no System User token is set, Meta refuses
 	 * them, or not exactly one account is linked; empty when {@code charged} makes no call.
 	 *
@@ -81,9 +81,6 @@ class InstagramGraphApi {
 		return Mono.defer(() -> {
 			if (!settings.hasSystemCredential()) {
 				return Mono.error(new SystemCredentialFailedException(DISPLAY_NAME, CREDENTIAL_NOT_SET));
-			}
-			if (InstagramSettings.isSet(settings.discoveryAccountId())) {
-				return Mono.just(settings.discoveryAccountId());
 			}
 			String found = foundDiscoveryAccount.get();
 			if (found != null) {
@@ -127,17 +124,18 @@ class InstagramGraphApi {
 
 	private Mono<String> theOnlyLinkedAccount(List<LinkedAccount> linked) {
 		if (linked.isEmpty()) {
-			return Mono.error(new SystemCredentialFailedException(DISPLAY_NAME, CREDENTIAL_NOT_SET
-					+ "; no Page the System User can see has a linked Instagram professional account: give the System"
-					+ " User access to that Page in Meta Business Settings"));
+			return Mono.error(new SystemCredentialFailedException(DISPLAY_NAME, "no Page the System User can see "
+					+ "has a linked Instagram professional account: give the System User access to that Page in Meta "
+					+ "Business Settings"));
 		}
 		if (linked.size() > 1) {
 			String accounts = linked.stream()
 					.map(account -> account.pageName() + " (Instagram id " + account.accountId() + ")")
 					.collect(Collectors.joining(", "));
 			return Mono.error(new SystemCredentialFailedException(DISPLAY_NAME, "the System User can see more than "
-					+ "one Instagram professional account linked to a Page: " + accounts + "; set "
-					+ InstagramSettings.DISCOVERY_ACCOUNT_VARIABLE + " to the one Business Discovery should use"));
+					+ "one Instagram professional account linked to a Page: " + accounts + "; in Meta Business Settings, "
+					+ "give the System User access to only one Instagram-linked Page, the one Business Discovery should "
+					+ "use"));
 		}
 		LinkedAccount account = linked.get(0);
 		foundDiscoveryAccount.set(account.accountId());

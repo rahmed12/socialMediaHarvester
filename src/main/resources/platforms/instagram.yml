@@ -9,12 +9,10 @@ harvester:
       api-version: v27.0
       # The System Credential for Public Data: Business Discovery through our own Instagram professional account,
       # with Instagram's own System User token (system-user-token). The code falls back to Facebook's
-      # (facebook-system-user-token) when Instagram's is unset or Meta rejects it (ADR 0004). discovery-account-id is
-      # optional: when unset, the code uses the one Instagram account linked to a Page the System User can see
-      # (GET /me/accounts, looked up once per app start); with more than one, set it. Needed only once Instagram is
-      # asked something; until a token is set, adding an Instagram Handle or running one fails as a System
-      # Credential failure naming the variables.
-      discovery-account-id: ${INSTAGRAM_DISCOVERY_ACCOUNT_ID:}
+      # (facebook-system-user-token) when Instagram's is unset or Meta rejects it (ADR 0004). The discovery account
+      # is always the one Instagram account linked to a Page the System User can see (GET /me/accounts, looked up
+      # once per app start). Needed only once Instagram is asked something; until a token is set, adding an
+      # Instagram Handle or running one fails as a System Credential failure naming the variables.
       system-user-token: ${PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN:}
       facebook-system-user-token: ${PLATFORM_SEC_FB_SYSTEM_USER_TOKEN:}
       # When set, every call carries Meta's appsecret_proof, so the token alone is useless to anyone else.

@@ -20,16 +20,13 @@ import jakarta.validation.constraints.Positive;
 
 /**
  * Instagram's settings file, {@code platforms/instagram.yml}, the same in every environment. The System Credential
- * (a System User token, and our professional account, found through the System User's Pages when not set) is needed
- * only once Instagram is asked something, so {@link InstagramGraphApi} checks it is present and names the variables
- * when it is not.
+ * (a System User token; our professional account is always found through the System User's Pages) is needed only
+ * once Instagram is asked something, so {@link InstagramGraphApi} checks it is present and names the variables when
+ * it is not.
  *
  * @param enabled whether Instagram is switched on
  * @param baseUrl the Meta Graph API base URL, without the version; tests point it at the stub server
  * @param apiVersion the Graph API version every call names, such as {@code v27.0}
- * @param discoveryAccountId the id of our own Instagram professional account, through which Business Discovery
- *        looks up other accounts; not a secret, from {@value #DISCOVERY_ACCOUNT_VARIABLE}; when it is not set, the
- *        one account linked to a Page the System User can see is used (ADR 0004)
  * @param systemUserToken Instagram's own System User token, from {@value #SYSTEM_USER_TOKEN_VARIABLE}; tried first
  * @param facebookSystemUserToken Facebook's System User token, from {@value MetaGraphApi#SYSTEM_USER_TOKEN_VARIABLE};
  *        Business Discovery falls back to it when Instagram's own is missing or Meta rejects it (ADR 0004)
@@ -45,14 +42,13 @@ import jakarta.validation.constraints.Positive;
 @ConfigurationProperties(InstagramSettings.PREFIX)
 @Validated
 public record InstagramSettings(boolean enabled, @NotBlank String baseUrl, @NotBlank String apiVersion,
-		String discoveryAccountId, Secret systemUserToken, Secret facebookSystemUserToken, Secret appSecret,
+		Secret systemUserToken, Secret facebookSystemUserToken, Secret appSecret,
 		@Positive int mediaPageSize,
 		@Positive int defaultTrackingWindowDays, @NotNull NormalizerMapping normalizer,
 		@NotNull @Valid PlatformCalls calls, @NotNull @Valid ReportedRateLimit rateLimit) {
 
 	public static final String PREFIX = "harvester.platforms.instagram";
 
-	static final String DISCOVERY_ACCOUNT_VARIABLE = "INSTAGRAM_DISCOVERY_ACCOUNT_ID";
 	static final String SYSTEM_USER_TOKEN_VARIABLE = "PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN";
 
 	/** Where the System User token comes from, as failures name it: Instagram's own variable, else Facebook's. */

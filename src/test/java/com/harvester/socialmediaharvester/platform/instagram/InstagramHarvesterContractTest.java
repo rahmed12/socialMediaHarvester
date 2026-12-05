@@ -68,7 +68,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 
 	/** With Instagram's own System User token and Facebook's, which Business Discovery falls back to. */
 	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken, String facebookSystemUserToken) {
-		return new InstagramSettings(true, stubBaseUrl + "/facebook-graph", "v27.0", OUR_DISCOVERY_ACCOUNT,
+		return new InstagramSettings(true, stubBaseUrl + "/facebook-graph", "v27.0",
 				new Secret(systemUserToken), new Secret(facebookSystemUserToken), new Secret(APP_SECRET), 50, 14, null,
 				CALLS, RATE_LIMIT);
 	}
@@ -77,7 +77,17 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 		return new HarvestRequest(NBA_ACCOUNT, NOW.minus(Duration.ofDays(14)), trackedPostIds, "@nba", null);
 	}
 
+	/**
+	 * The System User's Pages, one of them linked to {@link #OUR_DISCOVERY_ACCOUNT}: the lookup a fresh Instagram makes
+	 * before its first Business Discovery call.
+	 */
+	static void queueOurDiscoveryAccount(PlatformApiStub stub) {
+		stub.enqueueRecorded("instagram/me-accounts-discovery-ours.json");
+	}
+
+	/** Our discovery account's lookup, then the NBA's two pages of Business Discovery. */
 	static void queueTheNbaPages(PlatformApiStub stub) {
+		queueOurDiscoveryAccount(stub);
 		stub.enqueueRecorded("instagram/business-discovery-page-1.json");
 		stub.enqueueRecorded("instagram/business-discovery-page-2.json");
 	}
@@ -85,7 +95,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	@Override
 	protected Scenario queueAHandleWhosePostsReachPastTheTrackingWindow() {
 		queueTheNbaPages(platformApi);
-		return new Scenario(nbaRequest(List.of()), NBA_POSTS_IN_WINDOW, 2);
+		return new Scenario(nbaRequest(List.of()), NBA_POSTS_IN_WINDOW, 3);
 	}
 
 	/**
@@ -104,7 +114,7 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	protected Scenario queueAnAuthorizedHandleWhoseOwnerTokenIsRejected() {
 		platformApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
 		queueTheNbaPages(platformApi);
-		return new Scenario(nbaRequestWithOwnerToken(), NBA_POSTS_IN_WINDOW, 3);
+		return new Scenario(nbaRequestWithOwnerToken(), NBA_POSTS_IN_WINDOW, 4);
 	}
 
 	static HarvestRequest nbaRequestWithOwnerToken() {
@@ -130,17 +140,19 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 		queueTheNbaPages(platformApi);
 		String deletedPost = "18047712345678999";
 		return new GoneScenario(new Scenario(nbaRequest(List.of("18047712345678902", deletedPost)),
-				NBA_POSTS_IN_WINDOW, 2), deletedPost);
+				NBA_POSTS_IN_WINDOW, 3), deletedPost);
 	}
 
 	@Override
 	protected List<String> queueAKnownHandleName() {
+		queueOurDiscoveryAccount(platformApi);
 		platformApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
 		return List.of("@nba", NBA_ACCOUNT);
 	}
 
 	@Override
 	protected String queueAnUnknownHandleName() {
+		queueOurDiscoveryAccount(platformApi);
 		platformApi.enqueueRecorded("instagram/error-unknown-username.json", 400, Map.of());
 		return "no.such.account.anywhere";
 	}
