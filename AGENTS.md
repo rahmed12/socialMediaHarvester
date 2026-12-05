@@ -7,6 +7,7 @@
 - Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
 - Start subagents that build or run tests with `isolation: "worktree"`. Once you've taken their commit, remove their worktree and its branch: `git worktree remove --force <path>`, then `git branch -D <branch>`.
+- Split a list of work (review findings, several fixes or tickets) into independent tasks small enough that each subagent finishes under about 150k tokens; past 200k they lose track. Run them in parallel, each with `isolation: "worktree"`. Parallel builds are safe because each test run gets its own schema; only one build may run per worktree.
 
 ### Seeing the app run
 
