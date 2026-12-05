@@ -14,7 +14,8 @@ import jakarta.validation.constraints.NotBlank;
  *
  * @param appId the Meta app id, from {@value MetaLogin#APP_ID_VARIABLE}; not a secret
  * @param configId the Facebook Login for Business configuration, which then decides the permissions asked for, from
- *        {@value #CONFIG_ID_VARIABLE}; blank to ask for the permissions by name
+ *        {@value #CONFIG_ID_VARIABLE}, else the one both Meta logins share, {@value MetaLogin#SHARED_CONFIG_ID_VARIABLE};
+ *        blank to ask for the permissions by name
  * @param consentPageUrl Meta's login dialog, where the owner signs in and grants permissions
  */
 @ConfigurationProperties(FacebookLoginSettings.PREFIX)

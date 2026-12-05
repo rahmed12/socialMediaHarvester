@@ -19,13 +19,16 @@ harvester:
       # owner connects; register <harvester.connect.public-url>/connect/callback/instagram as a valid OAuth redirect
       # URI. With a Facebook Login for Business configuration (config-id) its permissions are the ones asked for; it
       # must include instagram_basic, instagram_manage_insights, pages_show_list and pages_read_engagement, or the
-      # Authorization is refused. Without one, those permissions are asked for by name.
+      # Authorization is refused. Without one, those permissions are asked for by name. config-id is
+      # INSTAGRAM_LOGIN_CONFIG_ID, else META_FLB_CONFIG_ID, which Facebook falls back to as well: one configuration
+      # serves both Platforms only if it includes instagram_basic, instagram_manage_insights, pages_show_list,
+      # pages_read_engagement and read_insights.
       # Meta's callbacks, checked with app-secret: register <harvester.connect.public-url>/api/meta/deauthorize as
       # the Deauthorize Callback URL and <harvester.connect.public-url>/api/meta/data-deletion as the Data Deletion
       # Request URL.
       login:
         app-id: ${META_APP_ID:}
-        config-id: ${INSTAGRAM_LOGIN_CONFIG_ID:}
+        config-id: ${INSTAGRAM_LOGIN_CONFIG_ID:${META_FLB_CONFIG_ID:}}
         consent-page-url: https://www.facebook.com/${harvester.platforms.instagram.api-version}/dialog/oauth
       # Posts per Business Discovery call. Bigger pages take longer to answer, and response time is what Meta's
       # Rate Limit counts (#17).
