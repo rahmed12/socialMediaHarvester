@@ -30,12 +30,13 @@ Environment variables:
 | `META_APP_ID` | to connect Instagram or Facebook accounts | The Meta app id for Connect Instagram and Connect Facebook (Facebook Login for Business); not a secret. Register `<HARVESTER_PUBLIC_URL>/connect/callback/instagram` and `<HARVESTER_PUBLIC_URL>/connect/callback/facebook` as valid OAuth redirect URIs of the app. Until it and the app secret are set, connecting fails naming them |
 | `INSTAGRAM_LOGIN_CONFIG_ID` | no | A Facebook Login for Business configuration for Connect Instagram, which then decides the permissions asked for; without it they are asked for by name. Either way the owner must grant `instagram_basic`, `instagram_manage_insights`, `pages_show_list` and `pages_read_engagement` |
 | `FACEBOOK_LOGIN_CONFIG_ID` | no | The same for Connect Facebook. Either way the owner must grant `pages_show_list`, `pages_read_engagement` and `read_insights`; each picked Page's Authorization holds its Page token, and its Posts' lifetime Insights (views, reach) become Private Metric Snapshots |
+| `META_FLB_CONFIG_ID` | no | The Facebook Login for Business configuration Connect Instagram and Connect Facebook fall back to when `INSTAGRAM_LOGIN_CONFIG_ID` or `FACEBOOK_LOGIN_CONFIG_ID` is unset. One configuration serves both Platforms only if it includes `instagram_basic`, `instagram_manage_insights`, `pages_show_list`, `pages_read_engagement` and `read_insights` |
 | `HARVESTER_PUBLIC_URL` | no (`http://localhost:<PORT>`) | The app's address as account owners reach it; Connect YouTube sends them back to it |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | to email Admins | The SMTP server that emails every Admin about a failed or missed daily purge. Without a host the alert is still raised on the Alerts page, and the email is tried again at each check. The password is masked in Actuator |
 | `HARVESTER_MAIL_FROM` | no (`harvester@localhost`) | The sender of those emails |
 | `PORT` | no (8080) | HTTP port |
 | `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT` | no (`1m`) | How long startup waits for the first Admin to be saved |
-| `APP_LOG_LEVEL` | no (INFO; DEBUG in `local`) | Log level of the application's own code |
+| `APP_LOG_LEVEL` | no (INFO; DEBUG in `local`) | Log level of the application's own code. Any other logger's level is set with `LOGGING_LEVEL_<LOGGER>` (for example `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY=DEBUG`); log levels can't be changed over HTTP, since Actuator's `loggers` endpoint is not exposed |
 
 ```sh
 SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
@@ -52,7 +53,7 @@ docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
   -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD -e PLATFORM_SEC_YT_API_KEY \
   -e PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY -e PLATFORM_SEC_YT_CLIENT_SECRET \
   -e HARVESTER_PUBLIC_URL -e INSTAGRAM_DISCOVERY_ACCOUNT_ID -e PLATFORM_SEC_FB_SYSTEM_USER_TOKEN \
-  -e PLATFORM_SEC_FB_APP_SECRET -e META_APP_ID -e INSTAGRAM_LOGIN_CONFIG_ID -e FACEBOOK_LOGIN_CONFIG_ID -e SPRING_MAIL_HOST -e SPRING_MAIL_PORT -e SPRING_MAIL_USERNAME \
+  -e PLATFORM_SEC_FB_APP_SECRET -e META_APP_ID -e INSTAGRAM_LOGIN_CONFIG_ID -e FACEBOOK_LOGIN_CONFIG_ID -e META_FLB_CONFIG_ID -e SPRING_MAIL_HOST -e SPRING_MAIL_PORT -e SPRING_MAIL_USERNAME \
   -e SPRING_MAIL_PASSWORD -e HARVESTER_MAIL_FROM \
   social-media-harvester
 ```

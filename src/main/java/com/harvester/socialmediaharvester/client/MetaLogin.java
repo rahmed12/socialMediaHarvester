@@ -33,6 +33,9 @@ public class MetaLogin {
 	/** The variable holding the Meta app id, which is not a secret. */
 	public static final String APP_ID_VARIABLE = "META_APP_ID";
 
+	/** The Facebook Login for Business configuration both Meta logins fall back to without one of their own. */
+	public static final String SHARED_CONFIG_ID_VARIABLE = "META_FLB_CONFIG_ID";
+
 	private static final int PAGES_PER_CALL = 100;
 
 	private final MetaGraphApi graph;

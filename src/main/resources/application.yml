@@ -100,12 +100,13 @@ logging:
     reactor.netty.http.client: INFO
 
 # health is public; every other endpoint is Admin-only (SecurityConfig). heapdump and threaddump stay hidden:
-# a heap dump holds secrets in plain text, past any masking.
+# a heap dump holds secrets in plain text, past any masking. loggers stays hidden too: log levels are changed by
+# sysadmins or devs through the environment or config (LOGGING_LEVEL_*, APP_LOG_LEVEL), never over HTTP.
 management:
   endpoints:
     web:
       exposure:
-        include: health, info, env, configprops, metrics, loggers, mappings, beans, conditions, scheduledtasks
+        include: health, info, env, configprops, metrics, mappings, beans, conditions, scheduledtasks
   # An SMTP server that can't be reached only delays the Admins' emails (they are retried), so it doesn't make the
   # app unhealthy.
   health:

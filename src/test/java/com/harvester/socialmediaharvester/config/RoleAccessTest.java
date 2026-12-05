@@ -83,6 +83,21 @@ class RoleAccessTest {
 				.expectStatus().isOk();
 	}
 
+	// Log levels are changed by sysadmins or devs through the environment or config (LOGGING_LEVEL_*), not over HTTP.
+	@Test
+	void noOneChangesLogLevelsOverHttp() {
+		WebTestClient admin = signIn.asFirstAdmin();
+		admin.get().uri("/actuator/loggers").exchange()
+				.expectStatus().isNotFound();
+		admin.mutateWith(csrf()).post().uri("/actuator/loggers/com.harvester.socialmediaharvester")
+				.contentType(MediaType.APPLICATION_JSON).bodyValue(Map.of("configuredLevel", "TRACE"))
+				.exchange()
+				.expectStatus().isNotFound();
+		admin.get().uri("/actuator").exchange()
+				.expectStatus().isOk()
+				.expectBody().jsonPath("$._links.loggers").doesNotExist();
+	}
+
 	@Test
 	void aRoleChangeAppliesToSessionsAlreadyOpen() {
 		UserAccount other = create("demoted.admin@harvester.test", Role.ADMIN);

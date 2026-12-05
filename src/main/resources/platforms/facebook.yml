@@ -23,9 +23,12 @@ harvester:
       # URI. With a Facebook Login for Business configuration (config-id) its permissions are the ones asked for; it
       # must include pages_show_list, pages_read_engagement and read_insights, or the Authorization is refused.
       # Without one, those permissions are asked for by name. Each picked Page's Authorization holds its Page token.
+      # config-id is FACEBOOK_LOGIN_CONFIG_ID, else META_FLB_CONFIG_ID, which Instagram falls back to as well: one
+      # configuration serves both Platforms only if it includes instagram_basic, instagram_manage_insights,
+      # pages_show_list, pages_read_engagement and read_insights.
       login:
         app-id: ${META_APP_ID:}
-        config-id: ${FACEBOOK_LOGIN_CONFIG_ID:}
+        config-id: ${FACEBOOK_LOGIN_CONFIG_ID:${META_FLB_CONFIG_ID:}}
         consent-page-url: https://www.facebook.com/${harvester.platforms.facebook.api-version}/dialog/oauth
       # Posts per feed or Reels call; Meta allows at most 100.
       page-size: 25
