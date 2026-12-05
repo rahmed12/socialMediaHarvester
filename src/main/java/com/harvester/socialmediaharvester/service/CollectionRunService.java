@@ -46,6 +46,8 @@ public class CollectionRunService {
 
 	private static final Logger log = LoggerFactory.getLogger(CollectionRunService.class);
 
+	private static final int MAX_LOGGED_CAUSES = 5;
+
 	private final HandleRepository handles;
 	private final CollectionRunRepository runs;
 	private final CollectionRunListRepository runLists;
@@ -143,10 +145,24 @@ public class CollectionRunService {
 					return handles.save(handle.stopped()).then(Mono.fromSupplier(() -> run.failed(clock.instant())));
 				})
 				.onErrorResume(failure -> {
-					log.warn("Collection Run {} on Handle {} failed: {}", run.id(), handle.id(), failure.toString());
+					log.warn("Collection Run {} on Handle {} failed: {}", run.id(), handle.id(), withCauses(failure));
 					return Mono.fromSupplier(() -> run.failed(clock.instant()));
 				})
 				.flatMap(runs::save);
+	}
+
+	/**
+	 * The failure and each of its causes on one line, so the log says why without a stack trace: the Platform's
+	 * reason is usually in a cause.
+	 */
+	static String withCauses(Throwable failure) {
+		StringBuilder line = new StringBuilder(failure.toString());
+		Throwable cause = failure.getCause();
+		for (int depth = 0; cause != null && cause != failure && depth < MAX_LOGGED_CAUSES; depth++) {
+			line.append("; caused by ").append(cause);
+			cause = cause.getCause();
+		}
+		return line.toString();
 	}
 
 	/**

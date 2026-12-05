@@ -69,6 +69,6 @@ class YouTubeAnalyticsApi {
 				.onErrorMap(YouTubeDataApi::isRateLimitRefusal,
 						failure -> new PlatformRateLimitReachedException(YouTubeDataApi.DISPLAY_NAME))
 				.onErrorMap(failure -> failure instanceof WebClientException || failure instanceof TimeoutException,
-						failure -> new PlatformCallFailedException(YouTubeDataApi.DISPLAY_NAME, failure));
+						YouTubeDataApi::callFailed);
 	}
 }

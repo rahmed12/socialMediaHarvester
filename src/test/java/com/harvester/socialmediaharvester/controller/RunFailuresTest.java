@@ -80,14 +80,21 @@ class RunFailuresTest {
 	}
 
 	@Test
-	void anErrorThatIsNotTemporaryIsNotRetried() {
+	void anErrorThatIsNotTemporaryIsNotRetriedAndTheLogSaysWhy(CapturedOutput output) {
 		long handle = nbaHandle();
-		platformApi.enqueue(answer(400));
+		platformApi.enqueue(answer(400, """
+				{"error": {"code": 400, "message": "Invalid value for the id parameter.",
+				 "errors": [{"message": "Invalid value for the id parameter.", "domain": "youtube.parameter",
+				 "reason": "invalidParameter"}]}}"""));
 		int requestsBefore = platformApi.requestsReceived();
 
 		assertThat(manualRuns.run(signedInAs(Role.ADMIN), handle).status()).isEqualTo(CollectionRunStatus.FAILED);
 
 		assertThat(platformApi.requestsReceived() - requestsBefore).isEqualTo(1);
+		assertThat(output.getOut()).contains("PlatformCallFailedException: YouTube API call failed; caused by "
+				+ "java.lang.IllegalStateException: YouTube answered 400, reason invalidParameter: "
+				+ "Invalid value for the id parameter.");
+		assertThat(output.getOut().contains(youTubeSettings.apiKey().reveal())).as("the API key is not logged").isFalse();
 	}
 
 	@Test

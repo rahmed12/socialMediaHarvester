@@ -30,6 +30,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
+import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -40,6 +41,7 @@ import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
+import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
 import reactor.test.StepVerifier;
 
@@ -292,8 +294,52 @@ class FacebookHarvesterTest {
 					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
 					assertThat(failure.getMessage()).contains("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN");
 					assertThat(failure.getMessage().contains(SYSTEM_USER_TOKEN)).as("the token is named").isFalse();
+					assertThat(failure.getMessage())
+							.contains("error code 190: Invalid OAuth access token - Cannot parse access token");
 				})
 				.verify();
+	}
+
+	@Test
+	void anotherRefusalSaysWhatMetaSaidAboutIt() {
+		graphApi.enqueueRecorded("facebook/me-accounts.json");
+		graphApi.enqueueRecorded("facebook/page.json");
+		graphApi.enqueue(metaError(400, """
+				{"error": {"message": "(#100) Invalid parameter", "type": "OAuthException", "code": 100,
+				 "error_subcode": 1234, "fbtrace_id": "AbC123dEf456"}}"""));
+
+		StepVerifier.create(ownPagesOnly.harvester().harvest(testPageRequest(List.of()),
+				FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> {
+					assertThat(failure).isExactlyInstanceOf(PlatformCallFailedException.class);
+					assertThat(failure.getCause()).hasMessage("Graph API answered 400 with error code 100, subcode "
+							+ "1234, type OAuthException, fbtrace_id AbC123dEf456: (#100) Invalid parameter");
+				})
+				.verify();
+	}
+
+	@Test
+	void metasMessageIsLeftOutWhenItCouldHoldAToken() {
+		graphApi.enqueueRecorded("facebook/me-accounts.json");
+		graphApi.enqueueRecorded("facebook/page.json");
+		graphApi.enqueue(metaError(400, """
+				{"error": {"message": "Malformed access_token %s", "type": "OAuthException", "code": 100,
+				 "fbtrace_id": "AbC123dEf456"}}""".formatted(TEST_PAGE_TOKEN)));
+
+		StepVerifier.create(ownPagesOnly.harvester().harvest(testPageRequest(List.of()),
+				FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> {
+					String said = failure + " " + failure.getCause();
+					assertThat(said).contains("error code 100").contains("fbtrace_id AbC123dEf456");
+					assertThat(said.contains(TEST_PAGE_TOKEN)).as("the token is shown").isFalse();
+					assertThat(said.contains("Malformed")).as("Meta's message is kept").isFalse();
+				})
+				.verify();
+	}
+
+	private static MockResponse metaError(int status, String body) {
+		return new MockResponse.Builder().code(status).addHeader("Content-Type", "application/json").body(body)
+				.build();
 	}
 
 	@Test

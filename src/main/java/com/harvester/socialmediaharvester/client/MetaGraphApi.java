@@ -261,16 +261,24 @@ public class MetaGraphApi {
 	}
 
 	/**
-	 * Meta's error object, by its documented codes. Only the codes are kept: Meta's message text can quote the
-	 * request back.
+	 * Meta's error object: its documented codes, its type, its message and the {@code fbtrace_id} Meta support asks
+	 * for. Meta's message text can quote the request back, so it is kept only through {@link PlatformErrorText},
+	 * which leaves out one that names a credential or holds anything token-like.
+	 *
+	 * @param type Meta's error type, such as {@code OAuthException}, or {@code ""}
+	 * @param message Meta's message, safe to log, or {@code ""}
+	 * @param fbtraceId Meta's trace id for the call, or {@code ""}
 	 */
-	public record Error(int status, int code, int subcode) {
+	public record Error(int status, int code, int subcode, String type, String message, String fbtraceId) {
 
 		private static final int APPLICATION_REQUEST_LIMIT = 4;
 
 		static Error of(int status, JsonNode body) {
 			JsonNode error = body.path("error");
-			return new Error(status, error.path("code").asInt(0), error.path("error_subcode").asInt(0));
+			return new Error(status, error.path("code").asInt(0), error.path("error_subcode").asInt(0),
+					PlatformErrorText.identifier(error.path("type").asString("")),
+					PlatformErrorText.message(error.path("message").asString("")),
+					PlatformErrorText.identifier(error.path("fbtrace_id").asString("")));
 		}
 
 		/** Code 4: the app's hourly Rate Limit is used up, for every Handle at once. */
@@ -299,7 +307,8 @@ public class MetaGraphApi {
 
 		/**
 		 * The failure a refusal is that the Platform has no meaning of its own for: our System Credential refused,
-		 * or any other error, by its codes only.
+		 * or any other error, with what Meta said about it (its message only when {@link PlatformErrorText} finds it
+		 * safe to log).
 		 */
 		public PlatformCallFailedException failure(String platformName) {
 			return failure(platformName, SYSTEM_USER_TOKEN_VARIABLE);
@@ -309,10 +318,19 @@ public class MetaGraphApi {
 		public PlatformCallFailedException failure(String platformName, String tokenVariables) {
 			if (isCredentialRefused()) {
 				return new SystemCredentialFailedException(platformName, "Meta refused the System User token ("
-						+ tokenVariables + ") with error code " + code);
+						+ tokenVariables + ") with error code " + code + saying());
 			}
-			return new PlatformCallFailedException(platformName, new IllegalStateException(
-					"Graph API answered " + status + " with error code " + code + ", subcode " + subcode));
+			return new PlatformCallFailedException(platformName, new IllegalStateException("Graph API answered "
+					+ status + " with error code " + code + ", subcode " + subcode + ", type " + orNone(type)
+					+ ", fbtrace_id " + orNone(fbtraceId) + saying()));
+		}
+
+		private String saying() {
+			return message.isEmpty() ? "" : ": " + message;
+		}
+
+		private static String orNone(String value) {
+			return value.isEmpty() ? "none" : value;
 		}
 	}
 }

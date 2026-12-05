@@ -10,6 +10,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import com.harvester.socialmediaharvester.client.PlatformErrorText;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
@@ -18,6 +19,9 @@ import com.harvester.socialmediaharvester.exception.SystemCredentialFailedExcept
 import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Calls to the YouTube Data API v3, with the API key (a System Credential) in a header, never in the URL, or with
@@ -33,6 +37,7 @@ class YouTubeDataApi {
 	private static final String API_KEY_HEADER = "X-goog-api-key";
 	private static final List<String> RATE_LIMIT_REASONS =
 			List.of("quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded");
+	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final YouTubeSettings settings;
 	private final WebClient dataApi;
@@ -76,7 +81,32 @@ class YouTubeDataApi {
 				.onErrorMap(YouTubeDataApi::isRateLimitRefusal,
 						failure -> new PlatformRateLimitReachedException(DISPLAY_NAME))
 				.onErrorMap(failure -> failure instanceof WebClientException || failure instanceof TimeoutException,
-						failure -> new PlatformCallFailedException(DISPLAY_NAME, failure));
+						YouTubeDataApi::callFailed);
+	}
+
+	/**
+	 * A call that failed, saying why when YouTube answered: its status, its error reason and its message (only when
+	 * {@link PlatformErrorText} finds it safe to log).
+	 */
+	static PlatformCallFailedException callFailed(Throwable failure) {
+		if (!(failure instanceof WebClientResponseException answer)) {
+			return new PlatformCallFailedException(DISPLAY_NAME, failure);
+		}
+		JsonNode error = readJson(answer.getResponseBodyAsString()).path("error");
+		String reason = PlatformErrorText.identifier(error.path("errors").path(0).path("reason").asString(""));
+		String message = PlatformErrorText.message(error.path("message").asString(""));
+		return new PlatformCallFailedException(DISPLAY_NAME, new IllegalStateException("YouTube answered "
+				+ answer.getStatusCode().value() + ", reason " + (reason.isEmpty() ? "none" : reason)
+				+ (message.isEmpty() ? "" : ": " + message), answer));
+	}
+
+	private static JsonNode readJson(String text) {
+		try {
+			return JSON.readTree(text);
+		}
+		catch (JacksonException ex) {
+			return JSON.missingNode();
+		}
 	}
 
 	/**
