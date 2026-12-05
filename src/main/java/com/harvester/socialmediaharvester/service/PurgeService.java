@@ -199,19 +199,26 @@ public class PurgeService {
 	}
 
 	/**
-	 * The Private Data fetched under the Authorizations a Data Deletion Request covers, Metric Snapshots then Raw
-	 * Payloads, logged per Platform with the request's time and confirmation code, then the request marked done.
-	 * Public Data stays (#50).
+	 * Everything read with the tokens of the Authorizations a Data Deletion Request covers, Public Data included:
+	 * Posts known only from those reads, then Handle Snapshots, Metric Snapshots and Raw Payloads. A Post the System
+	 * Credential also fetched stays, now resting on its newest Public Raw Payload that stays. Logged per Platform with
+	 * the request's time and confirmation code, then the request marked done.
 	 */
 	private Mono<Void> carryOut(DataDeletionRequest request, PurgeRun run) {
+		long id = request.id();
 		return Flux.fromIterable(request.platformKeys())
 				.concatMap(key -> logged(key, run, request.requestedAt(), DeletionScope.PERSONS_AUTHORIZATIONS,
-						DeletionReason.DATA_DELETION_REQUEST, request.confirmationCode(), Flux.concat(
-								inBatches(batch -> deletions.deletePrivateMetricSnapshotsOfDeletionRequest(key,
-										request.id(), batch), DeletedRows::metricSnapshots),
-								inBatches(batch -> deletions.deletePrivateRawPayloadsOfDeletionRequest(key,
-										request.id(), batch), DeletedRows::rawPayloads))
-								.reduce(DeletedRows.NONE, DeletedRows::plus)))
+						DeletionReason.DATA_DELETION_REQUEST, request.confirmationCode(),
+						deletions.repointPostsOfDeletionRequest(key, id).then(Flux.concat(
+								inBatches(batch -> deletions.deletePostsOfDeletionRequest(key, id, batch),
+										DeletedRows::posts),
+								inBatches(batch -> deletions.deleteHandleSnapshotsOfDeletionRequest(key, id, batch),
+										DeletedRows::handleSnapshots),
+								inBatches(batch -> deletions.deleteMetricSnapshotsOfDeletionRequest(key, id, batch),
+										DeletedRows::metricSnapshots),
+								inBatches(batch -> deletions.deleteRawPayloadsOfDeletionRequest(key, id, batch),
+										DeletedRows::rawPayloads))
+								.reduce(DeletedRows.NONE, DeletedRows::plus))))
 				.then(Mono.defer(() -> deletionRequests.complete(request.id(), run.id(), clock.instant())));
 	}
 

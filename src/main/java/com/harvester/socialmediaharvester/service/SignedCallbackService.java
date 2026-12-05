@@ -25,7 +25,7 @@ import reactor.core.publisher.Mono;
  * Meta's deauthorize and Data Deletion Request callbacks (ADR 0005, 0009): public, so each is honoured only when a
  * Platform's own Platform Login vouches for its signed request. The person it names loses every Active or Expired
  * Authorization they granted on those Platforms (Revoked, tokens wiped). A Data Deletion Request is also recorded, with
- * a confirmation code, for the next daily purge to delete the Private Data fetched under the person's Authorizations.
+ * a confirmation code, for the next daily purge to delete everything read with the person's Authorizations' tokens.
  */
 @Service
 public class SignedCallbackService {

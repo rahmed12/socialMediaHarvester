@@ -17,6 +17,6 @@ public enum DeletionReason {
 	 * plain-Handle cap (YouTube, ADR 0005).
 	 */
 	REVOKED_AUTHORIZATION,
-	/** The Private Data fetched under a person's Authorizations, at Meta's request on their behalf (#50). */
+	/** Everything read with a person's Authorizations' tokens, at Meta's request on their behalf (#50). */
 	DATA_DELETION_REQUEST
 }
