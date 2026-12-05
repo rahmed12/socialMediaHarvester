@@ -166,6 +166,7 @@ Test packages mirror main: a test sits in the package of the class it tests. Thr
 
 - Reactive results through `StepVerifier`. `.block()` is acceptable in test setup and teardown only.
 - Assertions on credentials compare booleans so a failure never prints a value.
+- Any change a user can see or reach in a browser runs `./mvnw verify -Psmoke` before it is reported done, besides `./mvnw clean verify`. That covers any change in `frontend/`, a server-rendered page in `templates`, styling, and a new or changed screen, action or role permission. A new screen or role-gated action also gets a row in `smoke/tests/roles.js`.
 
 ### BlockHound
 
