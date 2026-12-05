@@ -36,11 +36,12 @@ class FacebookGraphApi {
 
 	/**
 	 * The total of all reactions, the one the Normalizer reads as likes, and each type's own count, kept in the Raw
-	 * Payload ({@code LIKE} includes {@code CARE}).
+	 * Payload. Each type must be one Meta accepts ({@code SAD}, not {@code SORRY}); any other fails the whole call.
 	 */
 	private static final String REACTIONS = "reactions.summary(total_count).limit(0),"
 			+ reactionType("LIKE") + "," + reactionType("LOVE") + "," + reactionType("WOW") + ","
-			+ reactionType("HAHA") + "," + reactionType("SORRY") + "," + reactionType("ANGRY");
+			+ reactionType("HAHA") + "," + reactionType("SAD") + "," + reactionType("ANGRY") + ","
+			+ reactionType("CARE");
 	private static final String COMMENTS = "comments.summary(true).limit(0)";
 
 	/** {@code shares} is left out of the answer when no one shared the Post. */

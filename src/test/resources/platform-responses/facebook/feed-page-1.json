@@ -29,8 +29,9 @@
       "reactions_love": { "data": [], "summary": { "total_count": 12 } },
       "reactions_haha": { "data": [], "summary": { "total_count": 2 } },
       "reactions_wow": { "data": [], "summary": { "total_count": 2 } },
-      "reactions_sorry": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_angry": { "data": [], "summary": { "total_count": 0 } }
+      "reactions_sad": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_angry": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_care": { "data": [], "summary": { "total_count": 0 } }
     },
     {
       "id": "109876543210987_122100000000000002",
@@ -57,8 +58,9 @@
       "reactions_love": { "data": [], "summary": { "total_count": 3 } },
       "reactions_haha": { "data": [], "summary": { "total_count": 0 } },
       "reactions_wow": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_sorry": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_angry": { "data": [], "summary": { "total_count": 0 } }
+      "reactions_sad": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_angry": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_care": { "data": [], "summary": { "total_count": 0 } }
     },
     {
       "id": "109876543210987_122100000000000001",
@@ -89,8 +91,9 @@
       "reactions_love": { "data": [], "summary": { "total_count": 0 } },
       "reactions_haha": { "data": [], "summary": { "total_count": 0 } },
       "reactions_wow": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_sorry": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_angry": { "data": [], "summary": { "total_count": 0 } }
+      "reactions_sad": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_angry": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_care": { "data": [], "summary": { "total_count": 0 } }
     }
   ],
   "paging": {

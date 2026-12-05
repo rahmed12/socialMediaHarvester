@@ -26,8 +26,9 @@
       "reactions_love": { "data": [], "summary": { "total_count": 0 } },
       "reactions_haha": { "data": [], "summary": { "total_count": 0 } },
       "reactions_wow": { "data": [], "summary": { "total_count": 3 } },
-      "reactions_sorry": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_angry": { "data": [], "summary": { "total_count": 0 } }
+      "reactions_sad": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_angry": { "data": [], "summary": { "total_count": 0 } },
+      "reactions_care": { "data": [], "summary": { "total_count": 0 } }
     }
   ],
   "paging": {
