@@ -94,7 +94,7 @@ An Admin's request, confirmed by typing the Platform's name, to delete everythin
 _Avoid_: Platform wipe, platform reset
 
 **Data Deletion Request**:
-Meta's request, on behalf of one person, that we delete the data we hold about them. Every Authorization that person granted becomes Revoked at once, and the next daily purge deletes the Private Data fetched under those Authorizations; Public Data stays. Meta is answered with a confirmation code and the address of a status page, and the Deletion Log records the code.
+Meta's request, on behalf of one person, that we delete the data we hold about them. Every Authorization that person granted becomes Revoked at once, and the next daily purge deletes everything read with their tokens, Public Data included; only Public Data collected with the System Credential stays. Meta is answered with a confirmation code and the address of a status page, and the Deletion Log records the code.
 _Avoid_: Erasure request, GDPR request
 
 ### Collection

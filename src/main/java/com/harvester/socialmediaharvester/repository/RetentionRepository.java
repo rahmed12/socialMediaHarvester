@@ -51,13 +51,37 @@ public class RetentionRepository {
 			AND (%1$s.label = 'PRIVATE' OR %1$s.%2$s < :cutoff)""";
 
 	/**
-	 * Private rows fetched under an Authorization a Data Deletion Request covers, given the row's alias; Public Data
-	 * stays (#50).
+	 * Rows read with the token of an Authorization a Data Deletion Request covers, given the row's alias: Private
+	 * and Public alike. What the System Credential fetched (no {@code authorization_id}) stays (ADR 0005).
 	 */
-	private static final String PRIVATE_UNDER_DELETION_REQUEST = """
-			%1$s.label = 'PRIVATE'
-			AND %1$s.authorization_id IN (SELECT d.authorization_id FROM data_deletion_request_authorization d
-			                              WHERE d.data_deletion_request_id = :request)""";
+	private static final String UNDER_DELETION_REQUEST = """
+			EXISTS (SELECT 1 FROM data_deletion_request_authorization d
+			        WHERE d.data_deletion_request_id = :request AND d.authorization_id = %s.authorization_id)""";
+
+	/** Posts whose latest Raw Payload was read under an Authorization the Data Deletion Request covers. */
+	private static final String POST_LATEST_UNDER_DELETION_REQUEST = """
+			EXISTS (SELECT 1 FROM raw_payload l WHERE l.id = p.latest_raw_payload_id AND %s)"""
+			.formatted(UNDER_DELETION_REQUEST.formatted("l"));
+
+	/** Handle Snapshots derived from a Raw Payload read under an Authorization the Data Deletion Request covers. */
+	private static final String HANDLE_SNAPSHOT_UNDER_DELETION_REQUEST = """
+			EXISTS (SELECT 1 FROM raw_payload l WHERE l.id = s.raw_payload_id AND %s)"""
+			.formatted(UNDER_DELETION_REQUEST.formatted("l"));
+
+	/** The newest Public Raw Payload of Post {@code p} that the Data Deletion Request leaves. */
+	private static final String NEWEST_PUBLIC_PAYLOAD_KEPT = """
+			SELECT max(r.id) FROM raw_payload r
+			WHERE r.platform_key = p.platform_key AND r.platform_post_id = p.platform_post_id AND r.label = 'PUBLIC'
+			  AND NOT %s""".formatted(UNDER_DELETION_REQUEST.formatted("r"));
+
+	/**
+	 * Points a Post whose latest Raw Payload the Data Deletion Request deletes at its newest Public one that stays,
+	 * when it has one, so that the Post and what the System Credential collected for it stay.
+	 */
+	private static final String REPOINT_POSTS = """
+			UPDATE post p SET latest_raw_payload_id = (%1$s)
+			WHERE p.platform_key = :platform AND %2$s AND (%1$s) IS NOT NULL
+			""".formatted(NEWEST_PUBLIC_PAYLOAD_KEPT, POST_LATEST_UNDER_DELETION_REQUEST);
 
 	private static final String DELETE_POSTS ="""
 			WITH doomed AS (
@@ -227,26 +251,60 @@ public class RetentionRepository {
 	}
 
 	/**
-	 * Deletes up to {@code batch} Private Metric Snapshots of the Platform's Posts fetched under an Authorization the
-	 * Data Deletion Request covers.
+	 * Before a Data Deletion Request's deletions: points each of the Platform's Posts whose latest Raw Payload the
+	 * request covers at its newest Public Raw Payload the request leaves. Gives the number of Posts repointed; those
+	 * left have nothing but what the request deletes.
 	 */
-	public Mono<DeletedRows> deletePrivateMetricSnapshotsOfDeletionRequest(String platformKey, long requestId,
-			int batch) {
-		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(
-				PRIVATE_UNDER_DELETION_REQUEST.formatted("m"), ANY_HANDLE))
+	public Mono<Long> repointPostsOfDeletionRequest(String platformKey, long requestId) {
+		return database.sql(REPOINT_POSTS)
+				.bind("platform", platformKey)
+				.bind("request", requestId)
+				.fetch()
+				.rowsUpdated();
+	}
+
+	/**
+	 * Deletes up to {@code batch} of the Platform's Posts whose latest Raw Payload was read under an Authorization
+	 * the Data Deletion Request covers, with their snapshots and Raw Payloads. Repoint the Posts first, so that only
+	 * Posts with nothing else go.
+	 */
+	public Mono<DeletedRows> deletePostsOfDeletionRequest(String platformKey, long requestId, int batch) {
+		return deleted(database.sql(DELETE_POSTS.formatted(POST_LATEST_UNDER_DELETION_REQUEST, ANY_HANDLE))
 				.bind("platform", platformKey)
 				.bind("request", requestId)
 				.bind("batch", batch));
 	}
 
 	/**
-	 * Deletes up to {@code batch} of the Platform's Private Raw Payloads fetched under an Authorization the Data
-	 * Deletion Request covers.
+	 * Deletes up to {@code batch} of the Platform's Handle Snapshots derived from a Raw Payload read under an
+	 * Authorization the Data Deletion Request covers. Delete them before those Raw Payloads, which they are found by.
 	 */
-	public Mono<DeletedRows> deletePrivateRawPayloadsOfDeletionRequest(String platformKey, long requestId,
-			int batch) {
-		String sql = DELETE_RAW_PAYLOADS.formatted(PRIVATE_UNDER_DELETION_REQUEST.formatted("r"), ANY_HANDLE,
-				ANY_HANDLE);
+	public Mono<DeletedRows> deleteHandleSnapshotsOfDeletionRequest(String platformKey, long requestId, int batch) {
+		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(HANDLE_SNAPSHOT_UNDER_DELETION_REQUEST,
+				ANY_HANDLE))
+				.bind("platform", platformKey)
+				.bind("request", requestId)
+				.bind("batch", batch));
+	}
+
+	/**
+	 * Deletes up to {@code batch} Metric Snapshots of the Platform's Posts, Private and Public, read under an
+	 * Authorization the Data Deletion Request covers.
+	 */
+	public Mono<DeletedRows> deleteMetricSnapshotsOfDeletionRequest(String platformKey, long requestId, int batch) {
+		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(
+				UNDER_DELETION_REQUEST.formatted("m"), ANY_HANDLE))
+				.bind("platform", platformKey)
+				.bind("request", requestId)
+				.bind("batch", batch));
+	}
+
+	/**
+	 * Deletes up to {@code batch} of the Platform's Raw Payloads, Private and Public, read under an Authorization the
+	 * Data Deletion Request covers, except a Post's latest, which goes with its Post.
+	 */
+	public Mono<DeletedRows> deleteRawPayloadsOfDeletionRequest(String platformKey, long requestId, int batch) {
+		String sql = DELETE_RAW_PAYLOADS.formatted(UNDER_DELETION_REQUEST.formatted("r"), ANY_HANDLE, ANY_HANDLE);
 		return deleted(database.sql(sql)
 				.bind("platform", platformKey)
 				.bind("request", requestId)

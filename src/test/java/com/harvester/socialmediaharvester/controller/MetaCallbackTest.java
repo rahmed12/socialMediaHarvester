@@ -32,8 +32,9 @@ import reactor.test.StepVerifier;
 
 /**
  * Meta's deauthorize and Data Deletion Request callbacks, public but verified by Meta's signed request: the person's
- * Meta Authorizations become Revoked, and a Data Deletion Request has the next purge delete the Private Data fetched
- * under them, recorded in the Deletion Log with the confirmation code its status page shows.
+ * Meta Authorizations become Revoked, and a Data Deletion Request has the next purge delete everything read with
+ * their tokens, Public Data included, while what the System Credential collected stays; recorded in the Deletion Log
+ * with the confirmation code its status page shows.
  */
 @AppTest
 class MetaCallbackTest {
@@ -153,32 +154,23 @@ class MetaCallbackTest {
 	}
 
 	@Test
-	void theNextPurgeDeletesOnlyThePrivateDataFetchedUnderThePersonsAuthorizationsAndLogsTheCode() {
+	void theNextPurgeDeletesEverythingReadWithThePersonsTokenAndLogsTheCode() {
 		admin = signIn.asFirstAdmin().mutateWith(csrf());
 		long nba = instagramHandle(addBrand(admin, "NBA"), "nba", "17841401441775531");
-		long authorization = authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+		authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
 		queueTheOwnersHarvest();
 		long run = manualRuns.run(admin, nba).id();
-		// Setup: what the run collected, to compare with after the purge.
-		List<String> rawPayloads = collectedRows.authorizationsOfRawPayloads(run).block();
 		String code = (String) post("/api/meta/data-deletion", signedAbout(OWNER)).expectStatus().isOk()
 				.expectBody(Map.class).returnResult().getResponseBody().get("confirmation_code");
 
 		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
 		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
-		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
-				.assertNext(rows -> assertThat(rows).singleElement().asString()
-						.contains(" PUBLIC "))
-				.verifyComplete();
 		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
-				.assertNext(rows -> assertThat(rows)
-						.hasSize(rawPayloads.size() - 4)
-						.noneMatch(payload -> payload.startsWith("PRIVATE"))
-						.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=" + authorization)))
+				.assertNext(rows -> assertThat(rows).as("Public and Private, all read with the owner's token").isEmpty())
 				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/posts", nba).exchange()
-				.expectBody().jsonPath("$.length()").isEqualTo(4);
+				.expectBody().jsonPath("$.length()").isEqualTo(0);
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
 				// One entry per Meta Platform, Facebook's deleting nothing here; newest first.
@@ -187,11 +179,50 @@ class MetaCallbackTest {
 				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].scope")
 				.isEqualTo(List.of("PERSONS_AUTHORIZATIONS", "PERSONS_AUTHORIZATIONS"))
 				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].confirmationCode").isEqualTo(List.of(code, code))
-				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].metricSnapshots").isEqualTo(List.of(4, 0))
-				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].rawPayloads").isEqualTo(List.of(4, 0))
+				// 4 Posts, each with a Public and a Private snapshot and payload; the account's payload and snapshot.
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].posts").isEqualTo(List.of(4, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].metricSnapshots").isEqualTo(List.of(8, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].rawPayloads").isEqualTo(List.of(9, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].handleSnapshots").isEqualTo(List.of(1, 0))
 				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].requestedAt")
 				.isEqualTo(List.of("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"));
 		assertThat(statusPage(code)).contains("Completed");
+	}
+
+	@Test
+	void whatTheSystemCredentialCollectedStaysWithItsPosts() {
+		admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long nba = instagramHandle(addBrand(admin, "NBA"), "nba", "17841401441775531");
+		platformApi.enqueueRecorded("instagram/business-discovery-page-1.json");
+		platformApi.enqueueRecorded("instagram/business-discovery-page-2.json");
+		long publicRun = manualRuns.run(admin, nba).id();
+		authorizationRows.authorize(nba, PAGE_TOKEN, null, null);
+		queueTheOwnersHarvest();
+		long ownersRun = manualRuns.run(admin, nba).id();
+		post("/api/meta/data-deletion", signedAbout(OWNER)).expectStatus().isOk();
+
+		clock.setInstant(TestClock.START.plus(Duration.ofDays(1)));
+		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
+
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(ownersRun))
+				.assertNext(rows -> assertThat(rows).isEmpty())
+				.verifyComplete();
+		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(publicRun))
+				.assertNext(rows -> assertThat(rows).hasSize(5)
+						.allSatisfy(payload -> assertThat(payload).endsWith(" authorization=null")))
+				.verifyComplete();
+		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
+				.assertNext(rows -> assertThat(rows).singleElement().asString()
+						.startsWith("run=" + publicRun + " PUBLIC ").endsWith(" authorization=null"))
+				.verifyComplete();
+		admin.get().uri("/api/handles/{id}/posts", nba).exchange()
+				.expectBody().jsonPath("$.length()").isEqualTo(4);
+		admin.get().uri("/api/deletion-log").exchange()
+				.expectBody()
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].posts").isEqualTo(List.of(0, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].metricSnapshots").isEqualTo(List.of(8, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].rawPayloads").isEqualTo(List.of(9, 0))
+				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].handleSnapshots").isEqualTo(List.of(1, 0));
 	}
 
 	@Test

@@ -6,4 +6,6 @@ On YouTube, Frozen Posts of plain Handles are **deleted** 30 days after their la
 
 The time an Authorization may stay Expired before it becomes Revoked is a per-Platform setting: YouTube 21 days, Meta 30 days. With at most one more day until the purge runs, that keeps YouTube's 30-day "token can't be refreshed" deletion deadline with room to spare. Removing a Handle does not delete its data; it ages out under these rules. Snapshot thinning is allowed but not built.
 
+A Meta Data Deletion Request deletes everything read with the tokens of the person's Authorizations, Public Data as well as Private: every Raw Payload and Metric Snapshot carrying one of those Authorizations, the Handle Snapshots derived from them, and the Posts known only from those reads. Only Public Data collected with the System Credential stays; a Post it also fetched keeps its record, now resting on its newest Raw Payload that stays. The Deletion Log entry counts all of it.
+
 See [the decision](https://github.com/rahmed12/socialMediaHarvester/issues/13). Builds on ADR 0002, 0005 and 0006.
