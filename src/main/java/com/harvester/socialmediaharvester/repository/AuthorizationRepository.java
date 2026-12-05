@@ -17,10 +17,6 @@ public interface AuthorizationRepository extends ReactiveCrudRepository<Authoriz
 	@Query("SELECT * FROM handle_authorization WHERE handle_id = :handleId AND state = 'ACTIVE'")
 	Mono<Authorization> findActive(long handleId);
 
-	/** The Handle's Authorizations that have not ended for good: Active or Expired. */
-	@Query("SELECT * FROM handle_authorization WHERE handle_id = :handleId AND state IN ('ACTIVE', 'EXPIRED')")
-	Flux<Authorization> findLive(long handleId);
-
 	/** Whether the Handle has an Authorization granted after this one. */
 	@Query("SELECT EXISTS (SELECT 1 FROM handle_authorization WHERE handle_id = :handleId AND id > :id)")
 	Mono<Boolean> hasNewer(long handleId, long id);

@@ -425,6 +425,42 @@ class ConnectPageControllerTest {
 	}
 
 	@Test
+	void reconnectingAMetaHandleWipesTheTokenItsDisconnectKept() {
+		WebTestClient admin = admin();
+		String link = linkPath(admin, addBrand(admin, "NBA"));
+		OwnerBrowser first = new OwnerBrowser(link);
+		first.start("instagram");
+		first.comeBackFromMetaForInstagram();
+		first.pickOn("instagram", INSTAGRAM_NBA);
+		long handle = onlyHandleId(admin);
+		long disconnected = authorizationIdsOfHandle(admin, handle).getFirst();
+		admin.post().uri("/api/authorizations/{id}/disconnection", disconnected).exchange()
+				.expectStatus().isNoContent();
+		clock.advance(Duration.ofMinutes(10));
+		OwnerBrowser reconnect = new OwnerBrowser(link);
+		reconnect.start("instagram");
+		reconnect.comeBackFromMetaForInstagram();
+
+		reconnect.pickOn("instagram", INSTAGRAM_NBA);
+
+		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(2)
+				.jsonPath("$[0].state").isEqualTo("ACTIVE")
+				.jsonPath("$[1].id").isEqualTo(disconnected)
+				.jsonPath("$[1].state").isEqualTo("REVOKED")
+				.jsonPath("$[1].revokedAt").isEqualTo("2026-01-01T00:00:00Z")
+				.jsonPath("$[1].canTurnBackOn").isEqualTo(false);
+		StepVerifier.create(authorizationRows.tokensOfHandle(handle))
+				.assertNext(stored -> {
+					assertThat(stored.get(0).accessToken() == null && stored.get(0).refreshToken() == null)
+							.as("the old Authorization's kept token is wiped").isTrue();
+					assertThat(stored.get(1).accessToken() != null).as("the new one holds the new token").isTrue();
+				})
+				.verifyComplete();
+	}
+
+	@Test
 	void anInstagramLoginWithoutTheInsightsPermissionIsRefusedAndStoresNothing() {
 		WebTestClient admin = admin();
 		OwnerBrowser owner = new OwnerBrowser(linkPath(admin, addBrand(admin, "NBA")));
