@@ -65,7 +65,8 @@ harvester:
       # Collection Schedules (ADR 0008), bound to platform.instagram.InstagramSchedulingSettings; the same form as
       # YouTube's. Meta's Rate Limit is app-wide and hourly (#17), so few Instagram runs run at once. The app doesn't
       # count Meta's Rate Limit in units, so slots (slot-length) don't move times entered; new Handles still go to the
-      # least busy slot.
+      # least busy slot. Entered times are deliberately not staggered until Instagram's Rate Limit is hit in practice
+      # (ADR 0008).
       scheduling:
         slot-length: 10m
         default-schedule:
