@@ -120,6 +120,10 @@ class FacebookHarvesterTest {
 				.contains("reactions.summary(total_count).limit(0)")
 				.contains("reactions.type(LOVE).summary(total_count).limit(0).as(reactions_love)")
 				.contains("shares");
+		assertThat(requests.get(4).getUrl().queryParameter("fields"))
+				.contains("likes.summary(total_count).limit(0)")
+				.contains("comments.summary(true).limit(0)")
+				.doesNotContain("reactions");
 	}
 
 	@Test

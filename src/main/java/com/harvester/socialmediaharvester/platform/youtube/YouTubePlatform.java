@@ -163,7 +163,7 @@ public class YouTubePlatform implements Platform {
 			if (WATCH_TIME_MINUTES.equals(headers.path(column).path("name").asString(null))) {
 				JsonNode minutes = postPayload.path("rows").path(0).path(column);
 				return minutes.isNumber()
-						? new DerivedMetricFields(minutes.decimalValue().multiply(SECONDS_PER_MINUTE))
+						? new DerivedMetricFields(null, minutes.decimalValue().multiply(SECONDS_PER_MINUTE))
 						: DerivedMetricFields.NONE;
 			}
 		}

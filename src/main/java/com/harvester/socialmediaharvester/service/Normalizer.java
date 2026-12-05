@@ -167,8 +167,9 @@ public class Normalizer {
 		DerivedMetricFields derived = platform.deriveMetricFields(content, payload.label());
 		BigDecimal watchTimeSeconds = derived.watchTimeSeconds() != null ? derived.watchTimeSeconds()
 				: fields.decimal(paths.watchTimeSeconds());
+		Long likes = derived.likes() != null ? derived.likes() : fields.count(paths.likes());
 		return new MetricSnapshot(id, postId, payload.collectionRunId(), payload.label(), payload.id(),
-				payload.fetchedAt(), fields.count(paths.views()), fields.count(paths.likes()),
+				payload.fetchedAt(), fields.count(paths.views()), likes,
 				fields.count(paths.comments()), fields.count(paths.shares()), fields.count(paths.saves()),
 				fields.count(paths.reach()), watchTimeSeconds, fields.decimal(paths.averageViewDurationSeconds()),
 				payload.authorizationId());

@@ -17,20 +17,14 @@
           "can_comment": true
         }
       },
-      "reactions": {
+      "likes": {
         "data": [],
         "summary": {
-          "total_count": 130,
-          "viewer_reaction": "NONE"
+          "total_count": 100,
+          "can_like": true,
+          "has_liked": false
         }
-      },
-      "reactions_like": { "data": [], "summary": { "total_count": 100 } },
-      "reactions_love": { "data": [], "summary": { "total_count": 25 } },
-      "reactions_haha": { "data": [], "summary": { "total_count": 5 } },
-      "reactions_wow": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_sad": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_angry": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_care": { "data": [], "summary": { "total_count": 0 } }
+      }
     },
     {
       "id": "1234567890123400",
@@ -48,20 +42,14 @@
           "can_comment": true
         }
       },
-      "reactions": {
+      "likes": {
         "data": [],
         "summary": {
-          "total_count": 88,
-          "viewer_reaction": "NONE"
+          "total_count": 80,
+          "can_like": true,
+          "has_liked": false
         }
-      },
-      "reactions_like": { "data": [], "summary": { "total_count": 80 } },
-      "reactions_love": { "data": [], "summary": { "total_count": 8 } },
-      "reactions_haha": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_wow": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_sad": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_angry": { "data": [], "summary": { "total_count": 0 } },
-      "reactions_care": { "data": [], "summary": { "total_count": 0 } }
+      }
     }
   ],
   "paging": {

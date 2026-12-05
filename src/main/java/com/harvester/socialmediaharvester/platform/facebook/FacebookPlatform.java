@@ -13,6 +13,8 @@ import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
+import com.harvester.socialmediaharvester.model.DataLabel;
+import com.harvester.socialmediaharvester.model.DerivedMetricFields;
 import com.harvester.socialmediaharvester.model.DerivedPostFields;
 import com.harvester.socialmediaharvester.model.NormalizerMapping;
 import com.harvester.socialmediaharvester.model.PlatformFlag;
@@ -177,11 +179,29 @@ public class FacebookPlatform implements Platform {
 	public DerivedPostFields derivePostFields(JsonNode post) {
 		String permalink = permalink(text(post.path("permalink_url")));
 		String statusType = text(post.path("status_type"));
-		if (statusType == null && post.path("length").isNumber()) {
+		if (isReel(post)) {
 			return new DerivedPostFields(PostType.REEL, "reel", permalink, post.path("length").decimalValue(),
 					text(post.path("description")), text(post.path("picture")));
 		}
 		return new DerivedPostFields(postType(statusType), statusType, permalink, null);
+	}
+
+	/**
+	 * A Reel is a Video, which has no reactions: its likes are its {@code likes} edge's count, likes alone. A Reel
+	 * without that count has likes not given. A feed Post's likes come from its YAML path (all its reactions).
+	 */
+	@Override
+	public DerivedMetricFields deriveMetricFields(JsonNode postPayload, DataLabel label) {
+		if (label != DataLabel.PUBLIC || !isReel(postPayload)) {
+			return DerivedMetricFields.NONE;
+		}
+		JsonNode likes = postPayload.at("/likes/summary/total_count");
+		return likes.isIntegralNumber() ? new DerivedMetricFields(likes.longValue(), null) : DerivedMetricFields.NONE;
+	}
+
+	/** An item of the {@code video_reels} edge: no {@code status_type}, a {@code length}. */
+	private static boolean isReel(JsonNode post) {
+		return text(post.path("status_type")) == null && post.path("length").isNumber();
 	}
 
 	private static PostType postType(String statusType) {

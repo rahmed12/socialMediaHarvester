@@ -43,13 +43,19 @@ class FacebookGraphApi {
 			+ reactionType("HAHA") + "," + reactionType("SAD") + "," + reactionType("ANGRY") + ","
 			+ reactionType("CARE");
 	private static final String COMMENTS = "comments.summary(true).limit(0)";
+	/** A Video's likes edge, its only like count: likes alone, not the other reactions. */
+	private static final String LIKES = "likes.summary(total_count).limit(0)";
 
 	/** {@code shares} is left out of the answer when no one shared the Post. */
 	static final String FEED_FIELDS = "id,message,created_time,permalink_url,full_picture,status_type,shares,"
 			+ COMMENTS + "," + REACTIONS;
-	/** {@code post_id} is the Reel's Page Post, whose Insights an Authorized Handle reads. */
+	/**
+	 * A Reel is a Video, which has no {@code reactions}: asking for them makes Meta refuse the whole call. Its likes
+	 * come from {@code likes} instead. {@code post_id} is the Reel's Page Post, whose Insights an Authorized Handle
+	 * reads.
+	 */
 	static final String REELS_FIELDS = "id,description,created_time,permalink_url,length,picture,post_id," + COMMENTS
-			+ "," + REACTIONS;
+			+ "," + LIKES;
 
 	/**
 	 * A Post's lifetime Insights; the Normalizer's {@code private-metrics} paths in {@code platforms/facebook.yml}

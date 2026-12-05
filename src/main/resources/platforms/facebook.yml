@@ -79,7 +79,9 @@ harvester:
           text: /message
           thumbnail-url: /full_picture
         metrics:
-          # The total of all reactions; each type's count stays in the Raw Payload (reactions_like, ...).
+          # A feed Post's: the total of all reactions; each type's count stays in the Raw Payload (reactions_like,
+          # ...). A Reel is a Video, which has no reactions: its likes are its likes edge's count, likes alone, from
+          # code (FacebookPlatform.deriveMetricFields).
           likes: /reactions/summary/total_count
           comments: /comments/summary/total_count
           # Meta leaves shares out when no one shared the Post: stored as not given, never as zero.
