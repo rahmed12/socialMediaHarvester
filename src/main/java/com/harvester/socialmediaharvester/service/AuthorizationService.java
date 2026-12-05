@@ -42,7 +42,8 @@ import reactor.core.publisher.Mono;
  * tokens encrypted. A new grant on a Handle makes its previous Active or Expired Authorization Replaced: tokens
  * wiped, nothing deleted; for an Expired one that is the Reconnect. An Admin's Disconnect, and the end of an Expired
  * one's days without a Reconnect, make it Revoked ({@link AuthorizationRevoker}). A Meta Disconnect keeps the token
- * sealed, so an Admin can turn the Authorization back on while Meta still accepts it.
+ * sealed, so an Admin can turn the Authorization back on while Meta still accepts it, until a new grant on the Handle
+ * wipes it: it stays Revoked, without a token.
  */
 @Service
 public class AuthorizationService {
@@ -92,8 +93,9 @@ public class AuthorizationService {
 
 	private Mono<Authorization> authorize(Handle handle, ConnectLink link, PlatformGrant grant, OwnerTokens tokens,
 			Instant now) {
-		return authorizations.findLive(handle.id())
-				.concatMap(previous -> authorizations.save(previous.replacedAt(now)))
+		return authorizations.findHoldingTokens(handle.id())
+				.concatMap(previous -> authorizations.save(previous.isLive() ? previous.replacedAt(now)
+						: previous.revokedAt(now)))
 				.then(Mono.fromCallable(() -> new Authorization(null, handle.id(), AuthorizationState.ACTIVE,
 						grant.grantedBy().id(), grant.grantedBy().name(), now, null, link.id(),
 						encryptor.encrypt(tokens.accessToken()),

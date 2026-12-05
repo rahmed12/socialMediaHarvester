@@ -33,7 +33,7 @@ A single account on a Platform, identified by its platform-specific name or id (
 _Avoid_: Channel, profile, page, Watched Handle, Public Handle
 
 **Authorization**:
-An owner's grant allowing the harvester to read Private Data for one Handle. It is Active while it works; it ends as Expired (stopped working without the owner withdrawing; can be reconnected, and becomes Revoked if not reconnected within its Platform's set number of days), Revoked (consent withdrawn, or the Handle disconnected by an Admin; an Admin's Disconnect on Meta keeps the token, so an Admin can turn it back on while Meta still accepts it) or Replaced (a newer Authorization for the same Handle took over). Each grant is a new Authorization; a Handle has at most one Active one.
+An owner's grant allowing the harvester to read Private Data for one Handle. It is Active while it works; it ends as Expired (stopped working without the owner withdrawing; can be reconnected, and becomes Revoked if not reconnected within its Platform's set number of days), Revoked (consent withdrawn, or the Handle disconnected by an Admin; an Admin's Disconnect on Meta keeps the token, so an Admin can turn it back on while Meta still accepts it, until the Handle is reconnected, which wipes it) or Replaced (a newer Authorization for the same Handle took over). Each grant is a new Authorization; a Handle has at most one Active one.
 _Avoid_: Connection, link, token (the token is an implementation detail of an Authorization)
 
 **Authorized Handle**:
