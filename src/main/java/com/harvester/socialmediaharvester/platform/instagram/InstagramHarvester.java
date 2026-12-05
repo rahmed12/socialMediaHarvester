@@ -34,7 +34,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Instagram's Harvester. A plain Handle is read through Business Discovery by its username, newest Post first, a page
  * at a time with Meta's cursors, until a Post is older than the Tracking Window; the counts come inline with each
  * Post, so one listing both finds new Posts and refreshes known ones. Business Discovery uses Instagram's own System
- * User token, else Facebook's: when the first is unset, or Meta rejects it, the Harvest goes on with Facebook's. An
+ * User token, else Facebook's: when the first is unset, or Meta rejects it, the Harvest goes on with Facebook's. Its
+ * discovery account is the setting, else found first through the System User's Pages (a counted call). An
  * Authorized Handle is read with the owner's
  * Page token instead: the account, its media by date, then each Post's lifetime Insights as Private Data. When Meta
  * refuses that token, the Harvest starts over through Business Discovery and reports the token rejected. Every call's
@@ -81,25 +82,29 @@ class InstagramHarvester implements PlatformHarvester {
 		if (username.isEmpty()) {
 			return Mono.error(new PlatformAccountNotFoundException(InstagramGraphApi.DISPLAY_NAME));
 		}
-		return discoveryPage(username.get(), request.trackingWindowStart(), null, harvest)
+		return api.discoveryAccountId(harvest.systemUserTokens,
+						call -> harvest.call(InstagramGraphApi.PAGES_ENDPOINT, call))
+				.flatMap(discoveryAccountId -> discoveryPage(discoveryAccountId, username.get(),
+						request.trackingWindowStart(), null, harvest))
 				.then(Mono.fromSupplier(() -> harvest.finish(request.trackedPostIds())));
 	}
 
 	/** One page of media, newest first; asks for the next one until a Post is older than {@code windowStart}. */
-	private Mono<Void> discoveryPage(String username, Instant windowStart, String afterCursor,
-			HarvestInProgress harvest) {
+	private Mono<Void> discoveryPage(String discoveryAccountId, String username, Instant windowStart,
+			String afterCursor, HarvestInProgress harvest) {
 		String fields = afterCursor == null ? BusinessDiscovery.firstPage(username, pageSize)
 				: BusinessDiscovery.nextPage(username, pageSize, afterCursor);
-		return harvest.call(BusinessDiscovery.ENDPOINT, api.discover(fields, harvest.systemUserTokens))
+		return harvest.call(BusinessDiscovery.ENDPOINT,
+						api.discover(discoveryAccountId, fields, harvest.systemUserTokens))
 				.flatMap(answer -> harvest.systemUserTokens.fallBackFrom(answer)
-						? discoveryPage(username, windowStart, afterCursor, harvest)
-						: harvest.readDiscovery(answer).flatMap(read -> readDiscoveryPage(read, username,
-								windowStart, afterCursor, harvest)));
+						? discoveryPage(discoveryAccountId, username, windowStart, afterCursor, harvest)
+						: harvest.readDiscovery(answer).flatMap(read -> readDiscoveryPage(read, discoveryAccountId,
+								username, windowStart, afterCursor, harvest)));
 	}
 
 	/** Keeps one page Meta answered, then asks for the next unless the window is listed. */
-	private Mono<Void> readDiscoveryPage(JsonNode answer, String username, Instant windowStart, String afterCursor,
-			HarvestInProgress harvest) {
+	private Mono<Void> readDiscoveryPage(JsonNode answer, String discoveryAccountId, String username,
+			Instant windowStart, String afterCursor, HarvestInProgress harvest) {
 		JsonNode account = answer.path("business_discovery");
 		if (afterCursor == null) {
 			harvest.account = harvest.publicPayload(BusinessDiscovery.ENDPOINT, null, withoutMedia(account));
@@ -111,7 +116,7 @@ class InstagramHarvester implements PlatformHarvester {
 			harvest.listedTheWholeWindow = true;
 			return Mono.empty();
 		}
-		return discoveryPage(username, windowStart, nextCursor.get(), harvest);
+		return discoveryPage(discoveryAccountId, username, windowStart, nextCursor.get(), harvest);
 	}
 
 	/**

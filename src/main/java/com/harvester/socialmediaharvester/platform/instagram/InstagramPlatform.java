@@ -72,16 +72,18 @@ public class InstagramPlatform implements Platform {
 	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
 		InstagramGraphApi.SystemUserTokens tokens = graphApi.systemUserTokens();
 		return Mono.justOrEmpty(BusinessDiscovery.username(handleName))
-				.flatMap(username -> lookUp(username, tokens, rateLimit));
+				.flatMap(username -> graphApi.discoveryAccountId(tokens,
+								call -> graphApi.graph().charged(rateLimit, () -> call))
+						.flatMap(discoveryAccountId -> lookUp(discoveryAccountId, username, tokens, rateLimit)));
 	}
 
-	private Mono<String> lookUp(String username, InstagramGraphApi.SystemUserTokens tokens,
+	private Mono<String> lookUp(String discoveryAccountId, String username, InstagramGraphApi.SystemUserTokens tokens,
 			RateLimitCounter rateLimit) {
-		return graphApi.graph().charged(rateLimit, () -> graphApi.discover(BusinessDiscovery.accountId(username),
-						tokens))
+		return graphApi.graph().charged(rateLimit, () -> graphApi.discover(discoveryAccountId,
+						BusinessDiscovery.accountId(username), tokens))
 				.flatMap(answer -> {
 					if (tokens.fallBackFrom(answer)) {
-						return lookUp(username, tokens, rateLimit);
+						return lookUp(discoveryAccountId, username, tokens, rateLimit);
 					}
 					if (!answer.refused()) {
 						return Mono.justOrEmpty(text(answer.body().at("/business_discovery/id")));
