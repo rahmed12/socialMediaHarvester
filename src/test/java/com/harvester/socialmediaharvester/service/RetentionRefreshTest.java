@@ -19,6 +19,7 @@ import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
+import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
@@ -50,6 +51,9 @@ class RetentionRefreshTest {
 
 	@Autowired
 	AuthorizationRows authorizations;
+
+	@Autowired
+	HandleRows handleRows;
 
 	@Autowired
 	ManualRuns manualRuns;
@@ -110,6 +114,42 @@ class RetentionRefreshTest {
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(2)
 				.jsonPath("$[?(@.platformPostId == '%s')]".formatted(OLDEST_VIDEO)).isEmpty();
+	}
+
+	@Test
+	void aStoppedHandleWhoseAuthorizationIsActiveStillHasItsFrozenPostsRefreshed() {
+		long handle = authorizedYouTubeHandle("@NBA");
+		collect(handle, true);
+		handleRows.markStopped(handle).block();
+
+		clock.advance(Duration.ofDays(26));
+		enqueueRefresh(VideosAnswer.NONE);
+		List<CollectionRun> ran = scheduler.wakeUp();
+
+		assertThat(ran).singleElement().satisfies(refresh -> {
+			assertThat(refresh.kind()).isEqualTo(CollectionRunKind.RETENTION_REFRESH);
+			assertThat(refresh.status()).isEqualTo(CollectionRunStatus.COMPLETED);
+			assertThat(refresh.postsCollected()).isEqualTo(3);
+		});
+		// Refreshed, it is still a Stopped Handle: it is not collected until restarted.
+		admin.get().uri("/api/handles/{id}", handle).exchange()
+				.expectBody().jsonPath("$.status").isEqualTo("STOPPED");
+	}
+
+	/** The gap ADR 0009 accepts: with its Authorization Expired, the Handle has no owner's token to refresh with. */
+	@Test
+	void aHandleWhoseAuthorizationExpiredGetsNoRetentionRefresh() {
+		long handle = addYouTubeHandle("@NBA");
+		long authorization = authorizations.authorize(handle, "owner-access-token", "owner-refresh-token",
+				TestClock.START.plus(Duration.ofDays(3 * 365)));
+		collect(handle, true);
+		authorizations.expire(authorization, clock.instant());
+		int requestsBefore = platformApi.requestsReceived();
+
+		clock.advance(Duration.ofDays(26));
+
+		assertThat(scheduler.wakeUp()).isEmpty();
+		assertThat(platformApi.requestsReceived()).isEqualTo(requestsBefore);
 	}
 
 	@Test
