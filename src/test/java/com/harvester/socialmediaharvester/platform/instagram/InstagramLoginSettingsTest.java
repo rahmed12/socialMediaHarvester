@@ -23,7 +23,7 @@ class InstagramLoginSettingsTest {
 
 	@Test
 	void theOwnConfigurationIsUsedWhenSet() {
-		assertThat(configId(Map.of("INSTAGRAM_LOGIN_CONFIG_ID", "own-config", "META_FLB_CONFIG_ID", "shared-config")))
+		assertThat(configId(Map.of("META_INSTA_CONFIG_ID", "own-config", "META_FLB_CONFIG_ID", "shared-config")))
 				.isEqualTo("own-config");
 	}
 

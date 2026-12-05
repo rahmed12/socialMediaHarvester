@@ -63,8 +63,14 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken) {
+		return settingsFor(stubBaseUrl, systemUserToken, null);
+	}
+
+	/** With Instagram's own System User token and Facebook's, which Business Discovery falls back to. */
+	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken, String facebookSystemUserToken) {
 		return new InstagramSettings(true, stubBaseUrl + "/facebook-graph", "v27.0", OUR_DISCOVERY_ACCOUNT,
-				new Secret(systemUserToken), new Secret(APP_SECRET), 50, 14, null, CALLS, RATE_LIMIT);
+				new Secret(systemUserToken), new Secret(facebookSystemUserToken), new Secret(APP_SECRET), 50, 14, null,
+				CALLS, RATE_LIMIT);
 	}
 
 	static HarvestRequest nbaRequest(List<String> trackedPostIds) {

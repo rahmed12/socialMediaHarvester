@@ -8,10 +8,13 @@ harvester:
       base-url: https://graph.facebook.com
       api-version: v27.0
       # The System Credential for Public Data: Business Discovery through our own Instagram professional account,
-      # with the System User token. Needed only once Instagram is asked something; until both are set, adding an
-      # Instagram Handle or running one fails as a System Credential failure naming the variables.
+      # with Instagram's own System User token (system-user-token). The code falls back to Facebook's
+      # (facebook-system-user-token) when Instagram's is unset or Meta rejects it (ADR 0004). Needed only once
+      # Instagram is asked something; until the account and a token are set, adding an Instagram Handle or running
+      # one fails as a System Credential failure naming the variables.
       discovery-account-id: ${INSTAGRAM_DISCOVERY_ACCOUNT_ID:}
-      system-user-token: ${PLATFORM_SEC_FB_SYSTEM_USER_TOKEN:}
+      system-user-token: ${PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN:}
+      facebook-system-user-token: ${PLATFORM_SEC_FB_SYSTEM_USER_TOKEN:}
       # When set, every call carries Meta's appsecret_proof, so the token alone is useless to anyone else.
       app-secret: ${PLATFORM_SEC_FB_APP_SECRET:}
       # Connect Instagram, the Platform Login (Facebook Login for Business through the shared Meta login), bound to
@@ -20,7 +23,7 @@ harvester:
       # URI. With a Facebook Login for Business configuration (config-id) its permissions are the ones asked for; it
       # must include instagram_basic, instagram_manage_insights, pages_show_list and pages_read_engagement, or the
       # Authorization is refused. Without one, those permissions are asked for by name. config-id is
-      # INSTAGRAM_LOGIN_CONFIG_ID, else META_FLB_CONFIG_ID, which Facebook falls back to as well: one configuration
+      # META_INSTA_CONFIG_ID, else META_FLB_CONFIG_ID, which Facebook falls back to as well: one configuration
       # serves both Platforms only if it includes instagram_basic, instagram_manage_insights, pages_show_list,
       # pages_read_engagement and read_insights.
       # Meta's callbacks, checked with app-secret: register <harvester.connect.public-url>/api/meta/deauthorize as
@@ -28,7 +31,7 @@ harvester:
       # Request URL.
       login:
         app-id: ${META_APP_ID:}
-        config-id: ${INSTAGRAM_LOGIN_CONFIG_ID:${META_FLB_CONFIG_ID:}}
+        config-id: ${META_INSTA_CONFIG_ID:${META_FLB_CONFIG_ID:}}
         consent-page-url: https://www.facebook.com/${harvester.platforms.instagram.api-version}/dialog/oauth
       # Posts per Business Discovery call. Bigger pages take longer to answer, and response time is what Meta's
       # Rate Limit counts (#17).

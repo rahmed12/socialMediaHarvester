@@ -70,15 +70,25 @@ public class InstagramPlatform implements Platform {
 	 */
 	@Override
 	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
+		InstagramGraphApi.SystemUserTokens tokens = graphApi.systemUserTokens();
 		return Mono.justOrEmpty(BusinessDiscovery.username(handleName))
-				.flatMap(username -> graphApi.graph().charged(rateLimit,
-						() -> graphApi.discover(BusinessDiscovery.accountId(username))))
+				.flatMap(username -> lookUp(username, tokens, rateLimit));
+	}
+
+	private Mono<String> lookUp(String username, InstagramGraphApi.SystemUserTokens tokens,
+			RateLimitCounter rateLimit) {
+		return graphApi.graph().charged(rateLimit, () -> graphApi.discover(BusinessDiscovery.accountId(username),
+						tokens))
 				.flatMap(answer -> {
+					if (tokens.fallBackFrom(answer)) {
+						return lookUp(username, tokens, rateLimit);
+					}
 					if (!answer.refused()) {
 						return Mono.justOrEmpty(text(answer.body().at("/business_discovery/id")));
 					}
 					return InstagramGraphApi.isUnknownUsername(answer.error()) ? Mono.empty()
-							: Mono.error(answer.error().failure(InstagramGraphApi.DISPLAY_NAME));
+							: Mono.error(answer.error().failure(InstagramGraphApi.DISPLAY_NAME,
+									InstagramSettings.SYSTEM_USER_TOKEN_VARIABLES));
 				});
 	}
 

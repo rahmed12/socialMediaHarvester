@@ -43,6 +43,7 @@ class InstagramHarvesterTest {
 
 	private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 	private static final String USAGE = "X-App-Usage";
+	private static final String FACEBOOK_SYSTEM_USER_TOKEN = "facebook-system-user-token-for-instagram-test";
 
 	/** HMAC-SHA256 of the contract test's token keyed with its app secret, worked out with {@code openssl dgst}. */
 	private static final String APP_SECRET_PROOF = "7aba1a668814e6d3753c7924d089299d4117bf9d609c57e42e5f3d799ffebeef";
@@ -146,7 +147,8 @@ class InstagramHarvesterTest {
 		StepVerifier.create(instagram.harvester().harvest(nbaRequest(List.of()), FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
-					assertThat(failure.getMessage()).contains("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN");
+					assertThat(failure.getMessage()).contains("PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN")
+							.contains("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN");
 					assertThat(failure.getMessage().contains(SYSTEM_USER_TOKEN)).as("the token is named").isFalse();
 				})
 				.verify();
@@ -165,7 +167,7 @@ class InstagramHarvesterTest {
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
 					assertThat(failure.getMessage()).contains("INSTAGRAM_DISCOVERY_ACCOUNT_ID")
-							.contains("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN");
+							.contains("PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN").contains("PLATFORM_SEC_FB_SYSTEM_USER_TOKEN");
 				})
 				.verify();
 		assertThat(graphApi.requestsReceived()).isZero();
@@ -181,6 +183,95 @@ class InstagramHarvesterTest {
 				.expectError(PlatformCallFailedException.class)
 				.verify();
 		assertThat(graphApi.requestsReceived()).isEqualTo(4);
+	}
+
+	@Test
+	void instagramsOwnSystemUserTokenIsUsedWhileItWorksAndFacebooksIsNeverSent() throws InterruptedException {
+		InstagramPlatform withBoth = platformWith(SYSTEM_USER_TOKEN, FACEBOOK_SYSTEM_USER_TOKEN);
+		queueTheNbaPages(graphApi);
+
+		StepVerifier.create(withBoth.harvester().harvest(nbaRequest(List.of()), FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1).verifyComplete();
+
+		assertThat(graphApi.requestsReceived()).isEqualTo(2);
+		for (int call = 0; call < 2; call++) {
+			assertThat(sentWith(graphApi.takeRequest(), SYSTEM_USER_TOKEN)).as("Instagram's token is sent").isTrue();
+		}
+	}
+
+	@Test
+	void withoutInstagramsOwnSystemUserTokenFacebooksIsUsed() throws InterruptedException {
+		InstagramPlatform facebookOnly = platformWith(null, FACEBOOK_SYSTEM_USER_TOKEN);
+		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
+
+		StepVerifier.create(facebookOnly.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1).verifyComplete();
+
+		assertThat(sentWith(graphApi.takeRequest(), FACEBOOK_SYSTEM_USER_TOKEN)).as("Facebook's token is sent")
+				.isTrue();
+	}
+
+	@Test
+	void whenMetaRejectsInstagramsOwnSystemUserTokenTheRestOfTheHarvestUsesFacebooks() throws InterruptedException {
+		InstagramPlatform withBoth = platformWith(SYSTEM_USER_TOKEN, FACEBOOK_SYSTEM_USER_TOKEN);
+		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+		queueTheNbaPages(graphApi);
+
+		StepVerifier.create(withBoth.harvester().harvest(nbaRequest(List.of()), FakeRateLimitCounter.unlimited()))
+				.assertNext(harvest -> {
+					assertThat(harvest.account()).isNotNull();
+					assertThat(harvest.posts()).isNotEmpty();
+					assertThat(harvest.calls()).hasSize(3);
+				})
+				.verifyComplete();
+
+		assertThat(sentWith(graphApi.takeRequest(), SYSTEM_USER_TOKEN)).as("Instagram's token is tried first").isTrue();
+		for (int call = 0; call < 2; call++) {
+			assertThat(sentWith(graphApi.takeRequest(), FACEBOOK_SYSTEM_USER_TOKEN)).as("Facebook's token is sent")
+					.isTrue();
+		}
+	}
+
+	@Test
+	void whenMetaRejectsInstagramsOwnSystemUserTokenTheLookupUsesFacebooks() throws InterruptedException {
+		InstagramPlatform withBoth = platformWith(SYSTEM_USER_TOKEN, FACEBOOK_SYSTEM_USER_TOKEN);
+		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+		graphApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
+
+		StepVerifier.create(withBoth.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1).verifyComplete();
+
+		assertThat(sentWith(graphApi.takeRequest(), SYSTEM_USER_TOKEN)).as("Instagram's token is tried first").isTrue();
+		assertThat(sentWith(graphApi.takeRequest(), FACEBOOK_SYSTEM_USER_TOKEN)).as("Facebook's token is sent")
+				.isTrue();
+	}
+
+	@Test
+	void whenMetaRejectsBothSystemUserTokensTheLookupIsAFailedSystemCredential() {
+		InstagramPlatform withBoth = platformWith(SYSTEM_USER_TOKEN, FACEBOOK_SYSTEM_USER_TOKEN);
+		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+		graphApi.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+
+		StepVerifier.create(withBoth.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> {
+					assertThat(failure).isInstanceOf(SystemCredentialFailedException.class);
+					assertThat(failure.getMessage().contains(SYSTEM_USER_TOKEN)
+							|| failure.getMessage().contains(FACEBOOK_SYSTEM_USER_TOKEN)).as("a token is named")
+							.isFalse();
+				})
+				.verify();
+		assertThat(graphApi.requestsReceived()).isEqualTo(2);
+	}
+
+	private InstagramPlatform platformWith(String instagramToken, String facebookToken) {
+		return new InstagramPlatform(settingsFor(graphApi.baseUrl(), instagramToken, facebookToken),
+				InstagramHarvesterContractTest.LOGIN, WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC),
+				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION);
+	}
+
+	/** Compared as a boolean, so a failure never prints a token. */
+	private static boolean sentWith(RecordedRequest request, String token) {
+		return ("Bearer " + token).equals(request.getHeaders().get("Authorization"));
 	}
 
 	@Test

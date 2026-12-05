@@ -10,6 +10,7 @@ harvester:
       # The System Credential: the System User token lists our own Pages with their Page tokens (GET /me/accounts),
       # and reads other Pages once Page Public Content Access is approved. Needed only once Facebook is asked
       # something; until it is set, adding a Facebook Handle or running one fails as a System Credential failure.
+      # Instagram's Business Discovery falls back to this token when its own is unset or rejected (ADR 0004).
       system-user-token: ${PLATFORM_SEC_FB_SYSTEM_USER_TOKEN:}
       # When set, every call carries Meta's appsecret_proof for the token it uses.
       app-secret: ${PLATFORM_SEC_FB_APP_SECRET:}

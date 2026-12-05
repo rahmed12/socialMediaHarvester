@@ -24,5 +24,5 @@ public record InstagramLoginSettings(String appId, String configId, @NotBlank St
 
 	public static final String PREFIX = InstagramSettings.PREFIX + ".login";
 
-	static final String CONFIG_ID_VARIABLE = "INSTAGRAM_LOGIN_CONFIG_ID";
+	static final String CONFIG_ID_VARIABLE = "META_INSTA_CONFIG_ID";
 }

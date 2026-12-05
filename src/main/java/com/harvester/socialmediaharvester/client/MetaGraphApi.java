@@ -44,7 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class MetaGraphApi {
 
-	/** The variable holding the System User token both Meta Platforms use. */
+	/** The variable holding Facebook's System User token, which Instagram falls back to without its own. */
 	public static final String SYSTEM_USER_TOKEN_VARIABLE = "PLATFORM_SEC_FB_SYSTEM_USER_TOKEN";
 
 	/** The variable holding the Meta app secret. */
@@ -302,9 +302,14 @@ public class MetaGraphApi {
 		 * or any other error, by its codes only.
 		 */
 		public PlatformCallFailedException failure(String platformName) {
+			return failure(platformName, SYSTEM_USER_TOKEN_VARIABLE);
+		}
+
+		/** As {@link #failure(String)}, naming where the Platform's System User token comes from. */
+		public PlatformCallFailedException failure(String platformName, String tokenVariables) {
 			if (isCredentialRefused()) {
 				return new SystemCredentialFailedException(platformName, "Meta refused the System User token ("
-						+ SYSTEM_USER_TOKEN_VARIABLE + ") with error code " + code);
+						+ tokenVariables + ") with error code " + code);
 			}
 			return new PlatformCallFailedException(platformName, new IllegalStateException(
 					"Graph API answered " + status + " with error code " + code + ", subcode " + subcode));
