@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Connect your accounts</title></head>
+<body>
+<main>
+<h1>Connect your accounts</h1>
+<p>Connect the accounts you want to share with <span th:text="${brandName}">Brand</span>'s team. You choose which
+accounts to connect after signing in.</p>
+<p th:if="${options.isEmpty()}">No Platform can be connected at the moment.</p>
+<form method="post" th:each="option : ${options}" th:action="${option.action()}">
+<input type="hidden" th:if="${csrf != null}" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+<button type="submit" th:text="'Connect ' + ${option.platformName()}">Connect</button>
+</form>
+</main>
+</body>
+</html>

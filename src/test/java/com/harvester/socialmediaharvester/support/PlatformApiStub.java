@@ -1,10 +1,15 @@
 package com.harvester.socialmediaharvester.support;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.io.UncheckedIOException;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 
 import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
@@ -24,12 +29,14 @@ public final class PlatformApiStub implements AutoCloseable {
 	private final BlockingQueue<MockResponse> responses = new LinkedBlockingQueue<>();
 	private final BlockingQueue<RecordedRequest> requests = new LinkedBlockingQueue<>();
 	private final MockWebServer server = new MockWebServer();
+	private final AtomicInteger requestsReceived = new AtomicInteger();
 
 	public PlatformApiStub() {
 		server.setDispatcher(new Dispatcher() {
 			@Override
 			public MockResponse dispatch(RecordedRequest request) {
 				requests.add(request);
+				requestsReceived.incrementAndGet();
 				MockResponse response = responses.poll();
 				return response != null ? response : new MockResponse.Builder().code(500).body(NOTHING_QUEUED).build();
 			}
@@ -51,6 +58,53 @@ public final class PlatformApiStub implements AutoCloseable {
 		responses.add(response);
 	}
 
+	/**
+	 * Queues a recorded Platform response from {@code src/test/resources/platform-responses}, such as
+	 * {@code youtube/channels-for-handle-known.json}, answered as 200 JSON.
+	 */
+	public void enqueueRecorded(String recording) {
+		enqueueRecorded(recording, UnaryOperator.identity());
+	}
+
+	/**
+	 * Queues a recorded response changed by {@code edit} first, for an answer the Platform gives too rarely to
+	 * record (a value in an unexpected form, the same item twice).
+	 */
+	public void enqueueRecorded(String recording, UnaryOperator<String> edit) {
+		enqueue(recorded(recording, edit, 200, Map.of()));
+	}
+
+	/**
+	 * Queues a recorded response with this status and extra headers, such as a Platform's error answer or Meta's
+	 * {@code X-App-Usage} header.
+	 */
+	public void enqueueRecorded(String recording, int status, Map<String, String> headers) {
+		enqueue(recorded(recording, UnaryOperator.identity(), status, headers));
+	}
+
+	/** Queues a recorded error answer, such as {@code youtube/error-invalid-credentials.json} with status 401. */
+	public void enqueueRecordedError(String recording, int status) {
+		enqueueRecorded(recording, status, Map.of());
+	}
+
+	private static MockResponse recorded(String recording, UnaryOperator<String> edit, int status,
+			Map<String, String> headers) {
+		String resource = "platform-responses/" + recording;
+		try (InputStream body = PlatformApiStub.class.getClassLoader().getResourceAsStream(resource)) {
+			if (body == null) {
+				throw new IllegalArgumentException("No recorded response " + resource);
+			}
+			MockResponse.Builder response = new MockResponse.Builder().code(status)
+					.addHeader("Content-Type", "application/json; charset=UTF-8")
+					.body(edit.apply(new String(body.readAllBytes(), StandardCharsets.UTF_8)));
+			headers.forEach(response::addHeader);
+			return response.build();
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException("Could not read " + resource, ex);
+		}
+	}
+
 	public RecordedRequest takeRequest() throws InterruptedException {
 		RecordedRequest request = requests.poll(5, TimeUnit.SECONDS);
 		if (request == null) {
@@ -59,10 +113,16 @@ public final class PlatformApiStub implements AutoCloseable {
 		return request;
 	}
 
+	/** How many requests arrived since the last {@link #reset()}, taken or not. */
+	public int requestsReceived() {
+		return requestsReceived.get();
+	}
+
 	/** Drops queued responses and requests no test has taken. */
 	public void reset() {
 		responses.clear();
 		requests.clear();
+		requestsReceived.set(0);
 	}
 
 	@Override

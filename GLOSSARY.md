@@ -89,6 +89,14 @@ _Avoid_: Profile stats, account stats
 The record of what the harvester deleted and why (a retention rule, a Revoked Authorization, a deletion request, a whole-Platform purge): the scope, when it was requested and completed, and how much was removed, never the deleted content itself.
 _Avoid_: Audit trail, purge history
 
+**Whole-Platform purge**:
+An Admin's request, confirmed by typing the Platform's name, to delete everything collected from one Platform (its Posts, Metric Snapshots, Handle Snapshots and Raw Payloads), for when we lose or give up its access. The next daily purge carries it out and records it in the Deletion Log. Handles, Brands and Authorizations stay.
+_Avoid_: Platform wipe, platform reset
+
+**Data Deletion Request**:
+Meta's request, on behalf of one person, that we delete the data we hold about them. Every Authorization that person granted becomes Revoked at once, and the next daily purge deletes the Private Data fetched under those Authorizations; Public Data stays. Meta is answered with a confirmation code and the address of a status page, and the Deletion Log records the code.
+_Avoid_: Erasure request, GDPR request
+
 ### Collection
 
 **Harvester**:
@@ -107,12 +115,24 @@ _Avoid_: Sync, crawl, scrape, job
 A Handle's own set of clock times at which its regular Collection Runs start (e.g. every day at 09:00, or every day at 01:00 and 17:00). Each Handle has its own, so Handles start at different times. Manual Runs are not part of it and don't change it.
 _Avoid_: Cron, job, interval, frequency
 
+**Scheduler Wake-up**:
+One of the scheduler's regular checks (every 30 seconds unless its settings say otherwise): it queues the Collection Runs whose Collection Schedule time has come and starts those that may start now, Manual Runs first.
+_Avoid_: Tick
+
+**Slot**:
+A fixed stretch of a Platform's day (10 minutes unless its settings file says otherwise) that owns an even share of the Rate Limit its scheduled runs may use in a day. A time entered in a Collection Schedule moves forward to the first Slot with room for the Handle's Expected Cost, and a new Handle goes to the least busy Slot; the time it ends up at is its assigned time. A time moved because its own Slot was full was *pushed*, a sign of Rate Limit pressure.
+_Avoid_: Bucket (a quota bucket is YouTube's), window, pinned time
+
+**Expected Cost**:
+What a Handle's next Collection Run is expected to use of its Platform's Rate Limit: its last Completed run's cost, or the Platform's average for a Handle without one. Slots are filled by Expected Cost, not by counting Handles.
+_Avoid_: Weight, size
+
 **Manual Run**:
 A Collection Run that an Operator or Admin starts by hand rather than one from a Collection Schedule. It can cover one Handle, one Brand on one Platform, one Brand on all its Platforms, or a whole Platform; each Handle covered gets its own Collection Run, which goes ahead of scheduled runs. It may carry a Tracking Window Override and never changes anyone's Collection Schedule.
 _Avoid_: Ad-hoc run, forced sync, refresh now
 
 **Rate Limit**:
-The cap a Platform puts on how much we may collect from it in a given period (e.g. YouTube's daily units, Instagram's app-wide hourly usage). Each Platform has its own. When it is reached, Collection Runs wait; part of it is held back for Manual Runs. Some Platforms call this a "quota" (YouTube does); it is the same thing.
+The cap a Platform puts on how much we may collect from it in a given period (e.g. YouTube's daily units, Meta's app-wide hourly usage). Each Platform has its own, except that Instagram and Facebook share Meta's. When it is reached, Collection Runs wait; part of it is held back for Manual Runs. Some Platforms call this a "quota" (YouTube does); it is the same thing.
 _Avoid_: Quota (except when quoting a Platform's own docs or API), budget, allowance
 
 **Stopped Handle**:

@@ -22,9 +22,10 @@ import org.springframework.test.context.TestExecutionListeners.MergeMode;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest
-@AutoConfigureWebTestClient
+// A cold first request (sign-in hashing, Thymeleaf's first render) can outlast the 5s default on a busy machine.
+@AutoConfigureWebTestClient(timeout = "30s")
 @ActiveProfiles("test")
-@ContextConfiguration(initializers = TestSchemaInitializer.class)
+@ContextConfiguration(initializers = { TestSchemaInitializer.class, PlatformApiStubInitializer.class })
 @Import(TestHarnessConfig.class)
 @TestExecutionListeners(listeners = HarnessReset.class, mergeMode = MergeMode.MERGE_WITH_DEFAULTS)
 public @interface AppTest {

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Data deletion request</title></head>
+<body>
+<main>
+<h1>Data deletion request</h1>
+<th:block th:if="${found}">
+<dl>
+<dt>Confirmation code</dt><dd th:text="${code}">code</dd>
+<dt>Received</dt><dd th:text="${receivedAt}">when</dd>
+<dt>Status</dt><dd role="status" th:text="${status}">status</dd>
+</dl>
+</th:block>
+<p th:unless="${found}" role="alert">No deletion request has this confirmation code.</p>
+</main>
+</body>
+</html>

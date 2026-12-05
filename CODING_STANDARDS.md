@@ -18,6 +18,7 @@ The application is organised layer-first. Place a class by what it does; its nam
 | `exception` | Application exceptions, and the error handlers that turn failures into `ProblemDetail` responses (see [Exception handling](#exception-handling)), and the API problems module those handlers share. |
 | `client` | Calls to external APIs and the external API's own request and response types. |
 | `security` | Security infrastructure beyond wiring: a credential encryptor, a custom authentication manager or entry point. `SecurityConfig` stays in `config` and wires them. |
+| `platform` | Plug-ins for external providers, one sub-package each (`platform.youtube`): everything one provider needs, its API calls, its settings record and the `@Configuration` binding it, behind an interface the core owns. The core finds a plug-in through that interface and never imports its package. |
 
 Create a package when its first class arrives; an empty package is left out. A new kind of package (`scheduler`, `event`) needs a row in both tables here and a layer in the architecture test, so its place in the architecture is decided once, in review.
 
@@ -36,13 +37,14 @@ Each package may use only the application packages in its row. Arrows mean "may 
 | `exception` | `dto`, `model` |
 | `client` | `model`, `exception`, `config` (`@ConfigurationProperties` records only) |
 | `security` | `model`, `exception`, `config` (`@ConfigurationProperties` records only) |
-| `config` | any package, to wire it |
+| `platform` | `client` (the plug-in interface), `model`, `exception`; never another plug-in |
+| `config` | any package except `platform`, to wire it |
 
-Nothing depends on `controller`. `exception` holds two kinds of class: application exceptions, which the packages that list `exception` in their row may use, and error handlers (`GlobalExceptionHandler` and a `WebExceptionHandler`), HTTP boundary components that Spring invokes and no application code references. Services represent business failures with application exceptions. `service`, `repository` and `model` never use HTTP-specific types (`ResponseEntity`, `HttpStatus`, `ResponseStatusException`, `@ResponseStatus`) to represent failures.
+Nothing depends on `controller` or `platform`. `exception` holds two kinds of class: application exceptions, which the packages that list `exception` in their row may use, and error handlers (`GlobalExceptionHandler` and a `WebExceptionHandler`), HTTP boundary components that Spring invokes and no application code references. Services represent business failures with application exceptions. `service`, `repository` and `model` never use HTTP-specific types (`ResponseEntity`, `HttpStatus`, `ResponseStatusException`, `@ResponseStatus`) to represent failures.
 
 Only `repository` reaches the database: no other package uses Spring's or R2DBC's database access types (`DatabaseClient`, `R2dbcEntityTemplate`, `ConnectionFactory`; packages `org.springframework.r2dbc`, `io.r2dbc`, `org.springframework.data.r2dbc.core`), except `config`, which wires the connection. Mapping annotations such as `@Table` and `@Id` are not database access. No two packages depend on each other in a loop, directly or through others; `config` is left out of this check because it wires the other packages together.
 
-An ArchUnit architecture test checks this table, the two `exception` rules above, the database and loop rules, and that framework types sit in their package: `@RestController` and `@Controller` in `controller`, exceptions, `@RestControllerAdvice` and `WebExceptionHandler` implementations in `exception`, `@Configuration` and `@ConfigurationProperties` in `config`, `@Table` in `model`, Spring Data repositories in `repository`.
+An ArchUnit architecture test checks this table, the two `exception` rules above, the database and loop rules, and that framework types sit in their package: `@RestController` and `@Controller` in `controller`, exceptions, `@RestControllerAdvice` and `WebExceptionHandler` implementations in `exception`, `@Configuration` and `@ConfigurationProperties` in `config` (or in the `platform` plug-in they belong to), `@Table` in `model`, Spring Data repositories in `repository`.
 
 Why: a controller that skips the service skips the business rules with it. An entity returned from a controller makes every column part of the public API, so a schema change breaks the frontend; a `dto` built from a model by a controller or mapper keeps the two free to change apart.
 
@@ -147,9 +149,10 @@ Use the terms in the project glossary and none of its _Avoid_ words.
 
 ## Tests
 
-Test packages mirror main: a test sits in the package of the class it tests. Two test packages have no main counterpart, because what they hold tests no single class:
+Test packages mirror main: a test sits in the package of the class it tests. Three test packages have no main counterpart, because what they hold tests no single class:
 
 - `architecture` holds the architecture test, which checks every package at once.
+- `smoke` holds the browser smoke tests' entry point (`*IT`, run by `./mvnw verify -Psmoke`), which starts the packaged app and runs the Playwright tests in `smoke/` against it.
 - `support` holds the shared test harness that many tests use: the annotation that boots the app, test doubles such as a fixed clock or a stubbed external API, and helpers such as signing in. Putting a helper in the package of one test that uses it would hide it from the others.
 
 | Test type | Verifies |

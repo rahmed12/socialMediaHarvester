@@ -1,0 +1,213 @@
+package com.harvester.socialmediaharvester.platform.instagram;
+
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.APP_SECRET;
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.LOGIN;
+import static com.harvester.socialmediaharvester.platform.instagram.InstagramHarvesterContractTest.META_APP_ID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.util.UriComponents;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import com.harvester.socialmediaharvester.client.PlatformLogin;
+import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
+import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.model.GrantableAccount;
+import com.harvester.socialmediaharvester.model.PlatformGrant;
+import com.harvester.socialmediaharvester.model.PlatformUser;
+import com.harvester.socialmediaharvester.model.Secret;
+import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
+import com.harvester.socialmediaharvester.support.PlatformApiStub;
+
+import mockwebserver3.RecordedRequest;
+import reactor.test.StepVerifier;
+
+/**
+ * Connect Instagram: Facebook Login for Business through the shared Meta login, then the Instagram accounts linked to
+ * the owner's Pages, against Meta answers transcribed from its documentation (not recorded).
+ */
+class InstagramLoginTest {
+
+	private static final URI RETURN_ADDRESS = URI.create("http://harvester.test/connect/callback/instagram");
+	private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+	private static final String SHORT_LIVED_USER_TOKEN = "EAAfixture-owner-short-lived-user-token";
+	private static final String LONG_LIVED_USER_TOKEN = "EAAfixture-owner-long-lived-user-token";
+	private static final String NBA_PAGE_TOKEN = "EAAfixture-page-token-of-nba";
+	private static final String HISTORY_PAGE_TOKEN = "EAAfixture-page-token-of-nba-history";
+
+	private final PlatformApiStub meta = new PlatformApiStub();
+	private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+	private final PlatformLogin login =
+			InstagramHarvesterContractTest.platformFor(meta, clock).login().orElseThrow();
+
+	@AfterEach
+	void stopStub() {
+		meta.close();
+	}
+
+	@Test
+	void theConsentPageIsMetasLoginDialogAskingForTheInstagramPermissions() {
+		UriComponents consent = UriComponentsBuilder.fromUri(login.consentPage(RETURN_ADDRESS, "state-123")).build();
+
+		assertThat(consent.getHost()).isEqualTo("www.facebook.test");
+		assertThat(consent.getPath()).isEqualTo("/v27.0/dialog/oauth");
+		assertThat(consent.getQueryParams().getFirst("client_id")).isEqualTo(META_APP_ID);
+		assertThat(decoded(consent, "redirect_uri")).isEqualTo(RETURN_ADDRESS.toString());
+		assertThat(consent.getQueryParams().getFirst("response_type")).isEqualTo("code");
+		assertThat(consent.getQueryParams().getFirst("state")).isEqualTo("state-123");
+		assertThat(decoded(consent, "scope").split(",")).containsExactlyInAnyOrder("instagram_basic",
+				"instagram_manage_insights", "pages_show_list", "pages_read_engagement");
+	}
+
+	@Test
+	void withALoginConfigurationTheConsentPageNamesItInsteadOfThePermissions() {
+		PlatformLogin businessLogin = new InstagramPlatform(
+				InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "system-user-token"),
+				new InstagramLoginSettings(META_APP_ID, "1234567890123456", LOGIN.consentPageUrl()),
+				WebClient.builder(), clock, InstagramHarvesterContractTest.SCHEDULING,
+				InstagramHarvesterContractTest.RETENTION).login().orElseThrow();
+
+		UriComponents consent =
+				UriComponentsBuilder.fromUri(businessLogin.consentPage(RETURN_ADDRESS, "state-123")).build();
+
+		assertThat(consent.getQueryParams().getFirst("config_id")).isEqualTo("1234567890123456");
+		assertThat(consent.getQueryParams().getFirst("scope")).isNull();
+	}
+
+	@Test
+	void aFinishedLoginOffersTheInstagramAccountsLinkedToTheOwnersPagesEachWithItsPageToken() {
+		queueAGrantWith("meta/permissions-instagram-granted.json");
+		meta.enqueueRecorded("instagram/me-accounts-with-instagram.json");
+
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
+				.assertNext(grant -> {
+					assertThat(grant.grantedBy()).isEqualTo(new PlatformUser("10161234567890123", "Jane Owner"));
+					assertThat(grant.accounts()).extracting(GrantableAccount::accountId, GrantableAccount::name)
+							.containsExactly(tuple("17841401441775531", "@nba"),
+									tuple("17841401441775532", "@nbahistory"));
+					assertThat(pageTokenIs(grant, "17841401441775531", NBA_PAGE_TOKEN)).isTrue();
+					assertThat(pageTokenIs(grant, "17841401441775532", HISTORY_PAGE_TOKEN)).isTrue();
+					assertThat(grant.account("17841401441775531").orElseThrow().tokens().refreshToken()).isNull();
+					assertThat(grant.tokens()).as("the owner's user token is not kept").isNull();
+					assertThat(grant.toString().contains(NBA_PAGE_TOKEN) || grant.toString().contains(
+							LONG_LIVED_USER_TOKEN)).as("the grant shows a token").isFalse();
+				})
+				.verifyComplete();
+	}
+
+	@Test
+	void theCodeIsExchangedInPostBodiesForALongLivedUserTokenWhichReadsThePermissionsAndPages()
+			throws InterruptedException {
+		queueAGrantWith("meta/permissions-instagram-granted.json");
+		meta.enqueueRecorded("instagram/me-accounts-with-instagram.json");
+
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS,
+				FakeRateLimitCounter.unlimited()))
+				.expectNextCount(1).verifyComplete();
+
+		RecordedRequest code = meta.takeRequest();
+		assertThat(code.getMethod()).isEqualTo("POST");
+		assertThat(code.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/oauth/access_token");
+		String codeForm = code.getBody().utf8();
+		assertThat(codeForm.contains("code=code-from-meta")).as("the code is sent").isTrue();
+		assertThat(codeForm.contains("client_id=" + META_APP_ID)).as("the app id is sent").isTrue();
+		assertThat(codeForm.contains("client_secret=" + APP_SECRET)).as("the app secret is sent in the body").isTrue();
+		assertThat(code.getUrl().toString().contains(APP_SECRET)).as("the app secret is in the URL").isFalse();
+		RecordedRequest exchange = meta.takeRequest();
+		String exchangeForm = exchange.getBody().utf8();
+		assertThat(exchangeForm.contains("grant_type=fb_exchange_token")).as("a token exchange").isTrue();
+		assertThat(exchangeForm.contains("fb_exchange_token=" + SHORT_LIVED_USER_TOKEN)).isTrue();
+		RecordedRequest permissions = meta.takeRequest();
+		assertThat(permissions.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/me/permissions");
+		assertThat(("Bearer " + LONG_LIVED_USER_TOKEN).equals(permissions.getHeaders().get("Authorization")))
+				.as("the long-lived user token is sent").isTrue();
+		assertThat(meta.takeRequest().getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/me");
+		RecordedRequest pages = meta.takeRequest();
+		assertThat(pages.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/me/accounts");
+		assertThat(pages.getUrl().queryParameter("fields"))
+				.contains("access_token", "instagram_business_account{id,username}");
+	}
+
+	@Test
+	void aLoginWithoutTheInsightsPermissionIsRefusedNamingItAndListsNoPages() {
+		queueAGrantWith("meta/permissions-instagram-without-insights.json");
+
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> assertThat(failure)
+						.isInstanceOfSatisfying(MissingPermissionsException.class, missing -> assertThat(
+								missing.missingPermissions()).isEqualTo(
+										List.of("View insights of the Instagram account connected to your Page"))))
+				.verify();
+		assertThat(meta.requestsReceived()).isEqualTo(3);
+	}
+
+	@Test
+	void aCodeMetaRefusesFailsTheLoginWithoutShowingTheAppSecret() {
+		meta.enqueueRecorded("meta/error-code-expired.json", 400, Map.of());
+
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> {
+					assertThat(failure).isInstanceOf(PlatformCallFailedException.class);
+					assertThat(String.valueOf(failure.getMessage()).contains(APP_SECRET)).isFalse();
+					assertThat(String.valueOf(failure.getCause()).contains(APP_SECRET)).isFalse();
+				})
+				.verify();
+	}
+
+	@Test
+	void revokingAMetaAuthorizationAsksMetaNothing() {
+		StepVerifier.create(login.revoke(new Secret(NBA_PAGE_TOKEN))).verifyComplete();
+
+		assertThat(meta.requestsReceived()).isZero();
+	}
+
+	@Test
+	void withoutTheMetaAppTheLoginNamesTheVariablesToSet() {
+		PlatformLogin unconfigured = new InstagramPlatform(
+				InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "system-user-token"),
+				new InstagramLoginSettings("", null, LOGIN.consentPageUrl()), WebClient.builder(), clock,
+				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION)
+				.login().orElseThrow();
+
+		assertThatThrownBy(() -> unconfigured.consentPage(RETURN_ADDRESS, "state"))
+				.hasMessageContaining("META_APP_ID");
+		StepVerifier.create(unconfigured.finish("code", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> assertThat(failure).hasMessageContaining("META_APP_ID"))
+				.verify();
+		assertThat(meta.requestsReceived()).isZero();
+	}
+
+	@Test
+	void theLoginSettingsNeverShowTheAppSecret() {
+		assertThat(InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "token").toString().contains(APP_SECRET))
+				.isFalse();
+	}
+
+	private void queueAGrantWith(String permissions) {
+		meta.enqueueRecorded("meta/oauth-access-token.json");
+		meta.enqueueRecorded("meta/oauth-long-lived-token.json");
+		meta.enqueueRecorded(permissions);
+		meta.enqueueRecorded("meta/me.json");
+	}
+
+	private static boolean pageTokenIs(PlatformGrant grant, String accountId, String token) {
+		return token.equals(grant.account(accountId).orElseThrow().tokens().accessToken().reveal());
+	}
+
+	private static String decoded(UriComponents uri, String parameter) {
+		return URLDecoder.decode(uri.getQueryParams().getFirst(parameter), StandardCharsets.UTF_8);
+	}
+}

@@ -2,14 +2,22 @@ package com.harvester.socialmediaharvester.config;
 
 import java.time.Clock;
 
+import org.springframework.boot.actuate.endpoint.SanitizingFunction;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.harvester.socialmediaharvester.security.SecretSanitizingFunction;
+import com.harvester.socialmediaharvester.security.TokenEncryptor;
+
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({ FirstAdminProperties.class, DatabaseProperties.class })
+@EnableConfigurationProperties({ FirstAdminProperties.class, DatabaseProperties.class, ConnectProperties.class,
+		TokenEncryptionProperties.class, PostListProperties.class, SchedulerProperties.class,
+		AuthorizationProperties.class, PurgeProperties.class, CollectionRunsScreenProperties.class,
+		AlertProperties.class })
 public class AppConfig {
 
 	/** The one source of "now"; tests replace it to move time. */
@@ -22,5 +30,17 @@ public class AppConfig {
 	@Bean
 	PasswordEncoder passwordEncoder() {
 		return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+	}
+
+	/** Actuator env and configprops show secrets as ****. */
+	@Bean
+	SanitizingFunction secretSanitizingFunction(ConfigurableEnvironment environment) {
+		return new SecretSanitizingFunction(environment);
+	}
+
+	/** Owner tokens are stored AES-GCM encrypted; a supplied key that is not 32 bytes stops startup. */
+	@Bean
+	TokenEncryptor tokenEncryptor(TokenEncryptionProperties settings) {
+		return new TokenEncryptor(settings);
 	}
 }

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Accounts connected</title></head>
+<body>
+<main>
+<h1 th:text="${connected.isEmpty()} ? 'Nothing was connected' : ${platformName} + ' accounts connected'">Connected</h1>
+<ul th:unless="${connected.isEmpty()}">
+<li th:each="account : ${connected}" th:text="${account.name()}">account</li>
+</ul>
+<p><a th:href="${back}">Connect accounts on another Platform</a></p>
+</main>
+</body>
+</html>

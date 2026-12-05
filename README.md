@@ -21,6 +21,18 @@ Environment variables:
 | --- | --- | --- |
 | The active profile's login variables (above) | always | Database login for both R2DBC and Flyway; startup names a missing one |
 | `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD` | when the database has no user accounts | The first Admin, created at startup |
+| `PLATFORM_SEC_YT_API_KEY` | to add or collect YouTube Handles | YouTube Data API key, the System Credential for Public Data; held as a `Secret` and never logged. Until it is set, adding or running a YouTube Handle fails as a System Credential failure naming it |
+| `PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY` | once an owner grants an Authorization | AES-GCM key owner tokens are stored with: 32 random bytes, base64 (`openssl rand -base64 32`). A supplied key of the wrong size stops startup. Losing it means every Authorization must be granted again; keep it in the password manager |
+| `PLATFORM_SEC_YT_CLIENT_SECRET` | to Connect YouTube | Google OAuth client secret for YouTube's Platform Login; held as a `Secret` and never logged |
+| `GOOGLE_OAUTH_CLIENT_ID` | no (the project's own client, in `platforms/youtube.yml`) | Google OAuth client id (Web application) for YouTube's Platform Login; not a secret. Register `<HARVESTER_PUBLIC_URL>/connect/callback/youtube` as an authorized redirect URI of that client |
+| `INSTAGRAM_DISCOVERY_ACCOUNT_ID`, `PLATFORM_SEC_FB_SYSTEM_USER_TOKEN` | to add or collect Instagram Handles | Instagram's System Credential: the id of our own Instagram professional account, through which Business Discovery looks up other accounts (not a secret), and the Meta System User token (held as a `Secret` and never logged). Until both are set, adding or running an Instagram Handle fails as a System Credential failure naming them |
+| `PLATFORM_SEC_FB_APP_SECRET` | to connect Instagram or Facebook accounts | The Meta app secret; when set, every Graph API call carries Meta's `appsecret_proof`, and Connect Instagram and Connect Facebook send it, in the request body, to turn the owner's code into a token. Held as a `Secret` and never logged |
+| `META_APP_ID` | to connect Instagram or Facebook accounts | The Meta app id for Connect Instagram and Connect Facebook (Facebook Login for Business); not a secret. Register `<HARVESTER_PUBLIC_URL>/connect/callback/instagram` and `<HARVESTER_PUBLIC_URL>/connect/callback/facebook` as valid OAuth redirect URIs of the app. Until it and the app secret are set, connecting fails naming them |
+| `INSTAGRAM_LOGIN_CONFIG_ID` | no | A Facebook Login for Business configuration for Connect Instagram, which then decides the permissions asked for; without it they are asked for by name. Either way the owner must grant `instagram_basic`, `instagram_manage_insights`, `pages_show_list` and `pages_read_engagement` |
+| `FACEBOOK_LOGIN_CONFIG_ID` | no | The same for Connect Facebook. Either way the owner must grant `pages_show_list`, `pages_read_engagement` and `read_insights`; each picked Page's Authorization holds its Page token, and its Posts' lifetime Insights (views, reach) become Private Metric Snapshots |
+| `HARVESTER_PUBLIC_URL` | no (`http://localhost:<PORT>`) | The app's address as account owners reach it; Connect YouTube sends them back to it |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | to email Admins | The SMTP server that emails every Admin about a failed or missed daily purge. Without a host the alert is still raised on the Alerts page, and the email is tried again at each check. The password is masked in Actuator |
+| `HARVESTER_MAIL_FROM` | no (`harvester@localhost`) | The sender of those emails |
 | `PORT` | no (8080) | HTTP port |
 | `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT` | no (`1m`) | How long startup waits for the first Admin to be saved |
 | `APP_LOG_LEVEL` | no (INFO; DEBUG in `local`) | Log level of the application's own code |
@@ -29,7 +41,33 @@ Environment variables:
 SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
 
+### Docker image
+
+The `Dockerfile` builds one image: a JDK stage runs the Maven build (React app included), and a JRE stage runs the jar, which serves the React app and the API. PostgreSQL stays outside the container. The image holds no secret: the profile, the profile's login variables and the first-Admin settings are passed at `docker run`.
+
+```sh
+docker build -t social-media-harvester .
+docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
+  -e SPRING_PROFILES_ACTIVE=prod -e DB_USER_HARVEST_PROD -e DB_PASSWORD_HARVEST_PROD \
+  -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD -e PLATFORM_SEC_YT_API_KEY \
+  -e PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY -e PLATFORM_SEC_YT_CLIENT_SECRET \
+  -e HARVESTER_PUBLIC_URL -e INSTAGRAM_DISCOVERY_ACCOUNT_ID -e PLATFORM_SEC_FB_SYSTEM_USER_TOKEN \
+  -e PLATFORM_SEC_FB_APP_SECRET -e META_APP_ID -e INSTAGRAM_LOGIN_CONFIG_ID -e FACEBOOK_LOGIN_CONFIG_ID -e SPRING_MAIL_HOST -e SPRING_MAIL_PORT -e SPRING_MAIL_USERNAME \
+  -e SPRING_MAIL_PASSWORD -e HARVESTER_MAIL_FROM \
+  social-media-harvester
+```
+
+`-e NAME` with no value copies the variable from your shell, so values stay off the command line. The profiles reach PostgreSQL at `host.docker.internal:35432`; `--add-host` makes that name work on Linux. To reach a server elsewhere, set `HARVESTER_DB_HOST` / `HARVESTER_DB_PORT`. The image's `HEALTHCHECK` calls `/actuator/health`, which needs no sign-in. The dev container has no Docker, so build and run the image wherever Docker is available.
+
 Tests: `./mvnw clean test` (runs the frontend tests too; needs `DB_USER_HARVEST_TEST` / `DB_PASSWORD_HARVEST_TEST` and touches only `harvester_test`).
+
+Browser smoke tests per role:
+
+```sh
+./mvnw verify -Psmoke
+```
+
+This builds the jar, installs Playwright and Chromium in `smoke/`, starts the jar in the `test` profile against its own schema in `harvester_test` (same login variables as the tests) with the Platform APIs stubbed, collects one YouTube Handle from the recorded responses, and adds a Viewer and an Operator. Playwright then signs in as each role and checks the sidebar, the actions shown, a refused page ("Not available to your role") and a Post's side panel, whose Raw Payload only the Admin sees. The unit and frontend tests do not run in this profile. Output: `target/smoke/playwright.log` and the app's own `target/smoke/app.log`. A new screen or role-gated action gets a row in `smoke/tests/roles.js`. Chromium needs system libraries once per machine: `smoke/node_modules/.bin/playwright install-deps chromium` (as root, after the first run has installed Playwright).
 
 ## Before letting an agent work on this project
 

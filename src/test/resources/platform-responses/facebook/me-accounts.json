@@ -1,0 +1,21 @@
+{
+  "data": [
+    {
+      "id": "109876543210987",
+      "name": "Harvester Test Page",
+      "username": "harvestertestpage",
+      "access_token": "page-token-for-harvester-test-page"
+    },
+    {
+      "id": "109876543210988",
+      "name": "Harvester Second Page",
+      "access_token": "page-token-for-harvester-second-page"
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "MTA5ODc2NTQzMjEwOTg3",
+      "after": "MTA5ODc2NTQzMjEwOTg4"
+    }
+  }
+}

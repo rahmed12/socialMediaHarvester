@@ -12,8 +12,69 @@ harvester:
   first-admin:
     email: first.admin@harvester.test
     password: first-admin-test-password
+  # A fixed key for tests only; it encrypts nothing outside harvester_test.
+  token-encryption:
+    key: dGVzdC1vbmx5LWtleS1mb3Itb3duZXItdG9rZW5zISE=
+  connect:
+    public-url: http://harvester.test
+  # Tests check whether the purge is due themselves, after moving the TestClock; small batches exercise batching.
+  purge:
+    timer-enabled: false
+    batch-size: 2
+  # Tests look for problems themselves, after moving the TestClock (AlertService.check).
+  alerts:
+    timer-enabled: false
+    mail-from: harvester@harvester.test
+  # Tests make long-Expired Authorizations Revoked themselves (AuthorizationService.revokeLongExpired).
+  authorizations:
+    expiry-timer-enabled: false
+  # Tests drive the scheduler by hand after moving the TestClock (support.SchedulerWakeUps).
+  scheduler:
+    enabled: false
+  # Platform APIs are the stub server (support.PlatformApiStub), which never sees a real key.
+  platforms:
+    youtube:
+      base-url: ${harvester.platform-api-stub.base-url}/youtube/v3
+      api-key: youtube-api-key-for-tests
+      analytics:
+        base-url: ${harvester.platform-api-stub.base-url}/youtube-analytics/v2
+      # Retries without the wait, so tests of temporary failures stay fast.
+      calls:
+        first-backoff: 1ms
+      login:
+        client-id: youtube-client-id-for-tests
+        client-secret: youtube-client-secret-for-tests
+        consent-page-url: https://accounts.google.test/o/oauth2/v2/auth
+        token-url: ${harvester.platform-api-stub.base-url}/google/token
+        user-info-url: ${harvester.platform-api-stub.base-url}/google/userinfo
+        revoke-url: ${harvester.platform-api-stub.base-url}/google/revoke
+    instagram:
+      base-url: ${harvester.platform-api-stub.base-url}/facebook-graph
+      discovery-account-id: "17841400000000001"
+      system-user-token: instagram-system-user-token-for-tests
+      app-secret: meta-app-secret-for-tests
+      calls:
+        first-backoff: 1ms
+      login:
+        app-id: meta-app-id-for-tests
+        config-id: ""
+        consent-page-url: https://www.facebook.test/v27.0/dialog/oauth
+    facebook:
+      base-url: ${harvester.platform-api-stub.base-url}/facebook-graph
+      system-user-token: facebook-system-user-token-for-tests
+      app-secret: meta-app-secret-for-tests
+      calls:
+        first-backoff: 1ms
+      login:
+        app-id: meta-app-id-for-tests
+        config-id: ""
+        consent-page-url: https://www.facebook.test/v27.0/dialog/oauth
 
 spring:
+  # No 2-second wait per cached context when a test JVM shuts down; production keeps Netty's default.
+  reactor:
+    netty:
+      shutdown-quiet-period: 0s
   flyway:
     clean-disabled: false
     # Flyway migrates, and cleans, only this run's schema; @AppTest supplies its name.

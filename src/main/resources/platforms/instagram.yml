@@ -1,0 +1,99 @@
+# Instagram's settings file: the same in every environment (#19); profiles hold only environment differences.
+# Bound to platform.instagram.InstagramSettings.
+harvester:
+  platforms:
+    instagram:
+      enabled: true
+      # The Meta Graph API; every call names api-version.
+      base-url: https://graph.facebook.com
+      api-version: v27.0
+      # The System Credential for Public Data: Business Discovery through our own Instagram professional account,
+      # with the System User token. Needed only once Instagram is asked something; until both are set, adding an
+      # Instagram Handle or running one fails as a System Credential failure naming the variables.
+      discovery-account-id: ${INSTAGRAM_DISCOVERY_ACCOUNT_ID:}
+      system-user-token: ${PLATFORM_SEC_FB_SYSTEM_USER_TOKEN:}
+      # When set, every call carries Meta's appsecret_proof, so the token alone is useless to anyone else.
+      app-secret: ${PLATFORM_SEC_FB_APP_SECRET:}
+      # Connect Instagram, the Platform Login (Facebook Login for Business through the shared Meta login), bound to
+      # platform.instagram.InstagramLoginSettings. The Meta app (app-id, and app-secret above) is needed only once an
+      # owner connects; register <harvester.connect.public-url>/connect/callback/instagram as a valid OAuth redirect
+      # URI. With a Facebook Login for Business configuration (config-id) its permissions are the ones asked for; it
+      # must include instagram_basic, instagram_manage_insights, pages_show_list and pages_read_engagement, or the
+      # Authorization is refused. Without one, those permissions are asked for by name.
+      # Meta's callbacks, checked with app-secret: register <harvester.connect.public-url>/api/meta/deauthorize as
+      # the Deauthorize Callback URL and <harvester.connect.public-url>/api/meta/data-deletion as the Data Deletion
+      # Request URL.
+      login:
+        app-id: ${META_APP_ID:}
+        config-id: ${INSTAGRAM_LOGIN_CONFIG_ID:}
+        consent-page-url: https://www.facebook.com/${harvester.platforms.instagram.api-version}/dialog/oauth
+      # Posts per Business Discovery call. Bigger pages take longer to answer, and response time is what Meta's
+      # Rate Limit counts (#17).
+      media-page-size: 50
+      # How many days back a Collection Run looks (the Tracking Window).
+      default-tracking-window-days: 14
+      # Every Graph API call: how long one attempt may take, and how often a temporary failure (5xx, timeout, network)
+      # is retried, waiting first-backoff and then longer each time, before the Collection Run ends Failed.
+      calls:
+        timeout: 30s
+        max-retries: 3
+        first-backoff: 2s
+      # Meta's app-wide hourly Rate Limit, reported in X-App-Usage after every call (percent of the rolling hour).
+      # Scheduled runs pause once the highest reported share reaches scheduled-pause-percent, Manual Runs at
+      # manual-pause-percent. A rate-limit refusal (error code 4) pauses every run for pause-when-reached. A report
+      # older than recheck-after lets one call through to read the share again. It is Meta's app-wide Rate Limit,
+      # which Facebook's runs count against too (platforms/facebook.yml names the same one).
+      rate-limit:
+        name: meta
+        scheduled-pause-percent: 70
+        manual-pause-percent: 85
+        pause-when-reached: 1h
+        recheck-after: 10m
+      # How long Instagram data is kept (ADR 0006, 0009), bound to platform.instagram.InstagramRetentionSettings.
+      # Raw Payloads go raw-payload-days after their fetch, except the latest of each Post and Handle; Posts with
+      # their snapshots, and Handle Snapshots, go normalized-data-days after collection. Meta sets no 30-day cap
+      # on Business Discovery data, and Unavailable Posts are kept until the normalized-data cap.
+      retention:
+        raw-payload-days: 30
+        normalized-data-days: 730
+        # An Expired Authorization becomes Revoked this many days later unless the owner reconnects (ADR 0005).
+        # A Revoked Instagram Authorization deletes nothing; only a Meta Data Deletion Request does.
+        expired-revoked-days: 30
+      # Collection Schedules (ADR 0008), bound to platform.instagram.InstagramSchedulingSettings; the same form as
+      # YouTube's. Meta's Rate Limit is app-wide and hourly (#17), so few Instagram runs run at once. The app doesn't
+      # count Meta's Rate Limit in units, so slots (slot-length) don't move times entered; new Handles still go to the
+      # least busy slot.
+      scheduling:
+        slot-length: 10m
+        default-schedule:
+          times: ["10:00"]
+          day-rule: EVERY_DAY
+        max-parallel-runs: 2
+      # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
+      # is one Business Discovery doesn't give; a count the owner hid is absent and stored as not given. Post Type,
+      # its native label and permalink come from code (InstagramPlatform.derivePostFields).
+      normalizer:
+        # One Business Discovery media item, or one IG Media item read with the owner's Page token.
+        post:
+          published-at: /timestamp
+          text: /caption
+          thumbnail-url: /thumbnail_url
+          media-url: /media_url
+        metrics:
+          # Reels only.
+          views: /view_count
+          likes: /like_count
+          comments: /comments_count
+        # One Post's lifetime Insights (IG Media Insights), read for Authorized Handles with the owner's Page token.
+        # The metrics are asked for in this order (platform.instagram.OwnerReads), and Meta answers in it.
+        private-metrics:
+          views: /data/[name=views]/values/0/value
+          reach: /data/[name=reach]/values/0/value
+          likes: /data/[name=likes]/values/0/value
+          comments: /data/[name=comments]/values/0/value
+          shares: /data/[name=shares]/values/0/value
+          saves: /data/[name=saved]/values/0/value
+        # The Business Discovery account, without its media, or the IG User read with the owner's Page token.
+        handle:
+          followers: /followers_count
+          post-count: /media_count

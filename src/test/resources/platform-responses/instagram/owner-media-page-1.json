@@ -1,0 +1,46 @@
+{
+  "data": [
+    {
+      "id": "18047712345678901",
+      "caption": "Buzzer-beater to close out 2025",
+      "media_type": "VIDEO",
+      "media_product_type": "REELS",
+      "timestamp": "2025-12-31T22:15:00+0000",
+      "permalink": "https://www.instagram.com/reel/DSa1bC2dE3f/",
+      "thumbnail_url": "https://scontent.cdninstagram.com/v/t51.29350-15/nba-reel-1.jpg",
+      "media_url": "https://scontent.cdninstagram.com/o1/v/t16/nba-reel-1.mp4",
+      "like_count": 184301,
+      "comments_count": 1534
+    },
+    {
+      "id": "18047712345678902",
+      "caption": "Christmas Day jerseys, ranked",
+      "media_type": "CAROUSEL_ALBUM",
+      "media_product_type": "FEED",
+      "timestamp": "2025-12-29T17:40:00+0000",
+      "permalink": "https://www.instagram.com/p/DSb4gH5iJ6k/",
+      "media_url": "https://scontent.cdninstagram.com/v/t51.29350-15/nba-carousel-1.jpg",
+      "like_count": 92020,
+      "comments_count": 811
+    },
+    {
+      "id": "18047712345678903",
+      "caption": "Courtside, Christmas night",
+      "media_type": "VIDEO",
+      "media_product_type": "REELS",
+      "timestamp": "2025-12-25T03:05:00+0000",
+      "permalink": "https://www.instagram.com/reel/DSc7lM8nO9p/",
+      "thumbnail_url": "https://scontent.cdninstagram.com/v/t51.29350-15/nba-reel-2.jpg",
+      "media_url": "https://scontent.cdninstagram.com/o1/v/t16/nba-reel-2.mp4",
+      "like_count": 120460,
+      "comments_count": 977
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "QVFIUjNfZk1aZAFhOV9BbmJ0dlZAPZA3NlT2VxWFdNUjBwS0JrNUZA0ZA2tGMWRk",
+      "after": "QVFIUmlfY0h3OGtkS0JZAWE9xbEtLRmVJWXBqbVVnZAG5SV0F0ZAkxPdG1sZAnNn"
+    },
+    "next": "https://graph.facebook.com/v27.0/17841401441775531/media?limit=50&after=QVFIUmlfY0h3OGtkS0JZAWE9xbEtLRmVJWXBqbVVnZAG5SV0F0ZAkxPdG1sZAnNn"
+  }
+}

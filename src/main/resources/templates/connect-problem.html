@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><title>Nothing was connected</title></head>
+<body>
+<main>
+<h1>Nothing was connected</h1>
+<p role="alert" th:text="${message}">What went wrong.</p>
+<ul th:unless="${missingPermissions.isEmpty()}">
+<li th:each="permission : ${missingPermissions}" th:text="${permission}">permission</li>
+</ul>
+<form method="post" th:if="${retry != null}" th:action="${retry}">
+<input type="hidden" th:if="${csrf != null}" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+<button type="submit">Try again</button>
+</form>
+</main>
+</body>
+</html>

@@ -1,0 +1,52 @@
+{
+  "data": [
+    {
+      "name": "views",
+      "period": "lifetime",
+      "values": [{ "value": 2415870 }],
+      "title": "Views",
+      "description": "The number of times your reel was played or displayed.",
+      "id": "18047712345678901/insights/views/lifetime"
+    },
+    {
+      "name": "reach",
+      "period": "lifetime",
+      "values": [{ "value": 1630211 }],
+      "title": "Accounts reached",
+      "description": "The number of unique accounts that have seen this content, at least once.",
+      "id": "18047712345678901/insights/reach/lifetime"
+    },
+    {
+      "name": "likes",
+      "period": "lifetime",
+      "values": [{ "value": 184301 }],
+      "title": "Likes",
+      "description": "The number of likes on your post.",
+      "id": "18047712345678901/insights/likes/lifetime"
+    },
+    {
+      "name": "comments",
+      "period": "lifetime",
+      "values": [{ "value": 1534 }],
+      "title": "Comments",
+      "description": "The number of comments on your post.",
+      "id": "18047712345678901/insights/comments/lifetime"
+    },
+    {
+      "name": "shares",
+      "period": "lifetime",
+      "values": [{ "value": 20417 }],
+      "title": "Shares",
+      "description": "The number of shares of your post.",
+      "id": "18047712345678901/insights/shares/lifetime"
+    },
+    {
+      "name": "saved",
+      "period": "lifetime",
+      "values": [{ "value": 8823 }],
+      "title": "Saved",
+      "description": "The number of saves of your post.",
+      "id": "18047712345678901/insights/saved/lifetime"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "kind": "youtubeAnalytics#resultTable",
+  "columnHeaders": [
+    {
+      "name": "video",
+      "columnType": "DIMENSION",
+      "dataType": "STRING"
+    },
+    {
+      "name": "views",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "likes",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "comments",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "shares",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "estimatedMinutesWatched",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "averageViewDuration",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    }
+  ],
+  "rows": [
+    [
+      "Xq8VlTnD2aA",
+      1530112,
+      40388,
+      2321,
+      5120,
+      4021337,
+      158
+    ],
+    [
+      "Lw3pQmZ7cFo",
+      88907,
+      2104,
+      515,
+      388,
+      1205871,
+      814
+    ],
+    [
+      "Rt5nYb0kJeU",
+      641876,
+      15102,
+      983,
+      2207,
+      3044210,
+      285
+    ]
+  ]
+}

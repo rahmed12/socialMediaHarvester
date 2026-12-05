@@ -37,6 +37,7 @@ public class HarnessReset implements TestExecutionListener {
 		ApplicationContext context = testContext.getApplicationContext();
 		context.getBean(TestClock.class).setInstant(TestClock.START);
 		context.getBean(PlatformApiStub.class).reset();
+		context.getBean(RecordingMailSender.class).reset();
 		resetDatabase(context);
 	}
 
@@ -44,7 +45,7 @@ public class HarnessReset implements TestExecutionListener {
 		DatabaseClient database = context.getBean(DatabaseClient.class);
 		String flywayHistory = context.getBean(Flyway.class).getConfiguration().getTable();
 		FirstAdminProperties firstAdmin = context.getBean(FirstAdminProperties.class);
-		String passwordHash = firstAdminPasswordHash(context.getBean(PasswordEncoder.class), firstAdmin.password());
+		String passwordHash = firstAdminPasswordHash(context.getBean(PasswordEncoder.class), firstAdmin.password().reveal());
 
 		database.sql("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename <> :history")
 				.bind("history", flywayHistory)

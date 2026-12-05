@@ -1,0 +1,34 @@
+{
+  "data": [
+    {
+      "id": "18047712345678904",
+      "caption": "Lineup for tonight",
+      "media_type": "IMAGE",
+      "media_product_type": "FEED",
+      "timestamp": "2025-12-20T19:00:00+0000",
+      "permalink": "https://www.instagram.com/p/DSd0qR1sT2u/",
+      "media_url": "https://scontent.cdninstagram.com/v/t51.29350-15/nba-image-1.jpg",
+      "like_count": 45215,
+      "comments_count": 302
+    },
+    {
+      "id": "18047712345678905",
+      "caption": "Top 10 plays of the week",
+      "media_type": "VIDEO",
+      "media_product_type": "FEED",
+      "timestamp": "2025-12-10T16:30:00+0000",
+      "permalink": "https://www.instagram.com/p/DSe3vW4xY5z/",
+      "thumbnail_url": "https://scontent.cdninstagram.com/v/t51.29350-15/nba-video-1.jpg",
+      "media_url": "https://scontent.cdninstagram.com/o1/v/t16/nba-video-1.mp4",
+      "like_count": 77001,
+      "comments_count": 640
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "QVFIUkZAWNEtYVTRlR3NCSmNfa2V3dGRGZAzF0NGlvZA0lzaWJ2V0dKU0Q0aU5n",
+      "after": "QVFIUm5PaVpuOUt0Wm9xcGtCZAG5aVXhBNUt3S0FmbmR0YlpBRWdSRVFHcjFn"
+    },
+    "next": "https://graph.facebook.com/v27.0/17841401441775531/media?limit=50&after=QVFIUm5PaVpuOUt0Wm9xcGtCZAG5aVXhBNUt3S0FmbmR0YlpBRWdSRVFHcjFn"
+  }
+}
