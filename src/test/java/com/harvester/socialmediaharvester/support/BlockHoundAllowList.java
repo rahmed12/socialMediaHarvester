@@ -16,5 +16,9 @@ public class BlockHoundAllowList implements BlockHoundIntegration {
 		// spring.thymeleaf.cache keeps the parsed template afterwards. Only reading happens in
 		// this method; expression evaluation runs outside it and stays checked.
 		builder.allowBlockingCallsInside("org.thymeleaf.templateparser.reader.BlockAwareReader", "readBytes");
+		// Bean Validation loads its message bundle from the classpath here the first time a request body
+		// fails validation; ResourceBundle caches it, so later failures read nothing.
+		builder.allowBlockingCallsInside("org.hibernate.validator.resourceloading.PlatformResourceBundleLocator",
+				"loadBundle");
 	}
 }

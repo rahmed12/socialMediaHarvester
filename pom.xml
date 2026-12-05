@@ -34,11 +34,23 @@
 		<frontend-maven-plugin.version>2.0.2</frontend-maven-plugin.version>
 		<frontend.node.version>v22.22.0</frontend.node.version>
 		<frontend.npm.version>10.9.4</frontend.npm.version>
+		<!-- A property, not a literal in Surefire's configuration, so -DforkCount=1 still overrides it -->
+		<forkCount>2</forkCount>
 	</properties>
 	<dependencies>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webflux</artifactId>
+		</dependency>
+		<dependency>
+			<!-- WebClient.Builder for Platform API calls, with the app's customizers applied -->
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-webclient</artifactId>
+		</dependency>
+		<dependency>
+			<!-- Emails to Admins about a failed or missed purge (#43) -->
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -180,9 +192,90 @@
 				<configuration>
 					<!-- BlockHound instruments JDK classes; JDK 13+ needs this flag -->
 					<argLine>-XX:+AllowRedefinitionToAddDeleteMethods -XX:+EnableDynamicAgentLoading</argLine>
+					<!--
+						Two test JVMs, each with its own schema (ADR 0013). With more than one fork Surefire also loads
+						BlockHound's listener in Maven's JVM, which takes the same flags from .mvn/jvm.config.
+					-->
+					<forkCount>${forkCount}</forkCount>
 				</configuration>
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<!--
+			Browser smoke tests per role (README): ./mvnw verify -Psmoke builds the jar, installs Playwright and Chromium
+			in smoke/, and runs smoke.RoleSmokeIT, which starts the jar against harvester_test and runs Playwright.
+			The unit and frontend tests are left to the plain build.
+		-->
+		<profile>
+			<id>smoke</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration>
+							<skip>true</skip>
+						</configuration>
+					</plugin>
+					<plugin>
+						<groupId>com.github.eirslett</groupId>
+						<artifactId>frontend-maven-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>npm-test</id>
+								<phase>none</phase>
+							</execution>
+							<execution>
+								<id>smoke-npm-ci</id>
+								<goals>
+									<goal>npm</goal>
+								</goals>
+								<phase>pre-integration-test</phase>
+								<configuration>
+									<workingDirectory>smoke</workingDirectory>
+									<arguments>ci</arguments>
+								</configuration>
+							</execution>
+							<execution>
+								<id>smoke-install-chromium</id>
+								<goals>
+									<goal>npx</goal>
+								</goals>
+								<phase>pre-integration-test</phase>
+								<configuration>
+									<workingDirectory>smoke</workingDirectory>
+									<arguments>playwright install chromium</arguments>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-failsafe-plugin</artifactId>
+						<executions>
+							<execution>
+								<goals>
+									<goal>integration-test</goal>
+									<goal>verify</goal>
+								</goals>
+							</execution>
+						</executions>
+						<configuration>
+							<!-- BlockHound instruments JDK classes; JDK 13+ needs this flag -->
+							<argLine>-XX:+AllowRedefinitionToAddDeleteMethods -XX:+EnableDynamicAgentLoading</argLine>
+							<systemPropertyVariables>
+								<smoke.jar>${project.build.directory}/${project.build.finalName}.jar</smoke.jar>
+								<smoke.work>${project.build.directory}/smoke</smoke.work>
+								<smoke.dir>${project.basedir}/smoke</smoke.dir>
+								<smoke.node>${project.basedir}/frontend/node/node</smoke.node>
+							</systemPropertyVariables>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

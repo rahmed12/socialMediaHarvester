@@ -1,0 +1,20 @@
+{
+  "data": [
+    {
+      "name": "post_media_view",
+      "period": "lifetime",
+      "values": [{ "value": 4210 }],
+      "title": "Lifetime Post Media Views",
+      "description": "Lifetime: The number of times your post was on screen.",
+      "id": "109876543210987_122100000000000003/insights/post_media_view/lifetime"
+    },
+    {
+      "name": "post_total_media_view_unique",
+      "period": "lifetime",
+      "values": [{ "value": 2875 }],
+      "title": "Lifetime Post Total Media Viewers",
+      "description": "Lifetime: The number of people who saw your post at least once.",
+      "id": "109876543210987_122100000000000003/insights/post_total_media_view_unique/lifetime"
+    }
+  ]
+}

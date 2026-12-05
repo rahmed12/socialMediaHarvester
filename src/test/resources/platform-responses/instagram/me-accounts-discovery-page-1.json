@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "name": "Harvester Test Page Without Instagram",
+      "id": "5550000000000001"
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "NTU1MDAwMDAwMDAwMDAwMQZDZD",
+      "after": "NTU1MDAwMDAwMDAwMDAwMQZDZD"
+    },
+    "next": "https://graph.facebook.com/v27.0/me/accounts?fields=name%2Cinstagram_business_account&limit=1&after=NTU1MDAwMDAwMDAwMDAwMQZDZD"
+  }
+}

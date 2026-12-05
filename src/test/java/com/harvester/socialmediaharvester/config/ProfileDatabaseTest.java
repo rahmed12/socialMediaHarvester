@@ -42,8 +42,8 @@ class ProfileDatabaseTest {
 		// Compared as booleans so a failure never prints a credential.
 		assertThat(sameAsVariable(environment, "spring.r2dbc.username", user)).isTrue();
 		assertThat(sameAsVariable(environment, "spring.flyway.user", user)).isTrue();
-		assertThat(sameAsVariable(environment, "spring.r2dbc.password", password)).isTrue();
-		assertThat(sameAsVariable(environment, "spring.flyway.password", password)).isTrue();
+		// Both connections take the password from here (DatabaseLoginConfig, DatabasePasswordTest).
+		assertThat(sameAsVariable(environment, DatabaseProperties.PREFIX + ".password", password)).isTrue();
 	}
 
 	@ParameterizedTest

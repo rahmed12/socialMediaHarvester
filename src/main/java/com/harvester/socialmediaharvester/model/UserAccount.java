@@ -5,11 +5,25 @@ import java.time.Instant;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
 
+/** A member of our team who signs in. A disabled account stays, so past actions stay attributable. */
 @Table("user_account")
-public record UserAccount(@Id Long id, String email, String passwordHash, Role role, Instant createdAt) {
+public record UserAccount(@Id Long id, String email, String passwordHash, Role role, Instant createdAt,
+		boolean disabled) {
+
+	public UserAccount withRole(Role newRole) {
+		return new UserAccount(id, email, passwordHash, newRole, createdAt, disabled);
+	}
+
+	public UserAccount withPasswordHash(String newPasswordHash) {
+		return new UserAccount(id, email, newPasswordHash, role, createdAt, disabled);
+	}
+
+	public UserAccount asDisabled() {
+		return new UserAccount(id, email, passwordHash, role, createdAt, true);
+	}
 
 	@Override
 	public String toString() {
-		return "UserAccount[id=" + id + ", email=" + email + ", role=" + role + "]";
+		return "UserAccount[id=" + id + ", email=" + email + ", role=" + role + ", disabled=" + disabled + "]";
 	}
 }

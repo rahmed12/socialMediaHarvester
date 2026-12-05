@@ -1,0 +1,101 @@
+# YouTube's settings file: the same in every environment (#19); profiles hold only environment differences.
+# Bound to platform.youtube.YouTubeSettings.
+harvester:
+  platforms:
+    youtube:
+      enabled: true
+      base-url: https://www.googleapis.com/youtube/v3
+      # System Credential for Public Data. Needed only once YouTube is asked something with it: until it is set,
+      # adding or running a YouTube Handle fails as a System Credential failure naming the variable.
+      api-key: ${PLATFORM_SEC_YT_API_KEY:}
+      # How many days back a Collection Run looks (the Tracking Window).
+      default-tracking-window-days: 14
+      # Every Data API call: how long one attempt may take, and how often a temporary failure (5xx, timeout, network)
+      # is retried, waiting first-backoff and then longer each time, before the Collection Run ends Failed.
+      calls:
+        timeout: 30s
+        max-retries: 3
+        first-backoff: 2s
+      # YouTube's daily units, counted in the app's own ledger from midnight Pacific. Scheduled runs stop short of
+      # the reserve, a share of the cap held back for Manual Runs.
+      rate-limit:
+        daily-cap: 10000
+        reserve-percent: 10
+      # How long YouTube data is kept, applied by the daily purge (ADR 0002, 0006, 0009), bound to
+      # platform.youtube.YouTubeRetentionSettings. Raw Payloads go raw-payload-days after their fetch, except the
+      # latest per Post and Handle (a Post's latest Public and latest Private one); Posts, Metric Snapshots and Handle
+      # Snapshots go normalized-data-days after collection. YouTube's Developer Policies cap Public Data of plain
+      # Handles (no Active or Expired Authorization) at 30 days: all of it, the latest Raw Payloads included, goes
+      # plain-handle-days after its last fetch, so Frozen Posts are deleted rather than refreshed. Unavailable Posts
+      # are deleted by the next purge.
+      retention:
+        raw-payload-days: 30
+        normalized-data-days: 730
+        # An Expired Authorization (the owner's token stopped working) becomes Revoked this many days later unless
+        # the owner reconnects (ADR 0005): 21, so its Private Data is deleted within YouTube's 30-day deadline.
+        expired-revoked-days: 21
+        plain-handle-days: 30
+        # Authorized Handles keep their history while the Authorization is Active or Expired (2-year cap), but YouTube
+        # wants their Frozen Posts refreshed every 30 days: a Retention Refresh re-fetches a Frozen Post once its last
+        # fetch is this many days old, after the Collection Runs waiting and within the Rate Limit. A Revoked
+        # Authorization's Private Data goes in the next purge, with what was fetched under it before the
+        # plain-Handle cap.
+        retention-refresh-days: 25
+      # Collection Schedules (ADR 0008), bound to platform.youtube.YouTubeSchedulingSettings. A new Handle gets the
+      # default schedule: UTC times (quoted, HH:mm) plus a day rule, EVERY_DAY, WEEKDAYS (weekdays: [MONDAY, ...]),
+      # MONTH_DAYS (month-days: [1, 15]) or EVERY_N_DAYS (every-days and start-date). max-parallel-runs caps how many
+      # YouTube runs run at once; leave it empty for no limit. slot-length cuts the day into slots (whole minutes that
+      # cut the day evenly), each owning an even share of the units scheduled runs may use: a time entered moves
+      # forward to the first slot with room for the Handle's expected cost, and new Handles go to the least busy slot.
+      scheduling:
+        slot-length: 10m
+        default-schedule:
+          times: ["09:00"]
+          day-rule: EVERY_DAY
+        max-parallel-runs: 4
+      # Where the Normalizer finds each fixed field (JSON Pointers into one Raw Payload, ADR 0003). A field left out
+      # is one YouTube doesn't give, stored as not given. Post Type, permalink and duration come from code
+      # (YouTubePlatform.derivePostFields).
+      normalizer:
+        # A videos.list item.
+        post:
+          published-at: /snippet/publishedAt
+          title: /snippet/title
+          text: /snippet/description
+          thumbnail-url: /snippet/thumbnails/high/url
+        metrics:
+          views: /statistics/viewCount
+          likes: /statistics/likeCount
+          comments: /statistics/commentCount
+        # An Analytics reports.query answer narrowed to one video's row. The columns follow the order the Harvester
+        # asks for (YouTubeAnalyticsApi.METRICS) after the video id. Watch time comes from code
+        # (YouTubePlatform.deriveMetricFields): Analytics gives it in minutes.
+        private-metrics:
+          views: /rows/0/1
+          likes: /rows/0/2
+          comments: /rows/0/3
+          shares: /rows/0/4
+          average-view-duration-seconds: /rows/0/6
+        # A channels.list item.
+        handle:
+          followers: /statistics/subscriberCount
+          post-count: /statistics/videoCount
+      # Private Data of Authorized Handles (lifetime-to-date per video), bound to
+      # platform.youtube.YouTubeAnalyticsSettings. Its queries are counted in their own quota bucket.
+      analytics:
+        base-url: https://youtubeanalytics.googleapis.com/v2
+        rate-limit:
+          daily-cap: 10000
+          reserve-percent: 10
+        videos-per-report: 200
+      # Connect YouTube, the Platform Login (Google OAuth), bound to platform.youtube.YouTubeLoginSettings. The OAuth
+      # client is needed only once an owner connects; register <harvester.connect.public-url>/connect/callback/youtube
+      # as its redirect URI.
+      login:
+        # The client id is not a secret: the project's own client unless overridden.
+        client-id: ${GOOGLE_OAUTH_CLIENT_ID:805185395994-3p8eurjtp70773njleincgcpo9mfpqc0.apps.googleusercontent.com}
+        client-secret: ${PLATFORM_SEC_YT_CLIENT_SECRET:}
+        consent-page-url: https://accounts.google.com/o/oauth2/v2/auth
+        token-url: https://oauth2.googleapis.com/token
+        user-info-url: https://openidconnect.googleapis.com/v1/userinfo
+        revoke-url: https://oauth2.googleapis.com/revoke

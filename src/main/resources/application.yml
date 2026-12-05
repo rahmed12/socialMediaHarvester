@@ -3,19 +3,22 @@
 spring:
   application:
     name: social-media-harvester
+  # One settings file per Platform, the same in every environment (#19).
+  config:
+    import: classpath:platforms/youtube.yml, classpath:platforms/instagram.yml, classpath:platforms/facebook.yml
 
   # Database: host, port, name and login come from the active profile (harvester.db.*).
   # Each profile reads its own login variables, and PostgreSQL lets that login open only its database.
+  # The password is no spring.* property: both connections read it from harvester.db.password, held as a
+  # Secret (config.DatabaseLoginConfig).
   r2dbc:
     url: r2dbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
     username: ${harvester.db.username}
-    password: ${harvester.db.password}
 
   # Flyway migrates over JDBC at startup (the only JDBC use, ADR 0010).
   flyway:
     url: jdbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
     user: ${harvester.db.username}
-    password: ${harvester.db.password}
     clean-disabled: true
 
 # The first Admin's email and password come from HARVESTER_FIRST_ADMIN_EMAIL /
@@ -23,6 +26,67 @@ spring:
 harvester:
   first-admin:
     startup-timeout: 1m
+  # Connect Links (config.ConnectProperties). public-url is the app's address as account owners reach it;
+  # each Platform sends the owner back to <public-url>/connect/callback/<platform key>.
+  connect:
+    link-lifetime: 1h
+    public-url: ${HARVESTER_PUBLIC_URL:http://localhost:${server.port}}
+  # Paging of a Handle's Posts tab and the Posts screen (config.PostListProperties).
+  post-list:
+    default-page-size: 50
+    max-page-size: 200
+  # The daily purge (ADR 0009, config.PurgeProperties): due once a day at hour-utc; each Platform's retention numbers
+  # are in its settings file. A delete statement removes at most batch-size rows. The timer checks every
+  # check-interval whether the purge is due; a due time that passes with the app down is recorded as missed. The
+  # purge screen shows the latest shown-log-entries Deletion Log entries and the latest shown-runs due times.
+  purge:
+    hour-utc: 3
+    batch-size: 1000
+    check-interval: 1m
+    timer-enabled: true
+    shown-log-entries: 200
+    shown-runs: 14
+  # Alerts (#43, config.AlertProperties): every check-interval the timer looks for problems, raises an alert for each
+  # new one and closes those whose problem cleared. An active Handle is stale after stale-after-gaps times the longest
+  # gap between its run times without a Completed run. The purge alerts look at the latest purge-due-times-checked
+  # due times: a purge with no record of starting purge-overdue-after its due time counts as missed, and one still
+  # running purge-running-too-long-after it started counts as failed. The first due time after the app starts counts
+  # too, so a purge that never ran is alerted. The Alerts screen shows the latest shown-closed closed alerts. A
+  # failed or missed purge is also emailed to every Admin from mail-from, through the SMTP server in SPRING_MAIL_HOST
+  # (with SPRING_MAIL_PORT, SPRING_MAIL_USERNAME and SPRING_MAIL_PASSWORD as the server needs); without it the alert
+  # is still raised and the email waits.
+  alerts:
+    check-interval: 1m
+    timer-enabled: true
+    purge-overdue-after: 1h
+    purge-running-too-long-after: 6h
+    shown-closed: 100
+    mail-from: ${HARVESTER_MAIL_FROM:harvester@localhost}
+    stale-after-gaps: 2
+    purge-due-times-checked: 14
+  # The Collection Runs screen (config.CollectionRunsScreenProperties): how many of the latest runs it lists.
+  collection-runs-screen:
+    recent-runs: 50
+  # The scheduler (config.SchedulerProperties): every wake-up-interval it wakes up, queues the Collection Runs that fell
+  # due and claims from the queue what each Platform's Rate Limit and max-parallel-runs allow. A run time found more
+  # than missed-after late (the app was down) is skipped, not run. A run still running after stale-run-after is taken
+  # for lost with its app instance and ends Failed.
+  scheduler:
+    enabled: true
+    wake-up-interval: 30s
+    missed-after: 10m
+    stale-run-after: 6h
+  # Owner tokens are stored AES-GCM encrypted with this key (32 random bytes, base64). Needed only once an owner
+  # grants an Authorization; losing it means every Authorization must be granted again.
+  token-encryption:
+    key: ${PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY:}
+  # Every Collection Run of an Authorized Handle checks its Authorization (config.AuthorizationProperties): it
+  # refreshes the owner's access token first when it expires within this margin. Every expiry-check-interval, an
+  # Expired Authorization not reconnected within its Platform's expired-revoked-days becomes Revoked.
+  authorizations:
+    refresh-margin: 5m
+    expiry-check-interval: 1h
+    expiry-timer-enabled: true
 
 server:
   port: ${PORT:8080}
@@ -31,12 +95,30 @@ logging:
   level:
     root: INFO
     com.harvester.socialmediaharvester: ${APP_LOG_LEVEL:INFO}
+    # These log whole URLs, query keys included, at DEBUG; client.RedactingHttpLogFilter logs the calls instead.
+    org.springframework.web.reactive.function.client.ExchangeFunctions: INFO
+    reactor.netty.http.client: INFO
 
+# health is public; every other endpoint is Admin-only (SecurityConfig). heapdump and threaddump stay hidden:
+# a heap dump holds secrets in plain text, past any masking. loggers stays hidden too: log levels are changed by
+# sysadmins or devs through the environment or config (LOGGING_LEVEL_*, APP_LOG_LEVEL), never over HTTP.
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, info, env, configprops, metrics, mappings, beans, conditions, scheduledtasks
+  # An SMTP server that can't be reached only delays the Admins' emails (they are retried), so it doesn't make the
+  # app unhealthy.
+  health:
+    mail:
+      enabled: false
   endpoint:
     health:
       show-details: never
+    # Admins see values; secrets among them show as **** (security.SecretSanitizingFunction).
+    env:
+      show-values: when-authorized
+      roles: ADMIN
+    configprops:
+      show-values: when-authorized
+      roles: ADMIN

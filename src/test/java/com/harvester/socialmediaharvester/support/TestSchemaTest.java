@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.r2dbc.autoconfigure.R2dbcProperties;
 import org.springframework.r2dbc.core.DatabaseClient;
 
+import com.harvester.socialmediaharvester.config.DatabaseProperties;
 import com.harvester.socialmediaharvester.config.TestRunSchemaName;
 import com.harvester.socialmediaharvester.model.Role;
 
@@ -46,6 +47,9 @@ class TestSchemaTest {
 
 	@Autowired
 	R2dbcProperties r2dbc;
+
+	@Autowired
+	DatabaseProperties databaseProperties;
 
 	@Autowired
 	SignIn signIn;
@@ -167,7 +171,7 @@ class TestSchemaTest {
 	private DatabaseClient databaseClientFor(TestSchema run) {
 		ConnectionFactoryOptions options = ConnectionFactoryOptions.parse(r2dbc.getUrl()).mutate()
 				.option(ConnectionFactoryOptions.USER, r2dbc.getUsername())
-				.option(ConnectionFactoryOptions.PASSWORD, r2dbc.getPassword())
+				.option(ConnectionFactoryOptions.PASSWORD, databaseProperties.password().reveal())
 				.option(Option.valueOf("schema"), run.name().value())
 				.build();
 		return DatabaseClient.create(ConnectionFactories.get(options));

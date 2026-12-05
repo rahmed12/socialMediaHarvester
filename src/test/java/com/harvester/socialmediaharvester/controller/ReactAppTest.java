@@ -6,10 +6,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -36,5 +39,29 @@ class ReactAppTest {
 
 		client.get().uri(script.group(1)).exchange()
 				.expectStatus().isOk();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/brands", "/brands/1", "/handles", "/handles/1", "/posts" })
+	void aViewerOpensTheBrandsHandlesAndPostsPages(String path) {
+		signIn.asA(Role.VIEWER).get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+	}
+
+	@Test
+	void anOperatorOpensTheRateLimitsPage() {
+		signIn.asA(Role.OPERATOR).get().uri("/rate-limits").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+	}
+
+	@Test
+	void onlyAnAdminOpensTheDeletionLogPage() {
+		signIn.asA(Role.ADMIN).get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+		signIn.asA(Role.OPERATOR).get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isForbidden();
 	}
 }

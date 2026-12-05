@@ -1,0 +1,142 @@
+package com.harvester.socialmediaharvester.service;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import com.harvester.socialmediaharvester.client.MailClient;
+import com.harvester.socialmediaharvester.config.AlertProperties;
+import com.harvester.socialmediaharvester.exception.AlertClosedException;
+import com.harvester.socialmediaharvester.exception.AlertNotFoundException;
+import com.harvester.socialmediaharvester.model.Alert;
+import com.harvester.socialmediaharvester.model.AlertKind;
+import com.harvester.socialmediaharvester.model.AlertProblem;
+import com.harvester.socialmediaharvester.repository.AlertRepository;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+/**
+ * The alerts module (#43): each check asks every {@link AlertRule} for the problems as they stand, raises an alert
+ * for each new one and closes the alerts whose problem cleared, then emails every Admin about the open alerts of
+ * kinds that call for it. Operators and Admins acknowledge alerts.
+ */
+@Service
+public class AlertService {
+
+	private static final Logger log = LoggerFactory.getLogger(AlertService.class);
+	private static final List<AlertKind> EMAILED_KINDS = Arrays.stream(AlertKind.values())
+			.filter(AlertKind::emailsAdmins)
+			.toList();
+
+	private final List<AlertRule> rules;
+	private final AlertRepository alerts;
+	private final UserAccountService accounts;
+	private final MailClient mail;
+	private final AlertProperties settings;
+	private final Clock clock;
+
+	public AlertService(List<AlertRule> rules, AlertRepository alerts, UserAccountService accounts, MailClient mail,
+			AlertProperties settings, Clock clock) {
+		this.rules = List.copyOf(rules);
+		this.alerts = alerts;
+		this.accounts = accounts;
+		this.mail = mail;
+		this.settings = settings;
+		this.clock = clock;
+	}
+
+	/**
+	 * Raises an alert for every new problem, closes the alerts whose problem is gone and emails the Admins about new
+	 * alerts that call for it. An email that can't be sent is tried again at the next check.
+	 */
+	public Mono<Void> check() {
+		return Mono.defer(() -> {
+			Instant now = clock.instant();
+			Mono<List<AlertProblem>> problems = Flux.fromIterable(rules)
+					.concatMap(rule -> rule.problemsAt(now))
+					.collectList();
+			return Mono.zip(problems, alerts.findUnclosed().collectList())
+					.flatMap(found -> raiseAndClose(found.getT1(), found.getT2(), now))
+					.then(emailAdmins(now));
+		});
+	}
+
+	/** Open and acknowledged alerts, newest first, then the latest closed ones. */
+	public Flux<Alert> shown() {
+		return alerts.findUnclosed().concatWith(alerts.findLatestClosed(settings.shownClosed()));
+	}
+
+	/**
+	 * Marks an open alert acknowledged by the signed-in member; an alert already acknowledged stays as it was. Fails
+	 * with {@link AlertNotFoundException} for an unknown id and {@link AlertClosedException} for a closed alert.
+	 */
+	public Mono<Alert> acknowledge(long id, String signedInEmail) {
+		return alerts.findById(id)
+				.switchIfEmpty(Mono.error(() -> new AlertNotFoundException(id)))
+				.flatMap(alert -> switch (alert.state()) {
+					case OPEN -> accounts.findSignedIn(signedInEmail)
+							.flatMap(member -> alerts.acknowledge(id, member.id(), clock.instant()))
+							.then(alerts.findById(id));
+					case ACKNOWLEDGED -> Mono.just(alert);
+					case CLOSED -> Mono.error(new AlertClosedException(id));
+				})
+				.filter(alert -> alert.acknowledgedAt() != null)
+				.switchIfEmpty(Mono.error(() -> new AlertClosedException(id)));
+	}
+
+	private Mono<Void> raiseAndClose(List<AlertProblem> problems, List<Alert> unclosed, Instant now) {
+		Set<ProblemKey> raised = unclosed.stream().map(ProblemKey::of).collect(Collectors.toSet());
+		Set<ProblemKey> found = problems.stream().map(ProblemKey::of).collect(Collectors.toSet());
+		Set<AlertKind> checkedKinds = rules.stream()
+				.map(AlertRule::kinds)
+				.flatMap(Collection::stream)
+				.collect(Collectors.toSet());
+		Flux<Void> raises = Flux.fromIterable(problems)
+				.filter(problem -> !raised.contains(ProblemKey.of(problem)))
+				.concatMap(problem -> alerts.raise(problem, now));
+		Flux<Void> closes = Flux.fromIterable(unclosed)
+				.filter(alert -> checkedKinds.contains(alert.kind()) && !found.contains(ProblemKey.of(alert)))
+				.concatMap(alert -> alerts.close(alert.id(), now));
+		return raises.thenMany(closes).then();
+	}
+
+	private Mono<Void> emailAdmins(Instant now) {
+		return alerts.findAwaitingEmail(EMAILED_KINDS)
+				.concatMap(alert -> alerts.claimEmail(alert.id(), now)
+						.filter(Boolean::booleanValue)
+						.flatMap(claimed -> emailAdmins(alert)))
+				.then();
+	}
+
+	private Mono<Void> emailAdmins(Alert alert) {
+		return accounts.adminEmails().collectList()
+				.filter(admins -> !admins.isEmpty())
+				.flatMap(admins -> mail.send(admins, "Social Media Harvester alert: " + alert.kind().title(),
+						alert.message() + "\n\nRaised at " + alert.raisedAt() + ". See the Alerts page."))
+				.onErrorResume(failure -> {
+					log.warn("Could not email the Admins about alert {}, trying again at the next check: {}",
+							alert.id(), failure.getMessage());
+					return alerts.releaseEmail(alert.id());
+				});
+	}
+
+	private record ProblemKey(AlertKind kind, String subject) {
+
+		static ProblemKey of(AlertProblem problem) {
+			return new ProblemKey(problem.kind(), problem.subject());
+		}
+
+		static ProblemKey of(Alert alert) {
+			return new ProblemKey(alert.kind(), alert.subject());
+		}
+	}
+}

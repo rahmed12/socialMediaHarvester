@@ -1,0 +1,118 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "dmlkZW9zLWJhdGNoLTE",
+  "items": [
+    {
+      "kind": "youtube#video",
+      "etag": "v-Xq8VlTnD2aA",
+      "id": "Xq8VlTnD2aA",
+      "snippet": {
+        "publishedAt": "2025-12-31T18:00:05Z",
+        "channelId": "UCWJ2lWNubArHWmf3FIHbfcQ",
+        "title": "Top 10 Plays of the Night | December 30, 2025",
+        "description": "Check out the top plays from Tuesday night's action.",
+        "thumbnails": {
+          "high": {
+            "url": "https://i.ytimg.com/vi/Xq8VlTnD2aA/hqdefault.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "NBA",
+        "categoryId": "17",
+        "liveBroadcastContent": "none"
+      },
+      "contentDetails": {
+        "duration": "PT4M12S",
+        "dimension": "2d",
+        "definition": "hd",
+        "caption": "false",
+        "licensedContent": true,
+        "projection": "rectangular"
+      },
+      "statistics": {
+        "viewCount": "1523004",
+        "likeCount": "40211",
+        "favoriteCount": "0",
+        "commentCount": "2310"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "v-Lw3pQmZ7cFo",
+      "id": "Lw3pQmZ7cFo",
+      "snippet": {
+        "publishedAt": "2025-12-28T02:15:00Z",
+        "channelId": "UCWJ2lWNubArHWmf3FIHbfcQ",
+        "title": "NBA Christmas Day Postgame Show",
+        "description": "Live reaction to every Christmas Day game.",
+        "thumbnails": {
+          "high": {
+            "url": "https://i.ytimg.com/vi/Lw3pQmZ7cFo/hqdefault.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "NBA",
+        "categoryId": "17",
+        "liveBroadcastContent": "none"
+      },
+      "contentDetails": {
+        "duration": "PT1H2M3S",
+        "dimension": "2d",
+        "definition": "hd",
+        "caption": "false",
+        "licensedContent": true,
+        "projection": "rectangular"
+      },
+      "statistics": {
+        "viewCount": "88412",
+        "favoriteCount": "0",
+        "commentCount": "512"
+      },
+      "liveStreamingDetails": {
+        "actualStartTime": "2025-12-28T02:15:00Z",
+        "actualEndTime": "2025-12-28T03:17:03Z"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "v-Rt5nYb0kJeU",
+      "id": "Rt5nYb0kJeU",
+      "snippet": {
+        "publishedAt": "2025-12-20T21:30:00Z",
+        "channelId": "UCWJ2lWNubArHWmf3FIHbfcQ",
+        "title": "Every Buzzer Beater This Season So Far",
+        "description": "All the game winners from the first two months.",
+        "thumbnails": {
+          "high": {
+            "url": "https://i.ytimg.com/vi/Rt5nYb0kJeU/hqdefault.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "NBA",
+        "categoryId": "17",
+        "liveBroadcastContent": "none"
+      },
+      "contentDetails": {
+        "duration": "PT9M58S",
+        "dimension": "2d",
+        "definition": "hd",
+        "caption": "true",
+        "licensedContent": true,
+        "projection": "rectangular"
+      },
+      "statistics": {
+        "viewCount": "640200",
+        "likeCount": "15020",
+        "favoriteCount": "0",
+        "commentCount": "980"
+      }
+    }
+  ],
+  "pageInfo": {
+    "totalResults": 3,
+    "resultsPerPage": 3
+  }
+}

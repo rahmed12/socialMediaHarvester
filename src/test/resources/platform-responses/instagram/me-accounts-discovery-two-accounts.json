@@ -1,0 +1,24 @@
+{
+  "data": [
+    {
+      "name": "Harvester Discovery Page",
+      "instagram_business_account": {
+        "id": "17841400000000777"
+      },
+      "id": "5550000000000002"
+    },
+    {
+      "name": "Harvester Second Page",
+      "instagram_business_account": {
+        "id": "17841400000000888"
+      },
+      "id": "5550000000000003"
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "NTU1MDAwMDAwMDAwMDAwMgZDZD",
+      "after": "NTU1MDAwMDAwMDAwMDAwMwZDZD"
+    }
+  }
+}

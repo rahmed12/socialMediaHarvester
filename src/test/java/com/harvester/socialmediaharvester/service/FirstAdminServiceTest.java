@@ -8,6 +8,7 @@ import org.springframework.r2dbc.core.DatabaseClient;
 
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.TestClock;
 import com.harvester.socialmediaharvester.support.UserAccountRows;
@@ -37,7 +38,7 @@ class FirstAdminServiceTest {
 
 	@Test
 	void anExistingUserMeansNoSeeding() {
-		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test", "someone-else-password",
+		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test", new Secret("someone-else-password"),
 				configured.startupTimeout());
 
 		StepVerifier.create(seeder(someoneElse).seedIfEmpty()).verifyComplete();

@@ -1,0 +1,15 @@
+{
+  "kind": "youtube#channelListResponse",
+  "etag": "x7fJ0nQbtDgk8Jt3m2Sye1bYk2o",
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 5
+  },
+  "items": [
+    {
+      "kind": "youtube#channel",
+      "etag": "kN2mO6v0fIjV7rKJm0Yp6t9xvUc",
+      "id": "UCWJ2lWNubArHWmf3FIHbfcQ"
+    }
+  ]
+}
