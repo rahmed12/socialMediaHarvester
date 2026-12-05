@@ -5,8 +5,9 @@ import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './author
 const LINK_STATE_LABELS = { USABLE: 'Usable', EXPIRED: 'Expired', CANCELLED: 'Cancelled' }
 
 // The Authorizations & Connect Links screen (Admins only): every Authorization, with Disconnect for an Active or
-// Expired one (Revoked: tokens wiped and revoked at the Platform), and every Brand's Connect Links. A Handle whose
-// Authorization is Expired is reconnected through a new Connect Link from its Brand's Connect Links tab.
+// Expired one (Revoked: tokens wiped and revoked at the Platform; on Meta, the token is kept), Turn back on for a
+// Revoked one that kept its token, and every Brand's Connect Links. A Handle whose Authorization is Expired is
+// reconnected through a new Connect Link from its Brand's Connect Links tab.
 export default function AuthorizationsPage() {
   const [authorizations, setAuthorizations] = useState([])
   const [links, setLinks] = useState([])
@@ -61,6 +62,14 @@ export default function AuthorizationsPage() {
                     onClick={() => change(() => send('POST', `/api/authorizations/${authorization.id}/disconnection`))}
                   >
                     Disconnect {authorization.handleName}
+                  </button>
+                )}
+                {authorization.canTurnBackOn && (
+                  <button
+                    type="button"
+                    onClick={() => change(() => send('POST', `/api/authorizations/${authorization.id}/reactivation`))}
+                  >
+                    Turn {authorization.handleName} back on
                   </button>
                 )}
               </td>

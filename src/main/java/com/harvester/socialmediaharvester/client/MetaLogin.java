@@ -138,6 +138,20 @@ public class MetaLogin {
 		return MetaSignedRequest.userOf(signedRequest, appSecret);
 	}
 
+	/**
+	 * Whether Meta still accepts this Page token: one charged {@code GET /me?fields=id}. A token Meta calls invalid
+	 * or short of a permission is not accepted; any other refusal fails with {@link PlatformCallFailedException}.
+	 */
+	public Mono<Boolean> stillAccepts(Secret pageToken, RateLimitCounter rateLimit) {
+		return graph.charged(rateLimit, () -> graph.get("me", Map.of("fields", "id"), pageToken))
+				.flatMap(answer -> {
+					if (!answer.refused()) {
+						return Mono.just(true);
+					}
+					return answer.error().isCredentialRefused() ? Mono.just(false) : body(answer).thenReturn(false);
+				});
+	}
+
 	private Mono<Void> withEveryPermission(Secret userToken, Map<String, String> requiredPermissions,
 			RateLimitCounter rateLimit) {
 		return read("me/permissions", Map.of(), userToken, rateLimit).flatMap(answer -> {

@@ -21,7 +21,8 @@ import reactor.core.publisher.Mono;
  * Makes Authorizations Revoked (ADR 0005), whoever ends them: an Admin's Disconnect, the removal of their Handle, or
  * the end of an Expired one's days. The tokens are wiped first, then the grant is withdrawn at the Platform through
  * its Platform Login. The Platform failing to answer leaves the Authorization Revoked and its tokens wiped: we no
- * longer hold anything to read with.
+ * longer hold anything to read with. The exception is an Admin's Disconnect on a Platform whose Platform Login keeps
+ * the token (Meta): Revoked, the token kept sealed and the Platform asked nothing, until revoking it again wipes it.
  */
 @Service
 public class AuthorizationRevoker {
@@ -43,12 +44,30 @@ public class AuthorizationRevoker {
 		this.clock = clock;
 	}
 
-	/** Revokes the Handle's Active or Expired Authorization, if it has one. */
+	/** Revokes the Handle's Authorizations still holding a token, Revoked ones that kept it included. */
 	public Mono<Void> revokeAllOfHandle(long handleId) {
-		return authorizations.findLive(handleId).concatMap(this::revoke).then();
+		return authorizations.findHoldingTokens(handleId).concatMap(this::revoke).then();
 	}
 
-	/** Revokes this Active or Expired Authorization: tokens wiped, then revoked at the Platform. */
+	/**
+	 * An Admin's Disconnect of this Active or Expired Authorization: Revoked, keeping the token sealed when its
+	 * Platform Login keeps tokens on Disconnect, else as {@link #revoke}.
+	 */
+	public Mono<Void> disconnect(Authorization authorization) {
+		return handles.findById(authorization.handleId())
+				.flatMap(handle -> Mono.justOrEmpty(platforms.known(handle.platformKey()).login()))
+				.filter(PlatformLogin::keepsTokenOnDisconnect)
+				.flatMap(login -> authorizations.save(authorization.revokedKeepingTokensAt(clock.instant())))
+				.doOnNext(revoked -> log.info("Authorization {} of Handle {} is Revoked; its token is kept sealed",
+						revoked.id(), revoked.handleId()))
+				.switchIfEmpty(Mono.defer(() -> revoke(authorization).then(Mono.empty())))
+				.then();
+	}
+
+	/**
+	 * Revokes this Active or Expired Authorization, or wipes the token a Revoked one kept: tokens wiped, then revoked
+	 * at the Platform.
+	 */
 	public Mono<Void> revoke(Authorization authorization) {
 		return Mono.fromCallable(() -> Optional.ofNullable(grantToken(authorization)))
 				.flatMap(token -> authorizations.save(authorization.revokedAt(clock.instant()))

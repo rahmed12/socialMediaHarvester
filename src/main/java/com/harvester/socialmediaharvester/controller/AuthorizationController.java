@@ -17,7 +17,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * A Handle's Authorization tab ({@code /api/handles/{id}/authorizations}), which every role reads, and the
- * Authorizations screen ({@code /api/authorizations}) with Disconnect, Admins only (SecurityConfig).
+ * Authorizations screen ({@code /api/authorizations}) with Disconnect and turning a Revoked Meta Authorization back on,
+ * Admins only (SecurityConfig).
  */
 @RestController
 public class AuthorizationController {
@@ -46,6 +47,12 @@ public class AuthorizationController {
 		return authorizations.disconnect(id);
 	}
 
+	@PostMapping("/api/authorizations/{id}/reactivation")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	Mono<Void> turnBackOn(@PathVariable long id) {
+		return authorizations.turnBackOn(id);
+	}
+
 	private AuthorizationResponse toResponse(AuthorizationRecord authorization) {
 		return new AuthorizationResponse(authorization.id(), authorization.handleId(), authorization.handleName(),
 				authorization.brandId(), authorization.brandName(), authorization.platformKey(),
@@ -53,6 +60,6 @@ public class AuthorizationController {
 				authorization.grantedByUserId(), authorization.grantedByName(), authorization.grantedAt(),
 				authorization.endedAt(), authorization.lastVerifiedAt(), authorization.revokedAt(),
 				authorizations.revokesAt(authorization), authorization.linkBrandName(),
-				authorization.linkOfAnotherBrand());
+				authorization.linkOfAnotherBrand(), authorization.canTurnBackOn());
 	}
 }

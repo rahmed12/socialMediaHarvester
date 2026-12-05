@@ -45,6 +45,23 @@ public interface PlatformLogin {
 	Mono<Void> revoke(Secret token);
 
 	/**
+	 * Whether an Admin's Disconnect keeps the token sealed instead of wiping and revoking it, so an Admin can turn the
+	 * Authorization back on (ADR 0005's exception for Meta). False unless the Platform Login says so.
+	 */
+	default boolean keepsTokenOnDisconnect() {
+		return false;
+	}
+
+	/**
+	 * Whether the Platform still accepts a token a Disconnect kept, checked with one cheap call charged to
+	 * {@code rateLimit}. Fails with {@code PlatformRateLimitReachedException} when the counter refuses the call, and
+	 * with {@code PlatformCallFailedException} when the Platform can't be asked or answers with another error.
+	 */
+	default Mono<Boolean> stillAccepts(Secret token, RateLimitCounter rateLimit) {
+		return Mono.just(false);
+	}
+
+	/**
 	 * The Platform user a callback from the Platform is about (Meta's deauthorize and Data Deletion Request
 	 * callbacks), when the Platform signed it for our app; empty when the signature doesn't check out, or when the
 	 * Platform sends no such callbacks. The id is the one this login records as who granted an Authorization.

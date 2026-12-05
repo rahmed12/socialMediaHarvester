@@ -14,6 +14,8 @@ import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.config.AuthorizationProperties;
 import com.harvester.socialmediaharvester.exception.AuthorizationEndedException;
 import com.harvester.socialmediaharvester.exception.AuthorizationNotFoundException;
+import com.harvester.socialmediaharvester.exception.AuthorizationNotTurnedBackOnException;
+import com.harvester.socialmediaharvester.exception.AuthorizationNotTurnedBackOnException.Reason;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.model.Authorization;
@@ -21,6 +23,7 @@ import com.harvester.socialmediaharvester.model.AuthorizationRecord;
 import com.harvester.socialmediaharvester.model.AuthorizationState;
 import com.harvester.socialmediaharvester.model.ConnectLink;
 import com.harvester.socialmediaharvester.model.AuthorizedHandle;
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.Handle;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -38,7 +41,8 @@ import reactor.core.publisher.Mono;
  * Authorizations (ADR 0005): each grant is a new Active Authorization recording who granted it and when, with its
  * tokens encrypted. A new grant on a Handle makes its previous Active or Expired Authorization Replaced: tokens
  * wiped, nothing deleted; for an Expired one that is the Reconnect. An Admin's Disconnect, and the end of an Expired
- * one's days without a Reconnect, make it Revoked ({@link AuthorizationRevoker}).
+ * one's days without a Reconnect, make it Revoked ({@link AuthorizationRevoker}). A Meta Disconnect keeps the token
+ * sealed, so an Admin can turn the Authorization back on while Meta still accepts it.
  */
 @Service
 public class AuthorizationService {
@@ -50,16 +54,18 @@ public class AuthorizationService {
 	private final HandleService handles;
 	private final AuthorizationRevoker revoker;
 	private final PlatformRegistry platforms;
+	private final RateLimitService rateLimits;
 	private final TokenEncryptor encryptor;
 	private final AuthorizationProperties settings;
 	private final Clock clock;
 
 	public AuthorizationService(AuthorizationRepository authorizations, AuthorizationListRepository authorizationLists,
-			HandleService handles, AuthorizationRevoker revoker, PlatformRegistry platforms, TokenEncryptor encryptor,
-			AuthorizationProperties settings, Clock clock) {
+			HandleService handles, AuthorizationRevoker revoker, PlatformRegistry platforms, RateLimitService rateLimits,
+			TokenEncryptor encryptor, AuthorizationProperties settings, Clock clock) {
 		this.authorizations = authorizations;
 		this.revoker = revoker;
 		this.platforms = platforms;
+		this.rateLimits = rateLimits;
 		this.authorizationLists = authorizationLists;
 		this.handles = handles;
 		this.encryptor = encryptor;
@@ -189,15 +195,50 @@ public class AuthorizationService {
 
 	/**
 	 * An Admin's Disconnect: the Active or Expired Authorization becomes Revoked, its tokens wiped and revoked at the
-	 * Platform. Fails with {@link AuthorizationNotFoundException}, and with {@link AuthorizationEndedException} once
-	 * it is Revoked or Replaced.
+	 * Platform; on Meta, its token is kept sealed and Meta asked nothing (ADR 0005). Fails with
+	 * {@link AuthorizationNotFoundException}, and with {@link AuthorizationEndedException} once it is Revoked or
+	 * Replaced.
 	 */
 	public Mono<Void> disconnect(long id) {
 		return authorizations.findById(id)
 				.switchIfEmpty(Mono.error(() -> new AuthorizationNotFoundException(id)))
 				.filter(Authorization::isLive)
 				.switchIfEmpty(Mono.error(() -> new AuthorizationEndedException(id)))
-				.flatMap(revoker::revoke);
+				.flatMap(revoker::disconnect);
+	}
+
+	/**
+	 * An Admin turns a Revoked Authorization that kept its token back on (Active), once one cheap call, charged to its
+	 * Platform's Rate Limit like a Manual Run's, shows the Platform still accepts that token. Fails with
+	 * {@link AuthorizationNotFoundException}, and with {@link AuthorizationNotTurnedBackOnException} when it kept no
+	 * token, its Handle has a newer Authorization, or the Platform refuses the token; fails like
+	 * {@link PlatformRegistry#switchedOn} and {@link PlatformLogin#stillAccepts} otherwise.
+	 */
+	public Mono<Void> turnBackOn(long id) {
+		return authorizations.findById(id)
+				.switchIfEmpty(Mono.error(() -> new AuthorizationNotFoundException(id)))
+				.filter(Authorization::canTurnBackOn)
+				.switchIfEmpty(Mono.error(() -> new AuthorizationNotTurnedBackOnException(id, Reason.NO_KEPT_TOKEN)))
+				.flatMap(revoked -> authorizations.hasNewer(revoked.handleId(), revoked.id())
+						.filter(newer -> !newer)
+						.switchIfEmpty(Mono.error(
+								() -> new AuthorizationNotTurnedBackOnException(id, Reason.NEWER_AUTHORIZATION)))
+						.then(handles.findOne(revoked.handleId()))
+						.flatMap(handle -> Mono.fromCallable(() -> platforms.switchedOn(handle.platformKey())))
+						.flatMap(platform -> Mono.justOrEmpty(platform.login())
+								.filter(PlatformLogin::keepsTokenOnDisconnect)
+								.switchIfEmpty(Mono.error(
+										() -> new AuthorizationNotTurnedBackOnException(id, Reason.NO_KEPT_TOKEN)))
+								.flatMap(login -> Mono.fromCallable(() -> encryptor.decrypt(revoked.accessToken()))
+										.flatMap(token -> login.stillAccepts(token,
+												rateLimits.counterFor(platform, CollectionRunKind.MANUAL)))))
+						.filter(accepted -> accepted)
+						.switchIfEmpty(Mono.error(
+								() -> new AuthorizationNotTurnedBackOnException(id, Reason.TOKEN_NOT_ACCEPTED)))
+						.flatMap(accepted -> authorizations.save(revoked.turnedBackOnAt(clock.instant()))))
+				.doOnNext(active -> log.info("Authorization {} of Handle {} is turned back on", active.id(),
+						active.handleId()))
+				.then();
 	}
 
 	/**
