@@ -33,11 +33,33 @@ public record Authorization(@Id Long id, long handleId, AuthorizationState state
 
 	/**
 	 * Consent withdrawn, by the owner or by us: Revoked, tokens wiped. An Expired one keeps the time it stopped
-	 * working.
+	 * working; one already Revoked, whose token a Meta Disconnect kept, keeps when it became Revoked.
 	 */
 	public Authorization revokedAt(Instant when) {
 		return new Authorization(id, handleId, AuthorizationState.REVOKED, grantedByUserId, grantedByName, grantedAt,
-				endedAt == null ? when : endedAt, connectLinkId, null, null, null, lastVerifiedAt, when);
+				endedAt == null ? when : endedAt, connectLinkId, null, null, null, lastVerifiedAt,
+				revokedAt == null ? when : revokedAt);
+	}
+
+	/**
+	 * An Admin's Disconnect on a Platform that keeps the token (Meta, ADR 0005): Revoked, the token kept sealed so an
+	 * Admin can turn it back on. A Revoked Authorization is never read with.
+	 */
+	public Authorization revokedKeepingTokensAt(Instant when) {
+		return new Authorization(id, handleId, AuthorizationState.REVOKED, grantedByUserId, grantedByName, grantedAt,
+				endedAt == null ? when : endedAt, connectLinkId, accessToken, refreshToken, accessTokenExpiresAt,
+				lastVerifiedAt, when);
+	}
+
+	/** Whether it is Revoked with its token kept, so an Admin can turn it back on. */
+	public boolean canTurnBackOn() {
+		return state == AuthorizationState.REVOKED && accessToken != null;
+	}
+
+	/** An Admin turned a Revoked one that kept its token back on, the Platform having just accepted that token. */
+	public Authorization turnedBackOnAt(Instant when) {
+		return new Authorization(id, handleId, AuthorizationState.ACTIVE, grantedByUserId, grantedByName, grantedAt,
+				null, connectLinkId, accessToken, refreshToken, accessTokenExpiresAt, when, null);
 	}
 
 	/**

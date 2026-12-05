@@ -64,12 +64,23 @@ class InstagramLogin implements PlatformLogin {
 	}
 
 	/**
-	 * Asks Meta nothing: Meta's grant is the person's, covering every account they connected on Instagram and
-	 * Facebook, and withdrawing it would end those Authorizations too. The wiped Page token is all we held.
+	 * Asks Meta nothing: Meta's grant is the person's, covering every account they connected on Instagram and Facebook,
+	 * and withdrawing it would end those Authorizations too.
 	 */
 	@Override
 	public Mono<Void> revoke(Secret token) {
 		return Mono.empty();
+	}
+
+	/** An Admin's Disconnect keeps the Page token sealed, so the Authorization can be turned back on (ADR 0005). */
+	@Override
+	public boolean keepsTokenOnDisconnect() {
+		return true;
+	}
+
+	@Override
+	public Mono<Boolean> stillAccepts(Secret token, RateLimitCounter rateLimit) {
+		return meta.stillAccepts(token, rateLimit);
 	}
 
 	@Override

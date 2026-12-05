@@ -23,7 +23,8 @@ public class AuthorizationListRepository {
 			SELECT a.id, a.handle_id, h.name AS handle_name, h.brand_id, hb.name AS brand_name, h.platform_key,
 			       a.state, a.granted_by_user_id, a.granted_by_name, a.granted_at, a.ended_at, a.last_verified_at,
 			       a.revoked_at, b.name AS link_brand_name,
-			       (l.brand_id IS NOT NULL AND l.brand_id <> h.brand_id) AS link_of_another_brand
+			       (l.brand_id IS NOT NULL AND l.brand_id <> h.brand_id) AS link_of_another_brand,
+			       (a.state = 'REVOKED' AND a.access_token IS NOT NULL) AS can_turn_back_on
 			FROM handle_authorization a
 			JOIN handle h ON h.id = a.handle_id
 			JOIN brand hb ON hb.id = h.brand_id
@@ -68,7 +69,8 @@ public class AuthorizationListRepository {
 				AuthorizationState.valueOf(row.get("state", String.class)), row.get("granted_by_user_id", String.class),
 				row.get("granted_by_name", String.class), instantOf(row, "granted_at"), instantOf(row, "ended_at"),
 				instantOf(row, "last_verified_at"), instantOf(row, "revoked_at"), row.get("link_brand_name", String.class),
-				Boolean.TRUE.equals(row.get("link_of_another_brand", Boolean.class)));
+				Boolean.TRUE.equals(row.get("link_of_another_brand", Boolean.class)),
+				Boolean.TRUE.equals(row.get("can_turn_back_on", Boolean.class)));
 	}
 
 	private static Instant instantOf(Readable row, String column) {

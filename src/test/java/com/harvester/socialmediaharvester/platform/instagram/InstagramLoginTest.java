@@ -175,6 +175,36 @@ class InstagramLoginTest {
 	}
 
 	@Test
+	void aDisconnectKeepsThePageTokenWhichOneChargedCallChecksMetaStillAccepts() throws InterruptedException {
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+		meta.enqueueRecorded("facebook/page.json");
+
+		assertThat(login.keepsTokenOnDisconnect()).isTrue();
+		StepVerifier.create(login.stillAccepts(new Secret(NBA_PAGE_TOKEN), rateLimit))
+				.expectNext(true).verifyComplete();
+
+		assertThat(rateLimit.charged()).containsExactly(1);
+		RecordedRequest check = meta.takeRequest();
+		assertThat(check.getUrl().encodedPath()).isEqualTo("/facebook-graph/v27.0/me");
+		assertThat(("Bearer " + NBA_PAGE_TOKEN).equals(check.getHeaders().get("Authorization"))).isTrue();
+	}
+
+	@Test
+	void aPageTokenMetaCallsInvalidIsNotAcceptedAndOtherRefusalsFail() {
+		meta.enqueueRecorded("instagram/error-invalid-access-token.json", 400, Map.of());
+		StepVerifier.create(login.stillAccepts(new Secret(NBA_PAGE_TOKEN), FakeRateLimitCounter.unlimited()))
+				.expectNext(false).verifyComplete();
+
+		meta.enqueueRecorded("instagram/error-application-request-limit.json", 403, Map.of());
+		StepVerifier.create(login.stillAccepts(new Secret(NBA_PAGE_TOKEN), FakeRateLimitCounter.unlimited()))
+				.expectErrorSatisfies(failure -> {
+					assertThat(failure).isInstanceOf(PlatformCallFailedException.class);
+					assertThat(String.valueOf(failure.getMessage()).contains(NBA_PAGE_TOKEN)).isFalse();
+				})
+				.verify();
+	}
+
+	@Test
 	void withoutTheMetaAppTheLoginNamesTheVariablesToSet() {
 		PlatformLogin unconfigured = new InstagramPlatform(
 				InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "system-user-token"),

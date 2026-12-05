@@ -156,6 +156,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return withDetail(failure, HttpStatus.CONFLICT, "This Authorization has already ended.", exchange);
 	}
 
+	@ExceptionHandler(AuthorizationNotTurnedBackOnException.class)
+	Mono<ResponseEntity<Object>> authorizationNotTurnedBackOn(AuthorizationNotTurnedBackOnException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT, failure.detail(), exchange);
+	}
+
 	@ExceptionHandler(InvalidSignedRequestException.class)
 	Mono<ResponseEntity<Object>> invalidSignedRequest(InvalidSignedRequestException failure,
 			ServerWebExchange exchange) {
