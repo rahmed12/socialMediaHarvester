@@ -32,9 +32,10 @@ import com.harvester.socialmediaharvester.config.TestRunSchemaName;
 
 /**
  * The packaged app, started from its jar in the {@code test} profile as its own process, against this run's own
- * {@link TestSchema} in {@code harvester_test} and a {@link PlatformApiStub}: for browser tests that need the app
- * as it ships. The jar holds no {@code application-test.yml}, so the launcher adds a folder holding only that file to
- * its class path. Its output goes to {@link #log()}. Blocking, on the JUnit thread.
+ * {@link TestSchema} in {@code harvester_test} on this test JVM's {@link ThrowawayPostgres} and a
+ * {@link PlatformApiStub}: for browser tests that need the app as it ships. The jar holds no
+ * {@code application-test.yml}, so the launcher adds a folder holding only that file to its class path. Its output
+ * goes to {@link #log()}. Blocking, on the JUnit thread.
  */
 public final class AppFromJar implements AutoCloseable {
 
@@ -122,9 +123,13 @@ public final class AppFromJar implements AutoCloseable {
 
 	private static List<String> command(Path jar, Path configFolder, int port, PlatformApiStub platformApi) {
 		String java = ProcessHandle.current().info().command().orElse("java");
-		List<String> command = new ArrayList<>(List.of(java, "-cp", jar.toString(),
+		// UTC, like the test JVMs (pom.xml): the database refuses a zone name its tz database lacks.
+		List<String> command = new ArrayList<>(List.of(java, "-Duser.timezone=UTC", "-cp", jar.toString(),
 				"-Dloader.path=" + configFolder, LAUNCHER));
+		ThrowawayPostgres database = ThrowawayPostgres.thisJvm();
 		Map.of("spring.profiles.active", "test",
+				ThrowawayPostgres.HOST_PROPERTY, database.host(),
+				ThrowawayPostgres.PORT_PROPERTY, String.valueOf(database.port()),
 				TestRunSchemaName.PROPERTY, TestSchema.thisRunName().value(),
 				PlatformApiStubInitializer.BASE_URL, platformApi.baseUrl(),
 				"server.port", String.valueOf(port),
@@ -174,7 +179,7 @@ public final class AppFromJar implements AutoCloseable {
 
 	/**
 	 * application-test.yml as the app reads it: ahead of the environment, whose overriding variables the app process
-	 * does not get, with its login variables filled in from the environment.
+	 * does not get, with its login variables filled in from the environment and this test JVM's server.
 	 */
 	private static StandardEnvironment testSettings() {
 		StandardEnvironment environment = new StandardEnvironment();
@@ -190,7 +195,7 @@ public final class AppFromJar implements AutoCloseable {
 		return environment;
 	}
 
-	/** The test login on harvester_test; its values are never printed. */
+	/** The test login on harvester_test on this test JVM's server; its values are never printed. */
 	private static PGSimpleDataSource dataSource(StandardEnvironment settings) {
 		DatabaseProperties database;
 		String user;

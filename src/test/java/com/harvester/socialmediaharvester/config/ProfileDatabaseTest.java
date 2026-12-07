@@ -2,6 +2,7 @@ package com.harvester.socialmediaharvester.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -10,15 +11,16 @@ import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcesso
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.DefaultResourceLoader;
 
-/** Each profile points both database connections at its own database. */
+import com.harvester.socialmediaharvester.support.ThrowawayPostgres;
+
+/** Each profile points both database connections at its own database; tests at their test JVM's own server. */
 class ProfileDatabaseTest {
 
 	@ParameterizedTest
 	@CsvSource({
 			"local, harvester_dev",
 			"dev,   harvester_dev",
-			"prod,  harvester_prod",
-			"test,  harvester_test" })
+			"prod,  harvester_prod" })
 	void profileUsesItsDatabaseForR2dbcAndFlyway(String profile, String database) {
 		StandardEnvironment environment = environmentFor(profile);
 
@@ -26,6 +28,17 @@ class ProfileDatabaseTest {
 				.isEqualTo("r2dbc:postgresql://host.docker.internal:35432/" + database);
 		assertThat(environment.getProperty("spring.flyway.url"))
 				.isEqualTo("jdbc:postgresql://host.docker.internal:35432/" + database);
+	}
+
+	@Test
+	void theTestProfileUsesHarvesterTestOnThisTestJvmsOwnServer() {
+		StandardEnvironment environment = environmentFor("test");
+		ThrowawayPostgres server = ThrowawayPostgres.thisJvm();
+
+		assertThat(environment.getProperty("spring.r2dbc.url"))
+				.isEqualTo("r2dbc:postgresql://" + server.host() + ":" + server.port() + "/harvester_test");
+		assertThat(environment.getProperty("spring.flyway.url"))
+				.isEqualTo("jdbc:postgresql://" + server.host() + ":" + server.port() + "/harvester_test");
 	}
 
 	@ParameterizedTest

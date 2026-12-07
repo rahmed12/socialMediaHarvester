@@ -1,12 +1,12 @@
-# Deterministic settings for tests using @ActiveProfiles("test"). Only harvester_test, and in it only
-# this run's own schema (support.TestSchema, ADR 0013), which the harness empties and migrates,
-# so Flyway clean is allowed here.
+# Deterministic settings for tests using @ActiveProfiles("test"). Only harvester_test on this test JVM's own
+# throwaway PostgreSQL (support.ThrowawayPostgres), and in it only this run's own schema (support.TestSchema,
+# ADR 0013), which the harness empties and migrates, so Flyway clean is allowed here.
 harvester:
   db:
-    host: host.docker.internal
-    port: 35432
+    host: ${harvester.test-postgres.host}
+    port: ${harvester.test-postgres.port}
     name: harvester_test
-    # The login works only on this database.
+    # The throwaway server is made with this login, and checks its password (ADR 0013, 0014).
     username: ${DB_USER_HARVEST_TEST}
     password: ${DB_PASSWORD_HARVEST_TEST}
   first-admin:
@@ -84,7 +84,7 @@ spring:
     # Every connection's search_path is this run's schema.
     properties:
       schema: ${harvester.test-schema}
-    # Few connections per test context: the PostgreSQL server is shared.
+    # Few connections per test context: a test JVM keeps every cached context's pool open on its one server.
     pool:
       initial-size: 1
       max-size: 3

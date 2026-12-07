@@ -124,7 +124,7 @@ public final class TestSchema implements AutoCloseable {
 	}
 
 	/**
-	 * Drops every test run schema the test login owns that is older than {@link #STALE_AFTER} and held by no
+	 * Drops every test run schema the database user owns that is older than {@link #STALE_AFTER} and held by no
 	 * open connection. A schema whose age cannot be read is kept. Returns the names dropped.
 	 */
 	static List<TestRunSchemaName> dropStale(DataSource dataSource, Instant now) {

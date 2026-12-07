@@ -62,6 +62,13 @@ Make the code say what it does. When a comment explains *what* or *how*, rename 
 
 A comment earns its place only for a *why* the code cannot express: a constraint from outside the code, such as a framework quirk or a reason a call must stay blocking. Keep it to a line or two. When the why is a design decision with alternatives and trade-offs, it belongs in an ADR in `docs/adr/`, and the comment is one line pointing to it (`// Blocks once at startup: ADR 0012.`).
 
+## Values in code
+
+- Each value is written in one place. A value used in more than one place, or one whose meaning isn't obvious (a header name, a JSON field, a status string), is a named `static final` constant; every use refers to it. Changing the value is then a one-line change.
+- A value someone may change without changing code is a setting, not a constant (see [Configuration](#configuration)). A constant is a value that changes only when the code changes.
+- An obvious one-off value (`0`, `1`, an empty string) stays a literal.
+- A test reads a value from the same constant or settings record the code uses. A test whose purpose is to pin a value (that `prod` uses `harvester_prod`) writes the value out, since that value is what it checks.
+
 ## Local variables
 
 Declare every local variable with its type; `var` is not used, so a reader sees the type where the variable is declared.
@@ -136,6 +143,8 @@ Use the terms in the project glossary and none of its _Avoid_ words.
 - Configuration classes use `@Configuration(proxyBeanMethods = false)` unless inter-bean method interception is required. A `@Bean` method takes the beans it needs as parameters instead of calling other `@Bean` methods.
 - Configuration property records are registered with `@EnableConfigurationProperties` on a config class and validated with `@Validated` where constraints apply.
 - Settings are read through a `@ConfigurationProperties` record. Its prefix is a `PREFIX` constant on the record, used in the annotation, and that constant is the only place the key is written as a string. Code that runs before beans exist (an `EnvironmentPostProcessor`) binds the same record with `Binder`. An error message that names a key builds it from `PREFIX`. Tests read configured values through the record, not by copying them out of YAML. Then renaming a key in YAML is a one-place change in Java.
+- Settings are bound with `@ConfigurationProperties`, never `@Value`. A record groups related settings, validates them at startup and shows every key in one place; `@Value` scatters key strings across classes and fails only when the bean is created.
+- A number with a unit carries the unit in its name, in YAML and in Java (`raw-payload-days: 30`, `int rawPayloadDays`; `startup-timeout-seconds: 30`, `int startupTimeoutSeconds`), so a reader sees the unit without looking it up. A plain count (`batch-size`, `max-parallel-runs`) has no unit to name.
 - A value someone may want to tune (a timeout, a retry count, a batch size, a pool size) is a setting, with its default in `application.yml`, so changing it is a configuration change, not a code change.
 - Logging: root `INFO`, the application's own level set by an environment variable defaulting to `INFO`, `DEBUG` in `local`. Log messages never contain credentials, passwords, tokens or other secrets; records holding them override `toString()`.
 
