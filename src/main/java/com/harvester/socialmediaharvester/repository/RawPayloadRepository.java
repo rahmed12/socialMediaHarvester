@@ -15,6 +15,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * Raw Payloads, written and read by hand: their content is {@code jsonb}, which a plain text parameter can't fill.
+ * {@link #save} writes it with {@code CAST(:content AS jsonb)}.
  */
 @Repository
 public class RawPayloadRepository {

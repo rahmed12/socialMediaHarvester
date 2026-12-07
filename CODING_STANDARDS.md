@@ -1,10 +1,10 @@
 # Coding standards
 
-The rules every change follows, checked in review. They apply to layer-first, reactive Spring Boot applications using WebFlux and R2DBC. Coding standards specific to this project: [CODING_STANDARDS_PROJECT_SPECIFIC.md](CODING_STANDARDS_PROJECT_SPECIFIC.md).
+The judgement calls every change follows, checked in review. They apply to layer-first, reactive Spring Boot applications using WebFlux and R2DBC; [This project](#this-project) adds the rules only this project has. When a test or tool checks a rule, the rule leaves this file.
 
 ## Packages
 
-The application is organised layer-first. Place a class by what it does; its name, suffix and annotations then reflect that responsibility. A class that talks to TikTok's API is a `TikTokApiClient` in `client`, not a `TikTokApiService` in `service`. When the architecture test fails, fix the design, not the test result. If the class does something other than its package's responsibility, move it to the package that matches what it does. If it is in the right package but calls a package it may not use, call through the layer in between instead (a controller that needs data calls a service, which calls the repository). Renaming a class or moving it into a more permissive package such as `config` turns the test green while leaving the problem in place.
+The application is organised layer-first. Place a class by what it does; its name, suffix and annotations then reflect that responsibility. A class that talks to TikTok's API is a `TikTokApiClient` in `client`, not a `TikTokApiService` in `service`.
 
 | Package | Responsibility |
 | --- | --- |
@@ -20,39 +20,11 @@ The application is organised layer-first. Place a class by what it does; its nam
 | `security` | Security infrastructure beyond wiring: a credential encryptor, a custom authentication manager or entry point. `SecurityConfig` stays in `config` and wires them. |
 | `platform` | Plug-ins for external providers, one sub-package each (`platform.youtube`): everything one provider needs, its API calls, its settings record and the `@Configuration` binding it, behind an interface the core owns. The core finds a plug-in through that interface and never imports its package. |
 
-Create a package when its first class arrives; an empty package is left out. A new kind of package (`scheduler`, `event`) needs a row in both tables here and a layer in the architecture test, so its place in the architecture is decided once, in review.
-
-### Dependencies
-
-Each package may use only the application packages in its row. Arrows mean "may depend on", not the order a request runs in. Framework and library types are not limited here.
-
-| Package | May depend on |
-| --- | --- |
-| `controller` | `service`, `dto`, `mapper`, `model` (to map it to a `dto`), `exception` |
-| `service` | `repository`, `model`, `exception`, `client`, `security`, `config` (`@ConfigurationProperties` records only) |
-| `repository` | `model` |
-| `mapper` | `model`, `dto` |
-| `model` | other `model` types |
-| `dto` | other `dto` types and `model` enums |
-| `exception` | `dto`, `model` |
-| `client` | `model`, `exception`, `config` (`@ConfigurationProperties` records only) |
-| `security` | `model`, `exception`, `config` (`@ConfigurationProperties` records only) |
-| `platform` | `client` (the plug-in interface), `model`, `exception`; never another plug-in |
-| `config` | any package except `platform`, to wire it |
-
-Nothing depends on `controller` or `platform`. `exception` holds two kinds of class: application exceptions, which the packages that list `exception` in their row may use, and error handlers (`GlobalExceptionHandler` and a `WebExceptionHandler`), HTTP boundary components that Spring invokes and no application code references. Services represent business failures with application exceptions. `service`, `repository` and `model` never use HTTP-specific types (`ResponseEntity`, `HttpStatus`, `ResponseStatusException`, `@ResponseStatus`) to represent failures.
-
-Only `repository` reaches the database: no other package uses Spring's or R2DBC's database access types (`DatabaseClient`, `R2dbcEntityTemplate`, `ConnectionFactory`; packages `org.springframework.r2dbc`, `io.r2dbc`, `org.springframework.data.r2dbc.core`), except `config`, which wires the connection. Mapping annotations such as `@Table` and `@Id` are not database access. No two packages depend on each other in a loop, directly or through others; `config` is left out of this check because it wires the other packages together.
-
-An ArchUnit architecture test checks this table, the two `exception` rules above, the database and loop rules, and that framework types sit in their package: `@RestController` and `@Controller` in `controller`, exceptions, `@RestControllerAdvice` and `WebExceptionHandler` implementations in `exception`, `@Configuration` and `@ConfigurationProperties` in `config` (or in the `platform` plug-in they belong to), `@Table` in `model`, Spring Data repositories in `repository`.
-
-Why: a controller that skips the service skips the business rules with it. An entity returned from a controller makes every column part of the public API, so a schema change breaks the frontend; a `dto` built from a model by a controller or mapper keeps the two free to change apart.
-
 ## Classes and interfaces
 
 Prefer concrete classes. Introduce an interface when a framework requires one (Spring Data repositories), when there are interchangeable implementations (one per external provider), when it defines a meaningful contract between modules, or when it isolates the application from an external technology (a storage engine the business logic must stay independent of). Interfaces exist for design, not for convention or mocking: Spring proxies concrete classes and Mockito mocks them. Names carry no `I` prefix and no `Impl` suffix; name an implementation by what makes it different (`YouTubeClient`, `InMemoryNoteRepository`).
 
-Prefer polymorphism and dynamic method dispatch (runtime polymorphism or late binding) over repeated conditional logic when behavior varies by type, platform, provider or implementation. Introduce interfaces for interchangeable implementations, abstract base classes for meaningful shared behavior or state, and factories for encapsulating object creation or implementation selection. Prefer composition over inheritance. Introduce these abstractions only when they solve a concrete design problem, never in anticipation of one.
+Introduce an abstraction (an interface, a base class, a factory) only when it solves a concrete design problem, never in anticipation of one. Prefer composition over inheritance.
 
 Spring-managed components use constructor injection with `final` dependency fields: their dependencies are visible in one place, and a test builds the class with `new`, without a Spring context. Classes and methods that need a class-based Spring proxy (`@Transactional`, `@Cacheable`, `@Async`) are not `final`, since the proxy is a subclass that overrides them.
 
@@ -66,7 +38,6 @@ A comment earns its place only for a *why* the code cannot express: a constraint
 
 - Each value is written in one place. A value used in more than one place, or one whose meaning isn't obvious (a header name, a JSON field, a status string), is a named `static final` constant; every use refers to it. Changing the value is then a one-line change.
 - A value someone may change without changing code is a setting, not a constant (see [Configuration](#configuration)). A constant is a value that changes only when the code changes.
-- An obvious one-off value (`0`, `1`, an empty string) stays a literal.
 - A test reads a value from the same constant or settings record the code uses. A test whose purpose is to pin a value (that `prod` uses `harvester_prod`) writes the value out, since that value is what it checks.
 
 ## Local variables
@@ -100,12 +71,8 @@ Declare every local variable with its type; `var` is not used, so a reader sees 
 
 ## Exception handling
 
-- Application exceptions live in `exception` and are named for the failure: `UserNotFoundException`, `DuplicateUserException`.
 - Services detect business failures and signal them as application exceptions (`Mono.error(new UserNotFoundException(id))`).
-- `exception.GlobalExceptionHandler` is the one place that turns an application exception into an HTTP status and response. It is declared `@RestControllerAdvice(annotations = RestController.class)`, so it covers the REST API and leaves server-rendered pages alone, and it extends WebFlux's `ResponseEntityExceptionHandler`, so Spring's own web errors (bad request bodies, unsupported media types) come out as `ProblemDetail` too. It builds its problems through the API problems module. Controllers let exceptions propagate.
-- Every REST API error body is a Spring `ProblemDetail` (RFC 9457), so the frontend reads one format. One API problems module in `exception` owns it: the only definition of which paths are API paths (given to the security setup as a matcher and to the error handlers as a check), building a problem from a status with app-chosen wording and the failing path as `instance`, and writing it as `application/problem+json`. No exception message reaches a client. Every error handler is a thin adapter onto that module, and every 401 comes from its one "sign in required" method.
-- Authentication and authorization failures raised in the security filter chain are answered by Spring Security, as configured in `SecurityConfig`, not by `GlobalExceptionHandler`. A method-security failure (`@PreAuthorize`) is raised inside a service but takes the same route: `GlobalExceptionHandler` leaves `AccessDeniedException` and `AuthenticationException` alone so they reach Spring Security. For API paths the answer is a `ProblemDetail`, written by the authentication entry point (401) and access-denied handler (403). Browser pages keep the sign-in flow and redirect to the sign-in page.
-- Some errors happen before or outside any controller: an unknown API path, an unsupported method or media type, an exception no handler caught. Controller advice never sees them, so a `WebExceptionHandler` in `exception`, ordered before Spring Boot's default error handler, answers them on API paths with a `ProblemDetail` and leaves pages to the default handling.
+- Controllers let exceptions propagate. Every REST API error body is a Spring `ProblemDetail` (RFC 9457), so the frontend reads one format, and no exception message reaches a client.
 - Client responses never expose stack traces, credentials, SQL statements or internal implementation details.
 - Server logs contain enough sanitized information to diagnose failures. Credentials, passwords, tokens and other secrets are never logged.
 
@@ -118,8 +85,6 @@ Declare every local variable with its type; `var` is not used, so a reader sees 
 | Conflicting resource | 409 |
 | Unexpected application failure | 500 |
 
-Tests prove the `ProblemDetail` contract for API authentication and authorization errors, separately from page redirects, and for a request to an unknown API path.
-
 ## Web security
 
 - Server-rendered pages are Thymeleaf templates in `src/main/resources/templates`, never HTML built in Java strings. Every request-derived value reaches a page through `th:text` or `th:value`, which escape it; `th:utext` never renders a request-derived value.
@@ -131,30 +96,24 @@ Tests prove the `ProblemDetail` contract for API authentication and authorizatio
 
 ## Naming
 
-Use the terms in the project glossary and none of its _Avoid_ words.
+Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of its _Avoid_ words.
 
 ## Configuration
 
-- YAML only. Shared settings in `application.yml`, one `application-<profile>.yml` per environment in `src/main/resources`, and `application-test.yml` in `src/test/resources`.
-- Exactly one environment profile is selected explicitly with `SPRING_PROFILES_ACTIVE`; no file activates a profile. Without one Spring Boot would run in its implicit `default` profile, so a startup guard stops startup unless exactly one environment profile is active and it chooses a database. Tests activate `test` with `@ActiveProfiles`.
-- Each profile file names its own database host, port and name.
 - Secrets and deployment values come from environment variables. Database credentials come only from environment variables, with no default. A required setting has no default, so a missing value fails startup with a message naming the variable.
 - Whether a setting is required and whether a supplied value is valid are separate rules. A setting needed only in some situations carries no `@NotNull`; the service that needs it checks it is present and fails with a message naming the environment variables. A supplied value is still validated on its `@Validated` record (`@Email` on an email).
 - Configuration classes use `@Configuration(proxyBeanMethods = false)` unless inter-bean method interception is required. A `@Bean` method takes the beans it needs as parameters instead of calling other `@Bean` methods.
 - Configuration property records are registered with `@EnableConfigurationProperties` on a config class and validated with `@Validated` where constraints apply.
-- Settings are read through a `@ConfigurationProperties` record. Its prefix is a `PREFIX` constant on the record, used in the annotation, and that constant is the only place the key is written as a string. Code that runs before beans exist (an `EnvironmentPostProcessor`) binds the same record with `Binder`. An error message that names a key builds it from `PREFIX`. Tests read configured values through the record, not by copying them out of YAML. Then renaming a key in YAML is a one-place change in Java.
+- Settings are read through a `@ConfigurationProperties` record. Its prefix is a `PREFIX` constant on the record, used in the annotation, and that constant is the only place the key is written as a string. Code that runs before beans exist (an `EnvironmentPostProcessor`) binds the same record with `Binder`. An error message that names a key builds it from `PREFIX`. Then renaming a key in YAML is a one-place change in Java.
 - Settings are bound with `@ConfigurationProperties`, never `@Value`. A record groups related settings, validates them at startup and shows every key in one place; `@Value` scatters key strings across classes and fails only when the bean is created.
 - A number with a unit carries the unit in its name, in YAML and in Java (`raw-payload-days: 30`, `int rawPayloadDays`; `startup-timeout-seconds: 30`, `int startupTimeoutSeconds`), so a reader sees the unit without looking it up. A plain count (`batch-size`, `max-parallel-runs`) has no unit to name.
 - A value someone may want to tune (a timeout, a retry count, a batch size, a pool size) is a setting, with its default in `application.yml`, so changing it is a configuration change, not a code change.
-- Logging: root `INFO`, the application's own level set by an environment variable defaulting to `INFO`, `DEBUG` in `local`. Log messages never contain credentials, passwords, tokens or other secrets; records holding them override `toString()`.
 
 ## Database
 
 - All schema changes are Flyway migrations in `src/main/resources/db/migration`.
 - A migration already applied to a persistent environment is never modified, comments included, since Flyway checksums the whole file; the change goes in a new migration.
 - Data integrity is enforced by database constraints (`NOT NULL`, `UNIQUE`, `CHECK`, foreign keys), with application validation on top, not instead.
-- Repositories read and write data; they never create or alter schema.
-- Tests connect only to the test database, never to a development or production database.
 
 ## Tests
 
@@ -164,41 +123,44 @@ Test packages mirror main: a test sits in the package of the class it tests. Thr
 - `smoke` holds the browser smoke tests' entry point (`*IT`, run by `./mvnw verify -Psmoke`), which starts the packaged app and runs the Playwright tests in `smoke/` against it.
 - `support` holds the shared test harness that many tests use: the annotation that boots the app, test doubles such as a fixed clock or a stubbed external API, and helpers such as signing in. Putting a helper in the package of one test that uses it would hide it from the others.
 
-| Test type | Verifies |
-| --- | --- |
-| Controller | Request validation, response bodies and HTTP status codes, including `ProblemDetail` errors |
-| Service | Business rules and failure scenarios |
-| Repository | Custom queries and persistence against the test database |
-| Configuration (`config`) | Profiles, properties, startup guards and security rules |
-| Architecture | Package placement and permitted dependencies |
-| Integration | Several parts working together through the booted app |
-
 - Reactive results through `StepVerifier`. `.block()` is acceptable in test setup and teardown only.
 - Assertions on credentials compare booleans so a failure never prints a value.
 - Any change a user can see or reach in a browser runs `./mvnw verify -Psmoke` before it is reported done, besides `./mvnw clean verify`. That covers any change in `frontend/`, a server-rendered page in `templates`, styling, and a new or changed screen, action or role permission. A new screen or role-gated action also gets a row in `smoke/tests/roles.js`.
-
-### BlockHound
-
-- BlockHound is installed in the test JVM (`blockhound-junit-platform`) before any test runs, and stays enabled; a test is never made to pass by disabling it.
-- Investigate every `BlockingOperationError`. It usually means blocking work in main code: move that work to `Schedulers.boundedElastic()`. Framework or library code may require a narrowly scoped allowance after investigation establishes that the call is acceptable on a non-blocking thread (NativePRNG refilling from `/dev/urandom`). Being framework code does not by itself make a blocking call safe.
-- Allow-list only verified, narrowly scoped calls (one class and method) in a single allow-list class in `support`, each with a comment saying why it is safe.
-- A test proves BlockHound still rejects a deliberate blocking call, so an allow-list entry can never silently switch detection off.
+- A BlockHound allow-list entry is a verified, narrowly scoped call (one class and method) in the single allow-list class in `support`, with a comment saying why it is safe.
 
 ## Formatting
 
 - Java lines are at most 120 characters, counting a tab as 4. Javadoc and comments wrap at the same width, evenly, not mid-phrase.
-- A Mermaid diagram in a PR body or a doc renders before it is posted: GitHub shows "Unable to render rich display" for a syntax error, such as a `;` inside a sequence-diagram message.
+
+## This project
+
+- A Harvester turns its Platform's Rate Limit refusal into a partial Harvest, never a failure.
+- A Tracked Post is gone only when the Platform's answer explicitly leaves it out, never because paging didn't reach it.
+- A value the Normalizer can't read is stored as not given (`NULL`); a count never defaults to 0.
+- Charts show observed totals only, never summed across labels or Platforms.
+- Tracked vs Frozen follows the Handle's Tracking Window, never a Tracking Window Override.
+- The Meta app secret goes in request bodies, never URLs.
+- Startup messages name environment variables, never their values.
+- The app adds no checks against overriding the database settings: keeping environments apart is PostgreSQL's job (ADR 0014).
+- A Platform's `platforms/<key>.yml` is the same in every environment; profiles override only environment differences.
+- Every API error is built in `exception.ApiProblems`; every 401 is its `signInRequired` problem.
+- A role rule in `config.SecurityConfig` names the lowest role that may pass, since a role includes the ones before it.
+- App tests write no cleanup of their own (`support.HarnessReset` resets before each test) and sign in through `support.SignIn`.
 
 ## Mechanical rules, to automate
 
-These rules are a fixed pattern a tool can check. Until a CI job or pre-commit hook checks them, the reviewer checks each by hand. When the coding standards are pruned, each moves to the planned check and leaves this file.
+These rules are a fixed pattern a tool can check. Until its check lands, the reviewer checks each by hand; when it lands, the rule and its row leave this file.
 
-| Rule | Written in | Planned check |
+| Rule | Written in | Check |
 | --- | --- | --- |
-| The full build passes: `./mvnw clean verify`, not only `clean test` | `AGENTS.md` | GitHub Actions job running `./mvnw clean verify` against a PostgreSQL service container |
-| Each package uses only the packages in its row of the dependency table | [Dependencies](#dependencies) | Already `LayerBoundariesTest`; run it in a pre-commit hook (fast, no database) |
-| `.block()` only on a thread you control in main code, and in tests only in setup and teardown | [Reactive code](#reactive-code), [Tests](#tests) | ArchUnit rule |
-| Line length and comment wrapping | [Formatting](#formatting) | Formatter or linter (Spotless, Checkstyle or PMD) in the build |
-| Mermaid diagrams render | [Formatting](#formatting) | Mermaid CLI over PR bodies and docs |
-| Project wording rules | [CODING_STANDARDS_PROJECT_SPECIFIC.md](CODING_STANDARDS_PROJECT_SPECIFIC.md#naming) | A wording test over `src/main` |
-| Tests boot the app only under `test`; an agent runs the app only under `local` and never uses another profile's login | `AGENTS.md`, [CODING_STANDARDS_PROJECT_SPECIFIC.md](CODING_STANDARDS_PROJECT_SPECIFIC.md#tests) | ArchUnit rule that every `@SpringBootTest` class is an `@AppTest`; a Claude Code hook blocking any other `SPRING_PROFILES_ACTIVE` and any command naming `DB_*_HARVEST_PROD` |
+| The full build passes: `./mvnw clean verify` | `AGENTS.md` | CI build job, #84 |
+| A browser-visible change runs the smoke tests | [Tests](#tests) | CI smoke job, #84 |
+| An applied migration is never edited | [Database](#database) | Pre-commit hook, #83; CI migration guard, #84 |
+| No `var`; no `th:utext` | [Local variables](#local-variables), [Web security](#web-security) | Pre-commit hook, #83; `var` also Checkstyle, #86 |
+| Line length | [Formatting](#formatting) | Checkstyle, #86 |
+| `Clock`, `subscribe()`, `.block()` and JDBC only where allowed | [Reactive code](#reactive-code) | ArchUnit, #85 |
+| Constructor injection, no `I` or `Impl`, `@Transactional` not `final` | [Classes and interfaces](#classes-and-interfaces) | ArchUnit, #85 |
+| No `@Value`; `proxyBeanMethods = false`; keys only through `PREFIX` | [Configuration](#configuration) | ArchUnit and a source-scan test, #85 |
+| Request bodies are `@Valid`; every API error comes from `ApiProblems` | [Web security](#web-security), [This project](#this-project) | ArchUnit, #85 |
+| Every `WebClient` comes from Spring's `WebClient.Builder`; a Platform's API calls go through `client.PlatformCalls`; only `service.AuthorizationRevoker` revokes; only `service.PurgeService` uses `repository.RetentionRepository`; only `service.ChartSourceSelection` picks a chart's label | This table | ArchUnit, #85 |
+| Every `@SpringBootTest` is an `@AppTest`; test packages mirror main; every Harvester's test extends `PlatformHarvesterContract` | [Tests](#tests), this table | ArchUnit, #85 |

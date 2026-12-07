@@ -15,7 +15,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * The read-only lists of Handles: with their Brand, and counted per Brand and Platform. Rows are mapped here by hand,
- * because Spring Data's projections read class files on first use, which blocks the event loop.
+ * because Spring Data's DTO projections read class files on first use, which BlockHound rejects on the event loop.
  */
 @Repository
 public class HandleListRepository {
