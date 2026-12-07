@@ -30,6 +30,7 @@ class EnvironmentProfileTest {
 
 	private static final String CHOICES = "local, dev or prod (tests use the test profile)";
 	private static final String NOT_THE_LOGIN = "not-the-harvest-login";
+	private static final String DATABASE = DatabaseProperties.PREFIX + ".";
 
 	// Written out on purpose: these are the names documented for SPRING_PROFILES_ACTIVE.
 	@Test
@@ -87,29 +88,29 @@ class EnvironmentProfileTest {
 	@ParameterizedTest
 	@ValueSource(strings = { "host", "port", "name" })
 	void aMissingDatabaseSettingIsRefused(String setting) {
-		MockEnvironment environment = withoutProperty(testSetup(), "harvester.db." + setting);
+		MockEnvironment environment = withoutProperty(testSetup(), DATABASE + setting);
 
 		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set a valid harvester.db." + setting
+				.hasMessage("application-test.yml does not set a valid " + DATABASE + setting
 						+ ", so the app has no database to connect to.");
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = { "host", "port", "name" })
 	void aBlankDatabaseSettingIsRefused(String setting) {
-		MockEnvironment environment = testSetup().withProperty("harvester.db." + setting, " ");
+		MockEnvironment environment = testSetup().withProperty(DATABASE + setting, " ");
 
 		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set a valid harvester.db." + setting
+				.hasMessage("application-test.yml does not set a valid " + DATABASE + setting
 						+ ", so the app has no database to connect to.");
 	}
 
 	@Test
 	void aPortThatIsNotANumberIsRefused() {
-		MockEnvironment environment = testSetup().withProperty("harvester.db.port", "five-four-three-two");
+		MockEnvironment environment = testSetup().withProperty(DATABASE + "port", "five-four-three-two");
 
 		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set a valid harvester.db.port"
+				.hasMessage("application-test.yml does not set a valid " + DATABASE + "port"
 						+ ", so the app has no database to connect to.");
 	}
 
@@ -135,10 +136,11 @@ class EnvironmentProfileTest {
 
 	@Test
 	void aProfileFileWithoutALoginIsRefused() {
-		MockEnvironment environment = withoutProperty(testSetup(), "harvester.db.password");
+		MockEnvironment environment = withoutProperty(testSetup(), DATABASE + "password");
 
 		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set harvester.db.password, so the app has no database login.");
+				.hasMessage("application-test.yml does not set " + DATABASE
+						+ "password, so the app has no database login.");
 	}
 
 	@Test
@@ -166,7 +168,7 @@ class EnvironmentProfileTest {
 		StandardEnvironment environment = new StandardEnvironment();
 		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
 				new DefaultBootstrapContext(), "test");
-		String database = Binder.get(environment).bind("harvester.db.name", String.class).orElse("");
+		String database = Binder.get(environment).bind(DATABASE + "name", String.class).orElse("");
 
 		assertThat(EnvironmentProfile.TEST.isDisposable(database)).isTrue();
 	}
@@ -217,11 +219,11 @@ class EnvironmentProfileTest {
 	/** A well-formed test-profile setup, with login variables set to stand-in values. */
 	private static MockEnvironment testSetup() {
 		return new MockEnvironment()
-				.withProperty("harvester.db.host", "localhost")
-				.withProperty("harvester.db.port", "5432")
-				.withProperty("harvester.db.name", "harvester_test")
-				.withProperty("harvester.db.username", "${DB_USER_HARVEST_TEST}")
-				.withProperty("harvester.db.password", "${DB_PASSWORD_HARVEST_TEST}")
+				.withProperty(DATABASE + "host", "localhost")
+				.withProperty(DATABASE + "port", "5432")
+				.withProperty(DATABASE + "name", "harvester_test")
+				.withProperty(DATABASE + "username", "${DB_USER_HARVEST_TEST}")
+				.withProperty(DATABASE + "password", "${DB_PASSWORD_HARVEST_TEST}")
 				.withProperty("DB_USER_HARVEST_TEST", "stand-in-user")
 				.withProperty("DB_PASSWORD_HARVEST_TEST", "stand-in-password");
 	}
