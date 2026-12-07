@@ -138,7 +138,8 @@ class EnvironmentProfileTest {
 		MockEnvironment environment = withoutProperty(wellFormedSetup(), "harvester.db.password");
 
 		assertThatThrownBy(() -> check(environment, "dev"))
-				.hasMessage("application-dev.yml does not set harvester.db.password, so the app has no database login.");
+				.hasMessage("application-dev.yml does not set harvester.db.password, "
+						+ "so the app has no database login.");
 	}
 
 	@Test

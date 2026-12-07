@@ -60,8 +60,8 @@ public final class ThrowawayPostgres {
 			"dynamic_shared_memory_type=mmap");
 	private static final int PORT_ATTEMPTS = 10;
 	private static final Pattern MAJOR_VERSION = Pattern.compile("\\(PostgreSQL\\) (\\d+)");
-	private static final Pattern AREA_NAME =
-			Pattern.compile("(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)/.+");
+	private static final Pattern AREA_NAME = Pattern.compile(
+			"(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)/.+");
 	private static final Pattern LEFTOVER = Pattern.compile("(?:jvm|template-\\d+-building)-(\\d+-\\d+)");
 
 	private static ThrowawayPostgres thisJvm;
