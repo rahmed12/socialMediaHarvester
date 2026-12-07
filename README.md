@@ -129,6 +129,12 @@ Set in `.env` (names here, values only in the file).
 
 Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v set" || echo "$v MISSING"; done`. After editing an env file, rebuild the container.
 
+### Git pre-commit hook
+
+`scripts/git-hooks/pre-commit` checks only the staged files, in under 3 seconds, and refuses the commit with a message saying what to do instead: a file over 5,000 tokens (bytes ÷ 4; lock files, recorded Platform responses and migrations skipped), an edited, renamed or deleted migration in `db/migration`, a `var` local, `@Value(`, a `@ConfigurationProperties` prefix written as a string instead of `PREFIX`, and `th:utext` in a template. It runs no build and no tests; `./mvnw clean verify` and CI do.
+
+- [ ] Git runs the hook. Check: `git config core.hooksPath` prints `scripts/git-hooks`. Fix, once per clone (its worktrees share the setting): `git config core.hooksPath scripts/git-hooks`.
+
 ### GitHub
 
 - [ ] `gh auth status` is logged in with the `repo` and `workflow` scopes. Fix: `gh auth login`.
