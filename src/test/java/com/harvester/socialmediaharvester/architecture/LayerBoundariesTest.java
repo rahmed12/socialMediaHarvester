@@ -34,7 +34,8 @@ import com.tngtech.archunit.lang.ArchRule;
  * The Packages section of CODING_STANDARDS.md, checked on main code. Fix a failure by
  * putting the class where its responsibility belongs, never by renaming it to fit a rule.
  */
-@AnalyzeClasses(packagesOf = SocialMediaHarvesterApplication.class, importOptions = ImportOption.DoNotIncludeTests.class)
+@AnalyzeClasses(packagesOf = SocialMediaHarvesterApplication.class,
+		importOptions = ImportOption.DoNotIncludeTests.class)
 class LayerBoundariesTest {
 
 	private static final String ROOT = "com.harvester.socialmediaharvester";
@@ -58,7 +59,8 @@ class LayerBoundariesTest {
 			.whereLayer("controller").mayNotBeAccessedByAnyLayer()
 			.whereLayer("platform").mayNotBeAccessedByAnyLayer()
 			.whereLayer("controller").mayOnlyAccessLayers("service", "dto", "mapper", "model", "exception")
-			.whereLayer("service").mayOnlyAccessLayers("repository", "model", "exception", "client", "security", "config")
+			.whereLayer("service")
+					.mayOnlyAccessLayers("repository", "model", "exception", "client", "security", "config")
 			.whereLayer("repository").mayOnlyAccessLayers("model")
 			.whereLayer("mapper").mayOnlyAccessLayers("model", "dto")
 			.whereLayer("model").mayOnlyAccessLayers("model")
@@ -93,7 +95,8 @@ class LayerBoundariesTest {
 			.matching(ROOT + ".(*)..")
 			.that(DescribedPredicate.describe("are not config", slice -> !"config".equals(slice.getNamePart(1))))
 			.should().beFreeOfCycles()
-			.because("a loop ties packages together so neither can change alone; config wires them all, so it is left out");
+			.because("a loop ties packages together so neither can change alone; "
+					+ "config wires them all, so it is left out");
 
 	@ArchTest
 	static final ArchRule everyClassSitsInAKnownPackage = classes()

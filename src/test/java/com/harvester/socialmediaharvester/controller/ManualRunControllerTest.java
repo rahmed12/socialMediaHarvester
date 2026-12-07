@@ -250,7 +250,8 @@ class ManualRunControllerTest {
 				.bodyValue(Map.of("handleId", 1, "platform", "youtube")).exchange()
 				.expectStatus().isBadRequest()
 				.expectBody().jsonPath("$.detail").isEqualTo(
-						"A Manual Run covers one Handle, one Brand (on one Platform or all of them) or one whole Platform");
+						"A Manual Run covers one Handle, one Brand (on one Platform or all of them) "
+								+ "or one whole Platform");
 		operator.post().uri("/api/manual-runs").contentType(MediaType.APPLICATION_JSON)
 				.bodyValue(Map.of()).exchange()
 				.expectStatus().isBadRequest();

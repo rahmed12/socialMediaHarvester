@@ -79,7 +79,8 @@ class EnvironmentProfileTest {
 		MockEnvironment environment = testSetup();
 		environment.setActiveProfiles("test");
 
-		assertThatThrownBy(() -> EnvironmentProfile.checkActive(environment, new DefaultResourceLoader(withoutTestConfig)))
+		assertThatThrownBy(
+				() -> EnvironmentProfile.checkActive(environment, new DefaultResourceLoader(withoutTestConfig)))
 				.hasMessage("Profile [test] has no application-test.yml in this build, so nothing names its database. "
 						+ "Set SPRING_PROFILES_ACTIVE to " + CHOICES + ".");
 	}
@@ -138,7 +139,8 @@ class EnvironmentProfileTest {
 		MockEnvironment environment = withoutProperty(testSetup(), "harvester.db.password");
 
 		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set harvester.db.password, so the app has no database login.");
+				.hasMessage("application-test.yml does not set harvester.db.password, "
+						+ "so the app has no database login.");
 	}
 
 	@Test

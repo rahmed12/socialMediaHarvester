@@ -57,6 +57,7 @@ class ApiErrorWebExceptionHandlerTest {
 	void pageErrorsAreLeftToTheDefaultHandling() {
 		client.mutateWith(mockUser()).get().uri("/no-such-page").accept(MediaType.TEXT_HTML).exchange()
 				.expectHeader().value("Content-Type",
-						contentType -> assertThat(contentType).doesNotContain(MediaType.APPLICATION_PROBLEM_JSON_VALUE));
+						contentType -> assertThat(contentType)
+								.doesNotContain(MediaType.APPLICATION_PROBLEM_JSON_VALUE));
 	}
 }

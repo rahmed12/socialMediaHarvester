@@ -22,8 +22,8 @@ class OwnerTokenMaskingTest {
 
 	@Test
 	void aHarvestRequestPrintsTheOwnersTokenMasked() {
-		String printed =
-				new HarvestRequest("UCWJ2lWNubArHWmf3FIHbfcQ", Instant.EPOCH, List.of(), null, new Secret(TOKEN)).toString();
+		String printed = new HarvestRequest("UCWJ2lWNubArHWmf3FIHbfcQ", Instant.EPOCH, List.of(), null,
+				new Secret(TOKEN)).toString();
 
 		assertThat(printed.contains(TOKEN)).as("the token is not printed").isFalse();
 		assertThat(printed.contains(Secret.MASK)).isTrue();

@@ -34,6 +34,8 @@
 		<frontend-maven-plugin.version>2.0.2</frontend-maven-plugin.version>
 		<frontend.node.version>v22.22.0</frontend.node.version>
 		<frontend.npm.version>10.9.4</frontend.npm.version>
+		<maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
+		<checkstyle.version>14.5.0</checkstyle.version>
 		<!-- A property, not a literal in Surefire's configuration, so -DforkCount=1 still overrides it -->
 		<forkCount>2</forkCount>
 	</properties>
@@ -189,6 +191,36 @@
 						<configuration>
 							<arguments>test</arguments>
 						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<!-- Fails the build at validate on a Java line over 120 characters or a var declaration -->
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-checkstyle-plugin</artifactId>
+				<version>${maven-checkstyle-plugin.version}</version>
+				<dependencies>
+					<!-- The plugin's bundled Checkstyle is too old to parse current Java -->
+					<dependency>
+						<groupId>com.puppycrawl.tools</groupId>
+						<artifactId>checkstyle</artifactId>
+						<version>${checkstyle.version}</version>
+					</dependency>
+				</dependencies>
+				<configuration>
+					<configLocation>config/checkstyle/checkstyle.xml</configLocation>
+					<includeTestSourceDirectory>true</includeTestSourceDirectory>
+					<consoleOutput>true</consoleOutput>
+					<failOnViolation>true</failOnViolation>
+					<violationSeverity>error</violationSeverity>
+				</configuration>
+				<executions>
+					<execution>
+						<id>checkstyle</id>
+						<phase>validate</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
 					</execution>
 				</executions>
 			</plugin>

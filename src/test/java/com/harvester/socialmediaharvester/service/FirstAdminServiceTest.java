@@ -38,8 +38,8 @@ class FirstAdminServiceTest {
 
 	@Test
 	void anExistingUserMeansNoSeeding() {
-		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test", new Secret("someone-else-password"),
-				configured.startupTimeout());
+		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test",
+				new Secret("someone-else-password"), configured.startupTimeout());
 
 		StepVerifier.create(seeder(someoneElse).seedIfEmpty()).verifyComplete();
 

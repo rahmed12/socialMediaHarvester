@@ -146,7 +146,8 @@ class TestSchemaTest {
 	@Test
 	void anOldSchemaStillInUseIsKept() throws SQLException {
 		Instant now = Instant.now();
-		TestSchema longRunning = open(RandomTestRunSchemaName.next(), now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
+		TestSchema longRunning = open(RandomTestRunSchemaName.next(),
+				now.minus(TestSchema.STALE_AFTER).minusSeconds(60));
 
 		assertThat(TestSchema.dropStale(dataSource(), now)).doesNotContain(longRunning.name());
 		assertThat(schemaExists(longRunning.name())).isTrue();

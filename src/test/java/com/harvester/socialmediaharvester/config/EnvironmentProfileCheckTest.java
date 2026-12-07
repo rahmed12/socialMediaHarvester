@@ -30,7 +30,8 @@ class EnvironmentProfileCheckTest {
 	@Test
 	void theCheckIsTheAppsOnlyEnvironmentPostProcessor() throws IOException {
 		List<String> ours = new ArrayList<>();
-		Enumeration<URL> factoryFiles = getClass().getClassLoader().getResources(SpringFactoriesLoader.FACTORIES_RESOURCE_LOCATION);
+		Enumeration<URL> factoryFiles = getClass().getClassLoader()
+				.getResources(SpringFactoriesLoader.FACTORIES_RESOURCE_LOCATION);
 		for (URL factoryFile : Collections.list(factoryFiles)) {
 			String registered = PropertiesLoaderUtils.loadProperties(new UrlResource(factoryFile))
 					.getProperty(EnvironmentPostProcessor.class.getName(), "");

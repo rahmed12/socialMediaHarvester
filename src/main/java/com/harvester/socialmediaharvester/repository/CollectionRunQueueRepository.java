@@ -121,10 +121,10 @@ public class CollectionRunQueueRepository {
 
 	/**
 	 * Queues a Retention Refresh, due now, for each active or Stopped Handle of the Platform with an Active
-	 * Authorization and a Frozen Post last fetched before {@code lastFetchedBefore}. Frozen means published before the Handle's own
-	 * Tracking Window, or {@code platformDefaultDays}, counted back from now. A Handle whose last Retention Refresh
-	 * started less than a day ago gets none, so a Post that stays due (one the Platform leaves out without saying
-	 * it is gone) costs at most one refresh a day. Emits how many were queued.
+	 * Authorization and a Frozen Post last fetched before {@code lastFetchedBefore}. Frozen means published before the
+	 * Handle's own Tracking Window, or {@code platformDefaultDays}, counted back from now. A Handle whose last
+	 * Retention Refresh started less than a day ago gets none, so a Post that stays due (one the Platform leaves out
+	 * without saying it is gone) costs at most one refresh a day. Emits how many were queued.
 	 */
 	public Mono<Long> queueRetentionRefreshes(String platformKey, int platformDefaultDays, Instant lastFetchedBefore,
 			Instant now) {

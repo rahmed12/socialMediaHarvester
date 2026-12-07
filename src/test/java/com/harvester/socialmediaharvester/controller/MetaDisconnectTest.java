@@ -157,7 +157,8 @@ class MetaDisconnectTest {
 
 		turnBackOn(active).expectStatus().isEqualTo(409)
 				.expectBody().jsonPath("$.detail").isEqualTo("Only a Revoked Instagram or Facebook Authorization "
-						+ "that kept its token can be turned back on. Reconnect the Handle through a new Connect Link.");
+						+ "that kept its token can be turned back on. Reconnect the Handle through a new "
+						+ "Connect Link.");
 		turnBackOn(active + 1000).expectStatus().isNotFound();
 		WebTestClient operator = signIn.asA(Role.OPERATOR).mutateWith(csrf());
 		operator.post().uri("/api/authorizations/{id}/reactivation", active).exchange()

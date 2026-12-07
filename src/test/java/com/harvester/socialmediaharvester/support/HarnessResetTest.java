@@ -72,7 +72,8 @@ class HarnessResetTest {
 		assertThat(clock.instant()).isEqualTo(TestClock.START);
 
 		StepVerifier.create(get("/after-reset")).expectNext(PlatformApiStub.NOTHING_QUEUED).verifyComplete();
-		assertThat(platformApi.takeRequest().getTarget()).as("the earlier request was dropped").isEqualTo("/after-reset");
+		assertThat(platformApi.takeRequest().getTarget()).as("the earlier request was dropped")
+				.isEqualTo("/after-reset");
 
 		StepVerifier.create(database.sql("SELECT email FROM user_account").map(row -> row.get("email", String.class))
 				.all())

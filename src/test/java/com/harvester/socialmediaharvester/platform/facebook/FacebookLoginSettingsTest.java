@@ -14,8 +14,8 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * Connect Facebook's Facebook Login for Business configuration, as {@code platforms/facebook.yml} reads it: its own variable,
- * else the one shared by both Meta logins, else none.
+ * Connect Facebook's Facebook Login for Business configuration, as {@code platforms/facebook.yml} reads it: its own
+ * variable, else the one shared by both Meta logins, else none.
  */
 class FacebookLoginSettingsTest {
 
@@ -52,6 +52,7 @@ class FacebookLoginSettingsTest {
 		catch (IOException failure) {
 			throw new IllegalStateException("Could not read " + SETTINGS_FILE, failure);
 		}
-		return Binder.get(environment).bindOrCreate(FacebookLoginSettings.PREFIX, FacebookLoginSettings.class).configId();
+		return Binder.get(environment).bindOrCreate(FacebookLoginSettings.PREFIX, FacebookLoginSettings.class)
+				.configId();
 	}
 }

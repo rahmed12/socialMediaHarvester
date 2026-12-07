@@ -52,7 +52,8 @@ public class HandleListRepository {
 
 	/** The Brand's Handles not removed, by Platform and name. */
 	public Flux<HandleInBrand> findAllOfBrand(long brandId) {
-		return database.sql(HANDLES_IN_BRANDS + " AND h.brand_id = :brandId ORDER BY h.platform_key, lower(h.name), h.id")
+		return database.sql(HANDLES_IN_BRANDS
+				+ " AND h.brand_id = :brandId ORDER BY h.platform_key, lower(h.name), h.id")
 				.bind("brandId", brandId)
 				.map(HandleListRepository::handleInBrand)
 				.all();

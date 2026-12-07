@@ -234,7 +234,8 @@ class HandleControllerTest {
 	void theBrandsListCountsHandlesWhoseAuthorizationNeedsAReconnectOrWasRevoked() {
 		WebTestClient admin = admin();
 		long handle = addYouTubeHandle(admin, platformApi, addBrand(admin, "NBA"), "@NBA");
-		long authorization = authorizationRows.authorize(handle, "access", "refresh", TestClock.START.plusSeconds(3600));
+		long authorization = authorizationRows.authorize(handle, "access", "refresh",
+				TestClock.START.plusSeconds(3600));
 		authorizationRows.expire(authorization, TestClock.START);
 
 		admin.get().uri("/api/brands").exchange()
