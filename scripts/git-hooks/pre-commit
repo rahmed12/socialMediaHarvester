@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Fast checks on the staged files of a commit. A quick feedback loop, not the gate: the full build and
+# CI are. Reads the staged (index) content, so a partly staged file is checked as it will be committed.
+# Install once per clone: git config core.hooksPath scripts/git-hooks
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+MAX_TOKENS=5000
+MIGRATIONS=src/main/resources/db/migration
+failed=0
+
+fail() {
+	failed=1
+	printf '\n%s\n' "$1" >&2
+	shift
+	for line in "$@"; do printf '  %s\n' "$line" >&2; done
+}
+
+# Files whose staged content will be committed; no rename detection, so a rename is a delete plus an add.
+staged=()
+while IFS= read -r -d '' path; do staged+=("$path"); done \
+	< <(git diff --cached --name-only --no-renames --diff-filter=ACMT -z)
+
+# 1. File size: about bytes / 4 tokens. Generated and recorded files are skipped, and so is binary content.
+too_big=()
+if [ ${#staged[@]} -gt 0 ]; then
+	declare -A binary=()
+	while IFS=$'\t' read -r -d '' added _deleted path; do
+		if [ "$added" = "-" ]; then binary["$path"]=1; fi
+	done < <(git diff --cached --numstat --no-renames --diff-filter=ACMT -z)
+	sizes=()
+	mapfile -t sizes < <(printf ':%s\n' "${staged[@]}" | git cat-file --batch-check='%(objecttype) %(objectsize)')
+	for i in "${!staged[@]}"; do
+		path=${staged[$i]}
+		case "$path" in
+			package-lock.json | */package-lock.json | src/test/resources/platform-responses/* | */db/migration/*) continue ;;
+		esac
+		if [ -n "${binary[$path]:-}" ]; then continue; fi
+		read -r type size <<<"${sizes[$i]}"
+		if [ "$type" != blob ]; then continue; fi
+		tokens=$((size / 4))
+		if [ "$tokens" -gt "$MAX_TOKENS" ]; then too_big+=("$path: about $tokens tokens ($size bytes)"); fi
+	done
+fi
+if [ ${#too_big[@]} -gt 0 ]; then
+	fail "File size rule: a file holds at most $MAX_TOKENS tokens (bytes / 4), so an agent can read it whole. Split these before committing:" \
+		"${too_big[@]}"
+	cat >&2 <<-'EOF'
+	How to split:
+	- A test class: by the behaviour under test, one file per area (FooControllerTest becomes
+	  FooControllerSignInTest and FooControllerCallbackTest), shared setup in a small helper in the same package.
+	- A service or other main class: move one cohesive responsibility into its own class in the same package
+	  and call it from the original.
+	- A doc: move reference material into its own file and leave a one-line pointer to it where it was.
+	EOF
+fi
+
+# 2. Applied migrations are never edited, renamed or deleted: Flyway checksums the whole file, comments included.
+changed_migrations=()
+while IFS= read -r -d '' path; do changed_migrations+=("$path"); done \
+	< <(git diff --cached --name-only --no-renames --diff-filter=MDT -z -- "$MIGRATIONS/V*__*.sql")
+if [ ${#changed_migrations[@]} -gt 0 ]; then
+	latest=$(git ls-tree --name-only HEAD -- "$MIGRATIONS/" 2>/dev/null | sed -n 's|.*/V\([0-9]*\)__.*|\1|p' | sort -n | tail -1)
+	fail "Applied-migration rule: an existing migration is never edited, renamed or deleted, comments included; Flyway checksums the whole file and refuses to start on any database it already ran on. These are staged:" \
+		"${changed_migrations[@]}"
+	printf '%s\n' "Restore each with: git restore --source=HEAD --staged --worktree -- <file>" \
+		"Then put the change in a new migration: $MIGRATIONS/V$((${latest:-0} + 1))__<what_it_does>.sql" >&2
+fi
+
+# 3. Pattern rules, searched in the staged content of the staged files only.
+grep_staged() { # <regex> <pathspec>...: prints file:line: text for staged matches
+	local regex=$1
+	shift
+	local paths=()
+	for path in "${staged[@]}"; do
+		for spec in "$@"; do
+			# shellcheck disable=SC2053 # $spec is a glob on purpose
+			if [[ $path == $spec ]]; then
+				paths+=("$path")
+				break
+			fi
+		done
+	done
+	if [ ${#paths[@]} -eq 0 ]; then return 0; fi
+	git --literal-pathspecs grep --cached -n -I -E -e "$regex" -- "${paths[@]}" || true
+}
+
+check_pattern() { # <message> <regex> <pathspec>...
+	local message=$1
+	shift
+	local matches
+	matches=$(grep_staged "$@")
+	if [ -n "$matches" ]; then
+		local lines=()
+		mapfile -t lines <<<"$matches"
+		fail "$message" "${lines[@]}"
+	fi
+}
+
+check_pattern "No-var rule: declare every local variable with its type, not var, so a reader sees the type where it is declared." \
+	'^[[:space:]]*(final[[:space:]]+)?var[[:space:]]' '*.java'
+check_pattern "No-@Value rule: settings are bound with @ConfigurationProperties, never @Value. Add the key to the @ConfigurationProperties record for its group (in config, or in its platform plug-in) and inject that record." \
+	'@Value\(' 'src/main/*.java'
+check_pattern "PREFIX rule: a @ConfigurationProperties prefix is written once, as a PREFIX constant on the record. Declare public static final String PREFIX = \"...\"; on the record and write @ConfigurationProperties(TheRecord.PREFIX)." \
+	'@ConfigurationProperties\([[:space:]]*((prefix|value)[[:space:]]*=[[:space:]]*)?"' '*.java'
+check_pattern "Escaped-output rule: templates render values with th:text or th:value, which escape them; th:utext renders raw HTML. Use th:text (or th:value in a form field)." \
+	'th:utext' 'src/main/resources/templates/*'
+
+if [ "$failed" -ne 0 ]; then
+	printf '\nCommit refused by scripts/git-hooks/pre-commit. Fix the files above, stage them and commit again; do not skip this hook with --no-verify.\n' >&2
+	exit 1
+fi
