@@ -95,7 +95,8 @@ class AuthorizedCollectionRunTest {
 								+ "watchTimeSeconds=241280220 averageViewDurationSeconds=158 authorization="
 								+ authorization,
 						"run=" + run + " PUBLIC views=1523004 likes=40211 comments=2310 shares=null "
-								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization))
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization="
+								+ authorization))
 				.verifyComplete();
 	}
 

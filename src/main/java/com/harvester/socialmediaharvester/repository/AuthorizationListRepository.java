@@ -68,7 +68,8 @@ public class AuthorizationListRepository {
 				row.get("brand_name", String.class), row.get("platform_key", String.class),
 				AuthorizationState.valueOf(row.get("state", String.class)), row.get("granted_by_user_id", String.class),
 				row.get("granted_by_name", String.class), instantOf(row, "granted_at"), instantOf(row, "ended_at"),
-				instantOf(row, "last_verified_at"), instantOf(row, "revoked_at"), row.get("link_brand_name", String.class),
+				instantOf(row, "last_verified_at"), instantOf(row, "revoked_at"),
+				row.get("link_brand_name", String.class),
 				Boolean.TRUE.equals(row.get("link_of_another_brand", Boolean.class)),
 				Boolean.TRUE.equals(row.get("can_turn_back_on", Boolean.class)));
 	}

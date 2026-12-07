@@ -45,7 +45,8 @@ class SignInControllerTest {
 	@Test
 	void signingInWithoutTheCsrfTokenIsRefused() {
 		client.post().uri("/login")
-				.body(BodyInserters.fromFormData("username", signIn.firstAdminEmail()).with("password", signIn.firstAdminPassword()))
+				.body(BodyInserters.fromFormData("username", signIn.firstAdminEmail())
+						.with("password", signIn.firstAdminPassword()))
 				.exchange()
 				.expectStatus().isForbidden();
 	}

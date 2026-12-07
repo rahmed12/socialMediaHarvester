@@ -124,7 +124,8 @@ class ConnectPageControllerTest {
 		assertThat(consent.getHost()).isEqualTo("accounts.google.test");
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(youTubeLogin.clientId());
-		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo(connect.publicUrl() + "/connect/callback/youtube");
+		assertThat(decoded(query.getFirst("redirect_uri")))
+				.isEqualTo(connect.publicUrl() + "/connect/callback/youtube");
 		assertThat(decoded(query.getFirst("scope"))).contains("https://www.googleapis.com/auth/youtube.readonly",
 				"https://www.googleapis.com/auth/yt-analytics.readonly");
 	}
@@ -501,7 +502,8 @@ class ConnectPageControllerTest {
 		assertThat(consent.getHost()).isEqualTo("www.facebook.test");
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(consent).build().getQueryParams();
 		assertThat(query.getFirst("client_id")).isEqualTo(facebookLogin.appId());
-		assertThat(decoded(query.getFirst("redirect_uri"))).isEqualTo(connect.publicUrl() + "/connect/callback/facebook");
+		assertThat(decoded(query.getFirst("redirect_uri")))
+				.isEqualTo(connect.publicUrl() + "/connect/callback/facebook");
 		assertThat(decoded(query.getFirst("scope"))).contains("pages_show_list", "pages_read_engagement",
 				"read_insights").doesNotContain("instagram");
 	}

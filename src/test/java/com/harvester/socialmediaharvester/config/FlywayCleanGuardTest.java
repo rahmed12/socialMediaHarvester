@@ -54,7 +54,8 @@ class FlywayCleanGuardTest {
 		// Only Flyway's auto-configuration runs here, not DatabaseLoginConfig, so the password goes in directly.
 		String password = "spring.flyway.password="
 				+ testProfile.getRequiredProperty(DatabaseProperties.PREFIX + ".password");
-		return Stream.concat(Arrays.stream(FLYWAY_CONNECTION).map(key -> key + "=" + testProfile.getRequiredProperty(key)),
+		return Stream.concat(
+				Arrays.stream(FLYWAY_CONNECTION).map(key -> key + "=" + testProfile.getRequiredProperty(key)),
 				Stream.of(password)).toArray(String[]::new);
 	}
 }

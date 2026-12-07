@@ -14,8 +14,8 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * Connect Instagram's Facebook Login for Business configuration, as {@code platforms/instagram.yml} reads it: its own variable,
- * else the one shared by both Meta logins, else none.
+ * Connect Instagram's Facebook Login for Business configuration, as {@code platforms/instagram.yml} reads it: its own
+ * variable, else the one shared by both Meta logins, else none.
  */
 class InstagramLoginSettingsTest {
 
@@ -52,6 +52,7 @@ class InstagramLoginSettingsTest {
 		catch (IOException failure) {
 			throw new IllegalStateException("Could not read " + SETTINGS_FILE, failure);
 		}
-		return Binder.get(environment).bindOrCreate(InstagramLoginSettings.PREFIX, InstagramLoginSettings.class).configId();
+		return Binder.get(environment).bindOrCreate(InstagramLoginSettings.PREFIX, InstagramLoginSettings.class)
+				.configId();
 	}
 }

@@ -105,7 +105,8 @@ class CollectionRunControllerTest {
 
 		StepVerifier.create(collectedRows.rawPayloadsOfRun(run))
 				.assertNext(rows -> assertThat(rows).containsExactlyInAnyOrder(
-						"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ",
+						"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null "
+								+ "channel=UCWJ2lWNubArHWmf3FIHbfcQ",
 						"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + TOP_PLAYS + " video=" + TOP_PLAYS,
 						"youtube PUBLIC videos.list v3 2026-01-01T00:00:00Z post=" + POSTGAME_SHOW + " video="
 								+ POSTGAME_SHOW,
@@ -246,7 +247,8 @@ class CollectionRunControllerTest {
 				.jsonPath("$[1].followers").isEqualTo(23400000);
 		StepVerifier.create(collectedRows.rawPayloadsOfRun(run))
 				.assertNext(rows -> assertThat(rows).containsExactly(
-						"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null channel=UCWJ2lWNubArHWmf3FIHbfcQ"))
+						"youtube PUBLIC channels.list v3 2026-01-01T00:00:00Z post=null "
+								+ "channel=UCWJ2lWNubArHWmf3FIHbfcQ"))
 				.verifyComplete();
 		assertThat(platformApi.requestsReceived()).as("the add lookup, channels.list and one playlist page")
 				.isEqualTo(3);

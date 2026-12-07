@@ -55,19 +55,27 @@ public class ChartRepository {
 		return database.sql("""
 				SELECT p.handle_id, d.day,
 				       CAST(sum(COALESCE(pr.views, pu.views)) AS bigint) AS views,
-				       count(pr.views) AS views_private, count(pu.views) FILTER (WHERE pr.views IS NULL) AS views_public,
+				       count(pr.views) AS views_private,
+				       count(pu.views) FILTER (WHERE pr.views IS NULL) AS views_public,
 				       CAST(sum(COALESCE(pr.likes, pu.likes)) AS bigint) AS likes,
-				       count(pr.likes) AS likes_private, count(pu.likes) FILTER (WHERE pr.likes IS NULL) AS likes_public,
+				       count(pr.likes) AS likes_private,
+				       count(pu.likes) FILTER (WHERE pr.likes IS NULL) AS likes_public,
 				       CAST(sum(COALESCE(pr.comments, pu.comments)) AS bigint) AS comments,
-				       count(pr.comments) AS comments_private, count(pu.comments) FILTER (WHERE pr.comments IS NULL) AS comments_public,
+				       count(pr.comments) AS comments_private,
+				       count(pu.comments) FILTER (WHERE pr.comments IS NULL) AS comments_public,
 				       CAST(sum(COALESCE(pr.shares, pu.shares)) AS bigint) AS shares,
-				       count(pr.shares) AS shares_private, count(pu.shares) FILTER (WHERE pr.shares IS NULL) AS shares_public,
+				       count(pr.shares) AS shares_private,
+				       count(pu.shares) FILTER (WHERE pr.shares IS NULL) AS shares_public,
 				       CAST(sum(COALESCE(pr.saves, pu.saves)) AS bigint) AS saves,
-				       count(pr.saves) AS saves_private, count(pu.saves) FILTER (WHERE pr.saves IS NULL) AS saves_public,
+				       count(pr.saves) AS saves_private,
+				       count(pu.saves) FILTER (WHERE pr.saves IS NULL) AS saves_public,
 				       CAST(sum(COALESCE(pr.reach, pu.reach)) AS bigint) AS reach,
-				       count(pr.reach) AS reach_private, count(pu.reach) FILTER (WHERE pr.reach IS NULL) AS reach_public,
+				       count(pr.reach) AS reach_private,
+				       count(pu.reach) FILTER (WHERE pr.reach IS NULL) AS reach_public,
 				       sum(COALESCE(pr.watch_time_seconds, pu.watch_time_seconds)) AS watch_time_seconds,
-				       count(pr.watch_time_seconds) AS watch_time_seconds_private, count(pu.watch_time_seconds) FILTER (WHERE pr.watch_time_seconds IS NULL) AS watch_time_seconds_public
+				       count(pr.watch_time_seconds) AS watch_time_seconds_private,
+				       count(pu.watch_time_seconds) FILTER (WHERE pr.watch_time_seconds IS NULL)
+				           AS watch_time_seconds_public
 				FROM (SELECT CAST(g AS date) AS day
 				      FROM generate_series(CAST(:from AS date), CAST(:to AS date), interval '1 day') g) d
 				JOIN post p ON p.handle_id IN (:handles)
