@@ -34,7 +34,12 @@ record TestJvm(long pid, long startedAtMillis) {
 	}
 
 	boolean isRunning() {
-		return ProcessHandle.of(pid).flatMap(TestJvm::of).filter(this::equals).isPresent();
+		return ProcessHandle.of(pid).map(process -> couldHaveStartedAt(process.info().startInstant())).orElse(false);
+	}
+
+	/** A process with this pid whose start time cannot be read counts as this JVM, so its server is never stopped. */
+	boolean couldHaveStartedAt(Optional<Instant> start) {
+		return start.map(instant -> instant.toEpochMilli() == startedAtMillis).orElse(true);
 	}
 
 	@Override

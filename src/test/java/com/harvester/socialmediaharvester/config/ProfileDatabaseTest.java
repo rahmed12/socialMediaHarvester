@@ -36,24 +36,17 @@ class ProfileDatabaseTest {
 		ThrowawayPostgres server = ThrowawayPostgres.thisJvm();
 
 		assertThat(environment.getProperty("spring.r2dbc.url"))
-				.isEqualTo("r2dbc:postgresql://127.0.0.1:" + server.port() + "/harvester_test");
+				.isEqualTo("r2dbc:postgresql://" + server.host() + ":" + server.port() + "/harvester_test");
 		assertThat(environment.getProperty("spring.flyway.url"))
-				.isEqualTo("jdbc:postgresql://127.0.0.1:" + server.port() + "/harvester_test");
-	}
-
-	@Test
-	void theTestProfileSignsInAsTheServersOwnUser() {
-		StandardEnvironment environment = environmentFor("test");
-
-		assertThat(environment.getProperty("spring.r2dbc.username")).isEqualTo("postgres");
-		assertThat(environment.getProperty("spring.flyway.user")).isEqualTo("postgres");
+				.isEqualTo("jdbc:postgresql://" + server.host() + ":" + server.port() + "/harvester_test");
 	}
 
 	@ParameterizedTest
 	@CsvSource({
 			"local, DEV",
 			"dev,   DEV",
-			"prod,  PROD" })
+			"prod,  PROD",
+			"test,  TEST" })
 	void bothConnectionsLogInWithTheProfilesOwnVariables(String profile, String login) {
 		StandardEnvironment environment = environmentFor(profile);
 		String user = "DB_USER_HARVEST_" + login;

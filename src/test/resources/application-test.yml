@@ -6,9 +6,9 @@ harvester:
     host: ${harvester.test-postgres.host}
     port: ${harvester.test-postgres.port}
     name: harvester_test
-    # The throwaway server trusts every connection (initdb --auth=trust), so no login variables (ADR 0014).
-    username: postgres
-    password: not-checked-by-the-throwaway-server
+    # The throwaway server is made with this login, and checks its password (ADR 0013, 0014).
+    username: ${DB_USER_HARVEST_TEST}
+    password: ${DB_PASSWORD_HARVEST_TEST}
   first-admin:
     email: first.admin@harvester.test
     password: first-admin-test-password

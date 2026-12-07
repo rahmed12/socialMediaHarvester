@@ -11,9 +11,9 @@ Choose a profile with `SPRING_PROFILES_ACTIVE`. There is no default: without one
 | `local` | `harvester_dev`, application logging at DEBUG | `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV` |
 | `dev` | `harvester_dev` | `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV` |
 | `prod` | `harvester_prod` | `DB_USER_HARVEST_PROD`, `DB_PASSWORD_HARVEST_PROD` |
-| `test` | `harvester_test` on each test JVM's own throwaway PostgreSQL, used by the tests only (`@ActiveProfiles("test")`) | None |
+| `test` | `harvester_test` on each test JVM's own throwaway PostgreSQL, used by the tests only (`@ActiveProfiles("test")`) | `DB_USER_HARVEST_TEST`, `DB_PASSWORD_HARVEST_TEST` |
 
-Each profile file (`application-<profile>.yml`) names its database host, port and name, and the variables holding its login; the `test` profile needs none, since its server trusts every connection. In PostgreSQL each login may connect only to its own database (`REVOKE CONNECT ... FROM PUBLIC`), so a profile paired with the wrong login or database fails at sign-in.
+Each profile file (`application-<profile>.yml`) names its database host, port and name, and the variables holding its login. In PostgreSQL each login may connect only to its own database (`REVOKE CONNECT ... FROM PUBLIC`), so a profile paired with the wrong login or database fails at sign-in.
 
 Environment variables:
 
@@ -62,7 +62,7 @@ docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
 
 `-e NAME` with no value copies the variable from your shell, so values stay off the command line. The profiles reach PostgreSQL at `host.docker.internal:35432`; `--add-host` makes that name work on Linux. To reach a server elsewhere, set `HARVESTER_DB_HOST` / `HARVESTER_DB_PORT`. The image's `HEALTHCHECK` calls `/actuator/health`, which needs no sign-in. The dev container has no Docker, so build and run the image wherever Docker is available.
 
-Tests: `./mvnw clean test` (runs the frontend tests too). Each test JVM starts its own throwaway PostgreSQL 17 before its first test (`support.ThrowawayPostgres`, ADR 0013): a copy of a template made once by `initdb`, on `127.0.0.1` and a free port, with crash safety off, holding an empty `harvester_test`. It is stopped and deleted when the JVM exits, and a JVM that was killed leaves a folder the next one cleans up. So the tests need no database login and never touch the Windows server, and test JVMs and parallel builds never share a server. The servers live in `$TMPDIR/harvester-test-postgres` (override with `-Dharvester.test-postgres.folder=`); the binaries are read from `/usr/lib/postgresql/17/bin` (`-Dharvester.test-postgres.bin=`). Without them every test fails at once with the commands to install them. Surefire runs `forkCount` test JVMs at once (default 2, `-DforkCount=4` for more).
+Tests: `./mvnw clean test` (runs the frontend tests too; needs `DB_USER_HARVEST_TEST` / `DB_PASSWORD_HARVEST_TEST`). Each test JVM starts its own throwaway PostgreSQL 17 before its first test (`support.ThrowawayPostgres`, ADR 0013): a copy of a template made once by `initdb`, on `127.0.0.1` and a free port, with crash safety off, holding an empty `harvester_test` owned by the test login, which signs in with its password. It is stopped and deleted when the JVM exits, and a JVM that was killed leaves a folder the next one cleans up. So the tests never touch the Windows server, and test JVMs and parallel builds never share a server. The servers live in `$TMPDIR/harvester-test-postgres` (override with `-Dharvester.test-postgres.folder=`); the binaries are read from `/usr/lib/postgresql/17/bin` (`-Dharvester.test-postgres.bin=`). The test JVMs run in UTC. Without them every test fails at once with the commands to install them. Surefire runs `forkCount` test JVMs at once (default 2, `-DforkCount=4` for more).
 
 Browser smoke tests per role:
 
@@ -70,7 +70,7 @@ Browser smoke tests per role:
 ./mvnw verify -Psmoke
 ```
 
-This builds the jar, installs Playwright and Chromium in `smoke/`, starts the jar in the `test` profile against its own schema in `harvester_test` on the test JVM's own server with the Platform APIs stubbed, collects one YouTube Handle from the recorded responses, and adds a Viewer and an Operator. Playwright then signs in as each role and checks the sidebar, the actions shown, a refused page ("Not available to your role") and a Post's side panel, whose Raw Payload only the Admin sees. The unit and frontend tests do not run in this profile. Output: `target/smoke/playwright.log` and the app's own `target/smoke/app.log`. A new screen or role-gated action gets a row in `smoke/tests/roles.js`. Chromium needs system libraries once per machine: `smoke/node_modules/.bin/playwright install-deps chromium` (as root, after the first run has installed Playwright).
+This builds the jar, installs Playwright and Chromium in `smoke/`, starts the jar in the `test` profile against its own schema in `harvester_test` on the test JVM's own server (same login variables as the tests) with the Platform APIs stubbed, collects one YouTube Handle from the recorded responses, and adds a Viewer and an Operator. Playwright then signs in as each role and checks the sidebar, the actions shown, a refused page ("Not available to your role") and a Post's side panel, whose Raw Payload only the Admin sees. The unit and frontend tests do not run in this profile. Output: `target/smoke/playwright.log` and the app's own `target/smoke/app.log`. A new screen or role-gated action gets a row in `smoke/tests/roles.js`. Chromium needs system libraries once per machine: `smoke/node_modules/.bin/playwright install-deps chromium` (as root, after the first run has installed Playwright).
 
 ## Before letting an agent work on this project
 
@@ -95,7 +95,7 @@ Container-wide pieces (the `/fastbuild` volume, worktree hooks, seccomp) are exp
 
 ### PostgreSQL
 
-The tests start their own throwaway server and need nothing below; the `local`, `dev` and `prod` profiles use the Windows server.
+The tests start their own throwaway server and need nothing below but their login variables; the `local`, `dev` and `prod` profiles use the Windows server.
 
 - [ ] The PostgreSQL 17 server is installed in the dev container, without a default cluster. Check: `ls /usr/lib/postgresql/17/bin/initdb && pg_lsclusters` (no clusters listed). Fix: rebuild the dev container; the test run's own failure message lists the install commands.
 
@@ -122,6 +122,7 @@ The Windows server is shared with other projects: touch only the `harvester_*` d
 Set in `.env` (names here, values only in the file).
 
 - [ ] `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV`
+- [ ] `DB_USER_HARVEST_TEST`, `DB_PASSWORD_HARVEST_TEST` (the tests' throwaway server is made with this login)
 - [ ] `DB_USER_HARVEST_PROD`, `DB_PASSWORD_HARVEST_PROD` (once `harvester_prod` exists)
 - [ ] `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD`
 - [ ] Platform API secrets (`PLATFORM_SEC_*`) in `platform-secrets.env`, as each Platform's tickets need them.
