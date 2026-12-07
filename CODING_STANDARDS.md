@@ -22,11 +22,9 @@ The application is organised layer-first. Place a class by what it does; its nam
 
 ## Classes and interfaces
 
-Prefer concrete classes. Introduce an interface when a framework requires one (Spring Data repositories), when there are interchangeable implementations (one per external provider), when it defines a meaningful contract between modules, or when it isolates the application from an external technology (a storage engine the business logic must stay independent of). Interfaces exist for design, not for convention or mocking: Spring proxies concrete classes and Mockito mocks them. Names carry no `I` prefix and no `Impl` suffix; name an implementation by what makes it different (`YouTubeClient`, `InMemoryNoteRepository`).
+Prefer concrete classes. Introduce an interface when a framework requires one (Spring Data repositories), when there are interchangeable implementations (one per external provider), when it defines a meaningful contract between modules, or when it isolates the application from an external technology (a storage engine the business logic must stay independent of). Interfaces exist for design, not for convention or mocking: Spring proxies concrete classes and Mockito mocks them. Name an implementation by what makes it different (`YouTubeClient`, `InMemoryNoteRepository`).
 
 Introduce an abstraction (an interface, a base class, a factory) only when it solves a concrete design problem, never in anticipation of one. Prefer composition over inheritance.
-
-Spring-managed components use constructor injection with `final` dependency fields: their dependencies are visible in one place, and a test builds the class with `new`, without a Spring context. Classes and methods that need a class-based Spring proxy (`@Transactional`, `@Cacheable`, `@Async`) are not `final`, since the proxy is a subclass that overrides them.
 
 ## Comments
 
@@ -39,10 +37,6 @@ A comment earns its place only for a *why* the code cannot express: a constraint
 - Each value is written in one place. A value used in more than one place, or one whose meaning isn't obvious (a header name, a JSON field, a status string), is a named `static final` constant; every use refers to it. Changing the value is then a one-line change.
 - A value someone may change without changing code is a setting, not a constant (see [Configuration](#configuration)). A constant is a value that changes only when the code changes.
 - A test reads a value from the same constant or settings record the code uses. A test whose purpose is to pin a value (that `prod` uses `harvester_prod`) writes the value out, since that value is what it checks.
-
-## Local variables
-
-Declare every local variable with its type; `var` is not used, so a reader sees the type where the variable is declared.
 
 ## Collections and streams
 
@@ -57,10 +51,7 @@ Declare every local variable with its type; `var` is not used, so a reader sees 
 
 - Reactive types are for asynchronous work: I/O, the database, HTTP calls, timers. A pure calculation returns a plain value (`int add(int a, int b)`), and its caller maps it into a pipeline.
 - Blocking work (password hashing, file I/O, a blocking library) is wrapped lazily: `Mono.fromCallable(() -> readFile()).subscribeOn(Schedulers.boundedElastic())`. `Mono.just(readFile())` runs `readFile()` immediately, on the calling thread, before any scheduler applies; it is never a wrapper for blocking work.
-- Controllers and services return composed pipelines and leave subscription to the framework. Calling `subscribe()` yourself starts work nobody awaits, cancels or reports. It is allowed only at an application lifecycle boundary (a scheduled job, a startup runner), with error handling and cancellation management.
-- Never block on a reactive thread (event loop or `parallel` scheduler). `.block()` is allowed only on a thread you control (startup, tests, a dedicated job), with a comment saying why the code can't stay reactive. Inside request handling, compose with `flatMap`/`zip` instead.
-- JDBC (`java.sql`, `javax.sql`, Spring JDBC) is used only for Flyway migrations and startup database checks. Request handling and application data access use R2DBC.
-- Time is read from an injected `Clock`, never `Instant.now()`, so tests control it.
+- A `subscribe()` at a lifecycle boundary (a scheduled job, a startup runner) handles errors and cancellation.
 
 ### Transactions
 
@@ -87,11 +78,10 @@ Declare every local variable with its type; `var` is not used, so a reader sees 
 
 ## Web security
 
-- Server-rendered pages are Thymeleaf templates in `src/main/resources/templates`, never HTML built in Java strings. Every request-derived value reaches a page through `th:text` or `th:value`, which escape it; `th:utext` never renders a request-derived value.
+- Server-rendered pages are Thymeleaf templates in `src/main/resources/templates`, never HTML built in Java strings.
 - An endpoint about the signed-in user finds that user from the session (`/api/me`), never from an id, username or email in the path or query, so no request can ask for another user's data.
 - Redirect targets are fixed paths, never taken from a request parameter.
 - Every state-changing request (POST, PUT, PATCH, DELETE) is CSRF-protected, and a GET never changes state.
-- A request body is a `dto` validated with `@Valid` before it reaches a service.
 - Spring Security's default security headers and session-cookie settings stay on. Changing one is an explicit setting in the security config, with a comment saying why.
 
 ## Naming
@@ -102,35 +92,27 @@ Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of i
 
 - Secrets and deployment values come from environment variables. Database credentials come only from environment variables, with no default. A required setting has no default, so a missing value fails startup with a message naming the variable.
 - Whether a setting is required and whether a supplied value is valid are separate rules. A setting needed only in some situations carries no `@NotNull`; the service that needs it checks it is present and fails with a message naming the environment variables. A supplied value is still validated on its `@Validated` record (`@Email` on an email).
-- Configuration classes use `@Configuration(proxyBeanMethods = false)` unless inter-bean method interception is required. A `@Bean` method takes the beans it needs as parameters instead of calling other `@Bean` methods.
+- A `@Bean` method takes the beans it needs as parameters instead of calling other `@Bean` methods.
 - Configuration property records are registered with `@EnableConfigurationProperties` on a config class and validated with `@Validated` where constraints apply.
-- Settings are read through a `@ConfigurationProperties` record. Its prefix is a `PREFIX` constant on the record, used in the annotation, and that constant is the only place the key is written as a string. Code that runs before beans exist (an `EnvironmentPostProcessor`) binds the same record with `Binder`. An error message that names a key builds it from `PREFIX`. Then renaming a key in YAML is a one-place change in Java.
-- Settings are bound with `@ConfigurationProperties`, never `@Value`. A record groups related settings, validates them at startup and shows every key in one place; `@Value` scatters key strings across classes and fails only when the bean is created.
 - A number with a unit carries the unit in its name, in YAML and in Java (`raw-payload-days: 30`, `int rawPayloadDays`; `startup-timeout-seconds: 30`, `int startupTimeoutSeconds`), so a reader sees the unit without looking it up. A plain count (`batch-size`, `max-parallel-runs`) has no unit to name.
 - A value someone may want to tune (a timeout, a retry count, a batch size, a pool size) is a setting, with its default in `application.yml`, so changing it is a configuration change, not a code change.
 
 ## Database
 
 - All schema changes are Flyway migrations in `src/main/resources/db/migration`.
-- A migration already applied to a persistent environment is never modified, comments included, since Flyway checksums the whole file; the change goes in a new migration.
 - Data integrity is enforced by database constraints (`NOT NULL`, `UNIQUE`, `CHECK`, foreign keys), with application validation on top, not instead.
 
 ## Tests
 
-Test packages mirror main: a test sits in the package of the class it tests. Three test packages have no main counterpart, because what they hold tests no single class:
-
-- `architecture` holds the architecture test, which checks every package at once.
-- `smoke` holds the browser smoke tests' entry point (`*IT`, run by `./mvnw verify -Psmoke`), which starts the packaged app and runs the Playwright tests in `smoke/` against it.
-- `support` holds the shared test harness that many tests use: the annotation that boots the app, test doubles such as a fixed clock or a stubbed external API, and helpers such as signing in. Putting a helper in the package of one test that uses it would hide it from the others.
-
+- A test helper that more than one test uses goes in `support`, where the other tests find it.
 - Reactive results through `StepVerifier`. `.block()` is acceptable in test setup and teardown only.
 - Assertions on credentials compare booleans so a failure never prints a value.
-- Any change a user can see or reach in a browser runs `./mvnw verify -Psmoke` before it is reported done, besides `./mvnw clean verify`. That covers any change in `frontend/`, a server-rendered page in `templates`, styling, and a new or changed screen, action or role permission. A new screen or role-gated action also gets a row in `smoke/tests/roles.js`.
+- A new screen or role-gated action gets a row in `smoke/tests/roles.js`.
 - A BlockHound allow-list entry is a verified, narrowly scoped call (one class and method) in the single allow-list class in `support`, with a comment saying why it is safe.
 
 ## Formatting
 
-- Java lines are at most 120 characters, counting a tab as 4. Javadoc and comments wrap at the same width, evenly, not mid-phrase.
+- Javadoc and comments wrap evenly, not mid-phrase.
 
 ## This project
 
@@ -143,24 +125,8 @@ Test packages mirror main: a test sits in the package of the class it tests. Thr
 - Startup messages name environment variables, never their values.
 - The app adds no checks against overriding the database settings: keeping environments apart is PostgreSQL's job (ADR 0014).
 - A Platform's `platforms/<key>.yml` is the same in every environment; profiles override only environment differences.
-- Every API error is built in `exception.ApiProblems`; every 401 is its `signInRequired` problem.
+- Every 401 is `exception.ApiProblems`' `signInRequired` problem.
+- A Platform's API calls go through `client.PlatformCalls`, which retries only temporary failures.
+- Secrets are held as `model.Secret`, whose text and JSON form is `****`; actuator masks them through `security.SecretSanitizingFunction`, and its `loggers` endpoint stays off HTTP.
 - A role rule in `config.SecurityConfig` names the lowest role that may pass, since a role includes the ones before it.
 - App tests write no cleanup of their own (`support.HarnessReset` resets before each test) and sign in through `support.SignIn`.
-
-## Mechanical rules, to automate
-
-These rules are a fixed pattern a tool can check. Until its check lands, the reviewer checks each by hand; when it lands, the rule and its row leave this file.
-
-| Rule | Written in | Check |
-| --- | --- | --- |
-| The full build passes: `./mvnw clean verify` | `AGENTS.md` | CI build job, #84 |
-| A browser-visible change runs the smoke tests | [Tests](#tests) | CI smoke job, #84 |
-| An applied migration is never edited | [Database](#database) | Pre-commit hook, #83; CI migration guard, #84 |
-| No `var`; no `th:utext` | [Local variables](#local-variables), [Web security](#web-security) | Pre-commit hook, #83; `var` also Checkstyle, #86 |
-| Line length | [Formatting](#formatting) | Checkstyle, #86 |
-| `Clock`, `subscribe()`, `.block()` and JDBC only where allowed | [Reactive code](#reactive-code) | ArchUnit, #85 |
-| Constructor injection, no `I` or `Impl`, `@Transactional` not `final` | [Classes and interfaces](#classes-and-interfaces) | ArchUnit, #85 |
-| No `@Value`; `proxyBeanMethods = false`; keys only through `PREFIX` | [Configuration](#configuration) | ArchUnit and a source-scan test, #85 |
-| Request bodies are `@Valid`; every API error comes from `ApiProblems` | [Web security](#web-security), [This project](#this-project) | ArchUnit, #85 |
-| Every `WebClient` comes from Spring's `WebClient.Builder`; a Platform's API calls go through `client.PlatformCalls`; only `service.AuthorizationRevoker` revokes; only `service.PurgeService` uses `repository.RetentionRepository`; only `service.ChartSourceSelection` picks a chart's label | This table | ArchUnit, #85 |
-| Every `@SpringBootTest` is an `@AppTest`; test packages mirror main; every Harvester's test extends `PlatformHarvesterContract` | [Tests](#tests), this table | ArchUnit, #85 |
