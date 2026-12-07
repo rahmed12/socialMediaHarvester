@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import org.postgresql.ds.PGSimpleDataSource;
@@ -32,7 +33,8 @@ import com.harvester.socialmediaharvester.config.TestRunSchemaName;
 
 /**
  * The packaged app, started from its jar in the {@code test} profile as its own process, against this run's own
- * {@link TestSchema} in {@code harvester_test} and a {@link PlatformApiStub}: for browser tests that need the app
+ * {@link TestSchema} in {@code harvester_test} on this test JVM's {@link ThrowawayPostgres} and a
+ * {@link PlatformApiStub}: for browser tests that need the app
  * as it ships. The jar holds no {@code application-test.yml}, so the launcher adds a folder holding only that file to
  * its class path. Its output goes to {@link #log()}. Blocking, on the JUnit thread.
  */
@@ -122,9 +124,13 @@ public final class AppFromJar implements AutoCloseable {
 
 	private static List<String> command(Path jar, Path configFolder, int port, PlatformApiStub platformApi) {
 		String java = ProcessHandle.current().info().command().orElse("java");
-		List<String> command = new ArrayList<>(List.of(java, "-cp", jar.toString(),
-				"-Dloader.path=" + configFolder, LAUNCHER));
+		// The zone name this JVM gives the database, which the server knows (ThrowawayPostgres).
+		List<String> command = new ArrayList<>(List.of(java, "-Duser.timezone=" + TimeZone.getDefault().getID(),
+				"-cp", jar.toString(), "-Dloader.path=" + configFolder, LAUNCHER));
+		ThrowawayPostgres database = ThrowawayPostgres.thisJvm();
 		Map.of("spring.profiles.active", "test",
+				ThrowawayPostgres.HOST_PROPERTY, database.host(),
+				ThrowawayPostgres.PORT_PROPERTY, String.valueOf(database.port()),
 				TestRunSchemaName.PROPERTY, TestSchema.thisRunName().value(),
 				PlatformApiStubInitializer.BASE_URL, platformApi.baseUrl(),
 				"server.port", String.valueOf(port),
@@ -174,7 +180,7 @@ public final class AppFromJar implements AutoCloseable {
 
 	/**
 	 * application-test.yml as the app reads it: ahead of the environment, whose overriding variables the app process
-	 * does not get, with its login variables filled in from the environment.
+	 * does not get, with this test JVM's server filled in.
 	 */
 	private static StandardEnvironment testSettings() {
 		StandardEnvironment environment = new StandardEnvironment();
@@ -190,18 +196,11 @@ public final class AppFromJar implements AutoCloseable {
 		return environment;
 	}
 
-	/** The test login on harvester_test; its values are never printed. */
+	/** harvester_test on this test JVM's server, as application-test.yml names it. */
 	private static PGSimpleDataSource dataSource(StandardEnvironment settings) {
-		DatabaseProperties database;
-		String user;
-		try {
-			database = Binder.get(settings).bindOrCreate(DatabaseProperties.PREFIX, DatabaseProperties.class);
-			user = settings.getRequiredProperty(DatabaseProperties.PREFIX + ".username");
-		}
-		catch (RuntimeException unresolved) {
-			throw new IllegalStateException("Set DB_USER_HARVEST_TEST and DB_PASSWORD_HARVEST_TEST: " + TEST_CONFIG
-					+ " reads the test database login from them.");
-		}
+		DatabaseProperties database =
+				Binder.get(settings).bindOrCreate(DatabaseProperties.PREFIX, DatabaseProperties.class);
+		String user = settings.getRequiredProperty(DatabaseProperties.PREFIX + ".username");
 		PGSimpleDataSource dataSource = new PGSimpleDataSource();
 		dataSource.setServerNames(new String[] { database.host() });
 		dataSource.setPortNumbers(new int[] { database.port() });

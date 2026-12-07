@@ -43,26 +43,26 @@ class EnvironmentProfileTest {
 
 	@Test
 	void noProfileIsRefused() {
-		assertThatThrownBy(() -> check(testSetup()))
+		assertThatThrownBy(() -> check(wellFormedSetup()))
 				.hasMessage("No Spring profile is active. Set SPRING_PROFILES_ACTIVE to " + CHOICES
 						+ " before starting the app.");
 	}
 
 	@Test
 	void anUnknownProfileIsRefused() {
-		assertThatThrownBy(() -> check(testSetup(), "staging"))
+		assertThatThrownBy(() -> check(wellFormedSetup(), "staging"))
 				.hasMessage("Unknown Spring profile [staging]. Set SPRING_PROFILES_ACTIVE to " + CHOICES + ".");
 	}
 
 	@Test
 	void anUnknownProfileBesideAKnownOneIsRefused() {
-		assertThatThrownBy(() -> check(testSetup(), "local", "foo"))
+		assertThatThrownBy(() -> check(wellFormedSetup(), "local", "foo"))
 				.hasMessage("Unknown Spring profile [foo]. Set SPRING_PROFILES_ACTIVE to " + CHOICES + ".");
 	}
 
 	@Test
 	void twoProfilesAreRefused() {
-		assertThatThrownBy(() -> check(testSetup(), "dev", "prod"))
+		assertThatThrownBy(() -> check(wellFormedSetup(), "dev", "prod"))
 				.hasMessage("Only one environment profile may be active, but [dev, prod] are. "
 						+ "Set SPRING_PROFILES_ACTIVE to one of " + CHOICES + ".");
 	}
@@ -76,7 +76,7 @@ class EnvironmentProfileTest {
 				return name.endsWith("application-test.yml") ? null : super.getResource(name);
 			}
 		};
-		MockEnvironment environment = testSetup();
+		MockEnvironment environment = wellFormedSetup();
 		environment.setActiveProfiles("test");
 
 		assertThatThrownBy(() -> EnvironmentProfile.checkActive(environment, new DefaultResourceLoader(withoutTestConfig)))
@@ -87,67 +87,67 @@ class EnvironmentProfileTest {
 	@ParameterizedTest
 	@ValueSource(strings = { "host", "port", "name" })
 	void aMissingDatabaseSettingIsRefused(String setting) {
-		MockEnvironment environment = withoutProperty(testSetup(), "harvester.db." + setting);
+		MockEnvironment environment = withoutProperty(wellFormedSetup(), "harvester.db." + setting);
 
-		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set a valid harvester.db." + setting
+		assertThatThrownBy(() -> check(environment, "dev"))
+				.hasMessage("application-dev.yml does not set a valid harvester.db." + setting
 						+ ", so the app has no database to connect to.");
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = { "host", "port", "name" })
 	void aBlankDatabaseSettingIsRefused(String setting) {
-		MockEnvironment environment = testSetup().withProperty("harvester.db." + setting, " ");
+		MockEnvironment environment = wellFormedSetup().withProperty("harvester.db." + setting, " ");
 
-		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set a valid harvester.db." + setting
+		assertThatThrownBy(() -> check(environment, "dev"))
+				.hasMessage("application-dev.yml does not set a valid harvester.db." + setting
 						+ ", so the app has no database to connect to.");
 	}
 
 	@Test
 	void aPortThatIsNotANumberIsRefused() {
-		MockEnvironment environment = testSetup().withProperty("harvester.db.port", "five-four-three-two");
+		MockEnvironment environment = wellFormedSetup().withProperty("harvester.db.port", "five-four-three-two");
 
-		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set a valid harvester.db.port"
+		assertThatThrownBy(() -> check(environment, "dev"))
+				.hasMessage("application-dev.yml does not set a valid harvester.db.port"
 						+ ", so the app has no database to connect to.");
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "DB_USER_HARVEST_TEST", "DB_PASSWORD_HARVEST_TEST" })
+	@ValueSource(strings = { "DB_USER_HARVEST_DEV", "DB_PASSWORD_HARVEST_DEV" })
 	void aMissingLoginVariableIsRefused(String missing) {
-		MockEnvironment environment = withoutProperty(testSetup(), missing);
+		MockEnvironment environment = withoutProperty(wellFormedSetup(), missing);
 
-		assertThatThrownBy(() -> check(environment, "test"))
+		assertThatThrownBy(() -> check(environment, "dev"))
 				.hasMessage("Environment variable " + missing + " is not set. "
-						+ "application-test.yml reads the database login from it; set it before starting the app.");
+						+ "application-dev.yml reads the database login from it; set it before starting the app.");
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "DB_USER_HARVEST_TEST", "DB_PASSWORD_HARVEST_TEST" })
+	@ValueSource(strings = { "DB_USER_HARVEST_DEV", "DB_PASSWORD_HARVEST_DEV" })
 	void aBlankLoginVariableIsRefused(String blank) {
-		MockEnvironment environment = testSetup().withProperty(blank, " ");
+		MockEnvironment environment = wellFormedSetup().withProperty(blank, " ");
 
-		assertThatThrownBy(() -> check(environment, "test"))
+		assertThatThrownBy(() -> check(environment, "dev"))
 				.hasMessage("Environment variable " + blank + " is not set. "
-						+ "application-test.yml reads the database login from it; set it before starting the app.");
+						+ "application-dev.yml reads the database login from it; set it before starting the app.");
 	}
 
 	@Test
 	void aProfileFileWithoutALoginIsRefused() {
-		MockEnvironment environment = withoutProperty(testSetup(), "harvester.db.password");
+		MockEnvironment environment = withoutProperty(wellFormedSetup(), "harvester.db.password");
 
-		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessage("application-test.yml does not set harvester.db.password, so the app has no database login.");
+		assertThatThrownBy(() -> check(environment, "dev"))
+				.hasMessage("application-dev.yml does not set harvester.db.password, so the app has no database login.");
 	}
 
 	@Test
 	void theMessageNamesTheVariableButNoValues() {
-		MockEnvironment environment = withoutProperty(testSetup(), "DB_PASSWORD_HARVEST_TEST")
-				.withProperty("DB_USER_HARVEST_TEST", NOT_THE_LOGIN);
+		MockEnvironment environment = withoutProperty(wellFormedSetup(), "DB_PASSWORD_HARVEST_DEV")
+				.withProperty("DB_USER_HARVEST_DEV", NOT_THE_LOGIN);
 
-		assertThatThrownBy(() -> check(environment, "test"))
-				.hasMessageContaining("DB_PASSWORD_HARVEST_TEST")
+		assertThatThrownBy(() -> check(environment, "dev"))
+				.hasMessageContaining("DB_PASSWORD_HARVEST_DEV")
 				.message().doesNotContain(NOT_THE_LOGIN);
 	}
 
@@ -159,6 +159,18 @@ class EnvironmentProfileTest {
 				new DefaultBootstrapContext(), profile.profileName());
 
 		assertThat(EnvironmentProfile.checkActive(environment, new DefaultResourceLoader())).isEqualTo(profile);
+	}
+
+	// Tests run on their test JVM's own throwaway server, which needs no login variables (ADR 0014).
+	@Test
+	void theTestProfileNeedsNoLoginVariables() {
+		StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
+				new DefaultBootstrapContext(), "test");
+
+		assertThat(EnvironmentProfile.checkActive(environment, new DefaultResourceLoader()))
+				.isEqualTo(EnvironmentProfile.TEST);
 	}
 
 	@Test
@@ -214,16 +226,16 @@ class EnvironmentProfileTest {
 		return environment;
 	}
 
-	/** A well-formed test-profile setup, with login variables set to stand-in values. */
-	private static MockEnvironment testSetup() {
+	/** A well-formed dev-profile setup, with login variables set to stand-in values. */
+	private static MockEnvironment wellFormedSetup() {
 		return new MockEnvironment()
 				.withProperty("harvester.db.host", "localhost")
 				.withProperty("harvester.db.port", "5432")
-				.withProperty("harvester.db.name", "harvester_test")
-				.withProperty("harvester.db.username", "${DB_USER_HARVEST_TEST}")
-				.withProperty("harvester.db.password", "${DB_PASSWORD_HARVEST_TEST}")
-				.withProperty("DB_USER_HARVEST_TEST", "stand-in-user")
-				.withProperty("DB_PASSWORD_HARVEST_TEST", "stand-in-password");
+				.withProperty("harvester.db.name", "harvester_dev")
+				.withProperty("harvester.db.username", "${DB_USER_HARVEST_DEV}")
+				.withProperty("harvester.db.password", "${DB_PASSWORD_HARVEST_DEV}")
+				.withProperty("DB_USER_HARVEST_DEV", "stand-in-user")
+				.withProperty("DB_PASSWORD_HARVEST_DEV", "stand-in-password");
 	}
 
 	private static MockEnvironment withoutProperty(MockEnvironment environment, String key) {
@@ -237,8 +249,7 @@ class EnvironmentProfileTest {
 	private static StandardEnvironment withLoginVariablesSet(StandardEnvironment environment) {
 		environment.getPropertySources().addFirst(new MapPropertySource("stand-in logins", Map.of(
 				"DB_USER_HARVEST_DEV", "stand-in", "DB_PASSWORD_HARVEST_DEV", "stand-in",
-				"DB_USER_HARVEST_PROD", "stand-in", "DB_PASSWORD_HARVEST_PROD", "stand-in",
-				"DB_USER_HARVEST_TEST", "stand-in", "DB_PASSWORD_HARVEST_TEST", "stand-in")));
+				"DB_USER_HARVEST_PROD", "stand-in", "DB_PASSWORD_HARVEST_PROD", "stand-in")));
 		return environment;
 	}
 
