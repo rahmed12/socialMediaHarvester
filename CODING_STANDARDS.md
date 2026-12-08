@@ -26,6 +26,8 @@ Prefer concrete classes. Introduce an interface when a framework requires one (S
 
 Introduce an abstraction (an interface, a base class, a factory) only when it solves a concrete design problem, never in anticipation of one. Prefer composition over inheritance.
 
+**Safe by default.** A protection every call needs (a timeout, redacted logging, escaping, an auth check) is built into the shared object every caller already gets, not offered as a wrapper each caller must remember. A wrapper is only for behaviour some calls opt into, such as retrying a call that is safe to repeat. Ask of any new wrapper: what happens if someone forgets to call it?
+
 ## Comments
 
 Make the code say what it does. When a comment explains *what* or *how*, rename and extract (a well-named variable, method or constant) until the comment is unnecessary, then delete it. This is the Comments smell in Fowler's _Refactoring_, ch. 3: a comment that compensates for unclear code.
