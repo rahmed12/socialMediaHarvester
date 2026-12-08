@@ -6,9 +6,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
-
-import org.springframework.boot.test.context.SpringBootTest;
 
 import com.harvester.socialmediaharvester.SocialMediaHarvesterApplication;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
@@ -23,10 +20,13 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-/** The mechanical rules for test code: how tests boot the app, where they live, which contracts they run. */
+/**
+ * The mechanical rules for test code: the generic rules of {@link GenericTestCodeRules} with this project's names,
+ * then the rule only this project has, that every Platform's Harvester runs the shared contract.
+ */
 @AnalyzeClasses(packagesOf = SocialMediaHarvesterApplication.class,
 		importOptions = ImportOption.OnlyIncludeTests.class)
-class TestCodeRulesTest {
+class ProjectTestCodeRulesTest {
 
 	private static final String ROOT = "com.harvester.socialmediaharvester";
 
@@ -34,20 +34,15 @@ class TestCodeRulesTest {
 			.withImportOption(new ImportOption.DoNotIncludeTests())
 			.importPackagesOf(SocialMediaHarvesterApplication.class);
 
+	// @AppTest gives this run's own schema and the harness reset.
 	@ArchTest
-	static final ArchRule testsBootTheAppOnlyAsAnAppTest = classes()
-			.that().areMetaAnnotatedWith(SpringBootTest.class).and().areNotAnnotations()
-			.should().beAnnotatedWith(AppTest.class)
-			.because("@AppTest boots the app one way: the test profile, this run's own schema and the harness reset");
+	static final ArchRule testsBootTheAppOnlyAsAnAppTest = GenericTestCodeRules.testsBootTheAppOnlyThrough(
+			AppTest.class);
 
+	// architecture, smoke and support test the app as a whole, so they have no main package.
 	@ArchTest
-	static final ArchRule testPackagesMirrorMain = classes()
-			.should().resideInAnyPackage(Stream.concat(
-					MAIN.stream().map(JavaClass::getPackageName).distinct(),
-					Stream.of(ROOT + ".architecture..", ROOT + ".smoke..", ROOT + ".support.."))
-					.toArray(String[]::new))
-			.because("a test sits in the package of the class it tests; "
-					+ "only architecture, smoke and support have no main package");
+	static final ArchRule testPackagesMirrorMain = GenericTestCodeRules.testPackagesMirrorMain(MAIN,
+			ROOT + ".architecture..", ROOT + ".smoke..", ROOT + ".support..");
 
 	/**
 	 * Every Harvester in main has a non-abstract {@link PlatformHarvesterContract} test in its own package, where a

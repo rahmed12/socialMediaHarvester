@@ -37,7 +37,7 @@ class SettingKeyLiteralsTest {
 				.withImportOption(new ImportOption.DoNotIncludeTests())
 				.importPackagesOf(SocialMediaHarvesterApplication.class).stream()
 				.filter(javaClass -> javaClass.isAnnotatedWith(ConfigurationProperties.class))
-				.collect(Collectors.toMap(CodingRulesTest::annotatedPrefix, javaClass -> javaClass));
+				.collect(Collectors.toMap(GenericCodingRules::annotatedPrefix, javaClass -> javaClass));
 		assertThat(recordsByPrefix).as("settings records found").isNotEmpty();
 
 		List<String> copies = new ArrayList<>();
