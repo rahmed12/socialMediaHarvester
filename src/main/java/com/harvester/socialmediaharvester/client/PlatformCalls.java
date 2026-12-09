@@ -17,7 +17,7 @@ import reactor.util.retry.Retry;
 
 /**
  * How one Platform's API calls are made, from its settings file. Every call made with the Platform's
- * {@linkplain #webClients WebClients} gets {@code timeout}. A call safe to repeat opts into retries through
+ * {@linkplain #webClientBuilder WebClients} gets {@code timeout}. A call safe to repeat opts into retries through
  * {@link #call}: a temporary failure (a 5xx answer, a timeout, a network error) is tried again up to
  * {@code maxRetries} times, waiting {@code firstBackoff} and then longer each time. Any other failure, a Rate Limit
  * refusal included, is passed on at once.
@@ -40,8 +40,11 @@ public record PlatformCalls(@PositiveOrZero int maxRetries, @NotNull Duration fi
 	 * A copy of Spring's {@code WebClient} builder, keeping its customizations such as redacted logging, whose
 	 * clients wait at most {@code timeout} to connect and for each part of an answer. Every call made with them
 	 * times out, whether or not it goes through {@link #call}.
+	 * It replaces Spring Boot's auto-configured client connector (and its shared Reactor resources) with its own
+	 * Reactor Netty {@code HttpClient}; filters added by {@code WebClientCustomizer}s, such as redacted logging, still
+	 * carry over.
 	 */
-	public WebClient.Builder webClients(WebClient.Builder springBuilder) {
+	public WebClient.Builder webClientBuilder(WebClient.Builder springBuilder) {
 		HttpClient timed = HttpClient.create()
 				.option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.toIntExact(timeout.toMillis()))
 				.responseTimeout(timeout);

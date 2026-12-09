@@ -44,8 +44,8 @@ class HttpClientLoggingTest {
 
 	@Test
 	void aPlatformsTimedWebClientStillLogsWithCredentialsMasked(CapturedOutput output) {
-		assertCallLoggedMasked(new PlatformCalls(0, Duration.ofMillis(1), Duration.ofSeconds(5)).webClients(webClients),
-				output);
+		assertCallLoggedMasked(
+				new PlatformCalls(0, Duration.ofMillis(1), Duration.ofSeconds(5)).webClientBuilder(webClients), output);
 	}
 
 	private void assertCallLoggedMasked(WebClient.Builder platformClients, CapturedOutput output) {

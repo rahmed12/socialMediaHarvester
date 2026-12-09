@@ -31,7 +31,7 @@ class PlatformCallsTest {
 	@Test
 	void aCallMadeWithoutPlatformCallsStillTimesOut() {
 		platformApi.enqueue(new MockResponse.Builder().code(200).body("{}").headersDelay(5, TimeUnit.SECONDS).build());
-		WebClient platform = CALLS.webClients(WebClient.builder()).baseUrl(platformApi.baseUrl()).build();
+		WebClient platform = CALLS.webClientBuilder(WebClient.builder()).baseUrl(platformApi.baseUrl()).build();
 
 		StepVerifier.create(platform.get().uri("/slow").retrieve().bodyToMono(String.class))
 				.expectErrorSatisfies(failure -> {

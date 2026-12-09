@@ -73,7 +73,7 @@ public class MetaGraphApi {
 		this.apiVersion = apiVersion;
 		this.appSecret = appSecret;
 		this.calls = calls;
-		this.graph = calls.webClients(webClients).baseUrl(baseUrl + "/" + apiVersion).build();
+		this.graph = calls.webClientBuilder(webClients).baseUrl(baseUrl + "/" + apiVersion).build();
 	}
 
 	/** The Graph API version every call names, such as {@code v27.0}. */

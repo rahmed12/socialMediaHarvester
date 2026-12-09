@@ -64,7 +64,7 @@ public class YouTubeLogin implements PlatformLogin {
 			Clock clock) {
 		this.settings = settings;
 		this.calls = dataSettings.calls();
-		this.google = calls.webClients(webClients).build();
+		this.google = calls.webClientBuilder(webClients).build();
 		this.dataApi = new YouTubeDataApi(dataSettings, webClients);
 		this.clock = clock;
 	}
@@ -168,8 +168,8 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	private Mono<TokenResponse> tokensFor(String code, URI returnAddress) {
-		// Safe to retry: Google redeems a code once, so a repeat after a lost answer gets 400 invalid_grant, which
-		// is passed on at once; it never grants twice (RFC 6749 §4.1.2).
+		// A retry helps only if the first request never reached Google; if it did, the retry gets invalid_grant (passed
+		// on at once), and RFC 6749 §4.1.2 says Google SHOULD then revoke the tokens already issued for this code.
 		return calls.call(google.post()
 				.uri(settings.tokenUrl())
 				.body(BodyInserters.fromFormData("grant_type", "authorization_code")
