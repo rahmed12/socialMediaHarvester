@@ -127,9 +127,8 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	/**
-	 * Google's revocation endpoint, with the token in the form body rather than the address. Revoking a refresh
-	 * token withdraws the whole grant; Google answers a token it no longer accepts with 400 {@code invalid_token},
-	 * which counts as revoked.
+	 * Google's revocation endpoint, with the token in the form body rather than the address.
+	 * Revoking a refresh token withdraws the whole grant; a 400 {@code invalid_token} counts as revoked.
 	 */
 	@Override
 	public Mono<Void> revoke(Secret token) {

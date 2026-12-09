@@ -26,11 +26,8 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The Facebook plug-in: Pages read with the System User (a System Credential). Our own Pages are read with the Page
- * token the System User holds for them; other Pages only once Meta approves Page Public Content Access and
- * {@code facebook.public-pages-enabled} is switched on. An Authorized Handle, a Page its owner connected, is read with
- * the owner's Page token, its Posts' Insights as Private Data included. Calls count against Meta's reported Rate
- * Limit, which Instagram shares.
+ * The Facebook plug-in: our Pages read with the System User's Page tokens, an Authorized Handle's with its owner's.
+ * Other Pages need Meta's Page Public Content Access and {@code facebook.public-pages-enabled} switched on.
  */
 @Component
 public class FacebookPlatform implements Platform {
@@ -84,9 +81,8 @@ public class FacebookPlatform implements Platform {
 	}
 
 	/**
-	 * A Page by its username or id, with or without {@code @} or its facebook.com address: one of our own Pages, as
-	 * the System User lists them; any other Page only while {@code facebook.public-pages-enabled} is on, else
-	 * {@link AccountNotCollectableException}. Empty for a Page Meta doesn't know or a name no Page can have.
+	 * A Page by its username, id or facebook.com address, or empty when Meta knows no such Page.
+	 * A Page not ours fails with {@link AccountNotCollectableException} unless {@code facebook.public-pages-enabled}.
 	 */
 	@Override
 	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
@@ -169,10 +165,8 @@ public class FacebookPlatform implements Platform {
 	}
 
 	/**
-	 * A feed Post's type comes from its {@code status_type}: {@code added_photos} an image, {@code added_video} a
-	 * video, {@code shared_story} a link, {@code mobile_status_update} text. An item of the {@code video_reels} edge
-	 * (no {@code status_type}, a {@code length}) is a reel, with that length as its duration, its {@code description}
-	 * as text and its {@code picture} as thumbnail. Meta gives a Reel's permalink without the host, which is added.
+	 * A feed Post's type from its {@code status_type}, or a reel for an item of the {@code video_reels} edge.
+	 * Meta gives a Reel's permalink without the host, which is added.
 	 */
 	@Override
 	public DerivedPostFields derivePostFields(JsonNode post) {
@@ -186,8 +180,8 @@ public class FacebookPlatform implements Platform {
 	}
 
 	/**
-	 * A Reel is a Video, which has no reactions: its likes are its {@code likes} edge's count, likes alone. A Reel
-	 * without that count has likes not given. A feed Post's likes come from its YAML path (all its reactions).
+	 * A Reel's likes are its {@code likes} edge's count, since a Video has no reactions.
+	 * A feed Post's likes, all its reactions, come from its YAML path instead.
 	 */
 	@Override
 	public DerivedMetricFields deriveMetricFields(JsonNode postPayload, DataLabel label) {
