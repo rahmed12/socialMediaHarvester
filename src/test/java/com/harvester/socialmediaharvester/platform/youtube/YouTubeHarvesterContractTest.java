@@ -17,9 +17,8 @@ import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 /**
- * YouTube passes the shared Harvester contract. Its recordings: the NBA channel, two uploads-playlist pages where
- * the second reaches past a 14-day Tracking Window, and one {@code videos.list} batch for the three videos inside;
- * for an Authorized Handle also one Analytics report on those three videos.
+ * YouTube passes the shared Harvester contract on the NBA channel: two uploads pages past a 14-day Tracking Window,
+ * one {@code videos.list} batch for the three videos inside, and for an Authorized Handle one Analytics report.
  */
 class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 

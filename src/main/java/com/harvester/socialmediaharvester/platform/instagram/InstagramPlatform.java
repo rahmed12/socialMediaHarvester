@@ -21,9 +21,8 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The Instagram plug-in: Public Data read through Business Discovery on our own professional account with the
- * System User token (a System Credential), and, for an Authorized Handle, with the owner's Page token, Insights as
- * Private Data included. Meta reports its app-wide hourly Rate Limit after every call.
+ * The Instagram plug-in: Public Data through Business Discovery on our professional account and the System User.
+ * An Authorized Handle is read with its owner's Page token, Insights as Private Data included.
  */
 @Component
 public class InstagramPlatform implements Platform {
@@ -63,9 +62,8 @@ public class InstagramPlatform implements Platform {
 	}
 
 	/**
-	 * Business Discovery by username, with or without its {@code @}: the account's Instagram id, or empty for an
-	 * unknown username (error 110, subcode 2207013) or a name Instagram can't have. A refused System Credential fails
-	 * with {@code SystemCredentialFailedException}, any other refusal with {@code PlatformCallFailedException}.
+	 * The Instagram id Business Discovery finds for a username, with or without its {@code @}, or empty if none.
+	 * A refused System Credential fails with {@code SystemCredentialFailedException}.
 	 */
 	@Override
 	public Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit) {
@@ -133,9 +131,8 @@ public class InstagramPlatform implements Platform {
 	}
 
 	/**
-	 * {@code CAROUSEL_ALBUM} is a carousel, {@code IMAGE} an image, a {@code VIDEO} shown as {@code REELS} a reel
-	 * and any other {@code VIDEO} a video. The native label keeps both of Meta's fields, such as
-	 * {@code VIDEO/REELS}. Business Discovery gives no duration.
+	 * A {@code VIDEO} shown as {@code REELS} is a reel; the native label keeps both, such as {@code VIDEO/REELS}.
+	 * Business Discovery gives no duration.
 	 */
 	@Override
 	public DerivedPostFields derivePostFields(JsonNode media) {
