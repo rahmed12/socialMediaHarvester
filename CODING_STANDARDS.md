@@ -4,7 +4,7 @@ The judgement calls every change follows, checked in review. They apply to layer
 
 ## Packages
 
-The application is organised layer-first. Place a class by what it does; its name, suffix and annotations then reflect that responsibility. A class that talks to TikTok's API is a `TikTokApiClient` in `client`, not a `TikTokApiService` in `service`.
+The application is organised layer-first, with one exception: each external provider is a plug-in packaged by provider under `platform` (ADR 0004). Place a class by what it does; its name, suffix and annotations then reflect that responsibility. A class that talks to TikTok's API is a `TikTokApiClient` in `client`, not a `TikTokApiService` in `service`.
 
 | Package | Responsibility |
 | --- | --- |
