@@ -19,9 +19,8 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Connect Facebook: the shared Meta login asking for the Page permissions, then the Pages the owner manages. Each
- * picked Page's Authorization holds its Page token, which Meta issues without an expiry for a long-lived user token;
- * the user token itself isn't kept.
+ * Connect Facebook: the shared Meta login for the Page permissions, then the owner's Pages. Each Authorization keeps
+ * only its Page token, which Meta issues without expiry for a long-lived user token.
  */
 class FacebookLogin implements PlatformLogin {
 

@@ -19,9 +19,8 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Connect Instagram: the shared Meta login asking for the Instagram permissions, then the Instagram professional
- * accounts linked to the owner's Pages. Each picked account's Authorization holds its Page's token, which Meta issues
- * without an expiry for a long-lived user token; the user token itself isn't kept.
+ * Connect Instagram: the shared Meta login, then the professional accounts linked to the owner's Pages. Each
+ * Authorization keeps only its Page's token, which Meta issues without expiry for a long-lived user token.
  */
 class InstagramLogin implements PlatformLogin {
 

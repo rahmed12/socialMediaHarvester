@@ -22,11 +22,8 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The shared Meta login (ADR 0004): Facebook Login for Business, which each Meta Platform's own Platform Login runs
- * with its own permissions. The code the owner comes back with becomes a long-lived user token, with the app secret
- * from {@value MetaGraphApi#APP_SECRET_VARIABLE} sent in the request body; the token is checked for every required
- * permission and then lists the owner's Pages. The Platform Login keeps the Page tokens it needs, never the user
- * token.
+ * The Facebook Login for Business each Meta Platform Login runs with its own permissions (ADR 0004): it turns the
+ * code into a long-lived user token (app secret in the request body) and lists Pages; only Page tokens are kept.
  */
 public class MetaLogin {
 
@@ -48,8 +45,7 @@ public class MetaLogin {
 	/**
 	 * @param graph the Platform's Graph API, whose app secret also adds the {@code appsecret_proof} to user calls
 	 * @param consentPageUrl Meta's login dialog, such as {@code https://www.facebook.com/v27.0/dialog/oauth}
-	 * @param configId the Facebook Login for Business configuration, which then decides the permissions asked for;
-	 *        {@code null} or blank to ask for the permissions by name
+	 * @param configId the login configuration that decides the permissions; {@code null} or blank asks for them by name
 	 */
 	public MetaLogin(MetaGraphApi graph, String platformName, String appId, Secret appSecret, String consentPageUrl,
 			String configId) {
@@ -86,10 +82,7 @@ public class MetaLogin {
 
 	/**
 	 * Turns the code into the owner who granted it and their long-lived user token. Fails with
-	 * {@link MissingPermissionsException} naming, as worded in {@code requiredPermissions}, each permission they
-	 * didn't grant, with {@code PlatformRateLimitReachedException} when {@code rateLimit} refuses a Graph API read
-	 * ({@link MetaGraphApi#charged}), and with {@link PlatformCallFailedException} when Meta can't be asked or
-	 * refuses.
+	 * {@link MissingPermissionsException} naming each permission not granted, as worded in {@code requiredPermissions}.
 	 */
 	public Mono<Owner> finish(String code, URI returnAddress, Map<String, String> requiredPermissions,
 			RateLimitCounter rateLimit) {

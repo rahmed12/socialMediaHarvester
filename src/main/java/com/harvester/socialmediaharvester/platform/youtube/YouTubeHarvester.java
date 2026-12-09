@@ -32,11 +32,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * YouTube's Harvester: reads the channel, pages its uploads playlist newest-first until a video is older than the
- * Tracking Window, then fetches the videos inside it 50 at a time. Every call is a {@code list} call of one unit.
- * For an Authorized Handle it reads all of that with the owner's token, then each video's lifetime-to-date Private
- * Data from the Analytics API, charged to that API's own quota bucket. When YouTube refuses the owner's token, it
- * carries on with the API key and Public Data only.
+ * YouTube's Harvester: the channel, its uploads in the Tracking Window, those videos 50 per one-unit {@code list} call;
+ * when Authorized, also Analytics Private Data, charged to that API's own quota bucket.
  */
 class YouTubeHarvester implements PlatformHarvester {
 
@@ -176,9 +173,8 @@ class YouTubeHarvester implements PlatformHarvester {
 	}
 
 	/**
-	 * An Authorized Handle's Private Data for the videos just collected: one Analytics report per batch, each row
-	 * becoming that video's Private payload. Nothing for a plain Handle, or once YouTube has refused the owner's
-	 * token or a Rate Limit has stopped the Harvest.
+	 * An Authorized Handle's Private Data for the videos just collected, one Analytics report per batch. Nothing once
+	 * YouTube refused the owner's token or a Rate Limit stopped the Harvest.
 	 */
 	private Mono<Void> privateData(String channelId, HarvestInProgress harvest) {
 		List<String> videoIds = harvest.posts.stream().map(HarvestedPayload::platformPostId).toList();
