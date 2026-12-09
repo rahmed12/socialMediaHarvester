@@ -15,9 +15,8 @@ import com.harvester.socialmediaharvester.model.Role;
 import reactor.core.publisher.Mono;
 
 /**
- * Puts every {@link AppTest} back to the same state before each test method: the test clock at
- * {@link TestClock#START}, an empty {@link PlatformApiStub}, and every table except Flyway's history
- * empty apart from the first Admin. Runs on the JUnit thread, so blocking here is fine.
+ * Resets every {@link AppTest} before each test: clock, stub, and all tables but Flyway's history and the first Admin.
+ * Runs on the JUnit thread, so blocking here is fine.
  */
 public class HarnessReset implements TestExecutionListener {
 

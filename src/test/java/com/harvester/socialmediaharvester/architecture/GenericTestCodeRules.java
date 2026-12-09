@@ -12,10 +12,8 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * The generic coding rules for test code of any Spring Boot app, as an ArchUnit rule library. It imports nothing
- * from this project, so another project can copy it, changing only the package line. Each rule takes the project's
- * own names; a project's {@code @AnalyzeClasses} test over its test classes gives each its own {@code @ArchTest}
- * field, as ProjectTestCodeRulesTest does. GenericCodingRules is its partner for main code.
+ * ArchUnit rules for test code of any Spring Boot app, importing nothing from this project so it can be copied.
+ * Each rule takes the project's own names; ProjectTestCodeRulesTest gives each its own {@code @ArchTest} field.
  */
 public final class GenericTestCodeRules {
 

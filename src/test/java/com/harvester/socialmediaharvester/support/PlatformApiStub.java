@@ -18,9 +18,8 @@ import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
 
 /**
- * A local HTTP server standing in for Platform APIs. Point a Platform's base URL
- * at {@link #baseUrl()}, queue recorded responses (or errors and rate-limit
- * answers) and inspect what the app sent. The harness {@linkplain #reset() resets} it before every app test.
+ * A local HTTP server standing in for Platform APIs: queue responses, errors or rate limits; inspect what was sent.
+ * The harness {@linkplain #reset() resets} it before every app test.
  */
 public final class PlatformApiStub implements AutoCloseable {
 
@@ -67,10 +66,8 @@ public final class PlatformApiStub implements AutoCloseable {
 	}
 
 	/**
-	 * Answers every request to {@code path} asking for exactly these {@code fields} with a recorded response, as 200
-	 * JSON, without queueing it: for a call the app makes once per start that the tests are not about, such as
-	 * Instagram finding its discovery account. These requests are neither counted nor {@linkplain #takeRequest()
-	 * taken}, and the answer outlives {@link #reset()}.
+	 * Always answers {@code path} with these {@code fields} with recorded 200 JSON, for a once-per-start call.
+	 * These are neither counted nor {@linkplain #takeRequest() taken}, and the answer outlives {@link #reset()}.
 	 */
 	public void answerAlways(String path, String fields, String recording) {
 		standingAnswers.put(standingKey(path, fields), recorded(recording, UnaryOperator.identity(), 200, Map.of()));

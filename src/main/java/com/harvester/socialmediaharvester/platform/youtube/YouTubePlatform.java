@@ -119,9 +119,8 @@ public class YouTubePlatform implements Platform {
 	}
 
 	/**
-	 * Plain Handles' data goes 30 days after its last fetch, and Unavailable Posts at once (ADR 0002, 0009). A Revoked
-	 * Authorization's Private Data goes in the next purge (ADR 0005), and Authorized Handles' Frozen Posts get a
-	 * Retention Refresh.
+	 * Plain Handles' data goes 30 days after its last fetch, Unavailable Posts at once: ADR 0002, 0009.
+	 * Revoked Private Data goes in the next purge (ADR 0005); Authorized Handles' Frozen Posts get a Retention Refresh.
 	 */
 	@Override
 	public Retention retention() {
