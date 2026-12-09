@@ -30,8 +30,7 @@ import reactor.test.StepVerifier;
 
 /**
  * The daily purge applies each Platform's retention rules (ADR 0002, 0006, 0009) as the Clock moves past them.
- * The recorded YouTube Harvest gives one Handle three Posts, each with one Metric Snapshot, and four Raw Payloads
- * (three Posts and the Handle's own).
+ * The recorded Harvest: one Handle, three Posts with one Metric Snapshot each, four Raw Payloads (its own too).
  */
 @AppTest
 class PurgeServiceTest {

@@ -15,10 +15,8 @@ import com.harvester.socialmediaharvester.model.PlatformGrant;
 import reactor.core.publisher.Mono;
 
 /**
- * An account owner's way through a Connect Link: pick a Platform, run its Platform Login, then pick the accounts to
- * connect. Every step needs the link to be usable still; each fails with {@code ConnectLinkNotUsableException}
- * otherwise, and with {@code UnknownPlatformException} or {@code PlatformSwitchedOffException} for a Platform
- * without a usable Platform Login.
+ * An account owner's way through a Connect Link: pick a Platform, run its Platform Login, pick the accounts to connect.
+ * Each step fails with {@code ConnectLinkNotUsableException} once the link is no longer usable.
  */
 @Service
 public class ConnectService {
@@ -57,9 +55,8 @@ public class ConnectService {
 	}
 
 	/**
-	 * Charges the Platform Login's calls to the Platform's Rate Limit as a Manual Run's, since a person is waiting.
-	 * Also fails with {@code MissingPermissionsException}, {@code PlatformRateLimitReachedException} and
-	 * {@code PlatformCallFailedException}.
+	 * Charges the Platform Login's calls to the Rate Limit as a Manual Run's, since a person is waiting.
+	 * Also fails with {@code MissingPermissionsException}, a reached Rate Limit or a failed Platform call.
 	 */
 	public Mono<PlatformGrant> finishPlatformLogin(String linkToken, String platformKey, String code) {
 		return links.findUsable(linkToken)

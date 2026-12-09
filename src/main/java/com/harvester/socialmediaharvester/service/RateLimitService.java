@@ -23,10 +23,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The core's hold on each Platform's Rate Limit: Harvesters charge the ledger through the counter they're given,
- * and a charge that would take the day past the limit is refused. Scheduled runs stop short of the reserve; Manual
- * Runs may use it, up to the daily cap. A Platform that reports its own usage instead (Meta) pauses scheduled runs
- * at a lower reported share than Manual Runs, and every run for a while after it refused a call for its Rate Limit.
+ * Holds each Platform's Rate Limit: refuses a charge past the day's limit; scheduled runs stop short of the reserve.
+ * A self-reporting Platform (Meta) pauses scheduled runs first, and every run for a while after it refuses a call.
  */
 @Service
 public class RateLimitService {
@@ -89,9 +87,8 @@ public class RateLimitService {
 	}
 
 	/**
-	 * Whether a run of this kind on this Platform could charge anything now: the day has units left below the limit
-	 * of its main quota bucket, or the app doesn't count the Platform's Rate Limit; and the Platform isn't paused,
-	 * nor its latest reported usage at the kind's threshold.
+	 * Whether a run of this kind could charge now: units left under its main bucket's limit, or limits uncounted;
+	 * and the Platform isn't paused, nor its latest reported usage at the kind's threshold.
 	 */
 	public Mono<Boolean> hasRoom(Platform platform, CollectionRunKind kind) {
 		Mono<Boolean> countedRoom = platform.countedRateLimit()
@@ -139,9 +136,8 @@ public class RateLimitService {
 	}
 
 	/**
-	 * Refuses a call while the Platform's reported Rate Limit is paused, or while its last report is at the kind's
-	 * threshold, before charging {@code counted}; keeps every report the Harvester passes on. Every Platform naming
-	 * the same Rate Limit (Meta's) shares its reports and its pause.
+	 * Refuses a call while the reported Rate Limit is paused or at the kind's threshold; keeps every report passed on.
+	 * Platforms naming the same Rate Limit (Meta's) share its reports and its pause.
 	 */
 	private final class ReportedRateLimitCounter implements RateLimitCounter {
 

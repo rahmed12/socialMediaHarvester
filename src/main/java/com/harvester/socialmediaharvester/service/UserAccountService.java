@@ -18,9 +18,8 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 /**
- * The people on our team who sign in, and the rules every account follows: emails are trimmed,
- * stored as typed and matched in any case; passwords are stored only as a hash; a disabled account
- * can't sign in and its open sessions end. The only class that reads or writes user accounts.
+ * The only class touching our team's sign-in accounts: emails trimmed, stored as typed and matched in any case;
+ * passwords stored only as a hash; a disabled account can't sign in and its open sessions end.
  */
 @Service
 public class UserAccountService {

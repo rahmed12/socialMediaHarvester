@@ -18,11 +18,8 @@ import com.harvester.socialmediaharvester.security.TokenEncryptor;
 import reactor.core.publisher.Mono;
 
 /**
- * Makes Authorizations Revoked (ADR 0005), whoever ends them: an Admin's Disconnect, the removal of their Handle, or
- * the end of an Expired one's days. The tokens are wiped first, then the grant is withdrawn at the Platform through
- * its Platform Login. The Platform failing to answer leaves the Authorization Revoked and its tokens wiped: we no
- * longer hold anything to read with. The exception is an Admin's Disconnect on a Platform whose Platform Login keeps
- * the token (Meta): Revoked, the token kept sealed and the Platform asked nothing, until revoking it again wipes it.
+ * Makes Authorizations Revoked (ADR 0005): tokens wiped first, then the grant withdrawn at the Platform.
+ * If the Platform fails to answer it stays Revoked and wiped; a Meta Disconnect keeps the token sealed (ADR 0005).
  */
 @Service
 public class AuthorizationRevoker {

@@ -25,9 +25,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The alerts module (#43): each check asks every {@link AlertRule} for the problems as they stand, raises an alert
- * for each new one and closes the alerts whose problem cleared, then emails every Admin about the open alerts of
- * kinds that call for it. Operators and Admins acknowledge alerts.
+ * The alerts module (#43): raises an alert per problem each {@link AlertRule} reports and closes those that cleared.
+ * Emails every Admin about open alerts of kinds that call for it; Operators and Admins acknowledge them.
  */
 @Service
 public class AlertService {
