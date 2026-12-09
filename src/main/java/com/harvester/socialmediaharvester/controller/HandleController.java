@@ -23,9 +23,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The Handles screen ({@code /api/handles}), a Brand's Handles tab ({@code /api/brands/{id}/handles}) and the
- * Platforms a Handle can be on. Every role reads; Operators and Admins restart a Stopped Handle; only Admins change
- * the rest (SecurityConfig).
+ * The Handles screen, a Brand's Handles tab and the Platforms a Handle can be on.
+ * Every role reads; Operators and Admins restart a Stopped Handle; only Admins change the rest (SecurityConfig).
  */
 @RestController
 public class HandleController {

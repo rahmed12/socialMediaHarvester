@@ -27,9 +27,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Posts of Handles not removed, with their Handle, Brand, state and latest Metric Snapshot, filtered, sorted and
- * paged in the database. Rows are mapped by hand: Spring Data's projections read class files on first use, which
- * blocks the event loop.
+ * Posts of Handles not removed, with Handle, Brand, state and latest Metric Snapshot, filtered and paged in SQL.
+ * Mapped by hand: Spring Data's projections read class files on first use, which blocks the event loop.
  */
 @Repository
 public class PostListRepository {

@@ -11,9 +11,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * The Admin created when the database has no user accounts yet. Email and password are required
- * only then, so {@code FirstAdminService} checks they are present; a supplied email is always validated. The
- * password is held as a {@link Secret}, so it prints as {@code ****}.
+ * The Admin created when the database has no user accounts yet; its password is a {@link Secret}.
+ * Email and password are required only then, so {@code FirstAdminService} checks they are present.
  */
 @Validated
 @ConfigurationProperties(FirstAdminProperties.PREFIX)

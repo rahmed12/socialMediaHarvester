@@ -28,9 +28,8 @@ import mockwebserver3.RecordedRequest;
 import reactor.test.StepVerifier;
 
 /**
- * A Manual Run on an Authorized Instagram Handle: its media is read with the owner's Page token, each Post's lifetime
- * Insights become Private Metric Snapshots, and the run is the Authorization's health check. A Meta Authorization
- * becomes Revoked 30 days after it Expired, and a Revoked one deletes nothing.
+ * A Manual Run on an Authorized Instagram Handle, read with the owner's Page token: Insights become Private Metric
+ * Snapshots and the run is the health check; Revoked 30 days after Expired, a Revoked one deletes nothing.
  */
 @AppTest
 class AuthorizedInstagramRunTest {

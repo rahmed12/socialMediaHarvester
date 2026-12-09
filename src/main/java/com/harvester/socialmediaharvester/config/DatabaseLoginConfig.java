@@ -11,9 +11,8 @@ import com.harvester.socialmediaharvester.model.Secret;
 import io.r2dbc.spi.ConnectionFactoryOptions;
 
 /**
- * R2DBC and Flyway log in with the database password held as a {@link Secret} in {@link DatabaseProperties}.
- * The password is revealed only here, as each connection is set up, and never sits in a {@code spring.*}
- * property; URL and user name still come from {@code spring.r2dbc.*} and {@code spring.flyway.*}.
+ * Gives R2DBC and Flyway the database password from {@link DatabaseProperties}' {@link Secret}.
+ * Revealed only here, per connection, so the password never sits in a {@code spring.*} property.
  */
 @Configuration(proxyBeanMethods = false)
 public class DatabaseLoginConfig {

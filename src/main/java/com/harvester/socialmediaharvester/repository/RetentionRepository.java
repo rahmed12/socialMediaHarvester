@@ -10,9 +10,8 @@ import com.harvester.socialmediaharvester.model.DeletedRows;
 import reactor.core.publisher.Mono;
 
 /**
- * The purge's deletions, one batch per call. Each batch is one statement, so it deletes a Post together with its
- * Metric Snapshots and Raw Payloads, or none of them. A call deletes at most {@code batch} of the rows it is named
- * for (Posts, snapshots or Raw Payloads); the caller repeats it until a batch comes back short.
+ * The purge's deletions, at most {@code batch} rows per call; the caller repeats until a batch comes back short.
+ * Each batch is one statement, so a Post goes with its Metric Snapshots and Raw Payloads, or none of them.
  */
 @Repository
 public class RetentionRepository {
@@ -29,9 +28,8 @@ public class RetentionRepository {
 			            WHERE a.handle_id = %s.handle_id AND a.state IN ('ACTIVE', 'EXPIRED'))""";
 
 	/**
-	 * Rows not fetched under an Active or Expired Authorization, given the alias of a row with an
-	 * {@code authorization_id}: what the System Credential fetched stays plain-Handle data, also once the Handle is
-	 * Authorized.
+	 * Rows not fetched under an Active or Expired Authorization, given the row alias.
+	 * What the System Credential fetched stays plain-Handle data, also once the Handle is Authorized.
 	 */
 	private static final String NOT_FETCHED_UNDER_AUTHORIZATION = """
 			NOT EXISTS (SELECT 1 FROM handle_authorization a
@@ -251,9 +249,8 @@ public class RetentionRepository {
 	}
 
 	/**
-	 * Before a Data Deletion Request's deletions: points each of the Platform's Posts whose latest Raw Payload the
-	 * request covers at its newest Public Raw Payload the request leaves. Gives the number of Posts repointed; those
-	 * left have nothing but what the request deletes.
+	 * Before a Data Deletion Request's deletions, repoints Posts whose latest Raw Payload it covers.
+	 * Gives the number repointed; Posts left over have nothing but what the request deletes.
 	 */
 	public Mono<Long> repointPostsOfDeletionRequest(String platformKey, long requestId) {
 		return database.sql(REPOINT_POSTS)
@@ -264,9 +261,8 @@ public class RetentionRepository {
 	}
 
 	/**
-	 * Deletes up to {@code batch} of the Platform's Posts whose latest Raw Payload was read under an Authorization
-	 * the Data Deletion Request covers, with their snapshots and Raw Payloads. Repoint the Posts first, so that only
-	 * Posts with nothing else go.
+	 * Deletes up to {@code batch} Posts, with snapshots and Raw Payloads, whose latest Raw Payload the request covers.
+	 * Repoint the Posts first, so that only Posts with nothing else go.
 	 */
 	public Mono<DeletedRows> deletePostsOfDeletionRequest(String platformKey, long requestId, int batch) {
 		return deleted(database.sql(DELETE_POSTS.formatted(POST_LATEST_UNDER_DELETION_REQUEST, ANY_HANDLE))

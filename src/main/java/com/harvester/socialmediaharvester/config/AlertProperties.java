@@ -16,12 +16,10 @@ import jakarta.validation.constraints.Positive;
  * @param checkInterval how often the timer looks for problems, raising and closing alerts
  * @param timerEnabled whether the timer runs; tests switch it off and check themselves
  * @param purgeOverdueAfter how long after its due time a purge with no record of starting counts as missed
- * @param purgeRunningTooLongAfter how long after it started a purge still recorded running counts as failed: its app
- *        instance stopped mid-purge
+ * @param purgeRunningTooLongAfter how long a purge may stay recorded running before it counts as failed (instance died)
  * @param shownClosed how many of the latest closed alerts the Alerts screen shows
  * @param mailFrom the sender of the Admins' emails
- * @param staleAfterGaps how many times the longest gap between its run times an active Handle may go without a
- *        Completed run before it is a stale Handle
+ * @param staleAfterGaps times its longest gap between run times an active Handle may go uncompleted before it is stale
  * @param purgeDueTimesChecked how many of the latest purge due times the purge alerts look at
  */
 @Validated

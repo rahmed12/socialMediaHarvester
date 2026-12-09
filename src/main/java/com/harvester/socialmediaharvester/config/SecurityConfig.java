@@ -26,11 +26,8 @@ import com.harvester.socialmediaharvester.security.ProblemDetailAuthenticationEn
 import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 
 /**
- * Form sign-in on {@link ServerHttpSecurity} (ADR 0010), and every role check: the server enforces them whatever
- * the UI shows. Only the sign-in page, the built React assets, Actuator {@code health} (with its probe groups), the
- * Connect pages, Meta's signed callbacks and a Data Deletion Request's status page are reachable without signing
- * in. Pages redirect to the sign-in form; the API answers 401 with a {@code ProblemDetail}. A role that may not
- * open something gets "Not available to your role" (403).
+ * Form sign-in on {@link ServerHttpSecurity} (ADR 0010) and every role check, enforced here whatever the UI shows.
+ * Signed out, pages redirect to sign-in and the API answers 401 {@code ProblemDetail}; a barred role gets 403.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity

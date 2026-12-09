@@ -31,10 +31,8 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 /**
- * Manual Runs at every scope, with an optional Tracking Window Override: each Handle in scope gets its own run,
- * queued ahead of scheduled runs, and the Collection Runs screen shows the queue and recent runs. The test profile's
- * YouTube default Tracking Window is 14 days, its schedule every day at 09:00 UTC; the clock starts at
- * 2026-01-01T00:00Z, which is still 2025-12-31 in YouTube's Pacific day.
+ * Manual Runs at every scope, with an optional Tracking Window Override, and the Collection Runs screen.
+ * Test profile: YouTube window 14 days, daily 09:00 UTC; clock 2026-01-01T00:00Z is still 2025-12-31 Pacific.
  */
 @AppTest
 class ManualRunControllerTest {

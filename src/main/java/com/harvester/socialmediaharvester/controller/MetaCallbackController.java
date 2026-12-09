@@ -11,9 +11,8 @@ import com.harvester.socialmediaharvester.service.SignedCallbackService;
 import reactor.core.publisher.Mono;
 
 /**
- * Meta's deauthorize and Data Deletion Request callbacks, which Meta posts as a form with one {@code signed_request}
- * field. Public and without CSRF tokens (SecurityConfig): the signature is what is checked. Register
- * {@code <harvester.connect.public-url>}{@value #DEAUTHORIZE} and {@value #DATA_DELETION} in the Meta app.
+ * Meta's deauthorize and Data Deletion callbacks: public, no CSRF (SecurityConfig); {@code signed_request} is checked.
+ * Register {@code <harvester.connect.public-url>}{@value #DEAUTHORIZE} and {@value #DATA_DELETION} in the Meta app.
  */
 @RestController
 public class MetaCallbackController {
