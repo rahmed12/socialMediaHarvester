@@ -14,10 +14,8 @@ import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.TestExecutionListeners.MergeMode;
 
 /**
- * Boots the whole app in the {@code test} profile against this run's own {@link TestSchema} in
- * {@code harvester_test} (created and migrated once per test run), with a {@code WebTestClient},
- * a controllable {@link TestClock}, a {@link PlatformApiStub} and {@link SignIn} ready.
- * {@link HarnessReset} puts all of them, and the database, back to the same state before every test.
+ * Boots the app in the {@code test} profile on this run's {@link TestSchema}, with {@link TestClock} and the stubs.
+ * {@link HarnessReset} puts them and the database back to the same state before every test.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

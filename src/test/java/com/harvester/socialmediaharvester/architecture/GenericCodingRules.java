@@ -47,13 +47,8 @@ import com.tngtech.archunit.lang.ArchRule;
 import jakarta.validation.Valid;
 
 /**
- * The generic coding rules for main code of any Spring Boot WebFlux app, as an ArchUnit rule library. It imports
- * nothing from this project, so another project can copy it, changing only the package line.
- * GenericTestCodeRules is its partner for test code.
- *
- * <p>A project switches the rules on from its own {@code @AnalyzeClasses} test: the fields below with
- * {@code @ArchTest static final ArchTests generic = ArchTests.in(GenericCodingRules.class);}, and each method,
- * which takes the project's named exceptions, with its own {@code @ArchTest} field. ProjectCodingRulesTest does both.
+ * ArchUnit rules for main code of any Spring Boot WebFlux app, importing nothing from this project so it can be copied.
+ * Switch on as ProjectCodingRulesTest does: {@code ArchTests.in(GenericCodingRules.class)} plus a field per method.
  */
 public final class GenericCodingRules {
 

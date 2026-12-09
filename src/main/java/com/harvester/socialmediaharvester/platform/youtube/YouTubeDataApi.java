@@ -48,11 +48,8 @@ class YouTubeDataApi {
 	}
 
 	/**
-	 * {@code GET /<resource>} with these query parameters, read as {@code answerType}, with the API key, retrying
-	 * temporary failures as YouTube's settings say. Fails with {@link PlatformRateLimitReachedException} when
-	 * YouTube refuses the call for its Rate Limit, with {@link SystemCredentialFailedException}, making no call, when
-	 * the API key isn't set, and with {@link PlatformCallFailedException} when it can't be reached or answers with
-	 * another error.
+	 * {@code GET /<resource>} with the API key, read as {@code answerType}, retrying temporary failures.
+	 * Fails with {@link SystemCredentialFailedException}, making no call, when the API key isn't set.
 	 */
 	<T> Mono<T> list(String resource, Map<String, String> query, Class<T> answerType) {
 		return list(resource, query, answerType, null);

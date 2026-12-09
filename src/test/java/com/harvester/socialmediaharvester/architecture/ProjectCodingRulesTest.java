@@ -25,8 +25,7 @@ import com.tngtech.archunit.junit.ArchTests;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * The mechanical rules of CODING_STANDARDS.md, checked on main code: the generic Spring Boot WebFlux rules of
- * {@link GenericCodingRules} with this project's exceptions, then the rules only this project has.
+ * CODING_STANDARDS.md's mechanical rules on main code: {@link GenericCodingRules} with our exceptions, plus our own.
  * An exception is a named class here with the reason it may; never widen a rule to let a new class through.
  */
 @AnalyzeClasses(packagesOf = SocialMediaHarvesterApplication.class,

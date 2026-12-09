@@ -38,9 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Calls to Meta's Graph API, shared by the Meta Platforms (Instagram, Facebook) without either importing the other.
- * The token goes in the {@code Authorization} header, never in the URL; with the app secret set, every call carries
- * Meta's {@code appsecret_proof} for that token. Every answer, an error included, comes back as a {@link Answer}
- * with the usage Meta reported in its headers.
+ * The token goes in the {@code Authorization} header, never the URL, so it stays out of logged addresses.
  */
 public class MetaGraphApi {
 
@@ -64,9 +62,7 @@ public class MetaGraphApi {
 	private final WebClient graph;
 
 	/**
-	 * @param apiVersion the first segment of every call's path
 	 * @param appSecret the Meta app secret, or {@code null} or blank to send no {@code appsecret_proof}
-	 * @param calls retry settings for the calls safe to repeat
 	 * @param graph the Graph API at its base URL, without the version
 	 */
 	public MetaGraphApi(String platformName, String apiVersion, Secret appSecret, PlatformCalls calls,
@@ -84,9 +80,8 @@ public class MetaGraphApi {
 	}
 
 	/**
-	 * Makes {@code call} once {@code rateLimit} allows it, charged as one call (Meta's Rate Limit is reported, not
-	 * counted in units), and passes on the usage Meta reports with the answer. Fails with
-	 * {@link PlatformRateLimitReachedException}, making no call, when the counter refuses.
+	 * Makes {@code call} once {@code rateLimit} allows it, else fails with {@link PlatformRateLimitReachedException}.
+	 * Charged as one call, since Meta reports its Rate Limit as usage rather than counting units.
 	 */
 	public Mono<Answer> charged(RateLimitCounter rateLimit, Supplier<Mono<Answer>> call) {
 		return rateLimit.charge(CALL_COST)
@@ -110,9 +105,8 @@ public class MetaGraphApi {
 	}
 
 	/**
-	 * {@code GET /<path>?<query>} with {@code token}, retrying temporary failures as the Platform's settings say. An
-	 * error Meta answers with (a 4xx) is an {@link Answer} too, so its reported usage is kept; fails with
-	 * {@link PlatformCallFailedException} when Meta can't be reached or keeps failing.
+	 * {@code GET /<path>?<query>} with {@code token}, retrying temporary failures as the Platform's settings say.
+	 * A 4xx is an {@link Answer} too, so the usage Meta reports with it is kept.
 	 *
 	 * @param path the node or edge, such as {@code 1234567890/feed}; each segment is encoded
 	 */
@@ -147,8 +141,8 @@ public class MetaGraphApi {
 	}
 
 	/**
-	 * {@code POST /oauth/access_token} with {@code form} in the body, never the address, since it carries the app
-	 * secret and a code or token. Answers like {@link #get}.
+	 * {@code POST /oauth/access_token} with {@code form} in the body, answering like {@link #get}.
+	 * Never in the address, since the form carries the app secret and a code or token.
 	 */
 	public Mono<Answer> requestToken(Map<String, String> form) {
 		return Mono.defer(() -> {
@@ -192,10 +186,8 @@ public class MetaGraphApi {
 	}
 
 	/**
-	 * The highest share of each kind Meta reported: the app's {@code X-App-Usage}, such as
-	 * {@code {"call_count":28,"total_time":25,"total_cputime":25}}, and, for calls made with a Page token, the
-	 * {@code X-Business-Use-Case-Usage} of each business, such as {@code {"1234":[{"type":"pages","call_count":3,
-	 * "total_cputime":1,"total_time":2}]}}. {@code null} when Meta reported neither.
+	 * The highest share of each kind in {@code X-App-Usage} and, for Page tokens, {@code X-Business-Use-Case-Usage}.
+	 * {@code null} when Meta reported neither.
 	 */
 	static ReportedUsage usage(HttpHeaders headers) {
 		ReportedUsage usage = null;
@@ -264,13 +256,8 @@ public class MetaGraphApi {
 	}
 
 	/**
-	 * Meta's error object: its documented codes, its type, its message and the {@code fbtrace_id} Meta support asks
-	 * for. Meta's message text can quote the request back, so it is kept only through {@link PlatformErrorText},
-	 * which leaves out one that names a credential or holds anything token-like.
-	 *
-	 * @param type Meta's error type, such as {@code OAuthException}, or {@code ""}
-	 * @param message Meta's message, safe to log, or {@code ""}
-	 * @param fbtraceId Meta's trace id for the call, or {@code ""}
+	 * Meta's error object, with the {@code fbtrace_id} Meta support asks for; absent fields are {@code ""}.
+	 * Meta's message can quote the request back, so it is kept only through {@link PlatformErrorText}.
 	 */
 	public record Error(int status, int code, int subcode, String type, String message, String fbtraceId) {
 
@@ -308,11 +295,7 @@ public class MetaGraphApi {
 			return code == 190 || code == 102;
 		}
 
-		/**
-		 * The failure a refusal is that the Platform has no meaning of its own for: our System Credential refused,
-		 * or any other error, with what Meta said about it (its message only when {@link PlatformErrorText} finds it
-		 * safe to log).
-		 */
+		/** The failure for a refusal the Platform gives no meaning of its own: our System Credential, or any other. */
 		public PlatformCallFailedException failure(String platformName) {
 			return failure(platformName, SYSTEM_USER_TOKEN_VARIABLE);
 		}

@@ -31,11 +31,8 @@ import com.harvester.socialmediaharvester.config.SchedulerProperties;
 import com.harvester.socialmediaharvester.config.TestRunSchemaName;
 
 /**
- * The packaged app, started from its jar in the {@code test} profile as its own process, against this run's own
- * {@link TestSchema} in {@code harvester_test} on this test JVM's {@link ThrowawayPostgres} and a
- * {@link PlatformApiStub}: for browser tests that need the app as it ships. The jar holds no
- * {@code application-test.yml}, so the launcher adds a folder holding only that file to its class path. Its output
- * goes to {@link #log()}. Blocking, on the JUnit thread.
+ * The packaged app run from its jar on this run's {@link TestSchema} and a {@link PlatformApiStub}. Blocking.
+ * The jar holds no {@code application-test.yml}, so the launcher adds a folder with only that file to its class path.
  */
 public final class AppFromJar implements AutoCloseable {
 

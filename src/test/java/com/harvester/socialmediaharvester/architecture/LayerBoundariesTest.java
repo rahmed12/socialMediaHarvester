@@ -31,12 +31,8 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * Which package each class sits in and which packages it may use, checked on main code. Fix a failure by putting the
- * class where its responsibility belongs (CODING_STANDARDS.md, Packages), never by renaming it to fit a rule.
- * <p>
- * Why: a controller that skips the service skips the business rules with it. An entity returned from a controller
- * makes every column part of the public API, so a schema change breaks the frontend; a {@code dto} built from a model
- * by a controller or mapper keeps the two free to change apart.
+ * Which package each class sits in and may use; fix a failure by moving the class (CODING_STANDARDS.md, Packages).
+ * Why: skipping the service skips business rules, and a returned entity makes columns public API; a {@code dto} won't.
  */
 @AnalyzeClasses(packagesOf = SocialMediaHarvesterApplication.class,
 		importOptions = ImportOption.DoNotIncludeTests.class)

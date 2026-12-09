@@ -47,9 +47,8 @@ public final class AuthorizationRows {
 	}
 
 	/**
-	 * Makes the Handle an Authorized Handle, as an owner's grant through a Connect Link would, with these tokens
-	 * sealed as the app seals them; a {@code null} refresh token or expiry is stored as none, as a Meta Page token
-	 * is. Gives the Authorization's id.
+	 * Makes the Handle an Authorized Handle with these tokens sealed as the app does; gives the Authorization's id.
+	 * A {@code null} refresh token or expiry is stored as none, as a Meta Page token is.
 	 */
 	public long authorize(long handleId, String accessToken, String refreshToken, Instant accessTokenExpiresAt) {
 		// Test setup, on the JUnit thread.
