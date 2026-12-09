@@ -64,10 +64,10 @@ public class MetaGraphApi {
 	private final WebClient graph;
 
 	/**
-	 * @param apiVersion the version every call names, as the first segment of its path
+	 * @param apiVersion the first segment of every call's path
 	 * @param appSecret the Meta app secret, or {@code null} or blank to send no {@code appsecret_proof}
-	 * @param calls the Platform's retry settings, for the calls safe to repeat
-	 * @param graph the Graph API at its base URL without the version, built with the Platform's {@code calls.timeout}
+	 * @param calls retry settings for the calls safe to repeat
+	 * @param graph the Graph API at its base URL, without the version
 	 */
 	public MetaGraphApi(String platformName, String apiVersion, Secret appSecret, PlatformCalls calls,
 			WebClient graph) {

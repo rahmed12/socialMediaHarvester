@@ -5,10 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.reactive.function.client.WebClient;
 
-/**
- * Binds Instagram's settings inside its own plug-in package, so the core's config never names Instagram, and builds
- * Instagram's {@code WebClient} with its {@code calls.timeout}.
- */
+/** Binds Instagram's settings and builds its {@code WebClient} in its plug-in package, so the core never names it. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ InstagramSettings.class, InstagramLoginSettings.class,
 		InstagramSchedulingSettings.class, InstagramRetentionSettings.class })

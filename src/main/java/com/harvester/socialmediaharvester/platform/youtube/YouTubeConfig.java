@@ -7,16 +7,13 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.PlatformCalls;
 
-/**
- * Binds YouTube's settings inside its own plug-in package, so the core's config never names YouTube, and builds
- * YouTube's {@code WebClient}s with its {@code calls.timeout}.
- */
+/** Binds YouTube's settings and builds its {@code WebClient}s in its plug-in package, so the core never names it. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ YouTubeSettings.class, YouTubeLoginSettings.class,
 		YouTubeSchedulingSettings.class, YouTubeAnalyticsSettings.class, YouTubeRetentionSettings.class })
 public class YouTubeConfig {
 
-	/** Every YouTube API, the Analytics API included, has the Data API's {@code calls} settings. */
+	/** The Analytics API, too, uses the Data API's {@code calls} settings. */
 	@Bean
 	YouTubeWebClients youTubeWebClients(YouTubeSettings settings, YouTubeAnalyticsSettings analyticsSettings,
 			WebClient.Builder webClients) {

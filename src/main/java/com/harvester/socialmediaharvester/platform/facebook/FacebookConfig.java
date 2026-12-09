@@ -5,10 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.reactive.function.client.WebClient;
 
-/**
- * Binds Facebook's settings inside its own plug-in package, so the core's config never names Facebook, and builds
- * Facebook's {@code WebClient} with its {@code calls.timeout}.
- */
+/** Binds Facebook's settings and builds its {@code WebClient} in its plug-in package, so the core never names it. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ FacebookSettings.class, FacebookLoginSettings.class, FacebookSchedulingSettings.class,
 		FacebookRetentionSettings.class })
