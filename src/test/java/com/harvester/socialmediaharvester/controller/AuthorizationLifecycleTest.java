@@ -25,9 +25,8 @@ import mockwebserver3.RecordedRequest;
 import reactor.test.StepVerifier;
 
 /**
- * How Authorizations end (ADR 0005): an Admin disconnects one, removing a Handle revokes its Authorization, and an
- * Expired one becomes Revoked after its Platform's set number of days (YouTube 21). Revoked means tokens wiped
- * and revoked at the Platform.
+ * How Authorizations end (ADR 0005): Disconnect, removing the Handle, or Expired past the Platform's days (YouTube 21).
+ * Revoked means tokens wiped and revoked at the Platform.
  */
 @AppTest
 class AuthorizationLifecycleTest {

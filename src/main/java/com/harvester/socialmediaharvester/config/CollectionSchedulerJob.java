@@ -14,9 +14,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Starts the scheduler with the app and stops it on shutdown: every Scheduler Wake-up queues due runs and claims
- * what may start, and each claimed run runs on its own, so a long run never holds up the next Wake-up. A Wake-up
- * that comes while the previous one is still claiming is dropped.
+ * Runs a Scheduler Wake-up every interval until shutdown, dropping one that comes while the last still claims.
+ * Each claimed run runs on its own, so a long run never holds up the next Wake-up.
  */
 @Component
 @ConditionalOnBooleanProperty(name = SchedulerProperties.PREFIX + ".enabled")

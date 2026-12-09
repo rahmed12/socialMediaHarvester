@@ -31,9 +31,8 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import reactor.test.StepVerifier;
 
 /**
- * Facebook Pages end to end: adding our own test Page and refusing others while the public-pages flag is off, a
- * Manual Run normalizing the feed and the Reels, Meta's Rate Limit shared with Instagram, and the flag on the Rate
- * Limits screen.
+ * Facebook Pages end to end: only our own test Page while the public-pages flag is off, feed and Reels normalized,
+ * Meta's Rate Limit shared with Instagram, and the flag on the Rate Limits screen.
  */
 @AppTest
 @ExtendWith(OutputCaptureExtension.class)

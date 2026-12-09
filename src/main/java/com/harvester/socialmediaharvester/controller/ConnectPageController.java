@@ -43,9 +43,8 @@ import com.harvester.socialmediaharvester.service.PlatformRegistry;
 import reactor.core.publisher.Mono;
 
 /**
- * The pages an account owner sees through a Connect Link, without signing in: one Connect option per Platform,
- * the Platform Login, then a pick of the accounts to connect. Between the steps the browser session holds the
- * Platform Login under way (its OAuth {@code state}) and then the grant waiting for the owner's pick.
+ * The pages an account owner sees through a Connect Link, without signing in: Platform, Platform Login, account pick.
+ * Between steps the browser session holds the OAuth {@code state}, then the grant awaiting the owner's pick.
  */
 @Controller
 public class ConnectPageController {

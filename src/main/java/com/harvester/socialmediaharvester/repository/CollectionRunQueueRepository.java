@@ -29,14 +29,8 @@ public class CollectionRunQueueRepository {
 	private static final String LOCK_PLATFORM_CLAIMS = "SELECT pg_advisory_xact_lock(hashtext(:lock))";
 
 	/**
-	 * Manual Runs ahead of scheduled ones, then most overdue first; each kind only while the Rate Limit has room for
-	 * it, and never a run of a Handle that has one running or is not active, but for a Stopped Handle's Retention
-	 * Refresh: it keeps Private Data, which must still be refreshed (ADR 0009). A Retention Refresh has the room of a
-	 * scheduled run, and starts only once no Collection Run is waiting on the Platform. A Handle can have a run of
-	 * each kind waiting, so only its first one in that order is claimed: a Handle has at most one running run.
-	 * {@code LIMIT NULL} is no limit. The runs are selected once, in materialized CTEs: inside
-	 * {@code WHERE id IN (…)} PostgreSQL may run the selection again for each row, and {@code SKIP LOCKED} then
-	 * passes over the runs already claimed to the next.
+	 * Manual Runs first, then most overdue, one per Handle; also a Stopped Handle's Retention Refresh (ADR 0009).
+	 * Materialized: in {@code IN (…)} PostgreSQL may reselect per row and {@code SKIP LOCKED} claim extra runs.
 	 */
 	private static final String CLAIM = """
 			WITH waiting AS MATERIALIZED (
@@ -93,10 +87,8 @@ public class CollectionRunQueueRepository {
 	}
 
 	/**
-	 * Queues a Manual Run over {@code overrideDays}, or when that is {@code null} over the Handle's own Tracking
-	 * Window or else {@code platformDefaultDays}, and emits it. A Handle that already has a Manual Run waiting keeps
-	 * that one and its place in the queue, which is emitted instead; an {@code overrideDays} given replaces that
-	 * run's window, and none keeps it.
+	 * Queues and emits a Manual Run over {@code overrideDays}, else the Handle's Tracking Window, else the default.
+	 * A Manual Run already waiting keeps its place and is emitted instead, taking any {@code overrideDays} given.
 	 */
 	public Mono<CollectionRun> queueManual(long handleId, Integer overrideDays, int platformDefaultDays,
 			Instant dueAt) {
@@ -120,11 +112,8 @@ public class CollectionRunQueueRepository {
 	}
 
 	/**
-	 * Queues a Retention Refresh, due now, for each active or Stopped Handle of the Platform with an Active
-	 * Authorization and a Frozen Post last fetched before {@code lastFetchedBefore}. Frozen means published before the
-	 * Handle's own Tracking Window, or {@code platformDefaultDays}, counted back from now. A Handle whose last
-	 * Retention Refresh started less than a day ago gets none, so a Post that stays due (one the Platform leaves out
-	 * without saying it is gone) costs at most one refresh a day. Emits how many were queued.
+	 * Queues a Retention Refresh per Authorized Handle with a Frozen Post fetched before the cutoff; emits how many.
+	 * At most one a day per Handle, as a Post the Platform silently leaves out stays due.
 	 */
 	public Mono<Long> queueRetentionRefreshes(String platformKey, int platformDefaultDays, Instant lastFetchedBefore,
 			Instant now) {
@@ -153,10 +142,8 @@ public class CollectionRunQueueRepository {
 	}
 
 	/**
-	 * Claims, for {@code claimer}, the Platform's due queued runs that may start now: as many as
-	 * {@code maxRunning} allows beside those already running, Manual Runs only if {@code manualMayStart} and
-	 * scheduled ones only if {@code scheduledMayStart}. Run inside a transaction: the claim lock and the row locks
-	 * last until it ends.
+	 * Claims for {@code claimer} the Platform's due runs that may start, up to {@code maxRunning} running in all.
+	 * Run inside a transaction: the claim lock and the row locks last until it ends.
 	 */
 	public Flux<CollectionRun> claim(String platformKey, OptionalInt maxRunning, boolean manualMayStart,
 			boolean scheduledMayStart, Instant now, String claimer) {

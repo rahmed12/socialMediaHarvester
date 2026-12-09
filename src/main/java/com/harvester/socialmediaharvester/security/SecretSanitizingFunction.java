@@ -14,9 +14,8 @@ import org.springframework.util.StringUtils;
 import com.harvester.socialmediaharvester.model.Secret;
 
 /**
- * Masks secrets as {@code ****} in Actuator {@code env} and {@code configprops}: any key containing secret, token,
- * password or key, every {@code PLATFORM_SEC_*} and {@code DB_PASSWORD_HARVEST*} variable, and any value that holds
- * one of those variables' values under another key (a property that reads {@code ${PLATFORM_SEC_...}}).
+ * Masks Actuator {@code env}/{@code configprops} keys with secret, token, password or key, {@code PLATFORM_SEC_*},
+ * {@code DB_PASSWORD_HARVEST*}, and any value equal to one of those variables' (a property reading {@code ${...}}).
  */
 public class SecretSanitizingFunction implements SanitizingFunction {
 

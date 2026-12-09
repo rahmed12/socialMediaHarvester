@@ -24,9 +24,8 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 /**
- * Handle and Brand charts: per day, each Post's latest Metric Snapshot as of that day, summed over the Handle's
- * Posts, whatever the time between Collection Runs, the Private total of a metric preferred over the Public one;
- * followers straight from Handle Snapshots.
+ * Handle and Brand charts: per day, each Post's latest Metric Snapshot summed, Private preferred over Public,
+ * whatever the time between Collection Runs; followers straight from Handle Snapshots.
  */
 @AppTest
 class ChartControllerTest {

@@ -10,8 +10,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * Answers an API request made without signing in with {@link ApiProblems#signInRequired}.
- * The security filter chain runs before any controller, so the REST exception handler
- * never sees this failure.
+ * The security filter chain runs before any controller, so the REST exception handler never sees this failure.
  */
 public class ProblemDetailAuthenticationEntryPoint implements ServerAuthenticationEntryPoint {
 

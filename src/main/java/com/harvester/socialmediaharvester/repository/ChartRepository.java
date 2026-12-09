@@ -19,9 +19,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Per-day metric totals for charts, mapped by hand: Spring Data's projections read class files on first use, which
- * blocks the event loop. Days are UTC. Each day takes each Post's latest snapshot as of its end, however long ago
- * it was taken, so Frozen Posts carry their last value forward and no snapshot interval is assumed.
+ * Per-day (UTC) chart totals from each Post's latest snapshot as of each day's end, so Frozen Posts carry forward.
+ * Mapped by hand: Spring Data's projections read class files on first use, which blocks the event loop.
  */
 @Repository
 public class ChartRepository {
@@ -47,9 +46,8 @@ public class ChartRepository {
 	}
 
 	/**
-	 * Each Handle's chart days from {@code from} to {@code to}, by Handle and day; a day before any snapshot has no
-	 * row. Per Post and metric, the Private value when its latest Private snapshot gives it, otherwise the Public
-	 * one, never both; then summed over the Handle's Posts.
+	 * Each Handle's chart days from {@code from} to {@code to}; a day before any snapshot has no row.
+	 * Per Post and metric the Private value if its latest Private snapshot gives one, else the Public, never both.
 	 */
 	public Flux<HandleChartDay> dailyTotals(Collection<Long> handleIds, LocalDate from, LocalDate to) {
 		return database.sql("""
