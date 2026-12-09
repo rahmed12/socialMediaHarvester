@@ -30,9 +30,8 @@ public class TestHarnessConfig {
 	static final int LOWEST_BCRYPT_STRENGTH = 4;
 
 	/**
-	 * Creates this run's own schema and builds it from the migrations when the first test context starts. Clean
-	 * empties only that schema, Flyway's only one. Later contexts only migrate, so they never wipe data under a
-	 * context that is still cached. Schema ages are wall-clock time shared with other runs, not the TestClock.
+	 * Creates this run's schema and migrates it when the first context starts; Clean empties only that schema.
+	 * Later contexts only migrate, never wiping a cached context's data. Schema ages are wall-clock, not TestClock.
 	 */
 	@Bean
 	FlywayMigrationStrategy openRunSchemaOnceThenMigrate() {

@@ -26,11 +26,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The browser smoke tests: starts the packaged app from its jar against {@code harvester_test}, collects one YouTube
- * Handle from the recorded responses, adds a Viewer and an Operator, then runs the Playwright tests in
- * {@code smoke/}, which sign in as each role. Run by {@code ./mvnw verify -Psmoke} (README), never by the plain
- * build: it needs the jar and a browser. A ticket adding a screen adds its rows to {@code smoke/tests/roles.js}, and
- * here only the data its checks need.
+ * Browser smoke tests: the packaged jar plus Playwright signing in as each role; {@code ./mvnw verify -Psmoke} only.
+ * A ticket adding a screen adds its rows to {@code smoke/tests/roles.js}, and here only the data its checks need.
  */
 class RoleSmokeIT {
 
