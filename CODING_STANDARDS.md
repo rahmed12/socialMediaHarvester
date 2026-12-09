@@ -128,7 +128,6 @@ Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of i
 - The app adds no checks against overriding the database settings: keeping environments apart is PostgreSQL's job (ADR 0014).
 - A Platform's `platforms/<key>.yml` is the same in every environment; profiles override only environment differences.
 - Every 401 is `exception.ApiProblems`' `signInRequired` problem.
-- A Platform's API calls go through `client.PlatformCalls`, which retries only temporary failures.
 - Secrets are held as `model.Secret`, whose text and JSON form is `****`; actuator masks them through `security.SecretSanitizingFunction`, and its `loggers` endpoint stays off HTTP.
 - A role rule in `config.SecurityConfig` names the lowest role that may pass, since a role includes the ones before it.
 - App tests write no cleanup of their own (`support.HarnessReset` resets before each test) and sign in through `support.SignIn`.

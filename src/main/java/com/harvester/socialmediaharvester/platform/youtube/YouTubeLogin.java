@@ -64,7 +64,7 @@ public class YouTubeLogin implements PlatformLogin {
 			Clock clock) {
 		this.settings = settings;
 		this.calls = dataSettings.calls();
-		this.google = webClients.clone().build();
+		this.google = calls.webClients(webClients).build();
 		this.dataApi = new YouTubeDataApi(dataSettings, webClients);
 		this.clock = clock;
 	}
@@ -168,6 +168,8 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	private Mono<TokenResponse> tokensFor(String code, URI returnAddress) {
+		// Safe to retry: Google redeems a code once, so a repeat after a lost answer gets 400 invalid_grant, which
+		// is passed on at once; it never grants twice (RFC 6749 §4.1.2).
 		return calls.call(google.post()
 				.uri(settings.tokenUrl())
 				.body(BodyInserters.fromFormData("grant_type", "authorization_code")

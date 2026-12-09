@@ -44,7 +44,7 @@ class YouTubeDataApi {
 
 	YouTubeDataApi(YouTubeSettings settings, WebClient.Builder webClients) {
 		this.settings = settings;
-		this.dataApi = webClients.clone().baseUrl(settings.baseUrl()).build();
+		this.dataApi = settings.calls().webClients(webClients).baseUrl(settings.baseUrl()).build();
 	}
 
 	/**
