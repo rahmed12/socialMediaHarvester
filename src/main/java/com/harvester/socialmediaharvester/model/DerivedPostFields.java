@@ -8,8 +8,7 @@ import java.math.BigDecimal;
  * @param nativeType the Platform's own type label, kept next to the Post Type
  * @param durationSeconds {@code null} when not given or not readable
  * @param text the Post's text when the YAML {@code text} path doesn't fit this payload, else {@code null}
- * @param thumbnailUrl the thumbnail when the YAML {@code thumbnail-url} path doesn't fit this payload, else
- *        {@code null}
+ * @param thumbnailUrl the thumbnail when the YAML {@code thumbnail-url} path doesn't fit this payload, else null
  */
 public record DerivedPostFields(PostType postType, String nativeType, String permalink, BigDecimal durationSeconds,
 		String text, String thumbnailUrl) {
