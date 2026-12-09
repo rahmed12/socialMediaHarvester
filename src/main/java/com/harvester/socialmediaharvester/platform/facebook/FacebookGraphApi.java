@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.MetaGraphApi;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
@@ -76,10 +75,10 @@ class FacebookGraphApi {
 	private final FacebookSettings settings;
 	private final MetaGraphApi graph;
 
-	FacebookGraphApi(FacebookSettings settings, WebClient.Builder webClients) {
+	FacebookGraphApi(FacebookSettings settings, FacebookWebClient webClient) {
 		this.settings = settings;
-		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.baseUrl(), settings.apiVersion(), settings.appSecret(),
-				settings.calls(), webClients);
+		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.apiVersion(), settings.appSecret(), settings.calls(),
+				webClient.graphApi());
 	}
 
 	String version() {

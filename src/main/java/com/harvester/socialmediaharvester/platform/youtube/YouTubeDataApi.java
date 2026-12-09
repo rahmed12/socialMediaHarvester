@@ -42,9 +42,9 @@ class YouTubeDataApi {
 	private final YouTubeSettings settings;
 	private final WebClient dataApi;
 
-	YouTubeDataApi(YouTubeSettings settings, WebClient.Builder webClients) {
+	YouTubeDataApi(YouTubeSettings settings, WebClient dataApi) {
 		this.settings = settings;
-		this.dataApi = settings.calls().webClientBuilder(webClients).baseUrl(settings.baseUrl()).build();
+		this.dataApi = dataApi;
 	}
 
 	/**

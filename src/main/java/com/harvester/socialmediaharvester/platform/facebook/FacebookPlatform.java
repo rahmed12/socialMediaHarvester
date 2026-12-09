@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.Platform;
@@ -52,12 +51,12 @@ public class FacebookPlatform implements Platform {
 	private final FacebookLogin login;
 
 	public FacebookPlatform(FacebookSettings settings, FacebookLoginSettings loginSettings,
-			WebClient.Builder webClients, Clock clock, FacebookSchedulingSettings scheduling,
+			FacebookWebClient webClient, Clock clock, FacebookSchedulingSettings scheduling,
 			FacebookRetentionSettings retention) {
 		this.settings = settings;
 		this.scheduling = scheduling.toScheduling();
 		this.retention = retention;
-		this.graphApi = new FacebookGraphApi(settings, webClients);
+		this.graphApi = new FacebookGraphApi(settings, webClient);
 		this.harvester = new FacebookHarvester(graphApi, settings.publicPagesEnabled(), clock);
 		this.login = new FacebookLogin(new MetaLogin(graphApi.graph(), FacebookGraphApi.DISPLAY_NAME,
 				loginSettings.appId(), settings.appSecret(), loginSettings.consentPageUrl(), loginSettings.configId()));

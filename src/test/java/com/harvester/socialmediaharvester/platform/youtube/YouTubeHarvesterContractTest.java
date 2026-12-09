@@ -48,9 +48,16 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock, PlatformCalls calls) {
 		YouTubeSettings settings = settingsFor(stub.baseUrl(), calls);
-		return new YouTubePlatform(settings, analyticsSettingsFor(stub.baseUrl()), WebClient.builder(), clock,
-				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock),
+		YouTubeWebClients webClients = webClientsFor(settings, stub);
+		return new YouTubePlatform(settings, analyticsSettingsFor(stub.baseUrl()), webClients, clock,
+				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), webClients, clock),
 				SCHEDULING, RETENTION);
+	}
+
+	/** YouTube's WebClients as the app builds them, the Analytics API's pointed at {@code stub}. */
+	static YouTubeWebClients webClientsFor(YouTubeSettings settings, PlatformApiStub stub) {
+		return new YouTubeConfig().youTubeWebClients(settings, analyticsSettingsFor(stub.baseUrl()),
+				WebClient.builder());
 	}
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {

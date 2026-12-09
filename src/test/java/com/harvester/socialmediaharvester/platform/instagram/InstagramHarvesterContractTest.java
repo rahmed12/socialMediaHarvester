@@ -58,8 +58,13 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static InstagramPlatform platformFor(PlatformApiStub stub, Clock clock) {
-		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), LOGIN, WebClient.builder(), clock,
-				SCHEDULING, RETENTION);
+		InstagramSettings settings = settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN);
+		return new InstagramPlatform(settings, LOGIN, webClientFor(settings), clock, SCHEDULING, RETENTION);
+	}
+
+	/** Instagram's WebClient as the app builds it. */
+	static InstagramWebClient webClientFor(InstagramSettings settings) {
+		return new InstagramConfig().instagramWebClient(settings, WebClient.builder());
 	}
 
 	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken) {

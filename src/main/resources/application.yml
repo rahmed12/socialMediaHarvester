@@ -7,6 +7,13 @@ spring:
   config:
     import: classpath:platforms/youtube.yml, classpath:platforms/instagram.yml, classpath:platforms/facebook.yml
 
+  # The safety net for every WebClient built from Spring's builder: how long it waits to connect, and for each part
+  # of an answer. A Platform's own WebClients wait for its calls.timeout instead (platforms/*.yml).
+  http:
+    clients:
+      connect-timeout: 10s
+      read-timeout: 30s
+
   # Database: host, port, name and login come from the active profile (harvester.db.*).
   # Each profile reads its own login variables, and PostgreSQL lets that login open only its database.
   # The password is no spring.* property: both connections read it from harvester.db.password, held as a

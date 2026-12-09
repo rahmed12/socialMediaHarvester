@@ -12,7 +12,6 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.MetaGraphApi;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
@@ -52,10 +51,10 @@ class InstagramGraphApi {
 	/** The discovery account found through the Pages, kept for the app's lifetime once found. */
 	private final AtomicReference<String> foundDiscoveryAccount = new AtomicReference<>();
 
-	InstagramGraphApi(InstagramSettings settings, WebClient.Builder webClients) {
+	InstagramGraphApi(InstagramSettings settings, InstagramWebClient webClient) {
 		this.settings = settings;
-		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.baseUrl(), settings.apiVersion(), settings.appSecret(),
-				settings.calls(), webClients);
+		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.apiVersion(), settings.appSecret(), settings.calls(),
+				webClient.graphApi());
 	}
 
 	/** The shared Graph API calls, for the Platform Login. */

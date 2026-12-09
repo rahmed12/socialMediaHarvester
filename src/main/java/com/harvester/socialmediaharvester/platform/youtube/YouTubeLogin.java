@@ -60,12 +60,12 @@ public class YouTubeLogin implements PlatformLogin {
 	private final YouTubeDataApi dataApi;
 	private final Clock clock;
 
-	public YouTubeLogin(YouTubeSettings dataSettings, YouTubeLoginSettings settings, WebClient.Builder webClients,
+	public YouTubeLogin(YouTubeSettings dataSettings, YouTubeLoginSettings settings, YouTubeWebClients webClients,
 			Clock clock) {
 		this.settings = settings;
 		this.calls = dataSettings.calls();
-		this.google = calls.webClientBuilder(webClients).build();
-		this.dataApi = new YouTubeDataApi(dataSettings, webClients);
+		this.google = webClients.google();
+		this.dataApi = new YouTubeDataApi(dataSettings, webClients.dataApi());
 		this.clock = clock;
 	}
 

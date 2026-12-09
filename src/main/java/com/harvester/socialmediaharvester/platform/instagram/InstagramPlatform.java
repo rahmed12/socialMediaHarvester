@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.MetaLogin;
 import com.harvester.socialmediaharvester.client.Platform;
@@ -37,12 +36,12 @@ public class InstagramPlatform implements Platform {
 	private final InstagramLogin login;
 
 	public InstagramPlatform(InstagramSettings settings, InstagramLoginSettings loginSettings,
-			WebClient.Builder webClients, Clock clock, InstagramSchedulingSettings scheduling,
+			InstagramWebClient webClient, Clock clock, InstagramSchedulingSettings scheduling,
 			InstagramRetentionSettings retention) {
 		this.settings = settings;
 		this.retention = retention;
 		this.scheduling = scheduling.toScheduling();
-		this.graphApi = new InstagramGraphApi(settings, webClients);
+		this.graphApi = new InstagramGraphApi(settings, webClient);
 		this.harvester = new InstagramHarvester(graphApi, settings.mediaPageSize(), clock);
 		this.login = new InstagramLogin(new MetaLogin(graphApi.graph(), InstagramGraphApi.DISPLAY_NAME,
 				loginSettings.appId(), settings.appSecret(), loginSettings.consentPageUrl(), loginSettings.configId()));

@@ -61,8 +61,13 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static FacebookPlatform platformFor(PlatformApiStub stub, Clock clock, boolean publicPagesEnabled) {
-		return new FacebookPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN, publicPagesEnabled), LOGIN,
-				WebClient.builder(), clock, SCHEDULING, RETENTION);
+		FacebookSettings settings = settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN, publicPagesEnabled);
+		return new FacebookPlatform(settings, LOGIN, webClientFor(settings), clock, SCHEDULING, RETENTION);
+	}
+
+	/** Facebook's WebClient as the app builds it. */
+	static FacebookWebClient webClientFor(FacebookSettings settings) {
+		return new FacebookConfig().facebookWebClient(settings, WebClient.builder());
 	}
 
 	static FacebookSettings settingsFor(String stubBaseUrl, String systemUserToken, boolean publicPagesEnabled) {

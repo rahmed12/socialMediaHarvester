@@ -37,9 +37,9 @@ class YouTubeAnalyticsApi {
 	private final WebClient analyticsApi;
 	private final PlatformCalls calls;
 
-	/** {@code calls} are YouTube's retry and timeout settings, the same as the Data API's. */
-	YouTubeAnalyticsApi(YouTubeAnalyticsSettings settings, PlatformCalls calls, WebClient.Builder webClients) {
-		this.analyticsApi = calls.webClientBuilder(webClients).baseUrl(settings.baseUrl()).build();
+	/** {@code calls} are YouTube's retry settings, the same as the Data API's. */
+	YouTubeAnalyticsApi(PlatformCalls calls, WebClient analyticsApi) {
+		this.analyticsApi = analyticsApi;
 		this.calls = calls;
 	}
 

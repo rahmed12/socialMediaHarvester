@@ -15,7 +15,6 @@ import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
 import com.harvester.socialmediaharvester.model.CallCost;
@@ -160,7 +159,8 @@ class InstagramDiscoveryAccountTest {
 		InstagramSettings settings = new InstagramSettings(true, graphApi.baseUrl() + "/facebook-graph", "v27.0",
 				new Secret(instagramToken), new Secret(facebookToken), new Secret(APP_SECRET), 50,
 				14, null, CALLS, RATE_LIMIT);
-		return new InstagramPlatform(settings, InstagramHarvesterContractTest.LOGIN, WebClient.builder(),
+		return new InstagramPlatform(settings, InstagramHarvesterContractTest.LOGIN,
+				InstagramHarvesterContractTest.webClientFor(settings),
 				Clock.fixed(NOW, ZoneOffset.UTC), InstagramHarvesterContractTest.SCHEDULING,
 				InstagramHarvesterContractTest.RETENTION);
 	}

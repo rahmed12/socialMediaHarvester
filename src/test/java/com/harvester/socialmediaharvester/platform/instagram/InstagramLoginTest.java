@@ -18,7 +18,6 @@ import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -74,10 +73,10 @@ class InstagramLoginTest {
 
 	@Test
 	void withALoginConfigurationTheConsentPageNamesItInsteadOfThePermissions() {
-		PlatformLogin businessLogin = new InstagramPlatform(
-				InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "system-user-token"),
+		InstagramSettings settings = InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "system-user-token");
+		PlatformLogin businessLogin = new InstagramPlatform(settings,
 				new InstagramLoginSettings(META_APP_ID, "1234567890123456", LOGIN.consentPageUrl()),
-				WebClient.builder(), clock, InstagramHarvesterContractTest.SCHEDULING,
+				InstagramHarvesterContractTest.webClientFor(settings), clock, InstagramHarvesterContractTest.SCHEDULING,
 				InstagramHarvesterContractTest.RETENTION).login().orElseThrow();
 
 		UriComponents consent =
@@ -206,9 +205,10 @@ class InstagramLoginTest {
 
 	@Test
 	void withoutTheMetaAppTheLoginNamesTheVariablesToSet() {
-		PlatformLogin unconfigured = new InstagramPlatform(
-				InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "system-user-token"),
-				new InstagramLoginSettings("", null, LOGIN.consentPageUrl()), WebClient.builder(), clock,
+		InstagramSettings settings = InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "system-user-token");
+		PlatformLogin unconfigured = new InstagramPlatform(settings,
+				new InstagramLoginSettings("", null, LOGIN.consentPageUrl()),
+				InstagramHarvesterContractTest.webClientFor(settings), clock,
 				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION)
 				.login().orElseThrow();
 

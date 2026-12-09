@@ -22,7 +22,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
@@ -167,8 +166,9 @@ class InstagramHarvesterTest {
 
 	@Test
 	void aMissingSystemCredentialIsAFailedSystemCredentialNamingTheVariables() {
-		InstagramPlatform withoutToken = new InstagramPlatform(settingsFor(graphApi.baseUrl(), ""),
-				InstagramHarvesterContractTest.LOGIN, WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC),
+		InstagramSettings settings = settingsFor(graphApi.baseUrl(), "");
+		InstagramPlatform withoutToken = new InstagramPlatform(settings, InstagramHarvesterContractTest.LOGIN,
+				InstagramHarvesterContractTest.webClientFor(settings), Clock.fixed(NOW, ZoneOffset.UTC),
 				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION);
 
 		StepVerifier.create(withoutToken.lookUpAccountId("@nba", FakeRateLimitCounter.unlimited()))
@@ -279,8 +279,9 @@ class InstagramHarvesterTest {
 	}
 
 	private InstagramPlatform platformWith(String instagramToken, String facebookToken) {
-		return new InstagramPlatform(settingsFor(graphApi.baseUrl(), instagramToken, facebookToken),
-				InstagramHarvesterContractTest.LOGIN, WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC),
+		InstagramSettings settings = settingsFor(graphApi.baseUrl(), instagramToken, facebookToken);
+		return new InstagramPlatform(settings, InstagramHarvesterContractTest.LOGIN,
+				InstagramHarvesterContractTest.webClientFor(settings), Clock.fixed(NOW, ZoneOffset.UTC),
 				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION);
 	}
 

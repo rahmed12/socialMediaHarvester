@@ -39,10 +39,11 @@ public record PlatformCalls(@PositiveOrZero int maxRetries, @NotNull Duration fi
 	/**
 	 * A copy of Spring's {@code WebClient} builder, keeping its customizations such as redacted logging, whose
 	 * clients wait at most {@code timeout} to connect and for each part of an answer. Every call made with them
-	 * times out, whether or not it goes through {@link #call}.
-	 * It replaces Spring Boot's auto-configured client connector (and its shared Reactor resources) with its own
-	 * Reactor Netty {@code HttpClient}; filters added by {@code WebClientCustomizer}s, such as redacted logging, still
-	 * carry over.
+	 * times out, whether or not it goes through {@link #call}. Each Platform's {@code @Configuration} builds the
+	 * Platform's {@code WebClient}s with it, so its API classes only ever get finished ones.
+	 * It replaces Spring Boot's auto-configured client connector (with its {@code spring.http.clients.*} default
+	 * timeouts and shared Reactor resources) with its own Reactor Netty {@code HttpClient}, so {@code timeout} wins;
+	 * filters added by {@code WebClientCustomizer}s, such as redacted logging, still carry over.
 	 */
 	public WebClient.Builder webClientBuilder(WebClient.Builder springBuilder) {
 		HttpClient timed = HttpClient.create()

@@ -12,7 +12,6 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
@@ -53,14 +52,14 @@ public class YouTubePlatform implements Platform {
 	private final YouTubeRetentionSettings retention;
 
 	public YouTubePlatform(YouTubeSettings settings, YouTubeAnalyticsSettings analyticsSettings,
-			WebClient.Builder webClients, Clock clock, YouTubeLogin login, YouTubeSchedulingSettings scheduling,
+			YouTubeWebClients webClients, Clock clock, YouTubeLogin login, YouTubeSchedulingSettings scheduling,
 			YouTubeRetentionSettings retention) {
 		this.settings = settings;
 		this.analyticsSettings = analyticsSettings;
 		this.scheduling = scheduling.toScheduling();
 		this.retention = retention;
-		this.dataApi = new YouTubeDataApi(settings, webClients);
-		YouTubeAnalyticsApi analyticsApi = new YouTubeAnalyticsApi(analyticsSettings, settings.calls(), webClients);
+		this.dataApi = new YouTubeDataApi(settings, webClients.dataApi());
+		YouTubeAnalyticsApi analyticsApi = new YouTubeAnalyticsApi(settings.calls(), webClients.analyticsApi());
 		this.harvester = new YouTubeHarvester(dataApi, analyticsApi, analyticsSettings.videosPerReport(), clock);
 		this.login = login;
 	}

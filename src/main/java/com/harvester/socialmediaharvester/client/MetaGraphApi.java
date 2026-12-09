@@ -64,16 +64,18 @@ public class MetaGraphApi {
 	private final WebClient graph;
 
 	/**
-	 * @param baseUrl the Graph API base URL without the version; tests point it at the stub server
+	 * @param apiVersion the version every call names, as the first segment of its path
 	 * @param appSecret the Meta app secret, or {@code null} or blank to send no {@code appsecret_proof}
+	 * @param calls the Platform's retry settings, for the calls safe to repeat
+	 * @param graph the Graph API at its base URL without the version, built with the Platform's {@code calls.timeout}
 	 */
-	public MetaGraphApi(String platformName, String baseUrl, String apiVersion, Secret appSecret, PlatformCalls calls,
-			WebClient.Builder webClients) {
+	public MetaGraphApi(String platformName, String apiVersion, Secret appSecret, PlatformCalls calls,
+			WebClient graph) {
 		this.platformName = platformName;
 		this.apiVersion = apiVersion;
 		this.appSecret = appSecret;
 		this.calls = calls;
-		this.graph = calls.webClientBuilder(webClients).baseUrl(baseUrl + "/" + apiVersion).build();
+		this.graph = graph;
 	}
 
 	/** The Graph API version every call names, such as {@code v27.0}. */
@@ -123,6 +125,7 @@ public class MetaGraphApi {
 			Map<String, Object> variables = new LinkedHashMap<>();
 			Mono<Answer> request = graph.get()
 					.uri(uri -> {
+						uri.pathSegment(apiVersion);
 						int segment = 0;
 						for (String part : path.split("/")) {
 							uri.pathSegment("{s" + segment + "}");
@@ -152,7 +155,7 @@ public class MetaGraphApi {
 			MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
 			form.forEach(body::add);
 			Mono<Answer> request = graph.post()
-					.uri(uri -> uri.pathSegment("oauth", "access_token").build())
+					.uri(uri -> uri.pathSegment(apiVersion, "oauth", "access_token").build())
 					.body(BodyInserters.fromFormData(body))
 					.retrieve()
 					.toEntity(JsonNode.class)
