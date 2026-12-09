@@ -31,15 +31,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Instagram's Harvester. A plain Handle is read through Business Discovery by its username, newest Post first, a page
- * at a time with Meta's cursors, until a Post is older than the Tracking Window; the counts come inline with each
- * Post, so one listing both finds new Posts and refreshes known ones. Business Discovery uses Instagram's own System
- * User token, else Facebook's: when the first is unset, or Meta rejects it, the Harvest goes on with Facebook's. Its
- * discovery account is the setting, else found first through the System User's Pages (a counted call). An
- * Authorized Handle is read with the owner's
- * Page token instead: the account, its media by date, then each Post's lifetime Insights as Private Data. When Meta
- * refuses that token, the Harvest starts over through Business Discovery and reports the token rejected. Every call's
- * reported usage is passed on to the Rate Limit counter.
+ * Instagram's Harvester: an owner's Page token (then Insights), else Business Discovery down ADR 0004's token ladder,
+ * newest Post first until one is older than the Tracking Window. Meta's reported usage goes to the Rate Limit counter.
  */
 class InstagramHarvester implements PlatformHarvester {
 
@@ -213,8 +206,7 @@ class InstagramHarvester implements PlatformHarvester {
 
 		/**
 		 * Makes the call if the Rate Limit allows it and passes Meta's reported usage on. Once refused, by the counter
-		 * or by Meta itself, makes no call at all and stays empty. A Rate Limit refusal from Meta ends the Harvest
-		 * here; any other answer, refused or not, is the caller's to read.
+		 * or by Meta, makes no more calls and stays empty; any other answer is the caller's to read.
 		 */
 		Mono<Answer> call(String endpoint, Mono<Answer> request) {
 			return Mono.defer(() -> stoppedAtRateLimit ? Mono.<Boolean>empty() : rateLimit.charge(CALL_COST))

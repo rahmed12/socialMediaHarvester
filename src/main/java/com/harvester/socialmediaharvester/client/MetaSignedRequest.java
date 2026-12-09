@@ -16,9 +16,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The {@code signed_request} Meta posts to its deauthorize and Data Deletion Request callbacks: a base64url
- * HMAC-SHA256 signature of the payload, keyed with the app secret, a dot, then the base64url JSON payload naming the
- * Meta user ({@code user_id}, app-scoped like the id our Meta login records as who granted an Authorization).
+ * The {@code signed_request} on Meta's deauthorize and Data Deletion Request callbacks: an HMAC-SHA256 signature keyed
+ * with the app secret, a dot, then the JSON payload naming the app-scoped {@code user_id}, both base64url.
  */
 public final class MetaSignedRequest {
 

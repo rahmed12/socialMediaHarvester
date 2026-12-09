@@ -25,9 +25,8 @@ import reactor.test.StepVerifier;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The shared Harvester contract (spec #27, seam 2): every Platform's Harvester and Handle lookup, run against
- * its recorded responses with a fake Rate Limit counter. A Platform's test extends this class and queues its own
- * recordings; TikTok and X will pass the same checks.
+ * The shared Harvester contract (spec #27, seam 2): every Platform's Harvester and Handle lookup, run against its
+ * recorded responses with a fake Rate Limit counter. A Platform's test extends it and queues its own recordings.
  */
 public abstract class PlatformHarvesterContract {
 
@@ -55,19 +54,16 @@ public abstract class PlatformHarvesterContract {
 	protected abstract Scenario queueAHandleWhosePostsReachPastTheTrackingWindow();
 
 	/**
-	 * Queues, in call order, every recorded response the Harvest of an Authorized Handle needs: the same Handle and
-	 * Tracking Window, read with the owner's token in {@link HarvestRequest#ownerToken()}, Private Data included.
-	 * {@code null} (the default) for a Platform with no Platform Login, whose Handles are never Authorized: the
-	 * Authorized Handle tests are then skipped.
+	 * Queues, in call order, the responses for the same Handle read with {@link HarvestRequest#ownerToken()}, Private
+	 * Data included; {@code null} (default) skips the Authorized Handle tests for a Platform with no Platform Login.
 	 */
 	protected Scenario queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow() {
 		return null;
 	}
 
 	/**
-	 * Queues the responses for an Authorized Handle whose owner's token the Platform rejects on the first call, then
-	 * the Public Data the Harvest carries on with through the System Credential. {@code null} (the default) for a
-	 * Platform with no Platform Login.
+	 * Queues an Authorized Handle whose owner's token is rejected on the first call, then the Public Data read through
+	 * the System Credential; {@code null} (the default) for a Platform with no Platform Login.
 	 */
 	protected Scenario queueAnAuthorizedHandleWhoseOwnerTokenIsRejected() {
 		return null;
