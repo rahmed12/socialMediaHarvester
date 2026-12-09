@@ -98,7 +98,8 @@ class PurgeServiceTest {
 				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].metricSnapshots").isEqualTo(List.of(3, 0))
 				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].handleSnapshots").isEqualTo(List.of(1, 0))
 				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].rawPayloads").isEqualTo(List.of(4, 0))
-				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].scope").isEqualTo(List.of("PLAIN_HANDLES", "PLAIN_HANDLES"));
+				.jsonPath("$[?(@.reason == 'PLAIN_HANDLE_AGE')].scope")
+						.isEqualTo(List.of("PLAIN_HANDLES", "PLAIN_HANDLES"));
 	}
 
 	@Test

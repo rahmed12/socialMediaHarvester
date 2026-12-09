@@ -76,7 +76,8 @@ class RunFailuresTest {
 		assertThat(platformApi.requestsReceived() - requestsBefore).isEqualTo(attempts);
 		admin.get().uri("/api/handles/{id}", handle).exchange()
 				.expectBody().jsonPath("$.status").isEqualTo("ACTIVE");
-		assertThat(output.getOut().contains(youTubeSettings.apiKey().reveal())).as("the API key is not logged").isFalse();
+		assertThat(output.getOut().contains(youTubeSettings.apiKey().reveal())).as("the API key is not logged")
+				.isFalse();
 	}
 
 	@Test
@@ -94,7 +95,8 @@ class RunFailuresTest {
 		assertThat(output.getOut()).contains("PlatformCallFailedException: YouTube API call failed; caused by "
 				+ "java.lang.IllegalStateException: YouTube answered 400, reason invalidParameter: "
 				+ "Invalid value for the id parameter.");
-		assertThat(output.getOut().contains(youTubeSettings.apiKey().reveal())).as("the API key is not logged").isFalse();
+		assertThat(output.getOut().contains(youTubeSettings.apiKey().reveal())).as("the API key is not logged")
+				.isFalse();
 	}
 
 	@Test

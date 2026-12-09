@@ -42,7 +42,8 @@ class ApiProblemsTest {
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 		assertThat(exchange.getResponse().getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
 		StepVerifier.create(body(exchange))
-				.assertNext(json -> assertThat(json).contains("\"status\":404", "\"title\":\"Not Found\"", "\"instance\":\"/api/reports/7\"")
+				.assertNext(json -> assertThat(json)
+						.contains("\"status\":404", "\"title\":\"Not Found\"", "\"instance\":\"/api/reports/7\"")
 						.doesNotContain("user_account").doesNotContain("detail"))
 				.verifyComplete();
 	}
@@ -56,7 +57,8 @@ class ApiProblemsTest {
 
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 		StepVerifier.create(body(exchange))
-				.assertNext(json -> assertThat(json).contains("\"status\":401", "\"detail\":\"Sign in\"", "\"instance\":\"/api/me\"")
+				.assertNext(json -> assertThat(json)
+						.contains("\"status\":401", "\"detail\":\"Sign in\"", "\"instance\":\"/api/me\"")
 						.doesNotContain("token expired"))
 				.verifyComplete();
 	}
@@ -71,7 +73,8 @@ class ApiProblemsTest {
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
 		assertThat(exchange.getResponse().getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
 		StepVerifier.create(body(exchange))
-				.assertNext(json -> assertThat(json).contains("\"status\":500", "\"title\":\"Internal Server Error\"", "\"instance\":\"/api/me\"")
+				.assertNext(json -> assertThat(json)
+						.contains("\"status\":500", "\"title\":\"Internal Server Error\"", "\"instance\":\"/api/me\"")
 						.doesNotContain("SELECT").doesNotContain("password").doesNotContain("detail"))
 				.verifyComplete();
 	}

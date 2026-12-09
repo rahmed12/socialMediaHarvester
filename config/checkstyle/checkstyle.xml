@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC
+	"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+	"https://checkstyle.org/dtds/configuration_1_3.dtd">
+<!--
+	The project's own checks, run over src/main/java and src/test/java at validate (pom.xml).
+	Kept to rules a reader would otherwise check by hand; add one only with the written rule it replaces.
+-->
+<module name="Checker">
+	<property name="severity" value="error"/>
+	<property name="charset" value="UTF-8"/>
+	<property name="fileExtensions" value="java"/>
+	<property name="tabWidth" value="4"/>
+
+	<!--
+		No Java line over 120 characters, a tab counting as 4. Package and import lines are left out (Checkstyle's
+		default): they have no natural break, and an IDE's organize-imports would join a wrapped one again.
+	-->
+	<module name="LineLength">
+		<property name="max" value="120"/>
+	</module>
+
+	<module name="TreeWalker">
+		<!-- Every local variable is declared with its type, so a reader sees the type where it is declared -->
+		<module name="RegexpSinglelineJava">
+			<property name="format" value="\bvar\s+[\p{L}_$][\p{L}\p{N}_$]*\s*[=:,)]"/>
+			<property name="ignoreComments" value="true"/>
+			<property name="message" value="Declare the local variable with its type, not var."/>
+		</module>
+	</module>
+</module>

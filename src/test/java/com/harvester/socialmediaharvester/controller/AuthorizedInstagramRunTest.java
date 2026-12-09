@@ -78,9 +78,11 @@ class AuthorizedInstagramRunTest {
 		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
 				.assertNext(rows -> assertThat(rows).containsExactly(
 						"run=" + run + " PRIVATE views=2415870 likes=184301 comments=1534 shares=20417 "
-								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization,
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization="
+								+ authorization,
 						"run=" + run + " PUBLIC views=null likes=184301 comments=1534 shares=null "
-								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization))
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization="
+								+ authorization))
 				.verifyComplete();
 	}
 
@@ -93,7 +95,8 @@ class AuthorizedInstagramRunTest {
 		platformApi.enqueueRecorded("instagram/owner-media-page-2.json");
 		for (int post = 0; post < 4; post++) {
 			platformApi.enqueueRecorded("instagram/media-insights.json",
-					insights -> insights.replaceFirst("(?s)\\{\\s*\"name\": \"views\".*?\\},\\s*(\\{\\s*\"name\")", "$1"));
+					insights -> insights.replaceFirst(
+							"(?s)\\{\\s*\"name\": \"views\".*?\\},\\s*(\\{\\s*\"name\")", "$1"));
 		}
 
 		long run = startRun(handle, "COMPLETED");
@@ -101,7 +104,8 @@ class AuthorizedInstagramRunTest {
 		StepVerifier.create(collectedRows.labelledMetricSnapshotsOfPost(BUZZER_BEATER))
 				.assertNext(rows -> assertThat(rows).first().isEqualTo(
 						"run=" + run + " PRIVATE views=null likes=184301 comments=1534 shares=20417 "
-								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization=" + authorization))
+								+ "watchTimeSeconds=null averageViewDurationSeconds=null authorization="
+								+ authorization))
 				.verifyComplete();
 	}
 

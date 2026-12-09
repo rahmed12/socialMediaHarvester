@@ -38,8 +38,8 @@ class FirstAdminServiceTest {
 
 	@Test
 	void anExistingUserMeansNoSeeding() {
-		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test", new Secret("someone-else-password"),
-				configured.startupTimeout());
+		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test",
+				new Secret("someone-else-password"), configured.startupTimeout());
 
 		StepVerifier.create(seeder(someoneElse).seedIfEmpty()).verifyComplete();
 
@@ -83,7 +83,8 @@ class FirstAdminServiceTest {
 				.expectErrorSatisfies(error -> assertThat(error)
 						.isInstanceOf(IllegalStateException.class)
 						.hasMessage("The database has no user accounts, so the first Admin must be created, but "
-								+ "harvester.first-admin.email or harvester.first-admin.password is missing. "
+								+ FirstAdminProperties.PREFIX + ".email or " + FirstAdminProperties.PREFIX
+								+ ".password is missing. "
 								+ "Set HARVESTER_FIRST_ADMIN_EMAIL and HARVESTER_FIRST_ADMIN_PASSWORD."))
 				.verify();
 	}

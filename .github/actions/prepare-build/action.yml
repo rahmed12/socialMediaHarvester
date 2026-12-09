@@ -1,0 +1,61 @@
+# What both Maven jobs in ci.yml need before ./mvnw: Java, the caches, PostgreSQL 17 for the tests' throwaway
+# servers (support.ThrowawayPostgres) and the database login variables the test profile reads.
+name: Prepare the Maven build
+description: Java 25, Maven and Node caches, PostgreSQL 17 binaries and throwaway database logins.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Java 25
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: "25"
+        cache: maven
+
+    # setup-java caches ~/.m2/repository (which also holds the Node and npm archives frontend-maven-plugin
+    # downloads). This adds the Maven the wrapper downloads, the Node it unpacks and npm's package cache.
+    - name: Cache the Maven wrapper, Node and npm
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.m2/wrapper
+          ~/.npm
+          frontend/node
+        # Per job: the smoke job's npm cache also holds smoke/'s packages.
+        key: node-npm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'pom.xml', 'frontend/package-lock.json', 'smoke/package-lock.json') }}
+        restore-keys: node-npm-${{ runner.os }}-${{ github.job }}-
+
+    # ThrowawayPostgres runs initdb, pg_ctl and postgres from /usr/lib/postgresql/17/bin (its DEFAULT_BIN). The
+    # runner's user is not root, so it runs them as that user and needs no postgres user or runuser. No cluster
+    # or service: each test JVM makes its own server, on a free port.
+    - name: Install the PostgreSQL 17 server binaries
+      shell: bash
+      run: |
+        sudo mkdir -p /etc/postgresql-common/createcluster.d
+        echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/no-main.conf
+        sudo apt-get update -q
+        # Ubuntu's own archive has no PostgreSQL 17, so add PostgreSQL's (PGDG) unless the runner already has it;
+        # adding it twice under another key would make apt refuse both.
+        if ! apt-cache show postgresql-17 > /dev/null 2>&1; then
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+        fi
+        sudo apt-get install -y -q --no-install-recommends postgresql-17
+        for binary in initdb pg_ctl postgres; do
+          test -x "/usr/lib/postgresql/17/bin/$binary"
+        done
+        /usr/lib/postgresql/17/bin/postgres --version
+
+    # The test profile signs in with DB_*_HARVEST_TEST, and the throwaway server is made with that login, so any
+    # value works: a fresh random password per run, masked in the log. ProfileDatabaseTest also resolves the dev
+    # and prod profiles' variables without connecting, so they get stand-ins. No secret is involved.
+    - name: Make throwaway database logins
+      shell: bash
+      run: |
+        for profile in TEST DEV PROD; do
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          echo "DB_USER_HARVEST_$profile=harvester_ci_${profile,,}" >> "$GITHUB_ENV"
+          echo "DB_PASSWORD_HARVEST_$profile=$password" >> "$GITHUB_ENV"
+        done

@@ -61,8 +61,8 @@ public class AuthorizationService {
 	private final Clock clock;
 
 	public AuthorizationService(AuthorizationRepository authorizations, AuthorizationListRepository authorizationLists,
-			HandleService handles, AuthorizationRevoker revoker, PlatformRegistry platforms, RateLimitService rateLimits,
-			TokenEncryptor encryptor, AuthorizationProperties settings, Clock clock) {
+			HandleService handles, AuthorizationRevoker revoker, PlatformRegistry platforms,
+			RateLimitService rateLimits, TokenEncryptor encryptor, AuthorizationProperties settings, Clock clock) {
 		this.authorizations = authorizations;
 		this.revoker = revoker;
 		this.platforms = platforms;

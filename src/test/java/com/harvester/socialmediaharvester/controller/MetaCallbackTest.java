@@ -167,7 +167,8 @@ class MetaCallbackTest {
 		StepVerifier.create(purges.runIfDue()).expectNextCount(1).verifyComplete();
 
 		StepVerifier.create(collectedRows.authorizationsOfRawPayloads(run))
-				.assertNext(rows -> assertThat(rows).as("Public and Private, all read with the owner's token").isEmpty())
+				.assertNext(rows -> assertThat(rows).as("Public and Private, all read with the owner's token")
+						.isEmpty())
 				.verifyComplete();
 		admin.get().uri("/api/handles/{id}/posts", nba).exchange()
 				.expectBody().jsonPath("$.length()").isEqualTo(0);

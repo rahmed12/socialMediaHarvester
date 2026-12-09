@@ -13,7 +13,7 @@ public record ChartDayResponse(LocalDate day, Long views, Long likes, Long comme
 		Long reach, BigDecimal watchTimeSeconds, Sources sources) {
 
 	/** Private, Public or Mixed per metric; {@code null} when the metric is not given. */
-	public record Sources(ChartSource views, ChartSource likes, ChartSource comments, ChartSource shares, ChartSource saves,
-			ChartSource reach, ChartSource watchTimeSeconds) {
+	public record Sources(ChartSource views, ChartSource likes, ChartSource comments, ChartSource shares,
+			ChartSource saves, ChartSource reach, ChartSource watchTimeSeconds) {
 	}
 }

@@ -19,8 +19,8 @@ public record Post(@Id Long id, long handleId, String platformKey, String platfo
 	public static Post firstSeen(RawPayload payload, PostContent content) {
 		return new Post(null, payload.handleId(), payload.platformKey(), payload.platformPostId(),
 				content.publishedAt(), content.permalink(), content.title(), content.text(), content.thumbnailUrl(),
-				content.mediaUrl(), content.durationSeconds(), content.postType(), content.nativeType(), payload.fetchedAt(),
-				payload.fetchedAt(), null, payload.id());
+				content.mediaUrl(), content.durationSeconds(), content.postType(), content.nativeType(),
+				payload.fetchedAt(), payload.fetchedAt(), null, payload.id());
 	}
 
 	/** The same Post as a newer Raw Payload shows it. */

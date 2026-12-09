@@ -250,7 +250,8 @@ class InstagramHarvester implements PlatformHarvester {
 			if (InstagramGraphApi.isUnknownUsername(error)) {
 				return Mono.error(new PlatformAccountNotFoundException(InstagramGraphApi.DISPLAY_NAME));
 			}
-			return Mono.error(error.failure(InstagramGraphApi.DISPLAY_NAME, InstagramSettings.SYSTEM_USER_TOKEN_VARIABLES));
+			return Mono.error(error.failure(InstagramGraphApi.DISPLAY_NAME,
+					InstagramSettings.SYSTEM_USER_TOKEN_VARIABLES));
 		}
 
 		/**
@@ -265,7 +266,8 @@ class InstagramHarvester implements PlatformHarvester {
 			if (error.isCredentialRefused()) {
 				return Mono.error(new AuthorizationRejectedException(InstagramGraphApi.DISPLAY_NAME));
 			}
-			return Mono.error(error.failure(InstagramGraphApi.DISPLAY_NAME, InstagramSettings.SYSTEM_USER_TOKEN_VARIABLES));
+			return Mono.error(error.failure(InstagramGraphApi.DISPLAY_NAME,
+					InstagramSettings.SYSTEM_USER_TOKEN_VARIABLES));
 		}
 
 		/** Adds the Posts of one page of media inside the window; true once a Post is older than the window. */

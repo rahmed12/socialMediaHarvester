@@ -19,7 +19,8 @@ class CoreImportsAPlatformTest {
 
 	@Test
 	void aCoreClassImportingAPlatformPackageFailsTheArchitectureTest() {
-		JavaClasses classes = new ClassFileImporter().importClasses(CoreClassNamingYouTube.class, YouTubePlatform.class);
+		JavaClasses classes = new ClassFileImporter()
+				.importClasses(CoreClassNamingYouTube.class, YouTubePlatform.class);
 
 		EvaluationResult result = LayerBoundariesTest.coreNeverImportsAPlatformPackage.evaluate(classes);
 

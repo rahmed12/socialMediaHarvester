@@ -87,8 +87,10 @@ class AuthorizedFacebookRunTest {
 		StepVerifier.create(collectedRows.reachSnapshotsOfPost(WARM_UP_REEL))
 				.assertNext(rows -> assertThat(rows).as("a Reel's Insights are its Page Post's")
 						.containsExactly(
-								"run=" + run + " PRIVATE views=4210 reach=2875 likes=null authorization=" + authorization,
-								"run=" + run + " PUBLIC views=null reach=null likes=100 authorization=" + authorization))
+								"run=" + run + " PRIVATE views=4210 reach=2875 likes=null authorization="
+										+ authorization,
+								"run=" + run + " PUBLIC views=null reach=null likes=100 authorization="
+										+ authorization))
 				.verifyComplete();
 	}
 

@@ -1,0 +1,172 @@
+# The hard stop for pull requests to main and pushes to main (#84): the full build, the browser smoke tests when
+# a change can be seen in a browser, and a guard against editing a migration that is already on main.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its running checks; every push to main is its own group, so each one is
+# checked to the end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  migration-guard:
+    name: Migration guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Flyway checksums each applied V*__*.sql, comments included, so changing or removing one that is on main
+      # breaks every database it was applied to. A rename counts as a removal (--no-renames).
+      - name: No migration on main is modified or removed
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range=origin/main...HEAD
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE...HEAD"
+          else
+            echo "No earlier commit of main to compare with; nothing to check."
+            exit 0
+          fi
+          changed=$(git diff --name-only --no-renames --diff-filter=MD "$range" -- \
+            'src/main/resources/db/migration/V*__*.sql')
+          if [ -n "$changed" ]; then
+            while IFS= read -r file; do
+              echo "::error file=$file::$file is already on main, so databases have applied it. Restore it and put the change in a new migration."
+            done <<< "$changed"
+            exit 1
+          fi
+          echo "No migration on main was modified or removed ($range)."
+
+  changes:
+    name: Detect browser-visible changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      smoke: ${{ steps.paths.outputs.smoke }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Does the change touch frontend/, templates/ or smoke/?
+        id: paths
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range=origin/main...HEAD
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE...HEAD"
+          else
+            echo "No earlier commit of main to compare with; running the smoke tests."
+            echo "smoke=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          touched=$(git diff --name-only "$range" -- frontend smoke src/main/resources/templates)
+          if [ -n "$touched" ]; then
+            smoke=true
+          else
+            smoke=false
+          fi
+          echo "Browser-visible change in $range: $smoke"
+          echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (./mvnw clean verify)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/prepare-build
+
+      - name: ./mvnw clean verify
+        run: ./mvnw -B -ntp clean verify
+
+      # A green build over zero tests proves nothing, so the summary also fails when either suite ran none.
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          summary="$RUNNER_TEMP/test-summary.txt"
+          scripts/test-summary | tee "$summary"
+          { echo '```'; cat "$summary"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          ran_none=false
+          for suite in 'Java (Surefire)' 'Frontend (Vitest)'; do
+            if ! grep -Fq "$suite: " "$summary" || grep -Fq "$suite: 0 tests" "$summary" \
+              || grep -Fq "$suite: no reports found" "$summary"; then
+              echo "::error::$suite ran no tests."
+              ran_none=true
+            fi
+          done
+          [ "$ran_none" = false ]
+
+      - name: Keep the test reports
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-test-reports
+          path: |
+            target/surefire-reports/
+            target/vitest-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  smoke:
+    name: Browser smoke tests (./mvnw verify -Psmoke)
+    needs: changes
+    if: ${{ needs.changes.outputs.smoke == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/prepare-build
+
+      - name: Cache Playwright's Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('smoke/package-lock.json') }}
+
+      # The build installs Playwright and Chromium in smoke/ itself (pom.xml, smoke profile); Chromium also needs
+      # system libraries, which go in first, through the same Playwright version run by the runner's own Node
+      # (Playwright calls sudo for apt-get itself).
+      - name: Install Chromium's system libraries
+        shell: bash
+        run: |
+          version=$(node -p "require('./smoke/package-lock.json').packages['node_modules/playwright'].version")
+          npx --yes "playwright@$version" install-deps chromium
+
+      - name: ./mvnw verify -Psmoke
+        run: ./mvnw -B -ntp verify -Psmoke
+
+      - name: Keep the smoke test output
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-test-output
+          path: |
+            target/failsafe-reports/
+            target/smoke/
+            smoke/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

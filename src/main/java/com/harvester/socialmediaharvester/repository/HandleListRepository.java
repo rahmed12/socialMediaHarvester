@@ -15,7 +15,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * The read-only lists of Handles: with their Brand, and counted per Brand and Platform. Rows are mapped here by hand,
- * because Spring Data's projections read class files on first use, which blocks the event loop.
+ * because Spring Data's DTO projections read class files on first use, which BlockHound rejects on the event loop.
  */
 @Repository
 public class HandleListRepository {
@@ -52,7 +52,8 @@ public class HandleListRepository {
 
 	/** The Brand's Handles not removed, by Platform and name. */
 	public Flux<HandleInBrand> findAllOfBrand(long brandId) {
-		return database.sql(HANDLES_IN_BRANDS + " AND h.brand_id = :brandId ORDER BY h.platform_key, lower(h.name), h.id")
+		return database.sql(HANDLES_IN_BRANDS
+				+ " AND h.brand_id = :brandId ORDER BY h.platform_key, lower(h.name), h.id")
 				.bind("brandId", brandId)
 				.map(HandleListRepository::handleInBrand)
 				.all();

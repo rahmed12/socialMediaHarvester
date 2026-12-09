@@ -18,6 +18,10 @@ _Avoid_: Staff, runner, support
 A member of our team who can do everything an Operator can, and also decides what is collected and deleted: manages Brands, Handles, Collection Schedules, Authorizations, purges and user accounts.
 _Avoid_: Staff, superuser, owner (an owner is the account holder who grants an Authorization)
 
+**Sign in**:
+How a Viewer, Operator or Admin starts a session in the harvester, with their email and password on the `/login` page; they sign out to end it.
+_Avoid_: log in, logged in, logged out, Login (except in Platform Login and the /login URL)
+
 ### Sources
 
 **Platform**:

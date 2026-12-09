@@ -108,7 +108,9 @@ class FacebookGraphApi {
 		return systemUserToken().flatMap(token -> graph.get(OWN_PAGES, query, token));
 	}
 
-	/** A Page found by its username or id, with the System User token: possible only with Page Public Content Access. */
+	/**
+	 * A Page found by its username or id, with the System User token: possible only with Page Public Content Access.
+	 */
 	Mono<Answer> pageByName(String name) {
 		return systemUserToken().flatMap(token -> graph.get(name, Map.of("fields", "id"), token));
 	}

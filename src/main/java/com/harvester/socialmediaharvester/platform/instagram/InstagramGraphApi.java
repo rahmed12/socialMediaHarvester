@@ -69,11 +69,11 @@ class InstagramGraphApi {
 	}
 
 	/**
-	 * Our own Instagram professional account, through which Business Discovery looks up other accounts: the one
-	 * account linked to a Page the System User can see ({@code GET /me/accounts}, every page of it), each call made
-	 * through {@code charged} so it counts against the Rate Limit. Found once and kept for the app's lifetime; a failure is
-	 * not kept. Fails with {@link SystemCredentialFailedException} when no System User token is set, Meta refuses
-	 * them, or not exactly one account is linked; empty when {@code charged} makes no call.
+	 * Our own Instagram professional account, through which Business Discovery looks up other accounts: the one account
+	 * linked to a Page the System User can see ({@code GET /me/accounts}, every page of it), each call made through
+	 * {@code charged} so it counts against the Rate Limit. Found once and kept for the app's lifetime; a failure is not
+	 * kept. Fails with {@link SystemCredentialFailedException} when no System User token is set, Meta refuses them, or
+	 * not exactly one account is linked; empty when {@code charged} makes no call.
 	 *
 	 * @param charged makes one call once the Rate Limit allows it, passing Meta's reported usage on
 	 */
@@ -133,9 +133,9 @@ class InstagramGraphApi {
 					.map(account -> account.pageName() + " (Instagram id " + account.accountId() + ")")
 					.collect(Collectors.joining(", "));
 			return Mono.error(new SystemCredentialFailedException(DISPLAY_NAME, "the System User can see more than "
-					+ "one Instagram professional account linked to a Page: " + accounts + "; in Meta Business Settings, "
-					+ "give the System User access to only one Instagram-linked Page, the one Business Discovery should "
-					+ "use"));
+					+ "one Instagram professional account linked to a Page: " + accounts + "; in Meta Business "
+					+ "Settings, give the System User access to only one Instagram-linked Page, the one Business "
+					+ "Discovery should use"));
 		}
 		LinkedAccount account = linked.get(0);
 		foundDiscoveryAccount.set(account.accountId());
