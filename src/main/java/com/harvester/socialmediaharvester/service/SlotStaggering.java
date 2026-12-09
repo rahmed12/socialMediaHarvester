@@ -21,10 +21,8 @@ import com.harvester.socialmediaharvester.repository.SlotPlanRepository;
 import reactor.core.publisher.Mono;
 
 /**
- * Slot staggering (ADR 0008): places a Handle's schedule times in its Platform's slot plan. A Handle's expected cost
- * is its last Completed run's cost, or the Platform's average for a Handle without one; with no Completed run on
- * the Platform at all, every Handle is expected to cost one unit, so new Handles still spread out. Callers place and
- * save inside one transaction, after {@link SlotPlanRepository#lockPlatform}.
+ * Slot staggering (ADR 0008): places times by expected cost, one unit with no Completed run so new Handles spread.
+ * Callers place and save in one transaction after {@link SlotPlanRepository#lockPlatform}.
  */
 @Service
 public class SlotStaggering {
@@ -106,11 +104,7 @@ public class SlotStaggering {
 	}
 
 	/**
-	 * A schedule after slot staggering.
-	 *
-	 * @param schedule the schedule with its assigned times
-	 * @param placements where each time went
-	 * @param expectedCost the Handle's expected cost the times were placed with
+	 * A schedule after slot staggering, with where each time went and the expected cost it was placed with.
 	 */
 	public record PlacedSchedule(CollectionSchedule schedule, List<SlotPlacement> placements, long expectedCost) {
 	}

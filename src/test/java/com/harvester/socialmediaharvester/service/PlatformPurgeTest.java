@@ -24,10 +24,8 @@ import com.harvester.socialmediaharvester.support.TestClock;
 import reactor.test.StepVerifier;
 
 /**
- * A whole-Platform purge (GLOSSARY): an Admin asks for it by typing the Platform's name, and the next daily purge
- * (ADR 0009) deletes everything collected from that Platform in batches, leaving other Platforms alone. The recorded
- * YouTube Harvest gives one Handle three Posts, each with one Metric Snapshot, a Handle Snapshot and four Raw
- * Payloads.
+ * A whole-Platform purge (GLOSSARY, ADR 0009) deletes only that Platform's data at the next daily purge.
+ * The recorded Harvest: one Handle, three Posts each with one Metric Snapshot, a Handle Snapshot, four Raw Payloads.
  */
 @AppTest
 class PlatformPurgeTest {

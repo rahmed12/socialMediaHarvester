@@ -18,9 +18,8 @@ import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /**
- * Slot staggering (ADR 0008). YouTube's scheduled runs may use 9,000 units a day (10,000 minus the 10% reserve) and
- * its day is cut into 144 slots of 10 minutes, so each slot owns 62.5 units. Its default schedule is every day at
- * 09:00 UTC; the clock stands at 2026-01-01T00:00Z.
+ * Slot staggering (ADR 0008): YouTube's scheduled runs get 9,000 units a day over 144 10-minute slots, 62.5 each.
+ * Its default schedule is every day at 09:00 UTC; the clock stands at 2026-01-01T00:00Z.
  */
 @AppTest
 class SlotStaggeringTest {

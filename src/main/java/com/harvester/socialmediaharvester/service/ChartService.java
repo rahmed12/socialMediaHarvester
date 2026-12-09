@@ -23,9 +23,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Handle and Brand charts (#23): per day (UTC), each Post's latest Metric Snapshot as of that day, summed over a
- * Handle's Posts, from the first snapshot to today. Only totals of what was observed: no total across Platforms, no
- * growth figures or other derived metrics.
+ * Handle and Brand charts (#23): per UTC day, each Post's latest Metric Snapshot as of that day, summed per Handle.
+ * Only totals of what was observed: no cross-Platform totals, growth figures or other derived metrics.
  */
 @Service
 public class ChartService {

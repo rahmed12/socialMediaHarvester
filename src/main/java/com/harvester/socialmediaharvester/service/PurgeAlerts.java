@@ -23,12 +23,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * A daily purge (ADR 0009) that failed or didn't run, until a later purge succeeds. A due time counts as missed once
- * it is recorded Missed, or once {@code purge-overdue-after} has passed with no record of it starting; with no purge
- * recorded at all, due times count from the app's start, when its purge timer runs. A purge still recorded running
- * {@code purge-running-too-long-after} it started counts as failed: its app instance stopped mid-purge. A problem
- * that cleared before any check saw it (a purge missed while the app was down, then a successful one) still gets its
- * alert, so the Admins hear of it; the next check closes it.
+ * A daily purge (ADR 0009) that failed, was missed or ran too long, until a later purge succeeds.
+ * Raised even if it cleared before any check saw it, so the Admins hear of it; the next check closes it.
  */
 @Service
 public class PurgeAlerts implements AlertRule {

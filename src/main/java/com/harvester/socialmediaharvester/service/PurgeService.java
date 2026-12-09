@@ -37,9 +37,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The daily purge (ADR 0009): once a day at the configured UTC hour it applies each Platform's retention rules in
- * batches and writes one Deletion Log entry per rule. It also carries out the whole-Platform purges Admins asked for
- * since. Each due time gets a purge run row, Succeeded, Failed or Missed, for the alerts module.
+ * The daily purge (ADR 0009): at the configured UTC hour, applies retention rules and the Platform purges asked for.
+ * Each due time gets a purge run row (Succeeded, Failed or Missed) for the alerts module.
  */
 @Service
 public class PurgeService {
@@ -108,9 +107,8 @@ public class PurgeService {
 	}
 
 	/**
-	 * Asks for a whole-Platform purge, which the next daily purge carries out (ADR 0009: deletions on demand wait
-	 * for it). The confirmation must be the Platform's name; a Platform switched off can be purged too. Emits the
-	 * request waiting, the one already waiting for the Platform if there is one.
+	 * Asks for a whole-Platform purge, done by the next daily purge (ADR 0009), even of a switched-off Platform.
+	 * The confirmation must be the Platform's name; emits the waiting request, reusing one already waiting.
 	 */
 	public Mono<PlatformPurge> requestPlatformPurge(String platformKey, String confirmation) {
 		return Mono.defer(() -> {
@@ -182,9 +180,8 @@ public class PurgeService {
 	}
 
 	/**
-	 * Everything collected from the Platform: Posts with their Metric Snapshots and Raw Payloads, then Handle
-	 * Snapshots, then the Raw Payloads left (the Handles' own). Handles, Brands and Authorizations stay. Logged with
-	 * the time the Admin asked, then marked done; a purge that fails leaves the request waiting for the next one.
+	 * Deletes everything collected from the Platform, keeping Handles, Brands and Authorizations, then marks it done.
+	 * A purge that fails leaves the request waiting for the next one.
 	 */
 	private Mono<Void> purgeWholePlatform(PlatformPurge request, PurgeRun run) {
 		String key = request.platformKey();
@@ -199,10 +196,8 @@ public class PurgeService {
 	}
 
 	/**
-	 * Everything read with the tokens of the Authorizations a Data Deletion Request covers, Public Data included:
-	 * Posts known only from those reads, then Handle Snapshots, Metric Snapshots and Raw Payloads. A Post the System
-	 * Credential also fetched stays, now resting on its newest Public Raw Payload that stays. Logged per Platform with
-	 * the request's time and confirmation code, then the request marked done.
+	 * Deletes all read with the tokens of the Authorizations a Data Deletion Request covers, Public Data included.
+	 * A Post the System Credential also fetched stays on its newest Public Raw Payload; logged with its confirmation.
 	 */
 	private Mono<Void> carryOut(DataDeletionRequest request, PurgeRun run) {
 		long id = request.id();
@@ -248,9 +243,8 @@ public class PurgeService {
 	}
 
 	/**
-	 * Every Revoked Authorization's Private Data, and what else was fetched under it before the cutoff: Metric
-	 * Snapshots, then Raw Payloads. Every purge looks at every Revoked Authorization: what one fetched goes once it
-	 * passes the cutoff, even after the Handle was reconnected.
+	 * Every Revoked Authorization's Private Data, and what else was fetched under it before the cutoff.
+	 * Checked every purge, so what one fetched goes once past the cutoff, even after the Handle was reconnected.
 	 */
 	private Mono<DeletedRows> fetchedUnderRevokedAuthorizations(String key, Instant cutoff) {
 		return Flux.concat(

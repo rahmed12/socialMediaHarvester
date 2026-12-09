@@ -22,9 +22,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Brands: names are trimmed and unique in any case among Brands not removed (the database's unique index decides).
- * Removing a Brand removes its Handles; both keep their rows, so no data is deleted at once, and each removed
- * Handle's Authorization is revoked as removing the Handle alone would.
+ * Brands: names trimmed and unique in any case among Brands not removed (the database's unique index decides).
+ * Removing a Brand soft-removes its Handles, revoking each one's Authorization as removing the Handle alone would.
  */
 @Service
 public class BrandService {

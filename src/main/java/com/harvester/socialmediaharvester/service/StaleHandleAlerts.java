@@ -21,9 +21,8 @@ import com.harvester.socialmediaharvester.repository.HandleRunStateRepository;
 import reactor.core.publisher.Flux;
 
 /**
- * An active Handle with no Completed run for {@code harvester.alerts.stale-after-gaps} times the longest gap between
- * its schedule's run times, counted from its last Completed run, or from when it was added if it never had one. A
- * Stopped Handle has its own alert.
+ * An active Handle with no Completed run, since its last one or its adding, for {@code stale-after-gaps} longest gaps
+ * between its schedule's run times; a Stopped Handle has its own alert.
  */
 @Service
 public class StaleHandleAlerts implements AlertRule {

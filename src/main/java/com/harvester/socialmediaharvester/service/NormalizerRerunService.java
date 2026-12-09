@@ -13,9 +13,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Re-runs the Normalizer over the Raw Payloads that remain, of one Handle or one Platform, after a mapping fix or a
- * new fixed field (ADR 0003). Each Raw Payload is re-derived in its own transaction, oldest first; a re-run that
- * fails part way can simply be run again, since re-deriving twice gives the same rows.
+ * Re-runs the Normalizer over a Handle's or Platform's remaining Raw Payloads after a mapping fix (ADR 0003).
+ * Each is re-derived in its own transaction, oldest first, so a re-run that fails part way can simply run again.
  */
 @Service
 public class NormalizerRerunService {

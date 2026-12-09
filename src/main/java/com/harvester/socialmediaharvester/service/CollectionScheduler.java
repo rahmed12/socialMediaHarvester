@@ -23,12 +23,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The scheduler (ADR 0008). Each Scheduler Wake-up queues the regular runs whose Collection Schedule time has come,
- * then claims from the queue, Platform by Platform, the runs that may start: Manual Runs first, then most overdue
- * first, each kind only while the Rate Limit has room for it, and no more than the Platform's {@code max-parallel-runs}
- * at once. It also queues a Retention Refresh for Authorized Handles whose Frozen Posts are due one (ADR 0009), claimed
- * only once no Collection Run waits on the Platform. Claims happen in the database, so several app instances on one
- * database never run the same run.
+ * The scheduler (ADR 0008, 0009): each Scheduler Wake-up queues due runs, then claims per Platform the ones that fit.
+ * Claiming in the database keeps several app instances on one database from running the same run.
  */
 @Service
 public class CollectionScheduler {
@@ -104,9 +100,8 @@ public class CollectionScheduler {
 	}
 
 	/**
-	 * A run time found more than {@code missed-after} late was missed while the app was down: it is skipped, since
-	 * the next run rescans the whole Tracking Window (ADR 0001). Either way the next time is the schedule's first one
-	 * after now, so a late Wake-up never shifts later ones.
+	 * Skips a run time more than {@code missed-after} late, as missed while the app was down (ADR 0008).
+	 * The next time is always the schedule's first after now, so a late Wake-up never shifts later ones.
 	 */
 	private Mono<Void> queueOrSkip(HandleSchedule due, Instant now) {
 		Optional<Platform> platform = platforms.findSwitchedOn(due.platformKey());

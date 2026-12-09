@@ -22,9 +22,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Handles: added to a Brand by name, which the Platform resolves to its account id, so a typo never becomes a dead
- * Handle. Each account is one Handle in exactly one Brand. A removed Handle is no longer collected and is hidden,
- * but keeps its row and data; adding the account again brings it back.
+ * Handles: added by name, which the Platform resolves to its account id so a typo never becomes a dead Handle.
+ * Each account is one Handle in one Brand; a removed one stops being collected but keeps its data until re-added.
  */
 @Service
 public class HandleService {
@@ -52,10 +51,8 @@ public class HandleService {
 	}
 
 	/**
-	 * Adds the account with this name on the Platform to the Brand. Fails with {@code BrandNotFoundException},
-	 * {@code UnknownPlatformException}, {@code PlatformSwitchedOffException}, {@link UnknownHandleNameException},
-	 * {@code PlatformRateLimitReachedException} when the Platform's Rate Limit has no room for the lookup or, when the
-	 * account is already a Handle, {@link HandleAlreadyTrackedException}.
+	 * Adds the account with this name on the Platform to the Brand.
+	 * Fails with {@link UnknownHandleNameException}, {@link HandleAlreadyTrackedException} or on a full Rate Limit.
 	 */
 	public Mono<HandleInBrand> add(long brandId, String platformKey, String name) {
 		String trimmedName = name.trim();
@@ -80,9 +77,8 @@ public class HandleService {
 	}
 
 	/**
-	 * Fixes the Handle's name after the account was renamed on its Platform, keeping its history. The new name must
-	 * resolve to the same account: fails with {@link UnknownHandleNameException} or
-	 * {@link HandleNameOfAnotherAccountException} otherwise, and with {@link HandleNotFoundException}.
+	 * Fixes the Handle's name after the account was renamed on its Platform, keeping its history.
+	 * Fails with {@link HandleNameOfAnotherAccountException} when the new name resolves to a different account.
 	 */
 	public Mono<HandleInBrand> rename(long id, String name) {
 		String trimmedName = name.trim();

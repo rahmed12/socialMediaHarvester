@@ -29,9 +29,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Manual Runs (GLOSSARY.md): each active Handle in the scope gets its own Collection Run, queued due now. The queue
- * claims Manual Runs ahead of scheduled runs and lets them use the reserve. A Manual Run never touches a Collection
- * Schedule, and its Tracking Window Override never changes the Handle's own Tracking Window.
+ * Manual Runs (GLOSSARY.md): a Collection Run per active Handle in scope, due now, claimed first, may use the reserve.
+ * They never touch a Collection Schedule, and an Override never changes the Handle's own Tracking Window.
  */
 @Service
 public class ManualRunService {
@@ -56,12 +55,8 @@ public class ManualRunService {
 	}
 
 	/**
-	 * Queues a Manual Run for each Handle in the scope and emits them; a Handle that already has a Manual Run
-	 * waiting keeps it, and that one is emitted. Fails with {@link HandleNotFoundException},
-	 * {@link HandleStoppedException} for one Stopped Handle, {@link BrandNotFoundException},
-	 * {@code UnknownPlatformException} or {@code PlatformSwitchedOffException}, or with
-	 * {@link InvalidManualRunScopeException} when the request names no scope or more than one (see
-	 * {@link #scopeOf}).
+	 * Queues a Manual Run for each Handle in the {@link #scopeOf scope} and emits them; one already waiting is kept.
+	 * Fails with {@link HandleStoppedException} for one Stopped Handle, or {@link InvalidManualRunScopeException}.
 	 */
 	public Flux<CollectionRun> start(Long handleId, Long brandId, String platformKey, Integer overrideDays) {
 		return Mono.fromCallable(() -> scopeOf(handleId, brandId, platformKey))
@@ -78,9 +73,8 @@ public class ManualRunService {
 	}
 
 	/**
-	 * The one scope the request names: {@code handleId} alone; {@code brandId} with a Platform (one Brand on one
-	 * Platform); {@code brandId} alone (one Brand on all its Platforms); a Platform alone (a whole Platform). A blank
-	 * Platform key counts as none.
+	 * The one scope named: {@code handleId} alone, {@code brandId} with or without a Platform, or a Platform alone.
+	 * A blank Platform key counts as none.
 	 */
 	private static ManualRunScope scopeOf(Long handleId, Long brandId, String platformKey) {
 		boolean platformGiven = platformKey != null && !platformKey.isBlank();
