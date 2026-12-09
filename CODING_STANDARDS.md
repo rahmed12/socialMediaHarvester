@@ -26,7 +26,7 @@ Prefer concrete classes. Introduce an interface when a framework requires one (S
 
 Introduce an abstraction (an interface, a base class, a factory) only when it solves a concrete design problem, never in anticipation of one. Prefer composition over inheritance.
 
-**Safe by default.** A protection every call needs (a timeout, redacted logging, escaping, an auth check) is built into the shared object every caller already gets, not offered as a wrapper each caller must remember. A wrapper is only for behaviour some calls opt into, such as retrying a call that is safe to repeat. Ask of any new wrapper: what happens if someone forgets to call it?
+**Safe by default.** A protection every call needs (a timeout, redacted logging, escaping, an auth check) is built into the shared object every caller already gets, not offered as a wrapper each caller must remember. Build that object once, where the application is wired (a `@Bean` in `config` or in a plug-in's `@Configuration`), and inject it finished; a class handed a raw builder must remember to configure it. The protection has an application-wide default that a plug-in's own setting overrides, so an object built outside that path is still protected. A wrapper is only for behaviour some calls opt into, such as retrying a call that is safe to repeat. Ask of any new wrapper: what happens if someone forgets to call it?
 
 ## Comments
 
