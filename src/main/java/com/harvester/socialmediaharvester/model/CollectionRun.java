@@ -9,8 +9,7 @@ import org.springframework.data.relational.core.mapping.Table;
 /**
  * One pass over a Handle that collects every Post within its Tracking Window (GLOSSARY.md).
  *
- * @param trackingWindowDays the window this run reads, counted back from when it started: its Handle's Tracking
- *        Window, or its Tracking Window Override
+ * @param trackingWindowDays the days back from its start this run reads: its Handle's Tracking Window or Override
  * @param cost what the run cost against the Platform's Rate Limit, once it has ended
  * @param postsCollected how many Posts were normalized, once it has ended
  * @param startedAt when it started; {@code null} while it waits in the queue

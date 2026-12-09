@@ -19,8 +19,7 @@ import jakarta.validation.constraints.Positive;
  *
  * @param enabled whether YouTube is switched on
  * @param baseUrl the YouTube Data API v3 base URL; tests point it at the stub server
- * @param apiKey the System Credential for Public Data, from {@value #API_KEY_VARIABLE}; needed only once YouTube is
- *        asked something with it, so blank or missing until then
+ * @param apiKey the Public Data System Credential, from {@value #API_KEY_VARIABLE}; may be blank until a call needs it
  * @param defaultTrackingWindowDays how many days back a Collection Run looks
  * @param normalizer where the Normalizer finds each fixed field in YouTube's Raw Payloads
  * @param calls each Data API call's timeout and how often a temporary failure is retried

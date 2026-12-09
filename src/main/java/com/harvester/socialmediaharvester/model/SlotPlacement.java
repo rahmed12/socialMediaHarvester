@@ -7,8 +7,7 @@ import java.time.LocalTime;
  *
  * @param requested the time entered, or the Platform's default time for a new Handle
  * @param assigned the time the Handle's runs fall due at
- * @param pushed whether the time was moved to another slot because its own had no room for the Handle's expected
- *        cost: Rate Limit pressure
+ * @param pushed whether Rate Limit pressure moved it to another slot, its own having no room for the expected cost
  */
 public record SlotPlacement(LocalTime requested, LocalTime assigned, boolean pushed) {
 }

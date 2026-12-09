@@ -8,8 +8,7 @@ import java.util.OptionalInt;
  *
  * @param defaultSchedule the Collection Schedule a new Handle on the Platform gets
  * @param maxParallelRuns how many of the Platform's runs may run at once; {@code null} for no limit
- * @param slotLength the slots slot staggering cuts the Platform's day into (ADR 0008): whole minutes that cut the
- *        day evenly
+ * @param slotLength the slots staggering cuts the Platform's day into (ADR 0008): whole minutes that cut it evenly
  */
 public record PlatformScheduling(CollectionSchedule defaultSchedule, Integer maxParallelRuns, Duration slotLength) {
 

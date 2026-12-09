@@ -7,7 +7,11 @@ import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameStartingWith;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
 import org.springframework.http.ProblemDetail;
 
 import com.harvester.socialmediaharvester.SocialMediaHarvesterApplication;
@@ -84,4 +88,18 @@ class ProjectCodingRulesTest {
 			.that(not(belongTo(PurgeService.class.getName(), RetentionRepository.class.getName())))
 			.should().dependOnClassesThat().areAssignableTo(RetentionRepository.class)
 			.because("retention is one daily purge, service.PurgeService");
+
+	// Comments keep to a line or two (CODING_STANDARDS.md, Comments); read from source, which bytecode drops.
+
+	@Test
+	void noJavaCommentIsOverTheLimit() {
+		assertThat(CommentLengthRules.javaViolationsUnder(Path.of("src/main/java"), Path.of("src/test/java")))
+				.as("Java comments over the limit").isEmpty();
+	}
+
+	@Test
+	void noYamlCommentIsOverTheLimit() {
+		assertThat(CommentLengthRules.yamlViolationsUnder(Path.of("src/main/resources"), Path.of("src/test/resources")))
+				.as("YAML comments over the limit").isEmpty();
+	}
 }
