@@ -19,13 +19,8 @@ import com.harvester.socialmediaharvester.model.DayRule;
 import reactor.core.publisher.Mono;
 
 /**
- * The one place an application exception becomes an HTTP status and a {@link ProblemDetail},
- * built by {@link ApiProblems}. Covers the REST API only; server-rendered pages keep their
- * own handling. Spring's own web errors, handled by {@link ResponseEntityExceptionHandler},
- * keep their status but take their body from {@link ApiProblems} too, so none of Spring's
- * wording reaches a client. {@code AccessDeniedException} and
- * {@code AuthenticationException} are deliberately not handled here, so they reach
- * Spring Security as configured in {@code SecurityConfig}.
+ * The one place an exception becomes a status and an {@link ApiProblems} body, so no Spring wording reaches a client.
+ * {@code AccessDeniedException} and {@code AuthenticationException} go to Spring Security ({@code SecurityConfig}).
  */
 @RestControllerAdvice(annotations = RestController.class)
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -39,9 +34,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	}
 
 	/**
-	 * The account behind the session no longer exists, so the session is ended as well: the old
-	 * session cookie must not keep a deleted account signed in. The person has to sign in again,
-	 * and {@link ApiProblems#build} makes every 401 the sign-in-required problem.
+	 * The account behind the session no longer exists: end the session too, so its cookie can't keep a
+	 * deleted account signed in. {@link ApiProblems#build} makes every 401 the sign-in-required problem.
 	 */
 	@ExceptionHandler(SignedInAccountNotFoundException.class)
 	Mono<ResponseEntity<Object>> signedInAccountNotFound(SignedInAccountNotFoundException failure,

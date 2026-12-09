@@ -6,10 +6,8 @@ import java.util.List;
 import java.util.OptionalLong;
 
 /**
- * One Platform's day cut into slots, each owning an even share of the Rate Limit scheduled runs may use in a day (ADR
- * 0008). Room is measured in expected cost, not in Handles, since one big Handle can cost as much as ten small ones.
- * Every run time counts in its slot every day, whatever its day rule: the plan errs towards spreading too much.
- * Placing a time books it, so a schedule's later times see the room its earlier ones took.
+ * One Platform's day cut into slots, each owning an even share of scheduled runs' daily Rate Limit (ADR 0008).
+ * Room is expected cost, not Handles; every run time counts every day, so the plan errs towards spreading.
  */
 public final class SlotPlan {
 
@@ -21,8 +19,7 @@ public final class SlotPlan {
 
 	/**
 	 * @param slotLength whole minutes that cut the day evenly
-	 * @param dailyRateLimit the units scheduled runs may use in a day, or empty when the Platform's Rate Limit isn't
-	 *        counted: then every time fits, and only new Handles are spread out
+	 * @param dailyRateLimit units scheduled runs may use a day; empty if uncounted, so every time fits
 	 * @param bookings the run times already in the plan
 	 */
 	public SlotPlan(Duration slotLength, OptionalLong dailyRateLimit, List<SlotBooking> bookings) {

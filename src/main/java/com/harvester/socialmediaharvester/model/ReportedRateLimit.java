@@ -8,18 +8,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * A Platform's Rate Limit that the Platform reports itself after every call (Meta's app-wide hourly usage), rather
- * than one the app counts. Calls pause once the reported share reaches the threshold for the run's kind; a
- * Platform that refuses a call for its Rate Limit pauses for {@code pauseWhenReached}.
+ * A Rate Limit the Platform reports after every call (Meta's app-wide hourly usage) rather than one the app counts.
+ * Calls pause at the run kind's threshold, or for {@code pauseWhenReached} after the Platform refuses one.
  *
- * @param name the Rate Limit's name, such as {@code meta}: Platforms naming the same one share it, its reports and
- *        its pause (Instagram and Facebook share Meta's app-wide Rate Limit)
+ * @param name Platforms naming the same one share it, its reports and pause (Instagram and Facebook: {@code meta})
  * @param scheduledPausePercent the reported share at which scheduled runs stop calling
- * @param manualPausePercent the reported share at which Manual Runs stop calling, higher than the scheduled one so
- *        some of the Rate Limit is held back for them
- * @param pauseWhenReached how long every run on the Rate Limit waits after a call was refused for its Rate Limit
- * @param recheckAfter how old a reported share may get before one call is let through to read it again, since the
- *        share only drops as the Platform's window rolls on
+ * @param manualPausePercent the share at which Manual Runs stop; above the scheduled one, to hold some back for them
+ * @param pauseWhenReached how long every run on it waits after a call was refused for the Rate Limit
+ * @param recheckAfter how stale a share may get before one call rereads it, as it only drops as the window rolls on
  */
 public record ReportedRateLimit(@NotBlank String name, @Min(1) @Max(100) int scheduledPausePercent,
 		@Min(1) @Max(100) int manualPausePercent, @NotNull Duration pauseWhenReached, @NotNull Duration recheckAfter) {
