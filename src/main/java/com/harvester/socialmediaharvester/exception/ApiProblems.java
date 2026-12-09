@@ -24,10 +24,8 @@ import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Mono;
 
 /**
- * Every API error response: which requests are API requests, how a {@link ProblemDetail}
- * is built, and how it is written as {@code application/problem+json}. The wording is
- * fixed here; no exception message ever reaches a client. Spring's error hooks are thin
- * adapters onto this module: controller advice builds, the others build and write.
+ * Every API error response: which requests are API requests, and the {@link ProblemDetail} written for them.
+ * The wording is fixed here so no exception message reaches a client; Spring's error hooks adapt onto this.
  */
 @Component
 public class ApiProblems {
@@ -76,9 +74,8 @@ public class ApiProblems {
 	}
 
 	/**
-	 * A problem with the status's standard title and app-chosen wording as its detail, naming the failing request
-	 * path. The wording is written by the app, never taken from an exception message. A 401 stays
-	 * {@link #signInRequired}.
+	 * A problem with the status's standard title and app-written wording as detail, never an exception message.
+	 * A 401 stays {@link #signInRequired}.
 	 */
 	public ProblemDetail build(HttpStatusCode status, String detail, ServerWebExchange exchange) {
 		ProblemDetail problem = build(status, exchange);

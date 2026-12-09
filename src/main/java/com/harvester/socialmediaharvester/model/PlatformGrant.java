@@ -7,8 +7,7 @@ import java.util.Optional;
  * What a finished Platform Login brings back: who granted it, their tokens and the accounts they may connect. Each
  * account the owner then picks becomes an Authorization; the others store nothing.
  *
- * @param tokens the owner's tokens, or {@code null} when every account carries its own and the owner's aren't kept
- *        (Meta's user token: each Instagram account is read with its Page's token)
+ * @param tokens the owner's, or {@code null} when each account has its own (Meta: Instagram reads with Page tokens)
  */
 public record PlatformGrant(PlatformUser grantedBy, OwnerTokens tokens, List<GrantableAccount> accounts) {
 

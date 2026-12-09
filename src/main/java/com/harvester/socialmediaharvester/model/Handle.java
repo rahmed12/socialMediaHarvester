@@ -6,10 +6,8 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
 
 /**
- * One account on one Platform, in exactly one Brand. {@code platformKey} names the Platform plug-in;
- * {@code platformAccountId} is the Platform's own id, which stays when the account's name changes.
- * {@code trackingWindowDays} is the Handle's own Tracking Window, {@code null} while it follows its Platform's
- * default.
+ * One account on one Platform, in exactly one Brand; {@code platformAccountId} is the Platform's own id, kept across
+ * renames. {@code trackingWindowDays} is {@code null} while the Handle follows its Platform's default.
  */
 @Table("handle")
 public record Handle(@Id Long id, long brandId, String platformKey, String platformAccountId, String name,

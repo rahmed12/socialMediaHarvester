@@ -4,18 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Everything a Harvester brings back for one Handle in one Collection Run (GLOSSARY.md). A Harvester never saves
- * anything; the core stores each payload as a Raw Payload and normalizes it.
+ * Everything a Harvester brings back for one Handle in one Collection Run (GLOSSARY.md); the core stores and
+ * normalizes it, a Harvester never saves anything.
  *
  * @param account the Handle's account counts, or {@code null} when the run stopped before reading them
- * @param posts one Public payload per Post inside the Tracking Window, then, for an Authorized Handle, one Private
- *        payload per Post the Platform gave Private Data for
+ * @param posts Public payloads of Posts in the Tracking Window, then Private ones for an Authorized Handle
  * @param calls the cost of every API call made, in order
  * @param stoppedAtRateLimit whether the Rate Limit refused a call, so the Harvest is partial
- * @param gone the Platform post ids of Tracked Posts the Platform explicitly says no longer exist; a Post merely
- *        missing from the Harvest is never in it
- * @param ownerTokenRejected whether the Platform rejected the owner's token, so the Harvest went on with Public
- *        Data only, read with the System Credential, and the Authorization no longer works
+ * @param gone ids of Tracked Posts the Platform says no longer exist; a Post merely missing is never in it
+ * @param ownerTokenRejected the owner's token was rejected: only Public Data was read, the Authorization ended
  */
 public record Harvest(HarvestedPayload account, List<HarvestedPayload> posts, List<CallCost> calls,
 		boolean stoppedAtRateLimit, List<String> gone, boolean ownerTokenRejected) {

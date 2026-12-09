@@ -12,9 +12,8 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * A Collection Schedule to save: UTC times as {@code HH:mm} and one day rule. Only the fields of the rule's kind are
- * read: {@code weekdays} for WEEKDAYS, {@code monthDays} for MONTH_DAYS, {@code everyDays} and {@code startDate} for
- * EVERY_N_DAYS.
+ * A Collection Schedule to save: UTC times as {@code HH:mm} and one day rule.
+ * Only the rule's own fields are read ({@code everyDays} and {@code startDate} for EVERY_N_DAYS).
  */
 public record ScheduleRequest(
 		@NotEmpty @Size(max = 48) List<@NotNull @Pattern(regexp = "([01]\\d|2[0-3]):[0-5]\\d") String> times,

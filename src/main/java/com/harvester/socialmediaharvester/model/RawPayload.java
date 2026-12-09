@@ -7,8 +7,7 @@ import java.time.Instant;
  * derives from (ADR 0003). Its {@code content} is JSON, stored as {@code jsonb}.
  *
  * @param platformPostId the Post's id on its Platform, or {@code null} for the Handle's account payload
- * @param authorizationId the Authorization whose owner's token fetched it, or {@code null} when the System
- *        Credential did; Private Data always has one
+ * @param authorizationId the Authorization whose token fetched it; {@code null} for the System Credential, not Private
  */
 public record RawPayload(Long id, long collectionRunId, long handleId, String platformKey, String platformPostId,
 		DataLabel label, String endpoint, String apiVersion, Instant fetchedAt, String content, Long authorizationId) {

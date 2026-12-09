@@ -9,11 +9,8 @@ import org.springframework.web.server.WebExceptionHandler;
 import reactor.core.publisher.Mono;
 
 /**
- * Answers API errors that never reach a controller, or that no controller advice handled,
- * with a {@link ProblemDetail} from {@link ApiProblems}: an unknown path, an unsupported
- * method or media type, an unexpected failure. Ordered before Spring Boot's default error
- * handler, which would otherwise answer with its own JSON. Page errors are left to that
- * default handling.
+ * Answers API errors no controller or advice handled (unknown path, unsupported method) via {@link ApiProblems}.
+ * Ordered before Spring Boot's default handler, which would answer with its own JSON; pages stay with that one.
  */
 @Component
 @Order(-2)

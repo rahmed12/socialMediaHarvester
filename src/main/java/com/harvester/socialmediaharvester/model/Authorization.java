@@ -6,11 +6,8 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
 
 /**
- * An owner's grant to read Private Data for one Handle. Each grant is a new Authorization; a Handle has at most one
- * Active one. The tokens are stored encrypted ({@code security.TokenEncryptor}) and are never printed.
- * {@code connectLinkId} is the Connect Link it was granted through; {@code lastVerifiedAt} is when a Collection Run
- * last used its tokens successfully, {@code null} before the first time. {@code endedAt} is when it stopped working
- * (Expired, Replaced or Revoked); {@code revokedAt} is when it became Revoked, which for an Expired one comes later.
+ * An owner's grant to read Private Data for one Handle; each grant is new, and a Handle has at most one Active.
+ * Tokens are encrypted ({@code security.TokenEncryptor}), never printed; Expired becomes Revoked later (ADR 0005).
  */
 @Table("handle_authorization")
 public record Authorization(@Id Long id, long handleId, AuthorizationState state, String grantedByUserId,
