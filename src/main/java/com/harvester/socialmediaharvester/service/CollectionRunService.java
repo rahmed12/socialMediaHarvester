@@ -35,11 +35,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Collection Runs: the Platform's Harvester collects the Handle's whole Tracking Window (ADR 0001), then each
- * payload is stored as a Raw Payload first and normalized right after it, Post by Post (ADR 0003). A Post that
- * fails to normalize is logged and skipped; the run goes on. A Post the Harvest says is gone becomes an Unavailable
- * Post. A Platform failure that outlasts the Harvester's retries ends the run Failed; a lasting problem with the
- * Handle's account also makes it a Stopped Handle.
+ * Collection Runs: harvest the Tracking Window (ADR 0001), storing each Raw Payload before normalizing it (ADR 0003).
+ * A Post failing to normalize is skipped; failure past retries ends it Failed, an account problem Stops the Handle.
  */
 @Service
 public class CollectionRunService {
@@ -81,9 +78,8 @@ public class CollectionRunService {
 	}
 
 	/**
-	 * Runs a run claimed from the queue and gives it back once it has ended. A run that ends Partial gets a fresh
-	 * run of its kind from the start, queued for when the Platform's Rate Limit allows again; a Manual Run's keeps
-	 * its Tracking Window Override.
+	 * Runs a run claimed from the queue and gives it back once it has ended.
+	 * A Partial run gets a fresh one of its kind, queued for when the Rate Limit allows; Manual keeps its Override.
 	 */
 	public Mono<CollectionRun> runClaimed(CollectionRun claimed) {
 		return handles.findById(claimed.handleId())
@@ -166,9 +162,8 @@ public class CollectionRunService {
 	}
 
 	/**
-	 * The Posts the Harvester re-fetches besides those it finds in the window: a Collection Run's Tracked Posts, or a
-	 * Retention Refresh's Frozen Posts whose last fetch is old enough. A Retention Refresh of a Handle no longer
-	 * Authorized re-fetches nothing: a plain Handle's Frozen Posts are deleted, not refreshed (ADR 0009).
+	 * Posts re-fetched besides those in the window: a run's Tracked Posts, or a Retention Refresh's due Frozen Posts.
+	 * None once the Handle isn't Authorized: a plain Handle's Frozen Posts are deleted, not refreshed (ADR 0009).
 	 */
 	private Mono<List<String>> postsToFetch(CollectionRun run, Handle handle, Platform platform,
 			boolean authorized) {

@@ -19,9 +19,8 @@ import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 /**
- * Instagram passes the shared Harvester contract. Its recordings, transcribed from Meta's documented Business
- * Discovery answer rather than recorded: two pages of the NBA's media, newest first, where the second reaches past a
- * 14-day Tracking Window. The first page also carries the account counts.
+ * Instagram passes the shared Harvester contract on two pages of the NBA's media, the second past a 14-day window.
+ * Its recordings are transcribed from Meta's documented Business Discovery answer, not recorded.
  */
 class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 
@@ -58,8 +57,13 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static InstagramPlatform platformFor(PlatformApiStub stub, Clock clock) {
-		return new InstagramPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN), LOGIN, WebClient.builder(), clock,
-				SCHEDULING, RETENTION);
+		InstagramSettings settings = settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN);
+		return new InstagramPlatform(settings, LOGIN, webClientFor(settings), clock, SCHEDULING, RETENTION);
+	}
+
+	/** Instagram's WebClient as the app builds it. */
+	static InstagramWebClient webClientFor(InstagramSettings settings) {
+		return new InstagramConfig().instagramWebClient(settings, WebClient.builder());
 	}
 
 	static InstagramSettings settingsFor(String stubBaseUrl, String systemUserToken) {
@@ -99,9 +103,8 @@ class InstagramHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	/**
-	 * Read with the owner's Page token: the account, two pages of its media (the second reaching past the window),
-	 * then each Post's lifetime Insights. The owner's recordings are transcribed from Meta's documented IG User,
-	 * IG User Media and IG Media Insights answers, not recorded.
+	 * Read with the owner's Page token: the account, two pages of its media, then each Post's lifetime Insights.
+	 * Transcribed from Meta's documented IG User, IG User Media and IG Media Insights answers, not recorded.
 	 */
 	@Override
 	protected Scenario queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow() {

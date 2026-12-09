@@ -23,9 +23,8 @@ import com.harvester.socialmediaharvester.model.Secret;
 import reactor.core.publisher.Mono;
 
 /**
- * The HTTP client's logging of Platform calls, at DEBUG: method, URL, headers and the answer's status, with the
- * credentials masked as {@code ****}: the {@code Authorization} and {@code X-goog-api-key} headers and the
- * {@code access_token}, {@code key} and {@code appsecret_proof} query parameters.
+ * Logs Platform calls at DEBUG (method, URL, headers, the answer's status) with every credential header and query
+ * parameter masked as {@code ****}.
  */
 public class RedactingHttpLogFilter implements ExchangeFilterFunction {
 

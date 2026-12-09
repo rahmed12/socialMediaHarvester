@@ -32,11 +32,8 @@ public interface Platform {
 	boolean enabled();
 
 	/**
-	 * The Platform's account id for a Handle name (e.g. {@code @NBA}), or empty when the Platform knows no such
-	 * Handle. Each call it makes is charged to {@code rateLimit} first, as a Harvester's are. Fails with
-	 * {@code PlatformRateLimitReachedException}, making no call, when the counter refuses one, with
-	 * {@code PlatformCallFailedException} when the Platform can't be asked, and with
-	 * {@code AccountNotCollectableException} when the app may not collect that account yet.
+	 * The account id for a Handle name (e.g. {@code @NBA}), or empty if unknown; calls are charged as a Harvester's.
+	 * Fails with {@code AccountNotCollectableException} when the app may not collect that account yet.
 	 */
 	Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit);
 
@@ -54,9 +51,8 @@ public interface Platform {
 	}
 
 	/**
-	 * The Rate Limit this Platform reports itself after every call, with the thresholds at which runs pause, from the
-	 * settings file, or empty when the Platform reports none. The Harvester passes each report on to its
-	 * {@link RateLimitCounter}.
+	 * The Rate Limit this Platform reports after every call, with the thresholds at which runs pause, from the settings
+	 * file, or empty when it reports none. The Harvester passes each report to its {@link RateLimitCounter}.
 	 */
 	default Optional<ReportedRateLimit> reportedRateLimit() {
 		return Optional.empty();

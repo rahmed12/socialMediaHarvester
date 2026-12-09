@@ -12,9 +12,7 @@ import jakarta.validation.constraints.NotNull;
  * Connect Links and the Platform Logins run through them.
  *
  * @param linkLifetime how long a new Connect Link stays usable
- * @param publicUrl the app's address as account owners reach it, such as {@code https://harvester.example.com};
- *        a Platform sends the owner back to {@code <publicUrl>/connect/callback/<platform key>}, which must be
- *        registered with the Platform
+ * @param publicUrl the app's address for owners; register {@code <publicUrl>/connect/callback/<platform key>} with each
  */
 @Validated
 @ConfigurationProperties(ConnectProperties.PREFIX)

@@ -1,14 +1,12 @@
 package com.harvester.socialmediaharvester.model;
 
 /**
- * What a Manual Run is expected to cost on one Platform, shown before it starts. A Handle's expected cost is its
- * last Completed run's cost per day of window times the days this run reads, or the Platform's average per day for
- * a Handle without one; {@code handlesWithoutEstimate} have neither and are left out of {@code expectedCost}.
- * {@code remainingReserve} and {@code remainingForManualRuns} are {@code null} when the app doesn't count the
- * Platform's Rate Limit.
+ * A Manual Run's expected cost on one Platform, shown before it starts: per Handle, its last Completed run's cost per
+ * window day (else the Platform's average) times this run's days. Room fields are {@code null} if uncounted.
  *
- * @param remainingReserve how much of the reserve held back for Manual Runs is still unused today
- * @param remainingForManualRuns how many units Manual Runs may still use today, reserve included
+ * @param handlesWithoutEstimate Handles with neither estimate, left out of {@code expectedCost}
+ * @param remainingReserve the reserve held back for Manual Runs still unused today
+ * @param remainingForManualRuns units Manual Runs may still use today, reserve included
  */
 public record ManualRunEstimate(String platformKey, int handles, int expectedCost, int handlesWithoutEstimate,
 		Integer remainingReserve, Integer remainingForManualRuns) {

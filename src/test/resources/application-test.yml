@@ -1,6 +1,5 @@
-# Deterministic settings for tests using @ActiveProfiles("test"). Only harvester_test on this test JVM's own
-# throwaway PostgreSQL (support.ThrowawayPostgres), and in it only this run's own schema (support.TestSchema,
-# ADR 0013), which the harness empties and migrates, so Flyway clean is allowed here.
+# Deterministic test settings: harvester_test on this JVM's throwaway PostgreSQL, only this run's schema (ADR 0013).
+# The harness empties and migrates that schema, so Flyway clean is allowed here.
 harvester:
   db:
     host: ${harvester.test-postgres.host}

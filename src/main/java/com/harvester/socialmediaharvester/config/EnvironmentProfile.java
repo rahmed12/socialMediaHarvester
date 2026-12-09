@@ -21,9 +21,8 @@ import org.springframework.validation.FieldError;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 /**
- * The environment profiles, one of which is chosen with {@code SPRING_PROFILES_ACTIVE}. The profile decides
- * which database the app uses and whether that database may be wiped: only {@link #TEST}'s own
- * {@code harvester_test} is disposable, named here so a mis-wired YAML file can never make another one wipeable.
+ * The profiles chosen with {@code SPRING_PROFILES_ACTIVE}: each picks the database and if it may be wiped.
+ * The disposable {@code harvester_test} is named here so a mis-wired YAML file can never make another one wipeable.
  */
 enum EnvironmentProfile {
 
@@ -125,9 +124,8 @@ enum EnvironmentProfile {
 	}
 
 	/**
-	 * Without its login variable Spring would sign in as the literal "${...}" text and fail with a misleading
-	 * authentication error. Logins stay out of {@link DatabaseProperties} and are read as raw text, because only
-	 * the text as written shows which variable is behind them.
+	 * Without its variable Spring signs in as the literal "${...}" and fails with a misleading authentication error.
+	 * Logins are read as raw text, not via {@link DatabaseProperties}: only that shows which variable is behind them.
 	 */
 	private void checkLoginVariables(ConfigurableEnvironment environment) {
 		for (String key : LOGIN_KEYS) {

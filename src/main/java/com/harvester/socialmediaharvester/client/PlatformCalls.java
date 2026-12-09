@@ -3,29 +3,45 @@ package com.harvester.socialmediaharvester.client;
 import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import io.netty.channel.ChannelOption;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import reactor.core.publisher.Mono;
+import reactor.netty.http.client.HttpClient;
 import reactor.util.retry.Retry;
 
 /**
- * How one Platform's API calls are made, from its settings file: each attempt gets {@code timeout}, and a temporary
- * failure (a 5xx answer, a timeout, a network error) is tried again up to {@code maxRetries} times, waiting
- * {@code firstBackoff} and then longer each time. Any other failure, a Rate Limit refusal included, is passed on at
- * once.
+ * One Platform's call settings: every call times out after {@code timeout}, and {@link #call} retries a temporary
+ * failure (a 5xx answer, a timeout, a network error) up to {@code maxRetries} times, backing off each time.
  */
 public record PlatformCalls(@PositiveOrZero int maxRetries, @NotNull Duration firstBackoff,
 		@NotNull Duration timeout) {
 
-	/** The call with its timeout and retries; it fails with the last failure once the retries are used up. */
+	/**
+	 * The call with retries; it fails with the last failure once they are used up.
+	 * Each attempt still gets {@code timeout} in all: the WebClient's is per wait, so a slow trickle could outlast it.
+	 */
 	public <T> Mono<T> call(Mono<T> request) {
 		return request.timeout(timeout)
 				.retryWhen(Retry.backoff(maxRetries, firstBackoff)
 						.filter(PlatformCalls::isTemporary)
 						.onRetryExhaustedThrow((spec, signal) -> signal.failure()));
+	}
+
+	/**
+	 * A copy of Spring's {@code WebClient} builder whose clients wait at most {@code timeout} to connect and per read.
+	 * Its own connector replaces Boot's, whose {@code spring.http.clients.*} timeouts would win; filters carry over.
+	 */
+	public WebClient.Builder webClientBuilder(WebClient.Builder springBuilder) {
+		HttpClient timed = HttpClient.create()
+				.option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.toIntExact(timeout.toMillis()))
+				.responseTimeout(timeout);
+		return springBuilder.clone().clientConnector(new ReactorClientHttpConnector(timed));
 	}
 
 	private static boolean isTemporary(Throwable failure) {

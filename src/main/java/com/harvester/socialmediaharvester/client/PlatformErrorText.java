@@ -5,9 +5,8 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * A Platform's own words about an error, made safe to put in an exception message and the log. A Platform's error
- * message can quote the request back, so one that names a credential or holds anything that looks like a token is
- * left out whole rather than trimmed.
+ * A Platform's own words about an error, made safe for an exception message and the log. It can quote the request
+ * back, so a message naming a credential or holding anything token-like is left out whole rather than trimmed.
  */
 public final class PlatformErrorText {
 

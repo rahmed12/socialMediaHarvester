@@ -16,9 +16,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * A Handle's Authorization tab ({@code /api/handles/{id}/authorizations}), which every role reads, and the
- * Authorizations screen ({@code /api/authorizations}) with Disconnect and turning a Revoked Meta Authorization back on,
- * Admins only (SecurityConfig).
+ * A Handle's Authorization tab, which every role reads, and the Authorizations screen, Admins only (SecurityConfig).
+ * The screen also disconnects and turns a Revoked Meta Authorization back on.
  */
 @RestController
 public class AuthorizationController {

@@ -38,12 +38,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Authorizations (ADR 0005): each grant is a new Active Authorization recording who granted it and when, with its
- * tokens encrypted. A new grant on a Handle makes its previous Active or Expired Authorization Replaced: tokens
- * wiped, nothing deleted; for an Expired one that is the Reconnect. An Admin's Disconnect, and the end of an Expired
- * one's days without a Reconnect, make it Revoked ({@link AuthorizationRevoker}). A Meta Disconnect keeps the token
- * sealed, so an Admin can turn the Authorization back on while Meta still accepts it, until a new grant on the Handle
- * wipes it: it stays Revoked, without a token.
+ * Authorizations (ADR 0005): each grant is a new Active Authorization, tokens encrypted, recording who granted it.
+ * A new grant makes the Handle's previous one Replaced (tokens wiped); Disconnect and Meta's kept token: ADR 0005.
  */
 @Service
 public class AuthorizationService {
@@ -75,9 +71,8 @@ public class AuthorizationService {
 	}
 
 	/**
-	 * Makes each picked account an Authorized Handle under the grant; accounts not picked, or not in the grant,
-	 * store nothing. An account not yet tracked becomes a Handle under the link's Brand; a tracked one keeps its
-	 * Brand. All picks are saved together or not at all.
+	 * Makes each picked account in the grant an Authorized Handle, all saved together or not at all.
+	 * An untracked account becomes a Handle under the link's Brand; a tracked one keeps its Brand.
 	 */
 	@Transactional
 	public Mono<List<AuthorizedHandle>> grant(ConnectLink link, String platformKey, PlatformGrant grant,
@@ -109,10 +104,8 @@ public class AuthorizationService {
 	}
 
 	/**
-	 * The owner's access a Collection Run of the Handle reads with, when it is an Authorized Handle on a Platform
-	 * with a Platform Login: its access token, refreshed first when it expires within the set margin. Every run
-	 * is the Authorization's health check: a refresh token the Platform refuses makes the Authorization Expired,
-	 * and the run goes on with Public Data only (nothing here), as it does when the Platform can't be asked.
+	 * The owner's access token a run of the Handle reads with, refreshed first when it expires within the set margin.
+	 * Each run is the health check: a refused refresh token makes it Expired, and then the run reads Public Data only.
 	 */
 	public Mono<OwnerAccess> accessForRun(Handle handle, Platform platform) {
 		return Mono.justOrEmpty(platform.login())
@@ -196,10 +189,8 @@ public class AuthorizationService {
 	}
 
 	/**
-	 * An Admin's Disconnect: the Active or Expired Authorization becomes Revoked, its tokens wiped and revoked at the
-	 * Platform; on Meta, its token is kept sealed and Meta asked nothing (ADR 0005). Fails with
-	 * {@link AuthorizationNotFoundException}, and with {@link AuthorizationEndedException} once it is Revoked or
-	 * Replaced.
+	 * An Admin's Disconnect: the Authorization turns Revoked, tokens wiped and revoked at its Platform.
+	 * On Meta the token is kept sealed and Meta asked nothing (ADR 0005); fails once it is Revoked or Replaced.
 	 */
 	public Mono<Void> disconnect(long id) {
 		return authorizations.findById(id)
@@ -210,11 +201,8 @@ public class AuthorizationService {
 	}
 
 	/**
-	 * An Admin turns a Revoked Authorization that kept its token back on (Active), once one cheap call, charged to its
-	 * Platform's Rate Limit like a Manual Run's, shows the Platform still accepts that token. Fails with
-	 * {@link AuthorizationNotFoundException}, and with {@link AuthorizationNotTurnedBackOnException} when it kept no
-	 * token, its Handle has a newer Authorization, or the Platform refuses the token; fails like
-	 * {@link PlatformRegistry#switchedOn} and {@link PlatformLogin#stillAccepts} otherwise.
+	 * Turns a Revoked Authorization with a kept token back on once one cheap call, charged as a Manual Run's, passes.
+	 * Fails with {@link AuthorizationNotTurnedBackOnException}: no kept token, a newer Authorization or refused token.
 	 */
 	public Mono<Void> turnBackOn(long id) {
 		return authorizations.findById(id)
@@ -244,9 +232,8 @@ public class AuthorizationService {
 	}
 
 	/**
-	 * Makes Revoked every Expired Authorization not reconnected within its Platform's set number of days (the
-	 * {@code expired-revoked-days} in its settings file), so the Platform's deletion deadline is met. Gives how many
-	 * became Revoked.
+	 * Makes Revoked every Expired Authorization not reconnected within its Platform's {@code expired-revoked-days}.
+	 * This meets the Platform's deletion deadline (ADR 0005); gives how many became Revoked.
 	 */
 	public Mono<Long> revokeLongExpired() {
 		return Mono.fromSupplier(clock::instant)

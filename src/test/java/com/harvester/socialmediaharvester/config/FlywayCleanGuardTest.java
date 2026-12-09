@@ -20,9 +20,8 @@ import org.springframework.core.io.DefaultResourceLoader;
 import com.harvester.socialmediaharvester.support.RandomTestRunSchemaName;
 
 /**
- * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when
- * configured on. The connection is the test profile's and the schema a fresh random one no run uses, so a broken
- * guard can wipe nothing another test, or another run, relies on.
+ * Spring Boot applies the guard to the real Flyway bean: in the dev profile clean is refused even when configured on.
+ * It uses the test login and a fresh random schema, so a broken guard wipes nothing another test or run relies on.
  */
 class FlywayCleanGuardTest {
 

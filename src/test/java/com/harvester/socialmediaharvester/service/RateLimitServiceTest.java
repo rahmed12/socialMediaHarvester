@@ -30,9 +30,8 @@ import reactor.test.StepVerifier;
 import tools.jackson.databind.JsonNode;
 
 /**
- * YouTube's units are counted in the app's own ledger, a day at a time from midnight Pacific. Scheduled runs stop
- * short of the reserve; Manual Runs may use it, up to the daily cap. Instagram reports its own usage: scheduled runs
- * pause at a lower reported share than Manual Runs, and every run pauses for a while after Meta refuses a call.
+ * YouTube's units are counted in our ledger per day from midnight Pacific; scheduled runs stop short of the reserve.
+ * Instagram reports its own usage: scheduled runs pause first, and every run for a while after Meta refuses a call.
  */
 @AppTest
 class RateLimitServiceTest {

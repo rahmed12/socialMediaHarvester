@@ -8,10 +8,8 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.env.MapPropertySource;
 
 /**
- * Starts each app test context's {@link PlatformApiStub} before the context binds its settings, so the test
- * profile can point every Platform's base URL at it through {@value #BASE_URL}. It always answers Instagram's
- * lookup of its discovery account through the System User's Pages, which the app makes once per start, so app tests
- * queue only the calls they are about; {@code InstagramDiscoveryAccountTest} covers the lookup itself.
+ * Starts each app test context's {@link PlatformApiStub} before settings bind, for {@value #BASE_URL}.
+ * It always answers Instagram's once-per-start discovery-account lookup, so tests queue only their own calls.
  */
 class PlatformApiStubInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 

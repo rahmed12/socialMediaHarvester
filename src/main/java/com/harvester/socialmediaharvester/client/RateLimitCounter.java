@@ -5,9 +5,8 @@ import com.harvester.socialmediaharvester.model.ReportedUsage;
 import reactor.core.publisher.Mono;
 
 /**
- * The core's count of a Platform's Rate Limit, passed in to a Harvester. A Harvester charges every call before
- * making it and stops early, with a partial Harvest, once a charge is refused. A Harvester whose Platform reports
- * its own usage passes on every report, and every refusal for the Rate Limit, so later charges can be refused.
+ * The core's count of a Platform's Rate Limit: a Harvester charges every call first and stops with a partial Harvest
+ * once refused. It passes on every usage report and Rate Limit refusal, so later charges can be refused.
  */
 @FunctionalInterface
 public interface RateLimitCounter {

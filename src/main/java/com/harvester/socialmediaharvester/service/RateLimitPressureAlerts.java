@@ -25,9 +25,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Rate Limit pressure on an active Handle: slot staggering pushed some of its run times to later slots (ADR 0008)
- * and no run of it has Completed since a pushed time first came round, or a Partial run of it is still not followed
- * by a Completed one at the next scheduled time after it ended.
+ * Rate Limit pressure on an active Handle: no Completed run since slot staggering pushed a time later (ADR 0008),
+ * or a Partial run still not followed by a Completed one at the next scheduled time after it ended.
  */
 @Service
 public class RateLimitPressureAlerts implements AlertRule {

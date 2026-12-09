@@ -9,9 +9,8 @@ import com.harvester.socialmediaharvester.model.Role;
 import reactor.core.publisher.Mono;
 
 /**
- * Writes {@code user_account} rows straight into the test database, for a test that needs a state the
- * user-account module would not produce: a row it would refuse, or no rows at all. SQL, not the repository,
- * so only main code's own module touches the repository.
+ * Writes {@code user_account} rows straight to the test database, for states the user-account module would not make.
+ * SQL, not the repository, so only main code's own module touches the repository.
  */
 public final class UserAccountRows {
 

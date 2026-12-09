@@ -9,9 +9,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 
 /**
- * The database each profile's YAML file names, also bound and validated before startup by
- * {@link EnvironmentProfile#checkActive}. The password is held as a {@link Secret}, so it prints as {@code ****};
- * whether its variable is set is checked by {@link EnvironmentProfile}, which names the variable.
+ * The database each profile's YAML file names, also validated before startup by {@link EnvironmentProfile#checkActive}.
+ * The password is a {@link Secret} so it prints as {@code ****}.
  */
 @Validated
 @ConfigurationProperties(DatabaseProperties.PREFIX)

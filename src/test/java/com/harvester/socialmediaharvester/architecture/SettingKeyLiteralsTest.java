@@ -22,9 +22,8 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 
 /**
- * No Java source copies a settings key out of YAML: error messages and tests build it from the settings record's
- * {@code PREFIX}. Read from source, since the compiler inlines constants and the bytecode can't tell a literal from
- * {@code PREFIX}.
+ * No Java source copies a settings key out of YAML: messages and tests build it from the settings record's PREFIX.
+ * Reads source, since the compiler inlines constants and bytecode can't tell a literal from {@code PREFIX}.
  */
 class SettingKeyLiteralsTest {
 

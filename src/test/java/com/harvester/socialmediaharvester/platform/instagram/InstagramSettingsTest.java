@@ -17,9 +17,8 @@ import org.springframework.core.io.ClassPathResource;
 import com.harvester.socialmediaharvester.model.Secret;
 
 /**
- * Instagram's two System User tokens, as {@code platforms/instagram.yml} reads them, each from its own variable, and
- * the order Business Discovery tries them in.
- * Compared with booleans only, so a failure never prints a token.
+ * Instagram's two System User tokens as {@code platforms/instagram.yml} reads them, and the order Business Discovery
+ * tries them in. Compared with booleans only, so a failure never prints a token.
  */
 class InstagramSettingsTest {
 

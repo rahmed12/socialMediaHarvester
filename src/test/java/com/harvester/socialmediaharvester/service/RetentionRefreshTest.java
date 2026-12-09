@@ -31,9 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Frozen Posts of Authorized YouTube Handles get a monthly Retention Refresh (ADR 0009): the scheduler re-fetches
- * them once their last fetch is 25 days old, after the Collection Runs due on the Platform. The recorded Harvest
- * gives the Handle three Posts published in late December 2025, all Frozen 14 days after the first run.
+ * Authorized Handles' Frozen Posts get a Retention Refresh (ADR 0009) 25 days after last fetch, after due runs.
+ * The recorded YouTube Harvest gives three Posts from late December 2025, all Frozen 14 days after the first run.
  */
 @AppTest
 class RetentionRefreshTest {

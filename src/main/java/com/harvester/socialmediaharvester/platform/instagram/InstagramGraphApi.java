@@ -12,23 +12,17 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.MetaGraphApi;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Error;
-import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.SystemCredentialFailedException;
 import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
-/**
- * Calls to the Meta Graph API through our own Instagram professional account, with the System User token (a System
- * Credential), made by the shared {@link MetaGraphApi}: the token in the {@code Authorization} header, the
- * {@code appsecret_proof} when the app secret is set, and Meta's reported usage with every answer.
- */
+/** Instagram's Graph API calls through our own professional account, made by the shared {@link MetaGraphApi}. */
 class InstagramGraphApi {
 
 	static final String DISPLAY_NAME = "Instagram";
@@ -52,10 +46,10 @@ class InstagramGraphApi {
 	/** The discovery account found through the Pages, kept for the app's lifetime once found. */
 	private final AtomicReference<String> foundDiscoveryAccount = new AtomicReference<>();
 
-	InstagramGraphApi(InstagramSettings settings, WebClient.Builder webClients) {
+	InstagramGraphApi(InstagramSettings settings, InstagramWebClient webClient) {
 		this.settings = settings;
-		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.baseUrl(), settings.apiVersion(), settings.appSecret(),
-				settings.calls(), webClients);
+		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.apiVersion(), settings.appSecret(), settings.calls(),
+				webClient.graphApi());
 	}
 
 	/** The shared Graph API calls, for the Platform Login. */
@@ -69,11 +63,8 @@ class InstagramGraphApi {
 	}
 
 	/**
-	 * Our own Instagram professional account, through which Business Discovery looks up other accounts: the one account
-	 * linked to a Page the System User can see ({@code GET /me/accounts}, every page of it), each call made through
-	 * {@code charged} so it counts against the Rate Limit. Found once and kept for the app's lifetime; a failure is not
-	 * kept. Fails with {@link SystemCredentialFailedException} when no System User token is set, Meta refuses them, or
-	 * not exactly one account is linked; empty when {@code charged} makes no call.
+	 * Our professional account Business Discovery looks others up through: the one linked to the System User's Pages.
+	 * Found once and kept for the app's lifetime, a failure not kept; empty when {@code charged} makes no call.
 	 *
 	 * @param charged makes one call once the Rate Limit allows it, passing Meta's reported usage on
 	 */
@@ -144,11 +135,7 @@ class InstagramGraphApi {
 		return Mono.just(account.accountId());
 	}
 
-	/**
-	 * {@code GET /<discoveryAccountId>?fields=<fields>}. An error Meta answers with is an {@link Answer} too, so its
-	 * reported usage is kept; fails with {@link PlatformCallFailedException} when Meta can't be reached or keeps
-	 * failing.
-	 */
+	/** {@code GET /<discoveryAccountId>?fields=<fields>}, answering like {@link MetaGraphApi#get}. */
 	Mono<Answer> discover(String discoveryAccountId, String fields, SystemUserTokens tokens) {
 		return Mono.defer(() -> graph.get(discoveryAccountId, Map.of("fields", fields), tokens.current()));
 	}
@@ -190,10 +177,7 @@ class InstagramGraphApi {
 		}
 	}
 
-	/**
-	 * {@code GET /<path>?<query>} with the owner's Page token, for an Authorized Handle. Fails with
-	 * {@link PlatformCallFailedException} when Meta can't be reached or keeps failing.
-	 */
+	/** {@code GET /<path>?<query>} with the owner's Page token, for an Authorized Handle. */
 	Mono<Answer> withOwnerToken(String path, Map<String, String> query, Secret ownerToken) {
 		return graph.get(path, query, ownerToken);
 	}

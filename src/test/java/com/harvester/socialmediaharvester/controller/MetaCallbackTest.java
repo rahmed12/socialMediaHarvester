@@ -31,10 +31,8 @@ import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 /**
- * Meta's deauthorize and Data Deletion Request callbacks, public but verified by Meta's signed request: the person's
- * Meta Authorizations become Revoked, and a Data Deletion Request has the next purge delete everything read with
- * their tokens, Public Data included, while what the System Credential collected stays; recorded in the Deletion Log
- * with the confirmation code its status page shows.
+ * Meta's signed callbacks: deauthorize revokes; a Data Deletion Request purges all read with the person's tokens,
+ * Public Data too, but keeps System Credential data, logged with the code its status page shows.
  */
 @AppTest
 class MetaCallbackTest {

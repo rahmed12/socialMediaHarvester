@@ -25,10 +25,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Derives the fixed fields from a stored Raw Payload (ADR 0003): a Post, updated in place, plus a Metric Snapshot,
- * or a Handle Snapshot. It reads the Platform's YAML field mappings and calls the Platform's code hook for the rest.
- * A value it can't read is left not given, with a warning. It runs inline during a Collection Run, and again over
- * the Raw Payloads that remain when an Admin re-runs it ({@link NormalizerRerunService}).
+ * Derives the fixed fields from a Raw Payload (ADR 0003): a Post and Metric Snapshot, or a Handle Snapshot.
+ * Uses the Platform's YAML mappings plus its code hook; an unreadable value is left not given, with a warning.
  */
 @Service
 public class Normalizer {
@@ -54,11 +52,8 @@ public class Normalizer {
 	}
 
 	/**
-	 * Creates or updates the Post the payload belongs to and adds its Metric Snapshot for the payload's Collection
-	 * Run, together or not at all; an Unavailable Post is left as it is, and the result is empty. Private Data carries
-	 * metrics only: it adds the Private Metric Snapshot of a Post its Public Data already created and leaves the Post
-	 * as it is. Fails when the run already has a snapshot of this Post with this label, and for Private Data of a
-	 * Post not yet known.
+	 * Creates or updates the payload's Post and adds its Metric Snapshot, together; empty for an Unavailable Post.
+	 * Private Data only adds a Private Metric Snapshot to a known Post, else fails; so does a repeated snapshot label.
 	 */
 	@Transactional
 	public Mono<Post> normalizePost(RawPayload payload, Platform platform) {
@@ -96,9 +91,8 @@ public class Normalizer {
 	}
 
 	/**
-	 * Re-derives in place every row derived from the Raw Payload, with the Platform's current mapping: the Post whose
-	 * latest Raw Payload it is plus the Metric Snapshots it gave, or the Handle Snapshots it gave. Adds and removes
-	 * no row, so doing it twice gives the same rows.
+	 * Re-derives in place every row derived from the Raw Payload with the Platform's current mapping.
+	 * Adds and removes no row, so doing it twice gives the same rows.
 	 */
 	@Transactional
 	public Mono<NormalizerRerun> rederive(RawPayload payload, Platform platform) {

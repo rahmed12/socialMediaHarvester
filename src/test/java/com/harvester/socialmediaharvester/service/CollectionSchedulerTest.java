@@ -26,9 +26,8 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
 /**
- * The scheduler queues each Handle's regular runs at its Collection Schedule's UTC times, runs them within the
- * Platform's Rate Limit, and skips times missed while the app was down. The test profile's YouTube default
- * schedule is every day at 09:00 UTC; the clock starts at 2026-01-01T00:00Z.
+ * The scheduler queues runs at each schedule's UTC times within the Rate Limit and skips times missed while down.
+ * The test profile's YouTube default is every day at 09:00 UTC; the clock starts at 2026-01-01T00:00Z.
  */
 @AppTest
 class CollectionSchedulerTest {

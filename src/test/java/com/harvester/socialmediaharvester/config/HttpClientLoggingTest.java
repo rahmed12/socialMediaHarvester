@@ -2,6 +2,8 @@ package com.harvester.socialmediaharvester.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +12,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
@@ -36,9 +39,19 @@ class HttpClientLoggingTest {
 
 	@Test
 	void logsThePlatformCallWithItsCredentialsMasked(CapturedOutput output) {
+		assertCallLoggedMasked(webClients.clone(), output);
+	}
+
+	@Test
+	void aPlatformsTimedWebClientStillLogsWithCredentialsMasked(CapturedOutput output) {
+		assertCallLoggedMasked(
+				new PlatformCalls(0, Duration.ofMillis(1), Duration.ofSeconds(5)).webClientBuilder(webClients), output);
+	}
+
+	private void assertCallLoggedMasked(WebClient.Builder platformClients, CapturedOutput output) {
 		platformApi.enqueue(new MockResponse.Builder().code(200).body("{}").build());
 
-		StepVerifier.create(webClients.baseUrl(platformApi.baseUrl()).build()
+		StepVerifier.create(platformClients.baseUrl(platformApi.baseUrl()).build()
 				.get().uri("/v3/videos?part=snippet&key={key}&access_token={token}&appsecret_proof={proof}", QUERY_KEY,
 						ACCESS_TOKEN, APP_SECRET_PROOF)
 				.header("Authorization", "Bearer " + BEARER_TOKEN)

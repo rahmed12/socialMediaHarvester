@@ -1,10 +1,8 @@
 package com.harvester.socialmediaharvester.exception;
 
 /**
- * The Platform knows the account, or may, but the app may collect only our own accounts there until the Platform's
- * owner approves a permission and a switch is turned on, such as a Facebook Page we don't own while
- * {@code facebook.public-pages-enabled} is off. It carries what {@code GlobalExceptionHandler} needs to say why in
- * words a person can act on.
+ * The app may collect only our own accounts on this Platform until its owner approves a permission and a switch
+ * is on, such as a Facebook Page we don't own while {@code facebook.public-pages-enabled} is off.
  *
  * @param platformName the Platform's display name, such as {@code Facebook}
  * @param accountKind what the Platform calls an account, singular, such as {@code Page}

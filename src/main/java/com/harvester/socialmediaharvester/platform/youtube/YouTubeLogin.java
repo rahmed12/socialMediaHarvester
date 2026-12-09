@@ -60,12 +60,12 @@ public class YouTubeLogin implements PlatformLogin {
 	private final YouTubeDataApi dataApi;
 	private final Clock clock;
 
-	public YouTubeLogin(YouTubeSettings dataSettings, YouTubeLoginSettings settings, WebClient.Builder webClients,
+	public YouTubeLogin(YouTubeSettings dataSettings, YouTubeLoginSettings settings, YouTubeWebClients webClients,
 			Clock clock) {
 		this.settings = settings;
 		this.calls = dataSettings.calls();
-		this.google = webClients.clone().build();
-		this.dataApi = new YouTubeDataApi(dataSettings, webClients);
+		this.google = webClients.google();
+		this.dataApi = new YouTubeDataApi(dataSettings, webClients.dataApi());
 		this.clock = clock;
 	}
 
@@ -127,9 +127,8 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	/**
-	 * Google's revocation endpoint, with the token in the form body rather than the address. Revoking a refresh
-	 * token withdraws the whole grant; Google answers a token it no longer accepts with 400 {@code invalid_token},
-	 * which counts as revoked.
+	 * Google's revocation endpoint, with the token in the form body rather than the address.
+	 * Revoking a refresh token withdraws the whole grant; a 400 {@code invalid_token} counts as revoked.
 	 */
 	@Override
 	public Mono<Void> revoke(Secret token) {
@@ -168,6 +167,8 @@ public class YouTubeLogin implements PlatformLogin {
 	}
 
 	private Mono<TokenResponse> tokensFor(String code, URI returnAddress) {
+		// A retry helps only if the first request never reached Google; if it did, the retry gets invalid_grant (passed
+		// on at once), and RFC 6749 §4.1.2 says Google SHOULD then revoke the tokens already issued for this code.
 		return calls.call(google.post()
 				.uri(settings.tokenUrl())
 				.body(BodyInserters.fromFormData("grant_type", "authorization_code")

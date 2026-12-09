@@ -26,7 +26,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.AccountNotCollectableException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
@@ -348,8 +347,9 @@ class FacebookHarvesterTest {
 
 	@Test
 	void aMissingSystemUserTokenIsAFailedSystemCredentialWithoutAsking() {
-		FacebookPlatform withoutToken = new FacebookPlatform(settingsFor(graphApi.baseUrl(), "", false), LOGIN,
-				WebClient.builder(), clock,
+		FacebookSettings settings = settingsFor(graphApi.baseUrl(), "", false);
+		FacebookPlatform withoutToken = new FacebookPlatform(settings, LOGIN,
+				FacebookHarvesterContractTest.webClientFor(settings), clock,
 				FacebookHarvesterContractTest.SCHEDULING, FacebookHarvesterContractTest.RETENTION);
 
 		StepVerifier.create(withoutToken.lookUpAccountId("@harvestertestpage", FakeRateLimitCounter.unlimited()))

@@ -6,7 +6,6 @@ import java.time.Clock;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
@@ -30,11 +29,12 @@ class YouTubePlatformTest {
 			new YouTubeSettings(true, youTubeApi.baseUrl() + "/youtube/v3", new Secret(API_KEY), 14, null,
 					YouTubeHarvesterContractTest.CALLS, null);
 
+	private final YouTubeWebClients webClients = YouTubeHarvesterContractTest.webClientsFor(settings, youTubeApi);
+
 	private final YouTubePlatform youTube = new YouTubePlatform(settings,
-			YouTubeHarvesterContractTest.analyticsSettingsFor(youTubeApi.baseUrl()), WebClient.builder(),
+			YouTubeHarvesterContractTest.analyticsSettingsFor(youTubeApi.baseUrl()), webClients,
 			Clock.systemUTC(),
-			new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(youTubeApi), WebClient.builder(),
-					Clock.systemUTC()),
+			new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(youTubeApi), webClients, Clock.systemUTC()),
 			YouTubeHarvesterContractTest.SCHEDULING, YouTubeHarvesterContractTest.RETENTION);
 
 	@AfterEach
@@ -87,10 +87,11 @@ class YouTubePlatformTest {
 	void withoutAnApiKeyTheLookupFailsAsAFailedSystemCredentialNamingTheVariable() {
 		YouTubeSettings withoutKey = new YouTubeSettings(true, settings.baseUrl(), new Secret(""), 14, null,
 				YouTubeHarvesterContractTest.CALLS, null);
+		YouTubeWebClients withoutKeyClients = YouTubeHarvesterContractTest.webClientsFor(withoutKey, youTubeApi);
 		YouTubePlatform youTubeWithoutKey = new YouTubePlatform(withoutKey,
-				YouTubeHarvesterContractTest.analyticsSettingsFor(youTubeApi.baseUrl()), WebClient.builder(),
+				YouTubeHarvesterContractTest.analyticsSettingsFor(youTubeApi.baseUrl()), withoutKeyClients,
 				Clock.systemUTC(), new YouTubeLogin(withoutKey, YouTubeLoginTest.loginSettings(youTubeApi),
-						WebClient.builder(), Clock.systemUTC()),
+						withoutKeyClients, Clock.systemUTC()),
 				YouTubeHarvesterContractTest.SCHEDULING, YouTubeHarvesterContractTest.RETENTION);
 
 		StepVerifier.create(youTubeWithoutKey.lookUpAccountId("@NBA", FakeRateLimitCounter.unlimited()))

@@ -30,10 +30,8 @@ import com.harvester.socialmediaharvester.service.SlotStaggering.PlacedSchedule;
 import reactor.core.publisher.Mono;
 
 /**
- * Each Handle's own Collection Schedule (ADR 0008): a new Handle gets its Platform's default one, and Admins edit it,
- * along with the Handle's Tracking Window. The next run time is anchored to the clock: it is the schedule's first
- * time after now. Times are placed by slot staggering first, so a Handle's runs fall due at its assigned times, not
- * always at the times entered.
+ * Per-Handle Collection Schedule and Tracking Window (ADR 0008): the Platform's default at first, edited by Admins.
+ * The next run is the schedule's first time after now, with times placed by slot staggering first.
  */
 @Service
 public class CollectionScheduleService {
@@ -82,9 +80,8 @@ public class CollectionScheduleService {
 	}
 
 	/**
-	 * Replaces the Handle's Collection Schedule with the one entered; its next run is the new schedule's first time
-	 * from now. Fails with {@link HandleNotFoundException}, or with {@link InvalidScheduleException} when the entry
-	 * misses what its day rule needs or the schedule would never run.
+	 * Replaces the Handle's Collection Schedule; its next run is the new schedule's first time from now.
+	 * Fails with {@link InvalidScheduleException} when the entry misses what its day rule needs or would never run.
 	 */
 	public Mono<ScheduleOverview> save(long handleId, ScheduleDraft draft) {
 		return Mono.fromCallable(() -> scheduleOf(draft))

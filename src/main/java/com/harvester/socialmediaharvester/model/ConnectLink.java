@@ -3,9 +3,8 @@ package com.harvester.socialmediaharvester.model;
 import java.time.Instant;
 
 /**
- * A short-lived link, scoped to one Brand, through which an account owner runs Platform Logins. {@code token} is
- * the part of its address that opens it, a bearer credential held as a {@link Secret}. A link works until it
- * expires or is cancelled.
+ * A short-lived link scoped to one Brand, for an account owner's Platform Logins until it expires or is cancelled.
+ * Its {@code token} opens it: a bearer credential, so held as a {@link Secret}.
  */
 public record ConnectLink(Long id, Secret token, long brandId, Instant createdAt, Instant expiresAt,
 		Instant cancelledAt) {

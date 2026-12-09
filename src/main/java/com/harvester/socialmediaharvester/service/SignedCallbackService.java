@@ -22,11 +22,8 @@ import com.harvester.socialmediaharvester.repository.DataDeletionRequestReposito
 import reactor.core.publisher.Mono;
 
 /**
- * Meta's deauthorize and Data Deletion Request callbacks (ADR 0005, 0009): public, so each is honoured only when a
- * Platform's own Platform Login vouches for its signed request. The person it names loses every Active or Expired
- * Authorization they granted on those Platforms (Revoked, tokens wiped), and any token a Disconnect kept is wiped. A
- * Data Deletion Request is also recorded, with a confirmation code, for the next daily purge to delete everything read
- * with the person's Authorizations' tokens.
+ * Meta's deauthorize and Data Deletion callbacks (ADR 0005, 0009): public, so a Platform Login must vouch for each.
+ * The person loses their Authorizations and any kept token; a deletion request is also recorded for the next purge.
  */
 @Service
 public class SignedCallbackService {
@@ -64,9 +61,8 @@ public class SignedCallbackService {
 	}
 
 	/**
-	 * Meta asks on the person's behalf that we delete their data: the request is recorded with the Authorizations it
-	 * covers, then those still Active or Expired become Revoked. Emits the request, whose confirmation code and
-	 * {@link #statusPageOf status page} answer Meta.
+	 * Records Meta's request to delete the person's data with the Authorizations it covers, then makes those Revoked.
+	 * Emits the request, whose confirmation code and {@link #statusPageOf status page} answer Meta.
 	 */
 	public Mono<DataDeletionRequest> requestDeletion(String signedRequest) {
 		return verified(signedRequest)

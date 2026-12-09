@@ -28,9 +28,8 @@ import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 /**
- * An Admin's Disconnect of a Meta Authorization (Instagram, Facebook; ADR 0005): it becomes Revoked, Meta is asked
- * nothing, and its token stays sealed, so an Admin can turn it back on while Meta still accepts that token. A Data
- * Deletion Request still wipes it.
+ * Disconnecting a Meta Authorization revokes it without asking Meta and keeps its token sealed (ADR 0005).
+ * So an Admin can turn it back on while Meta accepts the token; a Data Deletion Request still wipes it.
  */
 @AppTest
 class MetaDisconnectTest {

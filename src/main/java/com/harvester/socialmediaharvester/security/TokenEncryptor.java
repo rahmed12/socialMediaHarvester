@@ -15,9 +15,8 @@ import com.harvester.socialmediaharvester.config.TokenEncryptionProperties;
 import com.harvester.socialmediaharvester.model.Secret;
 
 /**
- * Encrypts owner tokens with AES-GCM before they are stored, so a database dump holds no usable token. Each
- * sealed token is a fresh 12-byte nonce followed by the ciphertext and its 128-bit tag. Losing the key means every
- * Authorization must be granted again.
+ * Encrypts owner tokens with AES-GCM before they are stored, so a database dump holds no usable token.
+ * Losing the key means every Authorization must be granted again.
  */
 public class TokenEncryptor {
 

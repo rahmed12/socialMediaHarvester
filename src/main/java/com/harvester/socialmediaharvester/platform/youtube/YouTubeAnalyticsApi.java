@@ -9,7 +9,6 @@ import org.springframework.web.reactive.function.client.WebClientException;
 
 import com.harvester.socialmediaharvester.client.PlatformCalls;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
-import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
 import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.Secret;
 
@@ -37,17 +36,15 @@ class YouTubeAnalyticsApi {
 	private final WebClient analyticsApi;
 	private final PlatformCalls calls;
 
-	/** {@code calls} are YouTube's retry and timeout settings, the same as the Data API's. */
-	YouTubeAnalyticsApi(YouTubeAnalyticsSettings settings, PlatformCalls calls, WebClient.Builder webClients) {
-		this.analyticsApi = webClients.clone().baseUrl(settings.baseUrl()).build();
+	/** {@code calls} are YouTube's retry settings, the same as the Data API's. */
+	YouTubeAnalyticsApi(PlatformCalls calls, WebClient analyticsApi) {
+		this.analyticsApi = analyticsApi;
 		this.calls = calls;
 	}
 
 	/**
-	 * {@code reports.query}: each video's lifetime totals up to {@code until}, retrying temporary failures. Fails
-	 * with {@link AuthorizationRejectedException} when YouTube refuses the owner's token, with
-	 * {@link PlatformRateLimitReachedException} when it refuses the call for its Rate Limit, and with
-	 * {@link PlatformCallFailedException} when it can't be reached or answers with another error.
+	 * {@code reports.query}: each video's lifetime totals up to {@code until}, retrying temporary failures.
+	 * Fails with {@link AuthorizationRejectedException} when YouTube refuses the owner's token.
 	 */
 	Mono<JsonNode> videoReport(String channelId, List<String> videoIds, LocalDate until, Secret ownerToken) {
 		Mono<JsonNode> request = analyticsApi.get()

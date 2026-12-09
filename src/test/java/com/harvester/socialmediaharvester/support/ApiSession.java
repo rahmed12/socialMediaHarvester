@@ -15,9 +15,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A session with a running app over real HTTP, signed in through the sign-in form and sending the session's CSRF
- * token with every change, as the React app does: for setting up data in an app started outside the test, such as
- * {@link AppFromJar}. Blocking, on the JUnit thread.
+ * A signed-in session with a running app over real HTTP, sending the CSRF token as the React app does.
+ * For setting up data in an app started outside the test, such as {@link AppFromJar}. Blocking, on the JUnit thread.
  */
 public final class ApiSession {
 

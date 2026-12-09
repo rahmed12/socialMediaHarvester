@@ -19,10 +19,8 @@ import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 /**
- * Facebook passes the shared Harvester contract on our own test Page. Its recordings are transcribed from Meta's
- * documented Graph API answers ({@code /me/accounts}, the Page node, the {@code feed} and {@code video_reels} edges),
- * not recorded: the System User lists our Pages with their Page tokens, then the feed is read in two pages since the
- * Tracking Window's start and the Reels newest first until one is older than the window.
+ * Facebook passes the shared Harvester contract on our own test Page.
+ * Its recordings are transcribed from Meta's documented Graph API answers, not recorded.
  */
 class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 
@@ -61,8 +59,13 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	static FacebookPlatform platformFor(PlatformApiStub stub, Clock clock, boolean publicPagesEnabled) {
-		return new FacebookPlatform(settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN, publicPagesEnabled), LOGIN,
-				WebClient.builder(), clock, SCHEDULING, RETENTION);
+		FacebookSettings settings = settingsFor(stub.baseUrl(), SYSTEM_USER_TOKEN, publicPagesEnabled);
+		return new FacebookPlatform(settings, LOGIN, webClientFor(settings), clock, SCHEDULING, RETENTION);
+	}
+
+	/** Facebook's WebClient as the app builds it. */
+	static FacebookWebClient webClientFor(FacebookSettings settings) {
+		return new FacebookConfig().facebookWebClient(settings, WebClient.builder());
 	}
 
 	static FacebookSettings settingsFor(String stubBaseUrl, String systemUserToken, boolean publicPagesEnabled) {
@@ -96,9 +99,8 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	}
 
 	/**
-	 * Read with the owner's Page token, without asking the System User for one: the Page's counts, the feed and the
-	 * Reels as for any Page, then each Post's lifetime Insights. The Insights recording is transcribed from Meta's
-	 * documented Post Insights answer, not recorded.
+	 * Read with the owner's Page token, not the System User's, then each Post's lifetime Insights.
+	 * The Insights recording is transcribed from Meta's documented Post Insights answer, not recorded.
 	 */
 	@Override
 	protected Scenario queueAnAuthorizedHandleWhosePostsReachPastTheTrackingWindow() {

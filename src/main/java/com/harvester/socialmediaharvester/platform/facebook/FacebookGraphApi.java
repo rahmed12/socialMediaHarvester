@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.client.MetaGraphApi;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
@@ -16,11 +15,7 @@ import com.harvester.socialmediaharvester.model.Secret;
 
 import reactor.core.publisher.Mono;
 
-/**
- * Facebook's Graph API calls, made by the shared {@link MetaGraphApi}, and the {@code fields} each one asks for. Our
- * own Pages, with their Page tokens, are listed with the System User token; a Page is read with whichever token it
- * is given.
- */
+/** Facebook's Graph API calls, made by the shared {@link MetaGraphApi}, and the {@code fields} each one asks for. */
 class FacebookGraphApi {
 
 	static final String DISPLAY_NAME = "Facebook";
@@ -50,17 +45,15 @@ class FacebookGraphApi {
 	static final String FEED_FIELDS = "id,message,created_time,permalink_url,full_picture,status_type,shares,"
 			+ COMMENTS + "," + REACTIONS;
 	/**
-	 * A Reel is a Video, which has no {@code reactions}: asking for them makes Meta refuse the whole call. Its likes
-	 * come from {@code likes} instead. {@code post_id} is the Reel's Page Post, whose Insights an Authorized Handle
-	 * reads.
+	 * A Reel is a Video, which has no {@code reactions}: asking for them fails the whole call, so likes come from
+	 * {@code likes}. {@code post_id} is the Reel's Page Post, whose Insights an Authorized Handle reads.
 	 */
 	static final String REELS_FIELDS = "id,description,created_time,permalink_url,length,picture,post_id," + COMMENTS
 			+ "," + LIKES;
 
 	/**
-	 * A Post's lifetime Insights; the Normalizer's {@code private-metrics} paths in {@code platforms/facebook.yml}
-	 * pick each one by its name. {@code post_media_view} (views)
-	 * and {@code post_total_media_view_unique} (reach) replaced the impressions metrics in 2025.
+	 * A Post's lifetime Insights, each picked by name by a {@code private-metrics} path in {@code facebook.yml}.
+	 * {@code post_media_view} (views) and {@code post_total_media_view_unique} (reach) replaced impressions in 2025.
 	 */
 	static final String INSIGHTS_METRICS = "post_media_view,post_total_media_view_unique";
 
@@ -76,10 +69,10 @@ class FacebookGraphApi {
 	private final FacebookSettings settings;
 	private final MetaGraphApi graph;
 
-	FacebookGraphApi(FacebookSettings settings, WebClient.Builder webClients) {
+	FacebookGraphApi(FacebookSettings settings, FacebookWebClient webClient) {
 		this.settings = settings;
-		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.baseUrl(), settings.apiVersion(), settings.appSecret(),
-				settings.calls(), webClients);
+		this.graph = new MetaGraphApi(DISPLAY_NAME, settings.apiVersion(), settings.appSecret(), settings.calls(),
+				webClient.graphApi());
 	}
 
 	String version() {

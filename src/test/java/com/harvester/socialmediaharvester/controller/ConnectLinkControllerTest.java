@@ -136,4 +136,8 @@ class ConnectLinkControllerTest {
 				.expectStatus().isCreated()
 				.expectBody(Map.class).returnResult().getResponseBody();
 	}
+
+	static String linkPath(WebTestClient admin, long brand) {
+		return (String) createLinkBody(admin, brand).get("path");
+	}
 }

@@ -12,9 +12,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Every {@code expiry-check-interval}, from startup to shutdown, makes Revoked the Expired Authorizations not
- * reconnected within their Platform's set number of days (ADR 0005). A check still running when the next one is due
- * holds it back, so checks never overlap.
+ * Every {@code expiry-check-interval}, revokes Expired Authorizations past their Platform's days (ADR 0005).
+ * A check still running holds back the next, so checks never overlap.
  */
 @Component
 public class ExpiredAuthorizationTimer implements SmartLifecycle {

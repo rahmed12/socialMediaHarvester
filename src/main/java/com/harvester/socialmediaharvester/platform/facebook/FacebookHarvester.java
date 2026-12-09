@@ -33,14 +33,8 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Facebook's Harvester. It first picks the token to read the Page with: the Page token the System User holds for one
- * of our own Pages, or, for any other Page while {@code facebook.public-pages-enabled} is on, the System User token
- * itself. An Authorized Handle's Page is read with the owner's Page token instead, and each listed Post's lifetime
- * Insights are added as Private Data; when Meta refuses that token, the Harvest starts over with the System User and
- * reports the token rejected. The reading doesn't depend on which token it got: the Page's counts, then its feed
- * since the Tracking Window's start, then its Reels newest first until one is older than the window, a page at a
- * time with Meta's cursors. Every call's reported usage is passed on to the Rate Limit counter, Meta's, shared with
- * Instagram.
+ * Facebook's Harvester: a Page's counts, feed and Reels in the Tracking Window, read with an owner's Page token (then
+ * Insights) or else the System User's. Meta's reported usage goes to the Rate Limit counter shared with Instagram.
  */
 class FacebookHarvester implements PlatformHarvester {
 
@@ -210,18 +204,16 @@ class FacebookHarvester implements PlatformHarvester {
 		}
 
 		/**
-		 * Makes the call and reads its answer: a Page Meta doesn't know fails with
-		 * {@link PlatformAccountNotFoundException}, the owner's token refused with
-		 * {@link AuthorizationRejectedException}, and any other refusal fails the Harvest.
+		 * Makes the call and reads its answer: an unknown Page fails with {@link PlatformAccountNotFoundException},
+		 * a refused owner's token with {@link AuthorizationRejectedException}, any other refusal fails the Harvest.
 		 */
 		Mono<JsonNode> call(String endpoint, Supplier<Mono<Answer>> request) {
 			return answer(endpoint, request).flatMap(this::read);
 		}
 
 		/**
-		 * Makes the call if the Rate Limit allows it and passes Meta's reported usage on. Once refused, by the
-		 * counter or by Meta itself, makes no call at all and stays empty. Any other answer, refused or not, is the
-		 * caller's to read.
+		 * Makes the call if the Rate Limit allows it and passes Meta's reported usage on. Once refused, by the counter
+		 * or by Meta, makes no more calls and stays empty; any other answer is the caller's to read.
 		 */
 		Mono<Answer> answer(String endpoint, Supplier<Mono<Answer>> request) {
 			return Mono.defer(() -> {
@@ -265,9 +257,8 @@ class FacebookHarvester implements PlatformHarvester {
 		}
 
 		/**
-		 * Keeps the page's Posts inside the window; whether the listing is complete, so no next page is read. The
-		 * feed is read before the Reels, so a Reel whose Page Post the feed also listed replaces that feed Post: one
-		 * Post, its Insights read once.
+		 * Keeps the page's Posts inside the window; true when the listing is complete. A Reel replaces the feed Post
+		 * the feed also listed for it (the feed is read first), so its Insights are read once.
 		 */
 		boolean collect(JsonNode answer, Instant windowStart, String endpoint) {
 			JsonNode data = answer.path("data");

@@ -13,7 +13,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -43,11 +42,11 @@ class YouTubeLoginTest {
 
 	private final PlatformApiStub google = new PlatformApiStub();
 
-	private final YouTubeLogin login = new YouTubeLogin(
-			new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
-					YouTubeHarvesterContractTest.CALLS, null),
-			loginSettings(google),
-			WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
+	private final YouTubeSettings dataSettings = new YouTubeSettings(true, google.baseUrl() + "/youtube/v3",
+			new Secret("api-key"), 14, null, YouTubeHarvesterContractTest.CALLS, null);
+
+	private final YouTubeLogin login = new YouTubeLogin(dataSettings, loginSettings(google),
+			YouTubeHarvesterContractTest.webClientsFor(dataSettings, google), Clock.fixed(NOW, ZoneOffset.UTC));
 
 	static YouTubeLoginSettings loginSettings(PlatformApiStub stub) {
 		return new YouTubeLoginSettings(CLIENT_ID, new Secret(CLIENT_SECRET), "https://accounts.google.test/auth",
@@ -267,12 +266,11 @@ class YouTubeLoginTest {
 	@Test
 	void withoutAClientIdConnectingNamesTheClientIdVariable() {
 		YouTubeLogin withoutClientId = new YouTubeLogin(
-				new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
-						YouTubeHarvesterContractTest.CALLS, null),
+				dataSettings,
 				new YouTubeLoginSettings(" ", new Secret(CLIENT_SECRET), "https://accounts.google.test/auth",
 						google.baseUrl() + "/google/token", google.baseUrl() + "/google/userinfo",
 						google.baseUrl() + "/google/revoke"),
-				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
+				YouTubeHarvesterContractTest.webClientsFor(dataSettings, google), Clock.fixed(NOW, ZoneOffset.UTC));
 
 		assertThatThrownBy(() -> withoutClientId.consentPage(RETURN_ADDRESS, "state-123"))
 				.isInstanceOf(IllegalStateException.class)
@@ -282,12 +280,11 @@ class YouTubeLoginTest {
 	@Test
 	void withoutAClientSecretFinishingAndRefreshingNameTheVariablesInsteadOfFailingWithoutAMessage() {
 		YouTubeLogin withoutClientSecret = new YouTubeLogin(
-				new YouTubeSettings(true, google.baseUrl() + "/youtube/v3", new Secret("api-key"), 14, null,
-						YouTubeHarvesterContractTest.CALLS, null),
+				dataSettings,
 				new YouTubeLoginSettings(CLIENT_ID, null, "https://accounts.google.test/auth",
 						google.baseUrl() + "/google/token", google.baseUrl() + "/google/userinfo",
 						google.baseUrl() + "/google/revoke"),
-				WebClient.builder(), Clock.fixed(NOW, ZoneOffset.UTC));
+				YouTubeHarvesterContractTest.webClientsFor(dataSettings, google), Clock.fixed(NOW, ZoneOffset.UTC));
 
 		StepVerifier.create(withoutClientSecret.finish("code", RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> assertThat(failure)

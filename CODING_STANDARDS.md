@@ -4,7 +4,7 @@ The judgement calls every change follows, checked in review. They apply to layer
 
 ## Packages
 
-The application is organised layer-first. Place a class by what it does; its name, suffix and annotations then reflect that responsibility. A class that talks to TikTok's API is a `TikTokApiClient` in `client`, not a `TikTokApiService` in `service`.
+The application is organised layer-first, with one exception: each external provider is a plug-in packaged by provider under `platform` (ADR 0004). Place a class by what it does; its name, suffix and annotations then reflect that responsibility. A class that talks to TikTok's API is a `TikTokApiClient` in `client`, not a `TikTokApiService` in `service`.
 
 | Package | Responsibility |
 | --- | --- |
@@ -26,13 +26,13 @@ Prefer concrete classes. Introduce an interface when a framework requires one (S
 
 Introduce an abstraction (an interface, a base class, a factory) only when it solves a concrete design problem, never in anticipation of one. Prefer composition over inheritance.
 
-**Safe by default.** A protection every call needs (a timeout, redacted logging, escaping, an auth check) is built into the shared object every caller already gets, not offered as a wrapper each caller must remember. A wrapper is only for behaviour some calls opt into, such as retrying a call that is safe to repeat. Ask of any new wrapper: what happens if someone forgets to call it?
+**Safe by default.** A protection every call needs (a timeout, redacted logging, escaping, an auth check) is built into the shared object every caller already gets, not offered as a wrapper each caller must remember. Build that object once, where the application is wired (a `@Bean` in `config` or in a plug-in's `@Configuration`), and inject it finished; a class handed a raw builder must remember to configure it. The protection has an application-wide default that a plug-in's own setting overrides, so an object built outside that path is still protected. A wrapper is only for behaviour some calls opt into, such as retrying a call that is safe to repeat. Ask of any new wrapper: what happens if someone forgets to call it?
 
 ## Comments
 
 Make the code say what it does. When a comment explains *what* or *how*, rename and extract (a well-named variable, method or constant) until the comment is unnecessary, then delete it. This is the Comments smell in Fowler's _Refactoring_, ch. 3: a comment that compensates for unclear code.
 
-A comment earns its place only for a *why* the code cannot express: a constraint from outside the code, such as a framework quirk or a reason a call must stay blocking. Keep it to a line or two. When the why is a design decision with alternatives and trade-offs, it belongs in an ADR in `docs/adr/`, and the comment is one line pointing to it (`// Blocks once at startup: ADR 0012.`).
+A comment earns its place only for a *why* the code cannot express: a constraint from outside the code, such as a framework quirk or a reason a call must stay blocking. When the why is a design decision with alternatives and trade-offs, it belongs in an ADR in `docs/adr/`, and the comment is one line pointing to it (`// Blocks once at startup: ADR 0012.`).
 
 ## Values in code
 
@@ -128,7 +128,6 @@ Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of i
 - The app adds no checks against overriding the database settings: keeping environments apart is PostgreSQL's job (ADR 0014).
 - A Platform's `platforms/<key>.yml` is the same in every environment; profiles override only environment differences.
 - Every 401 is `exception.ApiProblems`' `signInRequired` problem.
-- A Platform's API calls go through `client.PlatformCalls`, which retries only temporary failures.
 - Secrets are held as `model.Secret`, whose text and JSON form is `****`; actuator masks them through `security.SecretSanitizingFunction`, and its `loggers` endpoint stays off HTTP.
 - A role rule in `config.SecurityConfig` names the lowest role that may pass, since a role includes the ones before it.
 - App tests write no cleanup of their own (`support.HarnessReset` resets before each test) and sign in through `support.SignIn`.

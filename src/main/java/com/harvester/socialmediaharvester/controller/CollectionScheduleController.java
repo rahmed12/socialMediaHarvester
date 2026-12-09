@@ -22,8 +22,7 @@ import jakarta.validation.Valid;
 import reactor.core.publisher.Mono;
 
 /**
- * A Handle's Schedule tab ({@code /api/handles/{id}/schedule}) with its Tracking Window: every role reads it, only
- * Admins change the schedule or the Tracking Window ({@code /api/handles/{id}/tracking-window}, SecurityConfig).
+ * A Handle's Schedule tab and Tracking Window: every role reads them, only Admins change them (SecurityConfig).
  * Saved times are placed by slot staggering; there is no way to pin an exact time (ADR 0008).
  */
 @RestController

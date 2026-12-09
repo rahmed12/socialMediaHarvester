@@ -19,21 +19,16 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
 /**
- * Instagram's settings file, {@code platforms/instagram.yml}, the same in every environment. The System Credential
- * (a System User token; our professional account is always found through the System User's Pages) is needed only
- * once Instagram is asked something, so {@link InstagramGraphApi} checks it is present and names the variables when
- * it is not.
+ * Instagram's settings file, {@code platforms/instagram.yml}, the same in every environment. The System Credential is
+ * needed only once Instagram is asked something, so {@link InstagramGraphApi} checks for it then.
  *
  * @param enabled whether Instagram is switched on
  * @param baseUrl the Meta Graph API base URL, without the version; tests point it at the stub server
  * @param apiVersion the Graph API version every call names, such as {@code v27.0}
  * @param systemUserToken Instagram's own System User token, from {@value #SYSTEM_USER_TOKEN_VARIABLE}; tried first
- * @param facebookSystemUserToken Facebook's System User token, from {@value MetaGraphApi#SYSTEM_USER_TOKEN_VARIABLE};
- *        Business Discovery falls back to it when Instagram's own is missing or Meta rejects it (ADR 0004)
- * @param appSecret the Meta app secret, from {@value #APP_SECRET_VARIABLE}; when set, every call carries the
- *        {@code appsecret_proof} Meta checks the token against
- * @param mediaPageSize how many Posts one Business Discovery call reads; bigger pages take longer, and response
- *        time is what Meta's Rate Limit counts (#17)
+ * @param facebookSystemUserToken from {@value MetaGraphApi#SYSTEM_USER_TOKEN_VARIABLE}; the fallback (ADR 0004)
+ * @param appSecret from {@value #APP_SECRET_VARIABLE}; when set, every call carries {@code appsecret_proof}
+ * @param mediaPageSize Posts per Business Discovery call; bigger is slower, and Meta's Rate Limit counts time (#17)
  * @param defaultTrackingWindowDays how many days back a Collection Run looks
  * @param normalizer where the Normalizer finds each fixed field in Instagram's Raw Payloads
  * @param calls each Graph API call's timeout and how often a temporary failure is retried

@@ -17,9 +17,8 @@ import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 /**
- * YouTube passes the shared Harvester contract. Its recordings: the NBA channel, two uploads-playlist pages where
- * the second reaches past a 14-day Tracking Window, and one {@code videos.list} batch for the three videos inside;
- * for an Authorized Handle also one Analytics report on those three videos.
+ * YouTube passes the shared Harvester contract on the NBA channel: two uploads pages past a 14-day Tracking Window,
+ * one {@code videos.list} batch for the three videos inside, and for an Authorized Handle one Analytics report.
  */
 class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
@@ -48,9 +47,16 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 
 	static YouTubePlatform platformFor(PlatformApiStub stub, Clock clock, PlatformCalls calls) {
 		YouTubeSettings settings = settingsFor(stub.baseUrl(), calls);
-		return new YouTubePlatform(settings, analyticsSettingsFor(stub.baseUrl()), WebClient.builder(), clock,
-				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), WebClient.builder(), clock),
+		YouTubeWebClients webClients = webClientsFor(settings, stub);
+		return new YouTubePlatform(settings, analyticsSettingsFor(stub.baseUrl()), webClients, clock,
+				new YouTubeLogin(settings, YouTubeLoginTest.loginSettings(stub), webClients, clock),
 				SCHEDULING, RETENTION);
+	}
+
+	/** YouTube's WebClients as the app builds them, the Analytics API's pointed at {@code stub}. */
+	static YouTubeWebClients webClientsFor(YouTubeSettings settings, PlatformApiStub stub) {
+		return new YouTubeConfig().youTubeWebClients(settings, analyticsSettingsFor(stub.baseUrl()),
+				WebClient.builder());
 	}
 
 	static YouTubeSettings settingsFor(String stubBaseUrl) {
