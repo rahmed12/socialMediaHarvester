@@ -273,6 +273,32 @@ class PurgeServiceTest {
 	}
 
 	@Test
+	void anAuthorizedHandlesMetricSnapshotsGoTwoYearsAfterTheyWereObservedWhileItsPostsAreStillFetched() {
+		long handle = authorizedYouTubeHandle("@NBA");
+		collect(handle);
+		clock.advance(Duration.ofDays(731));
+		// A Tracking Window Override back to the Posts' publication reaches them again, so they stay.
+		enqueueHarvest(handle);
+		ManualRuns.start(admin, Map.of("handleId", handle, "overrideDays", 750));
+		scheduler.wakeUp();
+
+		clock.advance(Duration.ofHours(1));
+		purge();
+
+		// The first run's Public and Private Metric Snapshots are gone; the second run's stay.
+		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
+				.expectBody()
+				.jsonPath("$.length()").isEqualTo(3)
+				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(2, 2, 2));
+		admin.get().uri("/api/deletion-log").exchange()
+				.expectBody()
+				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'NORMALIZED_DATA_AGE')].metricSnapshots")
+				.isEqualTo(List.of(6))
+				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'NORMALIZED_DATA_AGE')].posts")
+				.isEqualTo(List.of(0));
+	}
+
+	@Test
 	void unavailableYouTubePostsGoInTheNextPurge() {
 		long handle = addYouTubeHandle("@NBA");
 		collect(handle);
