@@ -1,40 +1,37 @@
 ---
 name: mutation-testing
-description: "Mutation-test Java classes with PIT, then read the report: list the surviving mutants and locate each one in the source. Use when asked to mutation-test a change or a file, or which mutants survived."
+description: "Mutation-test Java changes with PIT, then read the report: list the surviving mutants and locate each one in the source. Use when asked to mutation-test a change or a file, or which mutants survived."
 disable-model-invocation: true
 ---
 
 # Mutation testing with PIT
 
-PIT lives in the `mutation` Maven profile, so `./mvnw verify` and CI never run it. Run it on the classes you were asked about, against their tests:
+PIT lives in the `mutation` Maven profile, so `./mvnw verify` and CI never run it. Run it through the script:
 
 ```bash
-./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
-  -DtargetClasses='com.harvester.socialmediaharvester.model.CountedRateLimit' \
-  -DtargetTests='com.harvester.socialmediaharvester.service.RateLimitServiceTest'
+scripts/mutation-test                       # the classes changed since main; reports changed lines only
+scripts/mutation-test src/main/java/com/harvester/socialmediaharvester/model/CountedRateLimit.java   # whole class
+scripts/mutation-test --tests 'com.harvester.socialmediaharvester.service.RateLimitServiceTest'      # other tests
 ```
 
-Both take comma-separated class names or globs (`…model.*`). Always set `targetClasses`: the whole codebase takes far too long. Every mutant `NO_COVERAGE` usually means `targetTests` missed the class's real tests.
+With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. PIT mutates whole classes, and the script reports only the mutants on changed lines. By default each class is tested by `<Class>*Test`; when every mutant is `NO_COVERAGE`, its real tests have other names, so pass them with `--tests` (comma-separated globs).
 
-Each run replaces `target/pit-reports/`, and `clean` deletes it:
+Each run replaces these files below `target/`, and `clean` deletes them:
 
-- `target/pit-reports/mutations.csv`: **the report**, one mutant per row, and the file to query.
+- `target/pit-reports/mutations.csv`: **the report**, every mutant of the mutated classes. Columns: `sourceFile, mutatedClass, mutator, method, lineNumber, status, killingTest`.
 - `target/pit-reports/index.html`: the same data, line by line, for a human to open in a browser.
+- `target/mutation-test.log`: PIT's output, for when the run fails.
 
 ## The survivors
 
-Every run, start here:
-
-```bash
-awk -F, '$6 == "SURVIVED" || $6 == "NO_COVERAGE" { n = split($3, m, "."); print $2 ":" $5 "  " $4 "  " m[n] "  " $6 }' \
-  target/pit-reports/mutations.csv
-```
+The script prints them, then the counts and the mutation score:
 
 ```
-com.harvester.socialmediaharvester.model.CountedRateLimit:25  limitFor  NegateConditionalsMutator  SURVIVED
+src/main/java/com/harvester/socialmediaharvester/model/CountedRateLimit.java:25  limitFor  NegateConditionalsMutator  SURVIVED
+Mutants: 2 SURVIVED, 1 KILLED; score 33% (86s; report: target/pit-reports/index.html)
 ```
 
-Each line is one change to the compiled code that the suite stayed green through: the class and line, the method, and the mutator (what PIT changed). To see the original, read that line of the source file. The CSV columns are `sourceFile, mutatedClass, mutator, method, lineNumber, status, killingTest`.
+Each line is one change to the compiled code that the suite stayed green through: the line, the method, and the mutator (what PIT changed). To see the original, read that line of the file.
 
 ## The statuses
 
@@ -44,11 +41,11 @@ Each line is one change to the compiled code that the suite stayed green through
 | --- | --- |
 | `SURVIVED` | A test ran the mutated code and passed. **Act on it.** |
 | `NO_COVERAGE` | No test ran the mutated code at all. **Act on it.** |
-| `KILLED`, `TIMED_OUT` | A test caught the change. `killingTest` names it. |
+| `KILLED`, `TIMED_OUT` | A test caught the change. `killingTest` names it. Not printed. |
 | `MEMORY_ERROR`, `RUN_ERROR`, `NON_VIABLE` | PIT could not test the mutant. Not a signal about your tests. |
 
 ## Acting on a survivor
 
-A survivor is a review comment on the **test**, not on the implementation: the behaviour changed and the suite did not notice. For each one, either tighten the test until it fails against the mutant, or state why that behaviour is unspecified and the mutant is accepted.
+A survivor is a review comment on the **test**, not on the implementation: the behaviour changed and the suite did not notice. For each one, either tighten the test until it fails against the mutant, or state why that behaviour is unspecified and the mutant is accepted. Rerun to see it gone, and report the score before and after.
 
-Done when every `SURVIVED` and `NO_COVERAGE` mutant in the report is accounted for.
+Done when every `SURVIVED` and `NO_COVERAGE` mutant printed is accounted for.

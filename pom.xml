@@ -395,7 +395,7 @@
 			</build>
 		</profile>
 		<!--
-			Mutation testing, run by hand (skill mutation-testing): PIT mutates the
+			Mutation testing (scripts/mutation-test, skill mutation-testing): PIT mutates the
 			classes in -DtargetClasses and runs -DtargetTests against each mutant. Reports go to target/pit-reports/.
 		-->
 		<profile>
