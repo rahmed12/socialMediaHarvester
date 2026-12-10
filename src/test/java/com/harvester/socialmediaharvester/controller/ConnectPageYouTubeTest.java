@@ -1,7 +1,7 @@
 package com.harvester.socialmediaharvester.controller;
 
-import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
 import static com.harvester.socialmediaharvester.controller.ConnectLinkControllerTest.linkPath;
+import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static com.harvester.socialmediaharvester.support.ConnectedHandles.authorizationIdsOfHandle;
 import static com.harvester.socialmediaharvester.support.ConnectedHandles.onlyHandleId;
 import static org.assertj.core.api.Assertions.assertThat;

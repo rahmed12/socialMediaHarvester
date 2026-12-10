@@ -1,6 +1,6 @@
 package com.harvester.socialmediaharvester.controller;
 
-import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
@@ -23,6 +23,7 @@ import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
+import com.harvester.socialmediaharvester.support.Handles;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
@@ -46,6 +47,9 @@ class FacebookHandleTest {
 
 	@Autowired
 	PlatformApiStub platformApi;
+
+	@Autowired
+	Handles handles;
 
 	@Autowired
 	CollectedRows collectedRows;
@@ -87,7 +91,7 @@ class FacebookHandleTest {
 			CapturedOutput output) {
 		WebTestClient admin = admin();
 		long handle = testPageHandle(admin);
-		queueTheTestPage();
+		handles.queueFacebookTestHandleHarvest();
 
 		CollectionRun run = manualRuns.run(admin, handle);
 		assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED);
@@ -183,15 +187,7 @@ class FacebookHandleTest {
 	}
 
 	private long testPageHandle(WebTestClient admin) {
-		platformApi.enqueueRecorded("facebook/me-accounts.json");
-		return handleId(addHandle(admin, addBrand(admin, "Harvester"), "@harvestertestpage"));
-	}
-
-	private void queueTheTestPage() {
-		for (String recording : List.of("me-accounts.json", "page.json", "feed-page-1.json", "feed-page-2.json",
-				"reels-page-1.json")) {
-			platformApi.enqueueRecorded("facebook/" + recording);
-		}
+		return handles.addFacebookTestHandle(admin, addBrand(admin, "Harvester"));
 	}
 
 	private static long handleId(WebTestClient.ResponseSpec added) {

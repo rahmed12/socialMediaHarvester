@@ -1,22 +1,22 @@
 package com.harvester.socialmediaharvester.controller;
 
-import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static com.harvester.socialmediaharvester.support.Brands.addBrand;
+import static com.harvester.socialmediaharvester.support.NbaRecordings.BUZZER_BEATERS;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
+import com.harvester.socialmediaharvester.support.Handles;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -30,8 +30,6 @@ import com.harvester.socialmediaharvester.support.TestClock;
 @AppTest
 class ChartControllerTest {
 
-	private static final String BUZZER_BEATERS = "Rt5nYb0kJeU";
-
 	@Autowired
 	SignIn signIn;
 
@@ -40,6 +38,9 @@ class ChartControllerTest {
 
 	@Autowired
 	PlatformApiStub platformApi;
+
+	@Autowired
+	Handles handles;
 
 	@Autowired
 	TestClock clock;
@@ -53,7 +54,7 @@ class ChartControllerTest {
 	@Test
 	void theHandleChartSumsEachPostsLatestSnapshotPerDayCarryingFrozenPostsForward() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
-		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
+		long handle = handles.addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
 		manualRuns.run(admin, handle);
 		// Four days later the buzzer-beater video is past the 14-day Tracking Window: Frozen, no new snapshot.
@@ -93,7 +94,7 @@ class ChartControllerTest {
 	@Test
 	void aDayWithSeveralRunsTakesEachPostsLatestSnapshotOfThatDay() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
-		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
+		long handle = handles.addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
 		manualRuns.run(admin, handle);
 		clock.advance(Duration.ofHours(17));
@@ -112,7 +113,7 @@ class ChartControllerTest {
 	@Test
 	void aHandleWithoutSnapshotsHasEmptyCharts() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
-		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
+		long handle = handles.addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
 
 		signedInAs(Role.VIEWER).get().uri("/api/handles/{id}/charts", handle).exchange()
 				.expectStatus().isOk()
@@ -131,9 +132,9 @@ class ChartControllerTest {
 	void theBrandChartHasOneChartPerPlatformWithItsHandlesSideBySideAndNoTotal() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long brand = addBrand(admin, "NBA");
-		long nba = addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
+		long nba = handles.addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
 		UnaryOperator<String> asNbaTv = NbaTv::rename;
-		long nbaTv = addYouTubeHandle(admin, brand, "@NBATV", asNbaTv);
+		long nbaTv = handles.addYouTubeHandle(admin, brand, "@NBATV", asNbaTv);
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
 		manualRuns.run(admin, nba);
 		clock.advance(Duration.ofDays(1));
@@ -165,7 +166,7 @@ class ChartControllerTest {
 	void eachMetricOnEachDayIsThePrivateValueWhenGivenOtherwiseThePublicOneNeverSummed() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long brand = addBrand(admin, "NBA");
-		long handle = addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
+		long handle = handles.addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
 		manualRuns.run(admin, handle);
 		clock.advance(Duration.ofDays(1));
@@ -206,7 +207,7 @@ class ChartControllerTest {
 	@Test
 	void privateValuesReplacePublicOnesPostByPostWhenPrivateDataCoversOnlySomePosts() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
-		long handle = addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
+		long handle = handles.addYouTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", UnaryOperator.identity());
 		clock.advance(Duration.ofDays(1));
 		authorizationRows.authorize(handle, "ya29.owner-token-for-chart-test", "1//refresh-token-for-chart-test",
 				clock.instant().plus(Duration.ofHours(1)));
@@ -230,7 +231,7 @@ class ChartControllerTest {
 	void aRemovedHandleLeavesTheBrandChart() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long brand = addBrand(admin, "NBA");
-		long nba = addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
+		long nba = handles.addYouTubeHandle(admin, brand, "@NBA", UnaryOperator.identity());
 		queueHarvest(UnaryOperator.identity(), UnaryOperator.identity());
 		manualRuns.run(admin, nba);
 		admin.delete().uri("/api/handles/{id}", nba).exchange().expectStatus().isNoContent();
@@ -250,16 +251,6 @@ class ChartControllerTest {
 	/** Signed in, with a CSRF token on every change. */
 	private WebTestClient signedInAs(Role role) {
 		return signIn.asA(role).mutateWith(csrf());
-	}
-
-	private long addYouTubeHandle(WebTestClient admin, long brand, String name, UnaryOperator<String> account) {
-		platformApi.enqueueRecorded("youtube/channels-for-handle-known.json", account);
-		Map<?, ?> added = admin.post().uri("/api/brands/{id}/handles", brand)
-				.contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("platform", "youtube", "name", name)).exchange()
-				.expectStatus().isCreated()
-				.expectBody(Map.class).returnResult().getResponseBody();
-		return ((Number) added.get("id")).longValue();
 	}
 
 	private void queueHarvest(UnaryOperator<String> channel, UnaryOperator<String> videos) {
