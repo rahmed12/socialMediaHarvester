@@ -8,7 +8,7 @@ import org.springframework.validation.annotation.Validated;
 import com.harvester.socialmediaharvester.model.Secret;
 
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 /**
  * The Admin created when the database has no user accounts yet; its password is a {@link Secret}.
@@ -16,7 +16,11 @@ import jakarta.validation.constraints.NotNull;
  */
 @Validated
 @ConfigurationProperties(FirstAdminProperties.PREFIX)
-public record FirstAdminProperties(@Email String email, Secret password, @NotNull Duration startupTimeout) {
+public record FirstAdminProperties(@Email String email, Secret password, @Positive int startupTimeoutMinutes) {
 
 	public static final String PREFIX = "harvester.first-admin";
+
+	public Duration startupTimeout() {
+		return Duration.ofMinutes(startupTimeoutMinutes);
+	}
 }

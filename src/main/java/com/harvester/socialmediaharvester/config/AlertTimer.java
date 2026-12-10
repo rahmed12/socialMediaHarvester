@@ -12,7 +12,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Looks for problems every {@code check-interval}, from startup to shutdown, raising and closing alerts. A check
+ * Looks for problems every {@code check-interval-millis}, from startup to shutdown, raising and closing alerts. A check
  * still running when the next one is due holds it back, so checks never overlap.
  */
 @Component

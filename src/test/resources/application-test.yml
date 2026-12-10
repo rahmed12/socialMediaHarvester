@@ -39,7 +39,7 @@ harvester:
         base-url: ${harvester.platform-api-stub.base-url}/youtube-analytics/v2
       # Retries without the wait, so tests of temporary failures stay fast.
       calls:
-        first-backoff: 1ms
+        first-backoff-millis: 1
       login:
         client-id: youtube-client-id-for-tests
         client-secret: youtube-client-secret-for-tests
@@ -54,7 +54,7 @@ harvester:
       facebook-system-user-token: ""
       app-secret: meta-app-secret-for-tests
       calls:
-        first-backoff: 1ms
+        first-backoff-millis: 1
       login:
         app-id: meta-app-id-for-tests
         config-id: ""
@@ -64,7 +64,7 @@ harvester:
       system-user-token: facebook-system-user-token-for-tests
       app-secret: meta-app-secret-for-tests
       calls:
-        first-backoff: 1ms
+        first-backoff-millis: 1
       login:
         app-id: meta-app-id-for-tests
         config-id: ""

@@ -39,7 +39,7 @@ class FirstAdminServiceTest {
 	@Test
 	void anExistingUserMeansNoSeeding() {
 		FirstAdminProperties someoneElse = new FirstAdminProperties("someone.else@harvester.test",
-				new Secret("someone-else-password"), configured.startupTimeout());
+				new Secret("someone-else-password"), configured.startupTimeoutMinutes());
 
 		StepVerifier.create(seeder(someoneElse).seedIfEmpty()).verifyComplete();
 
@@ -77,7 +77,7 @@ class FirstAdminServiceTest {
 
 	@Test
 	void anEmptyDatabaseWithoutFirstAdminConfigIsReportedClearly() {
-		FirstAdminProperties missing = new FirstAdminProperties(null, null, configured.startupTimeout());
+		FirstAdminProperties missing = new FirstAdminProperties(null, null, configured.startupTimeoutMinutes());
 
 		StepVerifier.create(emptyTheDatabase().then(seeder(missing).seedIfEmpty()))
 				.expectErrorSatisfies(error -> assertThat(error)

@@ -100,7 +100,7 @@ public class CollectionScheduler {
 	}
 
 	/**
-	 * Skips a run time more than {@code missed-after} late, as missed while the app was down (ADR 0008).
+	 * Skips a run time more than {@code missed-after-minutes} late, as missed while the app was down (ADR 0008).
 	 * The next time is always the schedule's first after now, so a late Wake-up never shifts later ones.
 	 */
 	private Mono<Void> queueOrSkip(HandleSchedule due, Instant now) {

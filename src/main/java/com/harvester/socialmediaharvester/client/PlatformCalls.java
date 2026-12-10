@@ -9,38 +9,46 @@ import org.springframework.web.reactive.function.client.WebClientRequestExceptio
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import io.netty.channel.ChannelOption;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
 import reactor.util.retry.Retry;
 
 /**
- * One Platform's call settings: every call times out after {@code timeout}, and {@link #call} retries a temporary
- * failure (a 5xx answer, a timeout, a network error) up to {@code maxRetries} times, backing off each time.
+ * One Platform's call settings: every call times out after {@code timeoutSeconds}, and {@link #call} retries a
+ * temporary failure (a 5xx answer, a timeout, a network error) up to {@code maxRetries} times, backing off each time.
  */
-public record PlatformCalls(@PositiveOrZero int maxRetries, @NotNull Duration firstBackoff,
-		@NotNull Duration timeout) {
+public record PlatformCalls(@PositiveOrZero int maxRetries, @PositiveOrZero long firstBackoffMillis,
+		@Positive int timeoutSeconds) {
+
+	public Duration firstBackoff() {
+		return Duration.ofMillis(firstBackoffMillis);
+	}
+
+	public Duration timeout() {
+		return Duration.ofSeconds(timeoutSeconds);
+	}
 
 	/**
 	 * The call with retries; it fails with the last failure once they are used up.
-	 * Each attempt still gets {@code timeout} in all: the WebClient's is per wait, so a slow trickle could outlast it.
+	 * Each attempt still gets {@link #timeout()} in all: the WebClient's is per wait, which a slow trickle outlasts.
 	 */
 	public <T> Mono<T> call(Mono<T> request) {
-		return request.timeout(timeout)
-				.retryWhen(Retry.backoff(maxRetries, firstBackoff)
+		return request.timeout(timeout())
+				.retryWhen(Retry.backoff(maxRetries, firstBackoff())
 						.filter(PlatformCalls::isTemporary)
 						.onRetryExhaustedThrow((spec, signal) -> signal.failure()));
 	}
 
 	/**
-	 * A copy of Spring's {@code WebClient} builder whose clients wait at most {@code timeout} to connect and per read.
+	 * A copy of Spring's WebClient builder whose clients wait at most {@link #timeout()} to connect and per read.
 	 * Its own connector replaces Boot's, whose {@code spring.http.clients.*} timeouts would win; filters carry over.
 	 */
 	public WebClient.Builder webClientBuilder(WebClient.Builder springBuilder) {
 		HttpClient timed = HttpClient.create()
-				.option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.toIntExact(timeout.toMillis()))
-				.responseTimeout(timeout);
+				.option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.toIntExact(timeout().toMillis()))
+				.responseTimeout(timeout());
 		return springBuilder.clone().clientConnector(new ReactorClientHttpConnector(timed));
 	}
 

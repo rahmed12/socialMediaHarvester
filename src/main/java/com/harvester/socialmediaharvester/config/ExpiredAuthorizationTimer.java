@@ -12,7 +12,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Every {@code expiry-check-interval}, revokes Expired Authorizations past their Platform's days (ADR 0005).
+ * Every {@code expiry-check-interval-millis}, revokes Expired Authorizations past their Platform's days (ADR 0005).
  * A check still running holds back the next, so checks never overlap.
  */
 @Component

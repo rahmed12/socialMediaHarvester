@@ -12,11 +12,11 @@ class FirstAdminPropertiesTest {
 
 	private static final String EMAIL = FirstAdminProperties.PREFIX + ".email";
 	private static final String PASSWORD = FirstAdminProperties.PREFIX + ".password";
-	private static final String STARTUP_TIMEOUT = FirstAdminProperties.PREFIX + ".startup-timeout";
+	private static final String STARTUP_TIMEOUT = FirstAdminProperties.PREFIX + ".startup-timeout-minutes";
 
 	private final ApplicationContextRunner context = new ApplicationContextRunner()
 			.withUserConfiguration(PropertiesOnly.class)
-			.withPropertyValues(STARTUP_TIMEOUT + "=1m");
+			.withPropertyValues(STARTUP_TIMEOUT + "=1");
 
 	@Test
 	void absentEmailAndPasswordAreAccepted() {
@@ -48,7 +48,7 @@ class FirstAdminPropertiesTest {
 	@Test
 	void aMissingStartupTimeoutFailsStartup() {
 		new ApplicationContextRunner().withUserConfiguration(PropertiesOnly.class)
-				.run(started -> assertThat(started).getFailure().hasStackTraceContaining("startupTimeout"));
+				.run(started -> assertThat(started).getFailure().hasStackTraceContaining("startupTimeoutMinutes"));
 	}
 
 	@Configuration(proxyBeanMethods = false)

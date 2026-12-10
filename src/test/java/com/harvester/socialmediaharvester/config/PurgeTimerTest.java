@@ -7,8 +7,6 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
-
 import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.service.PurgeService;
@@ -45,6 +43,6 @@ class PurgeTimerTest {
 	}
 
 	private static PurgeProperties settings(boolean timerEnabled) {
-		return new PurgeProperties(3, 1000, Duration.ofMillis(5), timerEnabled, 200, 14);
+		return new PurgeProperties(3, 1000, 5, timerEnabled, 200, 14);
 	}
 }

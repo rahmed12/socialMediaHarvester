@@ -7,8 +7,6 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
-
 import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.service.AlertService;
@@ -45,7 +43,7 @@ class AlertTimerTest {
 	}
 
 	private static AlertProperties settings(boolean timerEnabled) {
-		return new AlertProperties(Duration.ofMillis(5), timerEnabled, Duration.ofHours(1), Duration.ofHours(6), 100,
+		return new AlertProperties(5, timerEnabled, 1, 6, 100,
 				"harvester@harvester.test", 2, 14);
 	}
 }

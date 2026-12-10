@@ -201,9 +201,8 @@ class YouTubeHarvesterTest {
 
 	@Test
 	void retriesACallThatTimesOut() {
-		// A timeout of its own, so the test waits half a second for it rather than the shared two seconds.
-		PlatformCalls calls = new PlatformCalls(YouTubeHarvesterContractTest.CALLS.maxRetries(), Duration.ofMillis(1),
-				Duration.ofMillis(500));
+		// A timeout of its own, so the test waits one second for it rather than the shared two.
+		PlatformCalls calls = new PlatformCalls(YouTubeHarvesterContractTest.CALLS.maxRetries(), 1, 1);
 		YouTubePlatform quickToTimeOut =
 				YouTubeHarvesterContractTest.platformFor(youTubeApi, Clock.fixed(NOW, ZoneOffset.UTC), calls);
 		youTubeApi.enqueue(new MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")

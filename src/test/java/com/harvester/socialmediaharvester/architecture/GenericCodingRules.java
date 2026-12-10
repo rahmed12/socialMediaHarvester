@@ -13,17 +13,24 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMembers;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.reactivestreams.Publisher;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +39,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.PropertyResolver;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -42,7 +50,10 @@ import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 
 import jakarta.validation.Valid;
 
@@ -51,6 +62,8 @@ import jakarta.validation.Valid;
  * Switch on as ProjectCodingRulesTest does: {@code ArchTests.in(GenericCodingRules.class)} plus a field per method.
  */
 public final class GenericCodingRules {
+
+	private static final Set<Class<?>> UNIT_TYPES = Set.of(Duration.class, DataSize.class);
 
 	private GenericCodingRules() {
 	}
@@ -88,6 +101,12 @@ public final class GenericCodingRules {
 			.should(have(describe("public static final String PREFIX equal to the annotation's prefix",
 					GenericCodingRules::declaresItsPrefix)))
 			.because("error messages and tests build keys from PREFIX instead of copying them");
+
+	@ArchTest
+	public static final ArchRule settingsNameTheirUnit = classes()
+			.that().areAnnotatedWith(ConfigurationProperties.class)
+			.should(haveNoUnitTypedComponents())
+			.because("a number with a unit carries the unit in its name (CODING_STANDARDS.md, Configuration)");
 
 	// Spring traps that compile but silently do nothing.
 
@@ -217,6 +236,52 @@ public final class GenericCodingRules {
 			Class<? extends Annotation> annotation) {
 		return describe("free of parameters annotated with @" + annotation.getSimpleName(),
 				codeUnit -> codeUnit.getParameters().stream().noneMatch(p -> p.isAnnotatedWith(annotation)));
+	}
+
+	private static ArchCondition<JavaClass> haveNoUnitTypedComponents() {
+		return new ArchCondition<>("have no Duration or DataSize component, in it or any record it reaches") {
+			@Override
+			public void check(JavaClass settings, ConditionEvents events) {
+				Set<Class<?>> seen = new HashSet<>();
+				unitTypedComponents(settings.reflect(), seen).forEach(component -> events.add(SimpleConditionEvent
+						.violated(settings, "%s.%s is a %s: use a number with the unit in its name, such as %s%s"
+								.formatted(component.getDeclaringRecord().getName(), component.getName(),
+										component.getType().getSimpleName(), component.getName(),
+										suggestedUnit(component)))));
+			}
+		};
+	}
+
+	private static List<RecordComponent> unitTypedComponents(Class<?> type, Set<Class<?>> seen) {
+		if (!type.isRecord() || !seen.add(type)) {
+			return List.of();
+		}
+		List<RecordComponent> found = new ArrayList<>();
+		for (RecordComponent component : type.getRecordComponents()) {
+			for (Class<?> reached : classesIn(component.getGenericType())) {
+				if (UNIT_TYPES.contains(reached)) {
+					found.add(component);
+				}
+				found.addAll(unitTypedComponents(reached, seen));
+			}
+		}
+		return found;
+	}
+
+	private static String suggestedUnit(RecordComponent component) {
+		return classesIn(component.getGenericType()).contains(DataSize.class) ? "Bytes" : "Millis";
+	}
+
+	/** The class of {@code type} and of its type arguments, so {@code List<Calls>} reaches {@code Calls}. */
+	private static List<Class<?>> classesIn(Type type) {
+		return switch (type) {
+			case Class<?> raw when raw.isArray() -> classesIn(raw.getComponentType());
+			case Class<?> raw -> List.of(raw);
+			case ParameterizedType parameterized -> Stream.concat(classesIn(parameterized.getRawType()).stream(),
+					Arrays.stream(parameterized.getActualTypeArguments()).flatMap(arg -> classesIn(arg).stream()))
+					.toList();
+			default -> List.of();
+		};
 	}
 
 	private static boolean declaresItsPrefix(JavaClass settings) {
