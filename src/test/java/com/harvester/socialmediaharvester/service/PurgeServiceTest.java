@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.DeletionReason;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
@@ -290,12 +291,12 @@ class PurgeServiceTest {
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(3)
 				.jsonPath("$[*].metricSnapshots").isEqualTo(List.of(2, 2, 2));
+		String youTubeNormalizedDataAge = "$[?(@.platform == 'youtube' && @.reason == '%s')]"
+				.formatted(DeletionReason.NORMALIZED_DATA_AGE);
 		admin.get().uri("/api/deletion-log").exchange()
 				.expectBody()
-				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'NORMALIZED_DATA_AGE')].metricSnapshots")
-				.isEqualTo(List.of(6))
-				.jsonPath("$[?(@.platform == 'youtube' && @.reason == 'NORMALIZED_DATA_AGE')].posts")
-				.isEqualTo(List.of(0));
+				.jsonPath(youTubeNormalizedDataAge + ".metricSnapshots").isEqualTo(List.of(6))
+				.jsonPath(youTubeNormalizedDataAge + ".posts").isEqualTo(List.of(0));
 	}
 
 	@Test
