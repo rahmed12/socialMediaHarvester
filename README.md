@@ -131,7 +131,7 @@ Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v se
 
 ### Git hooks
 
-`scripts/git-hooks/pre-commit` checks only the staged files, in under 3 seconds, and refuses the commit with a message saying what to do instead: a file over 5,000 tokens (bytes ÷ 4; lock files, recorded Platform responses and migrations skipped), an edited, renamed or deleted migration in `db/migration`, a `var` local, `@Value(`, a `@ConfigurationProperties` prefix written as a string instead of `PREFIX`, and `th:utext` in a template. It runs no build and no tests; `./mvnw clean verify` and CI do.
+`scripts/git-hooks/pre-commit` checks only the staged files, in under 3 seconds, and refuses the commit with a message saying what to do instead: a file over 5,000 tokens (bytes ÷ 4; lock files, recorded Platform responses and migrations skipped), an edited, renamed or deleted migration in `db/migration`, a `var` local, `@Value(`, a `@ConfigurationProperties` prefix written as a string instead of `PREFIX`, `th:utext` in a template, and an obvious SQL concatenation in `src/main` Java: `.sql(` followed on the same line by `+` and a variable, as in `database.sql("... = " + id)`, refused with PMD's `SqlValueConcatenated` message. It runs no build and no tests; `./mvnw clean verify` and CI do.
 
 - [ ] Git runs the hooks. Check: `git config core.hooksPath` prints `scripts/git-hooks`. Fix, once per clone (its worktrees share the setting): `git config core.hooksPath scripts/git-hooks`.
 
