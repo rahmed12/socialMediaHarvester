@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Mutation-tests with PIT (skill mutation-testing) and prints the mutants no test killed, then the counts and score.
+#   scripts/mutation-test [--tests '<glob>,…']                 classes changed since main; changed lines only
+#   scripts/mutation-test [--tests '<glob>,…'] <file.java>…    whole classes
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+tests= files=()
+while [ $# -gt 0 ]; do
+	case $1 in
+	--tests) tests=${2:?--tests needs a glob}; shift 2 ;;
+	-*) echo "usage: scripts/mutation-test [--tests '<glob>,…'] [<file.java>…]" >&2; exit 2 ;;
+	*) files+=("${1#./}"); shift ;;
+	esac
+done
+
+mkdir -p target
+lines=target/mutation-test.lines
+if [ ${#files[@]} -gt 0 ]; then
+	for file in "${files[@]}"; do
+		case $file in src/main/java/*.java) ;; *) echo "Not a class under src/main/java: $file" >&2; exit 2 ;; esac
+		[ -f "$file" ] || { echo "No such file: $file" >&2; exit 2; }
+	done
+	printf '%s *\n' "${files[@]}" >"$lines"
+else
+	# The base is where the branch left main: one diff from it holds the committed, staged and unstaged changes
+	base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
+	echo "Diffing against ${base:0:7}."
+	git diff -U0 --no-color "$base" -- 'src/main/java/*.java' | awk '
+		/^\+\+\+ / { path = ($2 == "/dev/null") ? "" : substr($2, 3) }
+		/^@@ / && path != "" {
+			split($3, side, ",")
+			start = substr(side[1], 2); count = (2 in side) ? side[2] : 1
+			for (line = start; line < start + count; line++) print path, line
+		}' >"$lines"
+	git ls-files --others --exclude-standard -- 'src/main/java/*.java' | sed 's/$/ */' >>"$lines"
+	mapfile -t files < <(cut -d' ' -f1 "$lines" | sort -u)
+	if [ ${#files[@]} -eq 0 ]; then
+		echo "No changed lines under src/main/java since main: nothing to mutate. Name the files to mutate whole ones."
+		exit 0
+	fi
+fi
+
+classes= class_tests=
+for file in "${files[@]}"; do
+	class=${file#src/main/java/}; class=${class%.java}; class=${class//\//.}
+	classes+="${classes:+,}$class,$class\$*"
+	class_tests+="${class_tests:+,}$class*Test"
+done
+echo "Mutating: ${files[*]}"
+echo "Tests: ${tests:-$class_tests}"
+
+log=target/mutation-test.log
+rm -rf target/pit-reports
+started=$SECONDS
+if ! ./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
+	"-DtargetClasses=$classes" "-DtargetTests=${tests:-$class_tests}" >"$log" 2>&1; then
+	tail -n 30 "$log" >&2
+	echo "PIT failed; full output in $log" >&2
+	exit 1
+fi
+
+# CSV columns: sourceFile, mutatedClass, mutator, method, lineNumber, status, killingTest
+awk -F, -v elapsed=$((SECONDS - started)) '
+	FNR == NR { split($0, entry, " "); if (entry[2] == "*") whole[entry[1]] = 1; else wanted[$0] = 1; next }
+	{
+		class = $2; sub(/\$.*/, "", class); package = class; sub(/\.[^.]*$/, "", package)
+		gsub(/\./, "/", package); path = "src/main/java/" package "/" $1
+		if (!(path in whole) && !((path " " $5) in wanted)) next
+		count[$6]++
+		if ($6 != "KILLED" && $6 != "TIMED_OUT") {
+			n = split($3, mutator, ".")
+			printf "%s:%s  %s  %s  %s\n", path, $5, $4, mutator[n], $6
+		}
+	}
+	END {
+		for (status in count) summary = summary (summary ? ", " : "") count[status] " " status
+		killed = count["KILLED"] + count["TIMED_OUT"]; tested = killed + count["SURVIVED"] + count["NO_COVERAGE"]
+		printf "Mutants: %s%s (%ss; report: target/pit-reports/index.html)\n", summary ? summary : "none", \
+			tested ? sprintf("; score %d%%", 100 * killed / tested) : "", elapsed
+	}' "$lines" target/pit-reports/mutations.csv
