@@ -16,8 +16,7 @@ import reactor.core.publisher.Mono;
 @Repository
 public class RetentionRepository {
 
-	/** Every Handle of the Platform. */
-	private static final String ANY_HANDLE = "TRUE";
+	private static final String EVERY_ROW = "TRUE";
 
 	/**
 	 * Handle Snapshots of Handles without an Active or Expired Authorization, given the snapshot's alias: they record
@@ -161,47 +160,47 @@ public class RetentionRepository {
 	private static final String OBSERVED_BEFORE = "%s.observed_at < :cutoff";
 
 	private static final String DELETE_UNAVAILABLE_POSTS = DELETE_POSTS.formatted("p.unavailable_at IS NOT NULL",
-			ANY_HANDLE);
+			EVERY_ROW);
 
 	private static final String DELETE_POSTS_LAST_FETCHED_BEFORE = DELETE_POSTS.formatted("p.last_seen_at < :cutoff",
-			plainHandlesOnly(POST_NOT_FETCHED_UNDER_AUTHORIZATION));
+			onlyWhen("plainHandlesOnly", POST_NOT_FETCHED_UNDER_AUTHORIZATION));
 
 	private static final String DELETE_METRIC_SNAPSHOTS_OBSERVED_BEFORE = DELETE_METRIC_SNAPSHOTS.formatted(
-			OBSERVED_BEFORE.formatted("m"), plainHandlesOnly(NOT_FETCHED_UNDER_AUTHORIZATION.formatted("m")));
+			OBSERVED_BEFORE.formatted("m"),
+			onlyWhen("plainHandlesOnly", NOT_FETCHED_UNDER_AUTHORIZATION.formatted("m")));
 
 	private static final String DELETE_HANDLE_SNAPSHOTS_OBSERVED_BEFORE = DELETE_HANDLE_SNAPSHOTS.formatted(
-			OBSERVED_BEFORE.formatted("s"), plainHandlesOnly(PLAIN_HANDLE.formatted("s")));
+			OBSERVED_BEFORE.formatted("s"), onlyWhen("plainHandlesOnly", PLAIN_HANDLE.formatted("s")));
 
-	/** The Handle's and Posts' latest Raw Payloads stay only when the bound {@code keepLatest} flag is true. */
 	private static final String DELETE_RAW_PAYLOADS_FETCHED_BEFORE = DELETE_RAW_PAYLOADS.formatted(
-			"r.fetched_at < :cutoff", plainHandlesOnly(NOT_FETCHED_UNDER_AUTHORIZATION.formatted("r")),
-			"(NOT :keepLatest OR " + NOT_LATEST_OF_HANDLE_OR_PRIVATE_OF_POST + ")");
+			"r.fetched_at < :cutoff", onlyWhen("plainHandlesOnly", NOT_FETCHED_UNDER_AUTHORIZATION.formatted("r")),
+			onlyWhen("keepLatest", NOT_LATEST_OF_HANDLE_OR_PRIVATE_OF_POST));
 
 	private static final String DELETE_METRIC_SNAPSHOTS_OF_REVOKED_AUTHORIZATIONS = DELETE_METRIC_SNAPSHOTS
-			.formatted(FETCHED_UNDER_REVOKED.formatted("m", "observed_at"), ANY_HANDLE);
+			.formatted(FETCHED_UNDER_REVOKED.formatted("m", "observed_at"), EVERY_ROW);
 
 	private static final String DELETE_RAW_PAYLOADS_OF_REVOKED_AUTHORIZATIONS = DELETE_RAW_PAYLOADS.formatted(
-			FETCHED_UNDER_REVOKED.formatted("r", "fetched_at"), ANY_HANDLE, ANY_HANDLE);
+			FETCHED_UNDER_REVOKED.formatted("r", "fetched_at"), EVERY_ROW, EVERY_ROW);
 
 	private static final String DELETE_POSTS_OF_DELETION_REQUEST = DELETE_POSTS.formatted(
-			POST_LATEST_UNDER_DELETION_REQUEST, ANY_HANDLE);
+			POST_LATEST_UNDER_DELETION_REQUEST, EVERY_ROW);
 
 	private static final String DELETE_HANDLE_SNAPSHOTS_OF_DELETION_REQUEST = DELETE_HANDLE_SNAPSHOTS.formatted(
-			HANDLE_SNAPSHOT_UNDER_DELETION_REQUEST, ANY_HANDLE);
+			HANDLE_SNAPSHOT_UNDER_DELETION_REQUEST, EVERY_ROW);
 
 	private static final String DELETE_METRIC_SNAPSHOTS_OF_DELETION_REQUEST = DELETE_METRIC_SNAPSHOTS.formatted(
-			UNDER_DELETION_REQUEST.formatted("m"), ANY_HANDLE);
+			UNDER_DELETION_REQUEST.formatted("m"), EVERY_ROW);
 
 	private static final String DELETE_RAW_PAYLOADS_OF_DELETION_REQUEST = DELETE_RAW_PAYLOADS.formatted(
-			UNDER_DELETION_REQUEST.formatted("r"), ANY_HANDLE, ANY_HANDLE);
+			UNDER_DELETION_REQUEST.formatted("r"), EVERY_ROW, EVERY_ROW);
 
-	private static final String DELETE_EVERY_POST = DELETE_POSTS.formatted(ANY_HANDLE, ANY_HANDLE);
+	private static final String DELETE_EVERY_POST = DELETE_POSTS.formatted(EVERY_ROW, EVERY_ROW);
 
-	private static final String DELETE_EVERY_HANDLE_SNAPSHOT = DELETE_HANDLE_SNAPSHOTS.formatted(ANY_HANDLE,
-			ANY_HANDLE);
+	private static final String DELETE_EVERY_HANDLE_SNAPSHOT = DELETE_HANDLE_SNAPSHOTS.formatted(EVERY_ROW,
+			EVERY_ROW);
 
-	private static final String DELETE_EVERY_RAW_PAYLOAD = DELETE_RAW_PAYLOADS.formatted(ANY_HANDLE, ANY_HANDLE,
-			ANY_HANDLE);
+	private static final String DELETE_EVERY_RAW_PAYLOAD = DELETE_RAW_PAYLOADS.formatted(EVERY_ROW, EVERY_ROW,
+			EVERY_ROW);
 
 	private final DatabaseClient database;
 
@@ -368,11 +367,11 @@ public class RetentionRepository {
 	}
 
 	/**
-	 * The condition, applied only when the bound {@code plainHandlesOnly} flag is true; otherwise every Handle.
-	 * Runs once, when the class loads.
+	 * Every statement is fixed SQL, with no input in its text, so the unsafe-SQL rule (#95) can check it and input
+	 * can't rewrite it.
 	 */
-	private static String plainHandlesOnly(String condition) {
-		return "(NOT :plainHandlesOnly OR " + condition + ")";
+	private static String onlyWhen(String boundFlag, String condition) {
+		return "(NOT :" + boundFlag + " OR " + condition + ")";
 	}
 
 	private static Mono<DeletedRows> deleted(DatabaseClient.GenericExecuteSpec statement) {
