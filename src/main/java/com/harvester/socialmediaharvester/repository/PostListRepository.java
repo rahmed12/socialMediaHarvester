@@ -30,17 +30,14 @@ import reactor.core.publisher.Mono;
 @Repository
 public class PostListRepository {
 
-	/**
-	 * The select with the state's CASE: each Platform's default Tracking Window is a row of the bound arrays, and a
-	 * Handle's own window replaces it. A Platform without a default (no plug-in any more) has no row, so no window.
-	 */
+	/** Default Tracking Windows are bound because they live in each Platform's settings file, not the database. */
 	private static final String LISTED_POSTS = """
 			SELECT * FROM (
 			    SELECT p.*, h.name AS handle_name, h.brand_id, b.name AS brand_name,
 			           CASE WHEN p.unavailable_at IS NOT NULL THEN 'UNAVAILABLE'
 			                WHEN COALESCE(p.published_at, p.first_seen_at) >= CAST(:now AS timestamptz)
-			                     - make_interval(days => CASE WHEN w.days IS NOT NULL
-			                                                  THEN COALESCE(h.tracking_window_days, w.days) END)
+			                     - make_interval(days => CASE WHEN default_window.days IS NOT NULL THEN
+			                         COALESCE(h.tracking_window_days, default_window.days) END)
 			                     THEN 'TRACKED'
 			                ELSE 'FROZEN' END AS state,
 			           m.id AS m_id, m.collection_run_id AS m_collection_run_id, m.label AS m_label,
@@ -53,8 +50,8 @@ public class PostListRepository {
 			    FROM post p
 			    JOIN handle h ON h.id = p.handle_id
 			    JOIN brand b ON b.id = h.brand_id
-			    LEFT JOIN unnest(CAST(:platformKeys AS TEXT[]), CAST(:defaultDays AS INT[])) AS w(platform_key, days)
-			        ON w.platform_key = p.platform_key
+			    LEFT JOIN unnest(CAST(:platformKeys AS TEXT[]), CAST(:defaultDays AS INT[]))
+			        AS default_window(platform_key, days) ON default_window.platform_key = p.platform_key
 			    LEFT JOIN LATERAL (
 			        SELECT * FROM metric_snapshot s WHERE s.post_id = p.id
 			        ORDER BY s.observed_at DESC, s.id DESC LIMIT 1
@@ -63,7 +60,7 @@ public class PostListRepository {
 			) listed
 			""";
 
-	/** Each filter switches itself off when its value is null; {@code :sort} picks which ORDER BY keys apply. */
+	/** One fixed query for every filter and sort: ADR 0015. */
 	private static final String FIND_ALL = LISTED_POSTS + """
 			WHERE (CAST(:handle AS BIGINT) IS NULL OR listed.handle_id = :handle)
 			  AND (CAST(:brand AS BIGINT) IS NULL OR listed.brand_id = :brand)
@@ -96,9 +93,8 @@ public class PostListRepository {
 		query = bindOrNull(query, "handle", filter.handleId(), Long.class);
 		query = bindOrNull(query, "brand", filter.brandId(), Long.class);
 		query = bindOrNull(query, "platform", filter.platformKey(), String.class);
-		query = bindOrNull(query, "postType", filter.postType() == null ? null : filter.postType().name(),
-				String.class);
-		query = bindOrNull(query, "state", filter.state() == null ? null : filter.state().name(), String.class);
+		query = bindOrNull(query, "postType", nameOrNull(filter.postType()), String.class);
+		query = bindOrNull(query, "state", nameOrNull(filter.state()), String.class);
 		query = bindOrNull(query, "publishedSince", filter.publishedSince(), Instant.class);
 		query = bindOrNull(query, "publishedBefore", filter.publishedBefore(), Instant.class);
 		return query.bind("sort", filter.sortOrDefault().name())
@@ -127,6 +123,10 @@ public class PostListRepository {
 	private static <T> GenericExecuteSpec bindOrNull(GenericExecuteSpec query, String name, T value,
 			Class<T> type) {
 		return value == null ? query.bindNull(name, type) : query.bind(name, value);
+	}
+
+	private static String nameOrNull(Enum<?> value) {
+		return value == null ? null : value.name();
 	}
 
 	private static PostInList postInList(Readable row) {
