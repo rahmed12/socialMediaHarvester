@@ -1,0 +1,3 @@
+interface:
+  display_name: "Mutation Testing"
+  short_description: "Mutation-test the staged changes with PIT and list the surviving mutants"
