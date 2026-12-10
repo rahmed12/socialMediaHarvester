@@ -20,6 +20,11 @@ import reactor.core.publisher.Mono;
 public class ConnectLinkRepository {
 
 	private static final String COLUMNS = "id, token, brand_id, created_at, expires_at, cancelled_at";
+	private static final String INSERT_LINK = """
+			INSERT INTO connect_link (token, brand_id, created_at, expires_at)
+			VALUES (:token, :brandId, :createdAt, :expiresAt)
+			RETURNING %s
+			""".formatted(COLUMNS);
 
 	private final DatabaseClient database;
 
@@ -28,11 +33,7 @@ public class ConnectLinkRepository {
 	}
 
 	public Mono<ConnectLink> create(Secret token, long brandId, Instant createdAt, Instant expiresAt) {
-		return database.sql("""
-				INSERT INTO connect_link (token, brand_id, created_at, expires_at)
-				VALUES (:token, :brandId, :createdAt, :expiresAt)
-				RETURNING %s
-				""".formatted(COLUMNS))
+		return database.sql(INSERT_LINK)
 				.bind("token", token.reveal())
 				.bind("brandId", brandId)
 				.bind("createdAt", createdAt)

@@ -16,8 +16,7 @@ import reactor.core.publisher.Mono;
 @Repository
 public class RetentionRepository {
 
-	/** Every Handle of the Platform. */
-	private static final String ANY_HANDLE = "TRUE";
+	private static final String EVERY_ROW = "TRUE";
 
 	/**
 	 * Handle Snapshots of Handles without an Active or Expired Authorization, given the snapshot's alias: they record
@@ -160,6 +159,49 @@ public class RetentionRepository {
 	/** A snapshot observed before the cutoff, given the snapshot's alias. */
 	private static final String OBSERVED_BEFORE = "%s.observed_at < :cutoff";
 
+	private static final String DELETE_UNAVAILABLE_POSTS = DELETE_POSTS.formatted("p.unavailable_at IS NOT NULL",
+			EVERY_ROW);
+
+	private static final String DELETE_POSTS_LAST_FETCHED_BEFORE = DELETE_POSTS.formatted("p.last_seen_at < :cutoff",
+			onlyWhen("plainHandlesOnly", POST_NOT_FETCHED_UNDER_AUTHORIZATION));
+
+	private static final String DELETE_METRIC_SNAPSHOTS_OBSERVED_BEFORE = DELETE_METRIC_SNAPSHOTS.formatted(
+			OBSERVED_BEFORE.formatted("m"),
+			onlyWhen("plainHandlesOnly", NOT_FETCHED_UNDER_AUTHORIZATION.formatted("m")));
+
+	private static final String DELETE_HANDLE_SNAPSHOTS_OBSERVED_BEFORE = DELETE_HANDLE_SNAPSHOTS.formatted(
+			OBSERVED_BEFORE.formatted("s"), onlyWhen("plainHandlesOnly", PLAIN_HANDLE.formatted("s")));
+
+	private static final String DELETE_RAW_PAYLOADS_FETCHED_BEFORE = DELETE_RAW_PAYLOADS.formatted(
+			"r.fetched_at < :cutoff", onlyWhen("plainHandlesOnly", NOT_FETCHED_UNDER_AUTHORIZATION.formatted("r")),
+			onlyWhen("keepLatest", NOT_LATEST_OF_HANDLE_OR_PRIVATE_OF_POST));
+
+	private static final String DELETE_METRIC_SNAPSHOTS_OF_REVOKED_AUTHORIZATIONS = DELETE_METRIC_SNAPSHOTS
+			.formatted(FETCHED_UNDER_REVOKED.formatted("m", "observed_at"), EVERY_ROW);
+
+	private static final String DELETE_RAW_PAYLOADS_OF_REVOKED_AUTHORIZATIONS = DELETE_RAW_PAYLOADS.formatted(
+			FETCHED_UNDER_REVOKED.formatted("r", "fetched_at"), EVERY_ROW, EVERY_ROW);
+
+	private static final String DELETE_POSTS_OF_DELETION_REQUEST = DELETE_POSTS.formatted(
+			POST_LATEST_UNDER_DELETION_REQUEST, EVERY_ROW);
+
+	private static final String DELETE_HANDLE_SNAPSHOTS_OF_DELETION_REQUEST = DELETE_HANDLE_SNAPSHOTS.formatted(
+			HANDLE_SNAPSHOT_UNDER_DELETION_REQUEST, EVERY_ROW);
+
+	private static final String DELETE_METRIC_SNAPSHOTS_OF_DELETION_REQUEST = DELETE_METRIC_SNAPSHOTS.formatted(
+			UNDER_DELETION_REQUEST.formatted("m"), EVERY_ROW);
+
+	private static final String DELETE_RAW_PAYLOADS_OF_DELETION_REQUEST = DELETE_RAW_PAYLOADS.formatted(
+			UNDER_DELETION_REQUEST.formatted("r"), EVERY_ROW, EVERY_ROW);
+
+	private static final String DELETE_EVERY_POST = DELETE_POSTS.formatted(EVERY_ROW, EVERY_ROW);
+
+	private static final String DELETE_EVERY_HANDLE_SNAPSHOT = DELETE_HANDLE_SNAPSHOTS.formatted(EVERY_ROW,
+			EVERY_ROW);
+
+	private static final String DELETE_EVERY_RAW_PAYLOAD = DELETE_RAW_PAYLOADS.formatted(EVERY_ROW, EVERY_ROW,
+			EVERY_ROW);
+
 	private final DatabaseClient database;
 
 	public RetentionRepository(DatabaseClient database) {
@@ -168,7 +210,7 @@ public class RetentionRepository {
 
 	/** Deletes up to {@code batch} Unavailable Posts of the Platform, with their snapshots and Raw Payloads. */
 	public Mono<DeletedRows> deleteUnavailablePosts(String platformKey, int batch) {
-		return deleted(database.sql(DELETE_POSTS.formatted("p.unavailable_at IS NOT NULL", ANY_HANDLE))
+		return deleted(database.sql(DELETE_UNAVAILABLE_POSTS)
 				.bind("platform", platformKey)
 				.bind("batch", batch));
 	}
@@ -179,30 +221,30 @@ public class RetentionRepository {
 	 */
 	public Mono<DeletedRows> deletePostsLastFetchedBefore(String platformKey, Instant cutoff, boolean plainHandlesOnly,
 			int batch) {
-		return deleted(database.sql(DELETE_POSTS.formatted("p.last_seen_at < :cutoff",
-				plainHandlesOnly ? POST_NOT_FETCHED_UNDER_AUTHORIZATION : ANY_HANDLE))
+		return deleted(database.sql(DELETE_POSTS_LAST_FETCHED_BEFORE)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
+				.bind("plainHandlesOnly", plainHandlesOnly)
 				.bind("batch", batch));
 	}
 
 	/** Deletes up to {@code batch} Metric Snapshots of the Platform's Posts observed before the cutoff. */
 	public Mono<DeletedRows> deleteMetricSnapshotsObservedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, int batch) {
-		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(OBSERVED_BEFORE.formatted("m"),
-				plainHandlesOnly ? NOT_FETCHED_UNDER_AUTHORIZATION.formatted("m") : ANY_HANDLE))
+		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS_OBSERVED_BEFORE)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
+				.bind("plainHandlesOnly", plainHandlesOnly)
 				.bind("batch", batch));
 	}
 
 	/** Deletes up to {@code batch} Handle Snapshots of the Platform's Handles observed before the cutoff. */
 	public Mono<DeletedRows> deleteHandleSnapshotsObservedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, int batch) {
-		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(OBSERVED_BEFORE.formatted("s"),
-				plainHandlesOnly ? PLAIN_HANDLE.formatted("s") : ANY_HANDLE))
+		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS_OBSERVED_BEFORE)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
+				.bind("plainHandlesOnly", plainHandlesOnly)
 				.bind("batch", batch));
 	}
 
@@ -212,12 +254,11 @@ public class RetentionRepository {
 	 */
 	public Mono<DeletedRows> deleteRawPayloadsFetchedBefore(String platformKey, Instant cutoff,
 			boolean plainHandlesOnly, boolean keepLatest, int batch) {
-		String sql = DELETE_RAW_PAYLOADS.formatted("r.fetched_at < :cutoff",
-				plainHandlesOnly ? NOT_FETCHED_UNDER_AUTHORIZATION.formatted("r") : ANY_HANDLE,
-				keepLatest ? NOT_LATEST_OF_HANDLE_OR_PRIVATE_OF_POST : ANY_HANDLE);
-		return deleted(database.sql(sql)
+		return deleted(database.sql(DELETE_RAW_PAYLOADS_FETCHED_BEFORE)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
+				.bind("plainHandlesOnly", plainHandlesOnly)
+				.bind("keepLatest", keepLatest)
 				.bind("batch", batch));
 	}
 
@@ -227,8 +268,7 @@ public class RetentionRepository {
 	 */
 	public Mono<DeletedRows> deleteMetricSnapshotsOfRevokedAuthorizations(String platformKey, Instant cutoff,
 			int batch) {
-		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(
-				FETCHED_UNDER_REVOKED.formatted("m", "observed_at"), ANY_HANDLE))
+		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS_OF_REVOKED_AUTHORIZATIONS)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
 				.bind("batch", batch));
@@ -240,9 +280,7 @@ public class RetentionRepository {
 	 */
 	public Mono<DeletedRows> deleteRawPayloadsOfRevokedAuthorizations(String platformKey, Instant cutoff,
 			int batch) {
-		String sql = DELETE_RAW_PAYLOADS.formatted(FETCHED_UNDER_REVOKED.formatted("r", "fetched_at"), ANY_HANDLE,
-				ANY_HANDLE);
-		return deleted(database.sql(sql)
+		return deleted(database.sql(DELETE_RAW_PAYLOADS_OF_REVOKED_AUTHORIZATIONS)
 				.bind("platform", platformKey)
 				.bind("cutoff", cutoff)
 				.bind("batch", batch));
@@ -265,7 +303,7 @@ public class RetentionRepository {
 	 * Repoint the Posts first, so that only Posts with nothing else go.
 	 */
 	public Mono<DeletedRows> deletePostsOfDeletionRequest(String platformKey, long requestId, int batch) {
-		return deleted(database.sql(DELETE_POSTS.formatted(POST_LATEST_UNDER_DELETION_REQUEST, ANY_HANDLE))
+		return deleted(database.sql(DELETE_POSTS_OF_DELETION_REQUEST)
 				.bind("platform", platformKey)
 				.bind("request", requestId)
 				.bind("batch", batch));
@@ -276,8 +314,7 @@ public class RetentionRepository {
 	 * Authorization the Data Deletion Request covers. Delete them before those Raw Payloads, which they are found by.
 	 */
 	public Mono<DeletedRows> deleteHandleSnapshotsOfDeletionRequest(String platformKey, long requestId, int batch) {
-		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(HANDLE_SNAPSHOT_UNDER_DELETION_REQUEST,
-				ANY_HANDLE))
+		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS_OF_DELETION_REQUEST)
 				.bind("platform", platformKey)
 				.bind("request", requestId)
 				.bind("batch", batch));
@@ -288,8 +325,7 @@ public class RetentionRepository {
 	 * Authorization the Data Deletion Request covers.
 	 */
 	public Mono<DeletedRows> deleteMetricSnapshotsOfDeletionRequest(String platformKey, long requestId, int batch) {
-		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS.formatted(
-				UNDER_DELETION_REQUEST.formatted("m"), ANY_HANDLE))
+		return deleted(database.sql(DELETE_METRIC_SNAPSHOTS_OF_DELETION_REQUEST)
 				.bind("platform", platformKey)
 				.bind("request", requestId)
 				.bind("batch", batch));
@@ -300,8 +336,7 @@ public class RetentionRepository {
 	 * Data Deletion Request covers, except a Post's latest, which goes with its Post.
 	 */
 	public Mono<DeletedRows> deleteRawPayloadsOfDeletionRequest(String platformKey, long requestId, int batch) {
-		String sql = DELETE_RAW_PAYLOADS.formatted(UNDER_DELETION_REQUEST.formatted("r"), ANY_HANDLE, ANY_HANDLE);
-		return deleted(database.sql(sql)
+		return deleted(database.sql(DELETE_RAW_PAYLOADS_OF_DELETION_REQUEST)
 				.bind("platform", platformKey)
 				.bind("request", requestId)
 				.bind("batch", batch));
@@ -309,14 +344,14 @@ public class RetentionRepository {
 
 	/** Deletes up to {@code batch} of the Platform's Posts, however recent, with their snapshots and Raw Payloads. */
 	public Mono<DeletedRows> deleteEveryPost(String platformKey, int batch) {
-		return deleted(database.sql(DELETE_POSTS.formatted(ANY_HANDLE, ANY_HANDLE))
+		return deleted(database.sql(DELETE_EVERY_POST)
 				.bind("platform", platformKey)
 				.bind("batch", batch));
 	}
 
 	/** Deletes up to {@code batch} Handle Snapshots of the Platform's Handles, however recent. */
 	public Mono<DeletedRows> deleteEveryHandleSnapshot(String platformKey, int batch) {
-		return deleted(database.sql(DELETE_HANDLE_SNAPSHOTS.formatted(ANY_HANDLE, ANY_HANDLE))
+		return deleted(database.sql(DELETE_EVERY_HANDLE_SNAPSHOT)
 				.bind("platform", platformKey)
 				.bind("batch", batch));
 	}
@@ -326,9 +361,17 @@ public class RetentionRepository {
 	 * latest stays with its Post, so delete the Posts first.
 	 */
 	public Mono<DeletedRows> deleteEveryRawPayload(String platformKey, int batch) {
-		return deleted(database.sql(DELETE_RAW_PAYLOADS.formatted(ANY_HANDLE, ANY_HANDLE, ANY_HANDLE))
+		return deleted(database.sql(DELETE_EVERY_RAW_PAYLOAD)
 				.bind("platform", platformKey)
 				.bind("batch", batch));
+	}
+
+	/**
+	 * Every statement is fixed SQL, with no input in its text, so the unsafe-SQL rule (#95) can check it and input
+	 * can't rewrite it.
+	 */
+	private static String onlyWhen(String boundFlag, String condition) {
+		return "(NOT :" + boundFlag + " OR " + condition + ")";
 	}
 
 	private static Mono<DeletedRows> deleted(DatabaseClient.GenericExecuteSpec statement) {

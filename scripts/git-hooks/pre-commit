@@ -105,6 +105,10 @@ check_pattern "PREFIX rule: a @ConfigurationProperties prefix is written once, a
 	'@ConfigurationProperties\([[:space:]]*((prefix|value)[[:space:]]*=[[:space:]]*)?"' '*.java'
 check_pattern "Escaped-output rule: templates render values with th:text or th:value, which escape them; th:utext renders raw HTML. Use th:text (or th:value in a form field)." \
 	'th:utext' 'src/main/resources/templates/*'
+# Only the obvious one-line case: inside .sql(...), a + outside a string literal followed by a lowercase name
+# (a variable, not a CONSTANT). PMD's SqlValueConcatenated is the gate, also for src/main only; same wording.
+check_pattern "SqlValueConcatenated: SQL text must be fixed. Put :name in the SQL and send the value with .bind(\"name\", value). For LIKE, bind \"%\" + term + \"%\"." \
+	'\.sql\(([^()"]|"([^"\\]|\\.)*"|\([^()"]*\))*\+[[:space:]]*[a-z]' 'src/main/*.java'
 
 if [ "$failed" -ne 0 ]; then
 	printf '\nCommit refused by scripts/git-hooks/pre-commit. Fix the files above, stage them and commit again; do not skip this hook with --no-verify.\n' >&2

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test-data
+	xmlns="http://pmd.sourceforge.net/rule-tests"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://pmd.sourceforge.net/rule-tests http://pmd.sourceforge.net/rule-tests_1_0_0.xsd">
+
+	<test-code>
+		<description>A column joined after ORDER BY is flagged</description>
+		<expected-problems>1</expected-problems>
+		<expected-linenumbers>6</expected-linenumbers>
+		<expected-messages>
+			<message>Sort with an enum, never a column name: bind the enum as :sort and choose the column with CASE :sort WHEN 'X' THEN ... END in a fixed ORDER BY</message>
+		</expected-messages>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	DatabaseClient database;
+	Object list(String sortColumn) {
+		return database.sql("SELECT * FROM post ORDER BY " + sortColumn + " DESC").fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A column put after ORDER BY with .formatted, or appended after it to a StringBuilder that becomes the SQL, is flagged</description>
+		<expected-problems>2</expected-problems>
+		<expected-linenumbers>7,11</expected-linenumbers>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	private static final String SELECT = "SELECT * FROM post";
+	DatabaseClient database;
+	Object list(String sortColumn) {
+		return database.sql((SELECT + " ORDER BY %s").formatted(sortColumn)).fetch().all();
+	}
+	Object listAgain(String sortColumn) {
+		StringBuilder sql = new StringBuilder(SELECT);
+		sql.append(" ORDER BY " + sortColumn);
+		return database.sql(sql.toString()).fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A bound enum chosen by CASE in a fixed ORDER BY passes</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	enum Sort { NEWEST, MOST_VIEWS }
+	private static final String SELECT = "SELECT * FROM post";
+	DatabaseClient database;
+	Object list(Sort sort) {
+		return database.sql(SELECT + """
+				 ORDER BY CASE :sort WHEN 'MOST_VIEWS' THEN views END DESC NULLS LAST, published_at DESC
+				""").bind("sort", sort.name()).fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A value joined before a fixed ORDER BY is left to SqlValueConcatenated</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	DatabaseClient database;
+	Object list(long brand) {
+		return database.sql("SELECT * FROM post WHERE brand_id = " + brand + " ORDER BY id").fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A method named sql on another type is ignored</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+class Report {
+	String sql(String text) {
+		return text;
+	}
+	String build(String column) {
+		return sql("SELECT * FROM post ORDER BY " + column);
+	}
+}
+]]></code>
+	</test-code>
+</test-data>

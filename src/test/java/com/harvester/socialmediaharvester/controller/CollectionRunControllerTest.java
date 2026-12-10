@@ -1,6 +1,6 @@
 package com.harvester.socialmediaharvester.controller;
 
-import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;

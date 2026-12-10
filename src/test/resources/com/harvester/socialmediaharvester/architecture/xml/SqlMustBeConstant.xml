@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test-data
+	xmlns="http://pmd.sourceforge.net/rule-tests"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://pmd.sourceforge.net/rule-tests http://pmd.sourceforge.net/rule-tests_1_0_0.xsd">
+
+	<test-code>
+		<description>A local variable, even a final one, a method result, a ? : between strings, and fields that aren't static final are flagged</description>
+		<expected-problems>6</expected-problems>
+		<expected-linenumbers>12,14,15,16,17,18</expected-linenumbers>
+		<expected-messages>
+			<message>database.sql(...) must receive fixed SQL text: a literal or a static final constant. Values go through .bind(...)</message>
+			<message>database.sql(...) must receive fixed SQL text: a literal or a static final constant. Values go through .bind(...)</message>
+			<message>database.sql(...) must receive fixed SQL text: a literal or a static final constant. Values go through .bind(...)</message>
+			<message>database.sql(...) must receive fixed SQL text: a literal or a static final constant. Values go through .bind(...)</message>
+			<message>database.sql(...) must receive fixed SQL text: a literal or a static final constant. Values go through .bind(...)</message>
+			<message>database.sql(...) must receive fixed SQL text: a literal or a static final constant. Values go through .bind(...)</message>
+		</expected-messages>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	private static String mutable = "SELECT * FROM post";
+	private final String perInstance = "SELECT * FROM post";
+	DatabaseClient database;
+	String query() {
+		return "SELECT * FROM post";
+	}
+	void all(boolean newest) {
+		String text = "SELECT * FROM post";
+		database.sql(text);
+		final String constantText = "SELECT * FROM post";
+		database.sql(constantText);
+		database.sql(query());
+		database.sql(newest ? "SELECT 1" : "SELECT 2");
+		database.sql(mutable);
+		database.sql(perInstance);
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>The Supplier form is flagged for any lambda or method reference</description>
+		<expected-problems>3</expected-problems>
+		<expected-linenumbers>7,8,9</expected-linenumbers>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	private static final String SELECT = "SELECT * FROM post";
+	DatabaseClient database;
+	void all(String q) {
+		database.sql(() -> "SELECT * FROM post WHERE title = '" + q + "'");
+		database.sql(() -> SELECT);
+		database.sql(this::query);
+	}
+	String query() {
+		return SELECT;
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A local variable that shadows a static final constant of the same name is flagged</description>
+		<expected-problems>1</expected-problems>
+		<expected-linenumbers>7</expected-linenumbers>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	private static final String SELECT = "SELECT * FROM post";
+	DatabaseClient database;
+	void all(String SELECT) {
+		database.sql(SELECT);
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>Fixed text passes: a literal, a text block, a constant, SELECT + " WHERE a.id = :id", and a constant built with .formatted at class level</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class AlertRepository {
+	private static final String COLUMNS = "a.id, a.state";
+	private static final String SELECT = """
+			SELECT %s FROM alert a
+			""".formatted(COLUMNS);
+	DatabaseClient database;
+	void all(long id) {
+		database.sql("SELECT 1");
+		database.sql("""
+				SELECT * FROM alert
+				""");
+		database.sql(SELECT);
+		database.sql(SELECT + " WHERE a.id = :id").bind("id", id);
+		database.sql((SELECT));
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>Mistakes a specific rule names are left to it: a joined value, a joined sort column and a StringBuilder</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	DatabaseClient database;
+	void all(long id, String column) {
+		database.sql("SELECT * FROM post WHERE id = " + id);
+		database.sql("SELECT * FROM post WHERE id = %d".formatted(id));
+		database.sql("SELECT * FROM post ORDER BY " + column);
+		StringBuilder sql = new StringBuilder("SELECT * FROM post");
+		database.sql(sql.toString());
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A method named sql on another type is ignored</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+class Report {
+	String sql(String text) {
+		return text;
+	}
+	String build() {
+		String text = "SELECT * FROM post";
+		return sql(text);
+	}
+}
+]]></code>
+	</test-code>
+</test-data>

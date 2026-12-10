@@ -1,5 +1,6 @@
 package com.harvester.socialmediaharvester.controller;
 
+import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.util.Map;
@@ -112,13 +113,5 @@ class BrandControllerTest {
 
 	private WebTestClient admin() {
 		return signIn.asFirstAdmin().mutateWith(csrf());
-	}
-
-	static long addBrand(WebTestClient admin, String name) {
-		Map<?, ?> brand = admin.post().uri("/api/brands").contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("name", name)).exchange()
-				.expectStatus().isCreated()
-				.expectBody(Map.class).returnResult().getResponseBody();
-		return ((Number) brand.get("id")).longValue();
 	}
 }

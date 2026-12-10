@@ -16,6 +16,11 @@ import reactor.core.publisher.Mono;
 public class PlatformPurgeRepository {
 
 	private static final String COLUMNS = "id, platform_key, requested_at, purge_run_id, completed_at";
+	private static final String INSERT_WAITING_PURGE = """
+			INSERT INTO platform_purge (platform_key, requested_at) VALUES (:platform, :requestedAt)
+			ON CONFLICT (platform_key) WHERE completed_at IS NULL DO NOTHING
+			RETURNING %s
+			""".formatted(COLUMNS);
 
 	private final DatabaseClient database;
 
@@ -25,11 +30,7 @@ public class PlatformPurgeRepository {
 
 	/** Records the request, or emits the one already waiting for the Platform. */
 	public Mono<PlatformPurge> request(String platformKey, Instant requestedAt) {
-		Mono<PlatformPurge> inserted = database.sql("""
-				INSERT INTO platform_purge (platform_key, requested_at) VALUES (:platform, :requestedAt)
-				ON CONFLICT (platform_key) WHERE completed_at IS NULL DO NOTHING
-				RETURNING %s
-				""".formatted(COLUMNS))
+		Mono<PlatformPurge> inserted = database.sql(INSERT_WAITING_PURGE)
 				.bind("platform", platformKey)
 				.bind("requestedAt", requestedAt)
 				.map(PlatformPurgeRepository::platformPurge)

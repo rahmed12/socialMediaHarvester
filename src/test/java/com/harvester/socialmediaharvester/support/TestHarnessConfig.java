@@ -105,6 +105,11 @@ public class TestHarnessConfig {
 	}
 
 	@Bean
+	Handles handles(PlatformApiStub platformApi, ManualRuns manualRuns) {
+		return new Handles(platformApi, manualRuns);
+	}
+
+	@Bean
 	SignIn signIn(WebTestClient client, FirstAdminProperties firstAdmin, UserAccountService accounts) {
 		return new SignIn(client, firstAdmin, accounts);
 	}

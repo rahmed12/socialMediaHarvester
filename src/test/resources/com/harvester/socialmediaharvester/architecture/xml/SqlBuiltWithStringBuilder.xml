@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test-data
+	xmlns="http://pmd.sourceforge.net/rule-tests"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://pmd.sourceforge.net/rule-tests http://pmd.sourceforge.net/rule-tests_1_0_0.xsd">
+
+	<test-code>
+		<description>SQL built in a StringBuilder is flagged, even when every piece is fixed, and so is a StringBuffer</description>
+		<expected-problems>2</expected-problems>
+		<expected-linenumbers>11,15</expected-linenumbers>
+		<expected-messages>
+			<message>Don't add SQL pieces at runtime. Write every filter into one fixed query as (CAST(:x AS type) IS NULL OR col = :x) and bind null to switch it off</message>
+			<message>Don't add SQL pieces at runtime. Write every filter into one fixed query as (CAST(:x AS type) IS NULL OR col = :x) and bind null to switch it off</message>
+		</expected-messages>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostListRepository {
+	private static final String LISTED_POSTS = "SELECT * FROM post listed WHERE TRUE";
+	DatabaseClient database;
+	Object find(Long brand) {
+		StringBuilder sql = new StringBuilder(LISTED_POSTS);
+		if (brand != null) {
+			sql.append(" AND brand_id = :brand");
+		}
+		return database.sql(sql.toString() + " ORDER BY id").fetch().all();
+	}
+	Object findAgain() {
+		StringBuffer sql = new StringBuffer(LISTED_POSTS);
+		return database.sql(sql.toString()).fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>One fixed query with a switch-off filter passes</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostListRepository {
+	private static final String LISTED_POSTS = """
+			SELECT * FROM post listed
+			WHERE (CAST(:brand AS BIGINT) IS NULL OR listed.brand_id = :brand)
+			""";
+	DatabaseClient database;
+	Object find(Long brand) {
+		return database.sql(LISTED_POSTS).bindNull("brand", Long.class).fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A StringBuilder whose text goes to a method named sql on another type is ignored</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+class Report {
+	String sql(String text) {
+		return text;
+	}
+	String build(long id) {
+		StringBuilder text = new StringBuilder("SELECT * FROM post");
+		text.append(" WHERE id = " + id);
+		return sql(text.toString());
+	}
+}
+]]></code>
+	</test-code>
+</test-data>

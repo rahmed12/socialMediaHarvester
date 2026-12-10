@@ -1,6 +1,8 @@
 package com.harvester.socialmediaharvester.controller;
 
-import static com.harvester.socialmediaharvester.controller.BrandControllerTest.addBrand;
+import static com.harvester.socialmediaharvester.support.NbaRecordings.BUZZER_BEATERS;
+import static com.harvester.socialmediaharvester.support.NbaRecordings.POSTGAME_SHOW;
+import static com.harvester.socialmediaharvester.support.NbaRecordings.TOP_PLAYS;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.nullValue;
@@ -19,12 +21,14 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.Handles;
 import com.harvester.socialmediaharvester.support.ManualRuns;
-import com.harvester.socialmediaharvester.support.PlatformApiStub;
+import com.harvester.socialmediaharvester.support.NbaRecordings;
 import com.harvester.socialmediaharvester.support.PostRows;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
@@ -36,11 +40,15 @@ import com.harvester.socialmediaharvester.support.TestClock;
 @AppTest
 class PostControllerTest {
 
-	private static final String TOP_PLAYS = "Xq8VlTnD2aA";
-	private static final String POSTGAME_SHOW = "Lw3pQmZ7cFo";
-	private static final String BUZZER_BEATERS = "Rt5nYb0kJeU";
-	private static final String NBA_CHANNEL = "UCWJ2lWNubArHWmf3FIHbfcQ";
 	private static final String WNBA_SUFFIX = "-wnba";
+	private static final UnaryOperator<String> AS_THE_WNBA_HANDLE = NbaRecordings.asAnotherHandle(WNBA_SUFFIX);
+	private static final String TOP_PLAYS_RECORDED_COMMENTS = "2310";
+	private static final String POSTGAME_SHOW_RECORDED_COMMENTS = "512";
+	private static final String BUZZER_BEATERS_RECORDED_COMMENTS = "980";
+	private static final String MORE_COMMENTS_THAN_ANY_RECORDED = "5000";
+	private static final String PLATFORM_WITHOUT_A_PLUG_IN = "vine";
+	private static final String MOVE_POST_TO_PLATFORM =
+			"UPDATE post SET platform_key = :platform WHERE platform_post_id = :post";
 
 	@Autowired
 	SignIn signIn;
@@ -49,13 +57,16 @@ class PostControllerTest {
 	ManualRuns manualRuns;
 
 	@Autowired
-	PlatformApiStub platformApi;
+	Handles handles;
 
 	@Autowired
 	TestClock clock;
 
 	@Autowired
 	PostRows postRows;
+
+	@Autowired
+	DatabaseClient database;
 
 	private WebTestClient viewer;
 	private WebTestClient admin;
@@ -82,7 +93,7 @@ class PostControllerTest {
 	@Test
 	void aHandlesOwnTrackingWindowDecidesWhichOfItsPostsAreTracked() {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
-		long otherHandle = harvestedHandle("WNBA", "@WNBA", PostControllerTest::asTheWnbaAccount);
+		long otherHandle = harvestedHandle("WNBA", "@WNBA", AS_THE_WNBA_HANDLE);
 		clock.setInstant(Instant.parse("2026-01-12T00:00:00Z"));
 
 		admin().put().uri("/api/handles/{id}/tracking-window", handle).contentType(MediaType.APPLICATION_JSON)
@@ -97,6 +108,23 @@ class PostControllerTest {
 				.expectBody().jsonPath("$[*].state").value(contains("TRACKED", "FROZEN", "FROZEN"));
 		viewer().get().uri("/api/posts/{id}", postId(handle, POSTGAME_SHOW)).exchange()
 				.expectBody().jsonPath("$.state").isEqualTo("TRACKED");
+	}
+
+	@Test
+	void aPostOnAPlatformWithNoDefaultTrackingWindowIsFrozenWhateverItsHandlesWindow() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		admin().put().uri("/api/handles/{id}/tracking-window", handle).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("days", 20)).exchange()
+				.expectStatus().isOk();
+		database.sql(MOVE_POST_TO_PLATFORM)
+				.bind("platform", PLATFORM_WITHOUT_A_PLUG_IN)
+				.bind("post", TOP_PLAYS)
+				.then().block();
+
+		viewer().get().uri("/api/posts/{id}", postId(handle, TOP_PLAYS)).exchange()
+				.expectBody()
+				.jsonPath("$.platform").isEqualTo(PLATFORM_WITHOUT_A_PLUG_IN)
+				.jsonPath("$.state").isEqualTo("FROZEN");
 	}
 
 	@Test
@@ -136,6 +164,19 @@ class PostControllerTest {
 	}
 
 	@Test
+	void theHandlesTabSortsByTheLatestCommentCountAndBreaksTiesNewestFirst() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		clock.advance(Duration.ofHours(6));
+		handles.queueYouTubeHarvest(videos -> videos
+				.replace(commentCount(POSTGAME_SHOW_RECORDED_COMMENTS), commentCount(MORE_COMMENTS_THAN_ANY_RECORDED))
+				.replace(commentCount(BUZZER_BEATERS_RECORDED_COMMENTS), commentCount(TOP_PLAYS_RECORDED_COMMENTS)));
+		manualRuns.run(admin(), handle);
+
+		assertPostsOf("/api/handles/" + handle + "/posts?sort=MOST_COMMENTS", POSTGAME_SHOW, TOP_PLAYS,
+				BUZZER_BEATERS);
+	}
+
+	@Test
 	void anUnknownFilterValueIsABadRequest() {
 		viewer().get().uri("/api/posts?state=ARCHIVED").exchange()
 				.expectStatus().isBadRequest();
@@ -152,7 +193,7 @@ class PostControllerTest {
 	@Test
 	void thePostsScreenListsThePostsOfEveryHandleAndFiltersByBrandAndPlatform() {
 		int nba = (int) harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
-		int wnba = (int) harvestedHandle("WNBA", "@WNBA", PostControllerTest::asTheWnbaAccount);
+		int wnba = (int) harvestedHandle("WNBA", "@WNBA", AS_THE_WNBA_HANDLE);
 		long wnbaBrand = brandOf(wnba);
 
 		viewer().get().uri("/api/posts").exchange()
@@ -184,7 +225,7 @@ class PostControllerTest {
 	void aPostOpensWithItsTypeStateLinkAndEveryMetricSnapshotOldestFirst() {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
 		clock.advance(Duration.ofHours(6));
-		queueHarvest(videos -> videos.replace("\"viewCount\": \"88412\"", "\"viewCount\": \"90000\""));
+		handles.queueYouTubeHarvest(videos -> videos.replace("\"viewCount\": \"88412\"", "\"viewCount\": \"90000\""));
 		manualRuns.run(admin(), handle);
 		long post = postId(handle, POSTGAME_SHOW);
 
@@ -220,7 +261,8 @@ class PostControllerTest {
 	void anAdminReadsThePostsLatestRawPayload() {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
 		clock.advance(Duration.ofHours(6));
-		queueHarvest(videos -> videos.replace("\"viewCount\": \"1523004\"", "\"viewCount\": \"1600000\""));
+		handles.queueYouTubeHarvest(
+				videos -> videos.replace("\"viewCount\": \"1523004\"", "\"viewCount\": \"1600000\""));
 		manualRuns.run(admin(), handle);
 
 		admin().get().uri("/api/posts/{id}/raw-payload", postId(handle, TOP_PLAYS)).exchange()
@@ -253,34 +295,13 @@ class PostControllerTest {
 				.jsonPath("$[*].platformPostId").value(contains((Object[]) platformPostIds));
 	}
 
+	private static String commentCount(String count) {
+		return "\"commentCount\": \"" + count + "\"";
+	}
+
 	/** A new Handle under a new Brand, with one Manual Run collected at {@link TestClock#START}. */
 	private long harvestedHandle(String brand, String name, UnaryOperator<String> account) {
-		WebTestClient admin = admin();
-		platformApi.enqueueRecorded("youtube/channels-for-handle-known.json", account);
-		Map<?, ?> added = admin.post().uri("/api/brands/{id}/handles", addBrand(admin, brand))
-				.contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("platform", "youtube", "name", name)).exchange()
-				.expectStatus().isCreated()
-				.expectBody(Map.class).returnResult().getResponseBody();
-		long handle = ((Number) added.get("id")).longValue();
-		queueHarvest(account);
-		manualRuns.run(admin, handle);
-		return handle;
-	}
-
-	private void queueHarvest(UnaryOperator<String> edit) {
-		for (String recording : List.of("channels-by-id.json", "playlist-items-page-1.json",
-				"playlist-items-page-2.json", "videos.json")) {
-			platformApi.enqueueRecorded("youtube/" + recording, edit);
-		}
-	}
-
-	/** The NBA recordings as another channel's, with videos of their own. */
-	private static String asTheWnbaAccount(String recording) {
-		return recording.replace(NBA_CHANNEL, "UCO9a_ryN_l7DIDS-VIt-zmw")
-				.replace(TOP_PLAYS, TOP_PLAYS + WNBA_SUFFIX)
-				.replace(POSTGAME_SHOW, POSTGAME_SHOW + WNBA_SUFFIX)
-				.replace(BUZZER_BEATERS, BUZZER_BEATERS + WNBA_SUFFIX);
+		return handles.harvestedYouTubeHandle(admin(), brand, name, account);
 	}
 
 	private long postId(long handle, String platformPostId) {
