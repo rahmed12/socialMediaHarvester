@@ -21,12 +21,10 @@ public record ReportedRateLimit(@NotBlank String name, @Min(1) @Max(100) int sch
 		@Min(1) @Max(100) int manualPausePercent, @Positive int pauseWhenReachedHours,
 		@Positive int recheckAfterMinutes) {
 
-	/** How long every run on it waits after a call was refused for the Rate Limit. */
 	public Duration pauseWhenReached() {
 		return Duration.ofHours(pauseWhenReachedHours);
 	}
 
-	/** How stale a reported share may get before one call rereads it. */
 	public Duration recheckAfter() {
 		return Duration.ofMinutes(recheckAfterMinutes);
 	}

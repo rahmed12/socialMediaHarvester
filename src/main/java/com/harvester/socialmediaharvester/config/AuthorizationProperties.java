@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
 /**
  * How Authorizations are kept working, and ended.
@@ -16,8 +17,8 @@ import jakarta.validation.constraints.Positive;
  */
 @Validated
 @ConfigurationProperties(AuthorizationProperties.PREFIX)
-public record AuthorizationProperties(@Positive int refreshMarginMinutes, @Positive long expiryCheckIntervalMillis,
-		boolean expiryTimerEnabled) {
+public record AuthorizationProperties(@PositiveOrZero int refreshMarginMinutes,
+		@Positive long expiryCheckIntervalMillis, boolean expiryTimerEnabled) {
 
 	public static final String PREFIX = "harvester.authorizations";
 

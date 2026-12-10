@@ -47,7 +47,7 @@ class SettingsNameTheirUnitTest {
 		assertThat(result.hasViolation()).isTrue();
 		assertThat(result.getFailureReport().toString())
 				.contains("SettingsWithADuration.timeout")
-				.contains("number with the unit in its name");
+				.contains("number with the unit in its name, such as timeoutMillis");
 	}
 
 	@Test
@@ -55,7 +55,8 @@ class SettingsNameTheirUnitTest {
 		EvaluationResult result = evaluate(SettingsWithANestedDataSize.class);
 
 		assertThat(result.hasViolation()).isTrue();
-		assertThat(result.getFailureReport().toString()).contains("Calls.maxBody");
+		assertThat(result.getFailureReport().toString()).contains("Calls.maxBody")
+				.contains("such as maxBodyBytes");
 	}
 
 	@Test

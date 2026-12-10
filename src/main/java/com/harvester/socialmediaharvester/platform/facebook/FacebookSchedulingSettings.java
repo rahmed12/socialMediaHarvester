@@ -45,7 +45,6 @@ public record FacebookSchedulingSettings(@NotNull @Valid DefaultSchedule default
 				slotLength());
 	}
 
-	/** The length of one slot. */
 	Duration slotLength() {
 		return Duration.ofMinutes(slotLengthMinutes);
 	}

@@ -244,9 +244,10 @@ public final class GenericCodingRules {
 			public void check(JavaClass settings, ConditionEvents events) {
 				Set<Class<?>> seen = new HashSet<>();
 				unitTypedComponents(settings.reflect(), seen).forEach(component -> events.add(SimpleConditionEvent
-						.violated(settings, "%s.%s is a %s: use a number with the unit in its name, such as %sSeconds"
+						.violated(settings, "%s.%s is a %s: use a number with the unit in its name, such as %s%s"
 								.formatted(component.getDeclaringRecord().getName(), component.getName(),
-										component.getType().getSimpleName(), component.getName()))));
+										component.getType().getSimpleName(), component.getName(),
+										suggestedUnit(component)))));
 			}
 		};
 	}
@@ -265,6 +266,10 @@ public final class GenericCodingRules {
 			}
 		}
 		return found;
+	}
+
+	private static String suggestedUnit(RecordComponent component) {
+		return classesIn(component.getGenericType()).contains(DataSize.class) ? "Bytes" : "Millis";
 	}
 
 	/** The class of {@code type} and of its type arguments, so {@code List<Calls>} reaches {@code Calls}. */

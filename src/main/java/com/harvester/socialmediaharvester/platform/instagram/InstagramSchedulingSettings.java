@@ -45,7 +45,6 @@ public record InstagramSchedulingSettings(@NotNull @Valid DefaultSchedule defaul
 				slotLength());
 	}
 
-	/** The length of one slot. */
 	Duration slotLength() {
 		return Duration.ofMinutes(slotLengthMinutes);
 	}

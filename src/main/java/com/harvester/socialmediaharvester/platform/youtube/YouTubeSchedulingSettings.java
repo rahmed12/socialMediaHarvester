@@ -47,7 +47,6 @@ public record YouTubeSchedulingSettings(@NotNull @Valid DefaultSchedule defaultS
 				slotLength());
 	}
 
-	/** The length of one slot. */
 	Duration slotLength() {
 		return Duration.ofMinutes(slotLengthMinutes);
 	}

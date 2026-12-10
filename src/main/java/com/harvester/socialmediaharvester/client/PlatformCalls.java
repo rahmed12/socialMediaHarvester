@@ -19,15 +19,13 @@ import reactor.util.retry.Retry;
  * One Platform's call settings: every call times out after {@code timeoutSeconds}, and {@link #call} retries a
  * temporary failure (a 5xx answer, a timeout, a network error) up to {@code maxRetries} times, backing off each time.
  */
-public record PlatformCalls(@PositiveOrZero int maxRetries, @Positive long firstBackoffMillis,
+public record PlatformCalls(@PositiveOrZero int maxRetries, @PositiveOrZero long firstBackoffMillis,
 		@Positive int timeoutSeconds) {
 
-	/** The wait before the first retry; each later one waits longer. */
 	public Duration firstBackoff() {
 		return Duration.ofMillis(firstBackoffMillis);
 	}
 
-	/** How long one attempt may take, and the WebClient's connect and response timeout. */
 	public Duration timeout() {
 		return Duration.ofSeconds(timeoutSeconds);
 	}
