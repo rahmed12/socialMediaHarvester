@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -15,6 +16,18 @@ import org.springframework.core.io.ClassPathResource;
 
 /** The app's time settings carry their unit in their name, keep their defaults, and refuse zero. */
 class AppTimeSettingsTest {
+
+	private static final String STARTUP_TIMEOUT = FirstAdminProperties.PREFIX + ".startup-timeout-minutes";
+	private static final String LINK_LIFETIME = ConnectProperties.PREFIX + ".link-lifetime-hours";
+	private static final String PURGE_CHECK = PurgeProperties.PREFIX + ".check-interval-millis";
+	private static final String ALERT_CHECK = AlertProperties.PREFIX + ".check-interval-millis";
+	private static final String PURGE_OVERDUE = AlertProperties.PREFIX + ".purge-overdue-after-hours";
+	private static final String PURGE_TOO_LONG = AlertProperties.PREFIX + ".purge-running-too-long-after-hours";
+	private static final String WAKE_UP = SchedulerProperties.PREFIX + ".wake-up-interval-seconds";
+	private static final String MISSED = SchedulerProperties.PREFIX + ".missed-after-minutes";
+	private static final String STALE_RUN = SchedulerProperties.PREFIX + ".stale-run-after-hours";
+	private static final String REFRESH_MARGIN = AuthorizationProperties.PREFIX + ".refresh-margin-minutes";
+	private static final String EXPIRY_CHECK = AuthorizationProperties.PREFIX + ".expiry-check-interval-millis";
 
 	private final ApplicationContextRunner context = new ApplicationContextRunner()
 			.withInitializer(started -> started.getEnvironment().getPropertySources().addLast(shared()))
@@ -42,14 +55,9 @@ class AppTimeSettingsTest {
 
 	@Test
 	void eachKeyNamesItsUnit() {
-		context.withPropertyValues("harvester.first-admin.startup-timeout-minutes=2",
-				"harvester.connect.link-lifetime-hours=2", "harvester.purge.check-interval-millis=2",
-				"harvester.alerts.check-interval-millis=3", "harvester.alerts.purge-overdue-after-hours=2",
-				"harvester.alerts.purge-running-too-long-after-hours=3",
-				"harvester.scheduler.wake-up-interval-seconds=2",
-				"harvester.scheduler.missed-after-minutes=2", "harvester.scheduler.stale-run-after-hours=2",
-				"harvester.authorizations.refresh-margin-minutes=2",
-				"harvester.authorizations.expiry-check-interval-millis=2").run(started -> {
+		context.withPropertyValues(STARTUP_TIMEOUT + "=2", LINK_LIFETIME + "=2", PURGE_CHECK + "=2", ALERT_CHECK + "=3",
+				PURGE_OVERDUE + "=2", PURGE_TOO_LONG + "=3", WAKE_UP + "=2", MISSED + "=2", STALE_RUN + "=2",
+				REFRESH_MARGIN + "=2", EXPIRY_CHECK + "=2").run(started -> {
 					assertThat(started.getBean(FirstAdminProperties.class).startupTimeout())
 							.isEqualTo(Duration.ofMinutes(2));
 					assertThat(started.getBean(ConnectProperties.class).linkLifetime()).isEqualTo(Duration.ofHours(2));
@@ -70,15 +78,10 @@ class AppTimeSettingsTest {
 
 	@Test
 	void zeroFailsStartup() {
-		for (String key : new String[] { "harvester.first-admin.startup-timeout-minutes",
-				"harvester.connect.link-lifetime-hours", "harvester.purge.check-interval-millis",
-				"harvester.alerts.check-interval-millis", "harvester.alerts.purge-overdue-after-hours",
-				"harvester.alerts.purge-running-too-long-after-hours", "harvester.scheduler.wake-up-interval-seconds",
-				"harvester.scheduler.missed-after-minutes", "harvester.scheduler.stale-run-after-hours",
-				"harvester.authorizations.refresh-margin-minutes",
-				"harvester.authorizations.expiry-check-interval-millis" }) {
-			context.withPropertyValues(key + "=0").run(started -> assertThat(started).as(key).hasFailed());
-		}
+		List.of(STARTUP_TIMEOUT, LINK_LIFETIME, PURGE_CHECK, ALERT_CHECK, PURGE_OVERDUE, PURGE_TOO_LONG, WAKE_UP,
+				MISSED, STALE_RUN, REFRESH_MARGIN, EXPIRY_CHECK)
+				.forEach(key -> context.withPropertyValues(key + "=0")
+						.run(started -> assertThat(started).as(key).hasFailed()));
 	}
 
 	private static PropertySource<?> shared() {

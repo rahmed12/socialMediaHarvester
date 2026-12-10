@@ -12,10 +12,8 @@ import jakarta.validation.constraints.Positive;
  *
  * @param enabled whether this app instance runs the scheduler; tests drive it by hand instead
  * @param wakeUpIntervalSeconds how often it queues due runs and claims what may start
- * @param missedAfterMinutes how late a run time may be found before it counts as missed while the app was down,
- * and is skipped
- * @param staleRunAfterHours how long a run may stay running before it counts as lost with a stopped instance and
- * ends Failed
+ * @param missedAfterMinutes how late a run time may be found, the app having been down, before it is skipped as missed
+ * @param staleRunAfterHours how long a run may stay running before it counts as lost with its instance and ends Failed
  */
 @ConfigurationProperties(SchedulerProperties.PREFIX)
 @Validated

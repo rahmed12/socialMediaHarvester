@@ -11,8 +11,7 @@ import jakarta.validation.constraints.Positive;
  * How Authorizations are kept working, and ended.
  *
  * @param refreshMarginMinutes a run refreshes the owner's access token first when it expires within this margin
- * @param expiryCheckIntervalMillis how often the timer revokes Expired Authorizations past their Platform's
- * Revoked days
+ * @param expiryCheckIntervalMillis how often the timer revokes Expired Authorizations past their Revoked days
  * @param expiryTimerEnabled whether that timer runs; tests switch it off and call {@code revokeLongExpired()} instead
  */
 @Validated
