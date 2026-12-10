@@ -17,7 +17,7 @@ public record PlatformScheduling(CollectionSchedule defaultSchedule, Integer max
 			throw new IllegalArgumentException("max-parallel-runs must be 1 or more, or left empty for no limit");
 		}
 		if (!SlotPlan.isValidSlotLength(slotLength)) {
-			throw new IllegalArgumentException("slot-length must be whole minutes that cut the day evenly");
+			throw new IllegalArgumentException("slot-length-minutes must cut the day evenly");
 		}
 	}
 

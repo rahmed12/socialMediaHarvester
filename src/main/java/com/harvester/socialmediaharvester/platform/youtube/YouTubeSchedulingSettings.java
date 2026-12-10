@@ -24,12 +24,12 @@ import jakarta.validation.constraints.Positive;
  *
  * @param defaultSchedule the Collection Schedule a new YouTube Handle gets
  * @param maxParallelRuns how many YouTube runs may run at once; left empty for no limit
- * @param slotLength the slots slot staggering cuts YouTube's day into (ADR 0008)
+ * @param slotLengthMinutes the slots slot staggering cuts YouTube's day into (ADR 0008)
  */
 @ConfigurationProperties(YouTubeSchedulingSettings.PREFIX)
 @Validated
 public record YouTubeSchedulingSettings(@NotNull @Valid DefaultSchedule defaultSchedule,
-		@Positive Integer maxParallelRuns, @NotNull Duration slotLength) {
+		@Positive Integer maxParallelRuns, @NotNull @Positive Integer slotLengthMinutes) {
 
 	public static final String PREFIX = YouTubeSettings.PREFIX + ".scheduling";
 
@@ -44,6 +44,11 @@ public record YouTubeSchedulingSettings(@NotNull @Valid DefaultSchedule defaultS
 		DayRule dayRule = DayRule.of(defaultSchedule.dayRule(), defaultSchedule.weekdays(),
 				defaultSchedule.monthDays(), defaultSchedule.everyDays(), defaultSchedule.startDate());
 		return new PlatformScheduling(new CollectionSchedule(defaultSchedule.times(), dayRule), maxParallelRuns,
-				slotLength);
+				slotLength());
+	}
+
+	/** The length of one slot. */
+	Duration slotLength() {
+		return Duration.ofMinutes(slotLengthMinutes);
 	}
 }
