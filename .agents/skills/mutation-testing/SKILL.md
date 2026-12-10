@@ -1,27 +1,41 @@
 ---
 name: mutation-testing
-description: Mutation-test the staged changes with PIT and account for every surviving mutant.
-disable-model-invocation: true
+description: Running PIT mutation tests on Java changes and reading the report — list the surviving mutants and locate each one in the source. Use at the end of a change to check its tests, after `scripts/mutation-test`, or when asked which mutants survived.
 ---
 
-# Mutation testing the staged changes
+# Mutation testing with PIT
 
-A **mutant** is a small change PIT makes to a compiled class (a flipped condition, a removed call, a changed return). A **survivor** is a mutant the tests stayed green through: a review comment on the **test**, not the code.
+PIT lives in the `mutation` Maven profile, so `./mvnw verify` and CI never run it. Run it through the script, which scopes it to your change:
 
-This runs only on what is staged: the staged `src/main/java` classes, with only the mutants on staged lines reported. Never run it over the whole codebase.
+```bash
+scripts/mutation-test                      # the staged src/main/java changes; mutants on staged lines only
+scripts/mutation-test src/main/java/.../Foo.java   # whole files, staged or not
+scripts/mutation-test --tests '<glob>'     # tests to run when they aren't named <Class>*Test
+scripts/mutation-test --report             # reprint the last run's survivors, no rerun
+```
 
-## Steps
+Under the hood it is `./mvnw -Pmutation -Dskip.npm test-compile pitest:mutationCoverage -DtargetClasses=… -DtargetTests=…`. Never run that without `targetClasses`: the whole codebase takes far too long.
 
-1. Stage the change to test (`git add`). Unstaged edits to a staged file shift its line numbers, so stage them or stash them first; the script refuses to run otherwise.
-2. Run `scripts/mutation-staged`. It runs PIT (`-Pmutation`) on the staged classes against the tests named after them (`<package>.<Class>*Test`), then prints one line per mutant on a staged line that is not killed, and the counts by status on staged lines:
+Staged mode refuses when a staged file also has unstaged edits, since they shift the line numbers. Every mutant `NO_COVERAGE` usually means no test matched `<Class>*Test`: pass the real tests with `--tests` (comma-separated globs).
 
-   ```
-   src/main/java/.../model/CountedRateLimit.java:25  SURVIVED     NegateConditionalsMutator  negated conditional
-   Mutants on staged lines: 3 KILLED, 2 SURVIVED
-   ```
+## The report
 
-   Every mutant `NO_COVERAGE` usually means no test matched. When the class's tests have other names, pass them: `scripts/mutation-staged --tests 'com.harvester.socialmediaharvester.service.RateLimitServiceTest'` (comma-separated globs). It exits 0 with survivors too; non-zero means it refused to run or PIT failed (a compile error, say), with PIT's output in `target/mutation-staged.log`.
-3. Account for every line it prints (statuses below). Done when each `SURVIVED` and `NO_COVERAGE` line is either killed by a tightened test (rerun to see it gone) or stated, in your report, as behaviour that is unspecified and accepted.
+Each run replaces `target/pit-reports/` (`clean` deletes it):
+
+- `target/pit-reports/mutations.xml` — **the report**: every mutant of the targeted classes, the file to query.
+- `target/pit-reports/index.html` — the same, line by line, for a human to open in a browser.
+- `target/mutation-test.log` — PIT's output, for when the run fails.
+
+## The survivors
+
+The script prints them, one per line, then the counts and the mutation score:
+
+```
+src/main/java/.../model/CountedRateLimit.java:25  SURVIVED     NegateConditionalsMutator  negated conditional
+Mutants: 3 KILLED, 2 SURVIVED; score 60%
+```
+
+Each line is one change to the compiled code that the suite stayed green through. `description` says what PIT changed; read that line of the file to see the original. In `mutations.xml`, a `<mutation>` also has `mutatedMethod`, `killingTest` and `succeedingTests`.
 
 ## The statuses
 
@@ -30,11 +44,12 @@ This runs only on what is staged: the staged `src/main/java` classes, with only 
 | `SURVIVED` | A test ran the mutated code and passed. **Act on it.** |
 | `NO_COVERAGE` | No test ran the mutated line. **Act on it.** |
 | `KILLED`, `TIMED_OUT` | A test caught the change. Not printed. |
-| `MEMORY_ERROR`, `RUN_ERROR`, `NON_VIABLE`, `NOT_STARTED`, `STARTED` | PIT could not test the mutant. Not a signal about your tests; printed so a run that tested nothing is visible. |
+| `MEMORY_ERROR`, `RUN_ERROR`, `NON_VIABLE` | PIT could not test the mutant. Not a signal about your tests. |
 
-## The report
+## Acting on a survivor
 
-`target/pit-reports/` holds the last run (`clean` deletes it):
+A survivor is a review comment on the **test**, not on the implementation: the behaviour changed and the suite did not notice. For each one, either tighten the test until it fails against the mutant, or state why that behaviour is unspecified and the mutant is accepted.
 
-- `mutations.xml`: every mutant of the staged classes, staged lines or not. Each `<mutation>` has the attribute `status` and the elements `sourceFile`, `mutatedClass`, `mutatedMethod`, `lineNumber`, `mutator`, `description`, `killingTest`.
-- `index.html`: the same, line by line, for a person to open in a browser.
+The score is information for you, not a gate: don't chase 100% with tests that pin down nothing real. Report the score before and after.
+
+Done when every `SURVIVED` and `NO_COVERAGE` mutant printed is accounted for.
