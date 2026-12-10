@@ -2,8 +2,6 @@ package com.harvester.socialmediaharvester.repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -17,7 +15,6 @@ import com.harvester.socialmediaharvester.model.MetricSnapshot;
 import com.harvester.socialmediaharvester.model.Post;
 import com.harvester.socialmediaharvester.model.PostFilter;
 import com.harvester.socialmediaharvester.model.PostInList;
-import com.harvester.socialmediaharvester.model.PostSort;
 import com.harvester.socialmediaharvester.model.PostState;
 import com.harvester.socialmediaharvester.model.PostType;
 import com.harvester.socialmediaharvester.model.TrackingWindows;
@@ -33,11 +30,18 @@ import reactor.core.publisher.Mono;
 @Repository
 public class PostListRepository {
 
+	/**
+	 * The select with the state's CASE: each Platform's default Tracking Window is a row of the bound arrays, and a
+	 * Handle's own window replaces it. A Platform without a default (no plug-in any more) has no row, so no window.
+	 */
 	private static final String LISTED_POSTS = """
 			SELECT * FROM (
 			    SELECT p.*, h.name AS handle_name, h.brand_id, b.name AS brand_name,
 			           CASE WHEN p.unavailable_at IS NOT NULL THEN 'UNAVAILABLE'
-			                WHEN COALESCE(p.published_at, p.first_seen_at) >= %s THEN 'TRACKED'
+			                WHEN COALESCE(p.published_at, p.first_seen_at) >= CAST(:now AS timestamptz)
+			                     - make_interval(days => CASE WHEN w.days IS NOT NULL
+			                                                  THEN COALESCE(h.tracking_window_days, w.days) END)
+			                     THEN 'TRACKED'
 			                ELSE 'FROZEN' END AS state,
 			           m.id AS m_id, m.collection_run_id AS m_collection_run_id, m.label AS m_label,
 			           m.raw_payload_id AS m_raw_payload_id, m.observed_at AS m_observed_at, m.views AS m_views,
@@ -49,14 +53,36 @@ public class PostListRepository {
 			    FROM post p
 			    JOIN handle h ON h.id = p.handle_id
 			    JOIN brand b ON b.id = h.brand_id
+			    LEFT JOIN unnest(CAST(:platformKeys AS TEXT[]), CAST(:defaultDays AS INT[])) AS w(platform_key, days)
+			        ON w.platform_key = p.platform_key
 			    LEFT JOIN LATERAL (
 			        SELECT * FROM metric_snapshot s WHERE s.post_id = p.id
 			        ORDER BY s.observed_at DESC, s.id DESC LIMIT 1
 			    ) m ON true
 			    WHERE h.status <> 'REMOVED'
 			) listed
-			WHERE true
 			""";
+
+	/** Each filter switches itself off when its value is null; {@code :sort} picks which ORDER BY keys apply. */
+	private static final String FIND_ALL = LISTED_POSTS + """
+			WHERE (CAST(:handle AS BIGINT) IS NULL OR listed.handle_id = :handle)
+			  AND (CAST(:brand AS BIGINT) IS NULL OR listed.brand_id = :brand)
+			  AND (CAST(:platform AS TEXT) IS NULL OR listed.platform_key = :platform)
+			  AND (CAST(:postType AS TEXT) IS NULL OR listed.post_type = :postType)
+			  AND (CAST(:state AS TEXT) IS NULL OR listed.state = :state)
+			  AND (CAST(:publishedSince AS timestamptz) IS NULL OR listed.published_at >= :publishedSince)
+			  AND (CAST(:publishedBefore AS timestamptz) IS NULL OR listed.published_at < :publishedBefore)
+			ORDER BY
+			  CASE :sort WHEN 'MOST_VIEWS' THEN listed.m_views
+			             WHEN 'MOST_LIKES' THEN listed.m_likes
+			             WHEN 'MOST_COMMENTS' THEN listed.m_comments END DESC NULLS LAST,
+			  CASE WHEN :sort = 'OLDEST' THEN listed.published_at END ASC NULLS LAST,
+			  CASE WHEN :sort = 'OLDEST' THEN listed.id END ASC,
+			  listed.published_at DESC NULLS LAST, listed.id DESC
+			LIMIT :limit OFFSET :offset
+			""";
+
+	private static final String FIND_ONE = LISTED_POSTS + "WHERE listed.id = :post";
 
 	private final DatabaseClient database;
 
@@ -66,87 +92,41 @@ public class PostListRepository {
 
 	/** One page of the Posts the filter lets through, in its order. */
 	public Flux<PostInList> findAll(PostFilter filter, TrackingWindows windows, ListPage page) {
-		Map<String, Object> parameters = new LinkedHashMap<>();
-		StringBuilder sql = new StringBuilder(listedPosts(windows, parameters));
-		addFilters(filter, sql, parameters);
-		sql.append(" ORDER BY ").append(orderBy(filter.sortOrDefault())).append(" LIMIT :limit OFFSET :offset");
-		parameters.put("limit", page.size());
-		parameters.put("offset", page.offset());
-		return bound(database.sql(sql.toString()), parameters)
+		GenericExecuteSpec query = withWindows(database.sql(FIND_ALL), windows);
+		query = bindOrNull(query, "handle", filter.handleId(), Long.class);
+		query = bindOrNull(query, "brand", filter.brandId(), Long.class);
+		query = bindOrNull(query, "platform", filter.platformKey(), String.class);
+		query = bindOrNull(query, "postType", filter.postType() == null ? null : filter.postType().name(),
+				String.class);
+		query = bindOrNull(query, "state", filter.state() == null ? null : filter.state().name(), String.class);
+		query = bindOrNull(query, "publishedSince", filter.publishedSince(), Instant.class);
+		query = bindOrNull(query, "publishedBefore", filter.publishedBefore(), Instant.class);
+		return query.bind("sort", filter.sortOrDefault().name())
+				.bind("limit", page.size())
+				.bind("offset", page.offset())
 				.map(PostListRepository::postInList)
 				.all();
 	}
 
 	/** The Post, unless it has no row or its Handle is removed. */
 	public Mono<PostInList> findOne(long postId, TrackingWindows windows) {
-		Map<String, Object> parameters = new LinkedHashMap<>();
-		String sql = listedPosts(windows, parameters) + " AND listed.id = :post";
-		parameters.put("post", postId);
-		return bound(database.sql(sql), parameters)
+		return withWindows(database.sql(FIND_ONE), windows)
+				.bind("post", postId)
 				.map(PostListRepository::postInList)
 				.one();
 	}
 
-	/**
-	 * The select with the state's CASE: each Platform's default Tracking Window is bound as a parameter, and a
-	 * Handle's own window replaces it. A Platform without a default (no plug-in any more) has no window at all.
-	 */
-	private static String listedPosts(TrackingWindows windows, Map<String, Object> parameters) {
-		List<String> whens = new ArrayList<>();
-		for (Map.Entry<String, Integer> window : windows.defaultDaysByPlatform().entrySet()) {
-			int index = whens.size();
-			whens.add("WHEN :platform" + index + " THEN CAST(:defaultDays" + index + " AS INT)");
-			parameters.put("platform" + index, window.getKey());
-			parameters.put("defaultDays" + index, window.getValue());
-		}
-		parameters.put("now", windows.now());
-		String defaultDays = whens.isEmpty()
-				? "CAST(NULL AS INT)"
-				: "(CASE p.platform_key " + String.join(" ", whens) + " END)";
-		String windowDays = "CASE WHEN %1$s IS NULL THEN NULL ELSE COALESCE(h.tracking_window_days, %1$s) END"
-				.formatted(defaultDays);
-		return LISTED_POSTS.formatted("CAST(:now AS timestamptz) - make_interval(days => " + windowDays + ")");
+	/** Binds the instant Tracking Windows end at, and each Platform's default window as a row of two arrays. */
+	private static GenericExecuteSpec withWindows(GenericExecuteSpec query, TrackingWindows windows) {
+		List<Map.Entry<String, Integer>> defaults = List.copyOf(windows.defaultDaysByPlatform().entrySet());
+		return query.bind("now", windows.now())
+				.bind("platformKeys", defaults.stream().map(Map.Entry::getKey).toArray(String[]::new))
+				.bind("defaultDays", defaults.stream().map(Map.Entry::getValue).toArray(Integer[]::new));
 	}
 
-	private static void addFilters(PostFilter filter, StringBuilder sql, Map<String, Object> parameters) {
-		addFilter(sql, parameters, "listed.handle_id = :handle", "handle", filter.handleId());
-		addFilter(sql, parameters, "listed.brand_id = :brand", "brand", filter.brandId());
-		addFilter(sql, parameters, "listed.platform_key = :platform", "platform", filter.platformKey());
-		addFilter(sql, parameters, "listed.post_type = :postType", "postType",
-				filter.postType() == null ? null : filter.postType().name());
-		addFilter(sql, parameters, "listed.state = :state", "state",
-				filter.state() == null ? null : filter.state().name());
-		addFilter(sql, parameters, "listed.published_at >= :publishedSince", "publishedSince",
-				filter.publishedSince());
-		addFilter(sql, parameters, "listed.published_at < :publishedBefore", "publishedBefore",
-				filter.publishedBefore());
-	}
-
-	private static void addFilter(StringBuilder sql, Map<String, Object> parameters, String condition, String name,
-			Object value) {
-		if (value != null) {
-			sql.append(" AND ").append(condition);
-			parameters.put(name, value);
-		}
-	}
-
-	private static String orderBy(PostSort sort) {
-		String newestFirst = "listed.published_at DESC NULLS LAST, listed.id DESC";
-		return switch (sort) {
-			case NEWEST -> newestFirst;
-			case OLDEST -> "listed.published_at ASC NULLS LAST, listed.id ASC";
-			case MOST_VIEWS -> "listed.m_views DESC NULLS LAST, " + newestFirst;
-			case MOST_LIKES -> "listed.m_likes DESC NULLS LAST, " + newestFirst;
-			case MOST_COMMENTS -> "listed.m_comments DESC NULLS LAST, " + newestFirst;
-		};
-	}
-
-	private static GenericExecuteSpec bound(GenericExecuteSpec spec, Map<String, Object> parameters) {
-		GenericExecuteSpec bound = spec;
-		for (Map.Entry<String, Object> parameter : parameters.entrySet()) {
-			bound = bound.bind(parameter.getKey(), parameter.getValue());
-		}
-		return bound;
+	private static <T> GenericExecuteSpec bindOrNull(GenericExecuteSpec query, String name, T value,
+			Class<T> type) {
+		return value == null ? query.bindNull(name, type) : query.bind(name, value);
 	}
 
 	private static PostInList postInList(Readable row) {

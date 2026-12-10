@@ -136,6 +136,20 @@ class PostControllerTest {
 	}
 
 	@Test
+	void theHandlesTabSortsByTheLatestCommentCountAndBreaksTiesNewestFirst() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		clock.advance(Duration.ofHours(6));
+		handles.queueYouTubeHarvest(videos -> videos
+				.replace("\"commentCount\": \"512\"", "\"commentCount\": \"5000\"")
+				.replace("\"commentCount\": \"980\"", "\"commentCount\": \"2310\""));
+		manualRuns.run(admin(), handle);
+
+		// The Postgame Show now has the most comments; Top Plays and the Buzzer Beaters tie on 2310.
+		assertPostsOf("/api/handles/" + handle + "/posts?sort=MOST_COMMENTS", POSTGAME_SHOW, TOP_PLAYS,
+				BUZZER_BEATERS);
+	}
+
+	@Test
 	void anUnknownFilterValueIsABadRequest() {
 		viewer().get().uri("/api/posts?state=ARCHIVED").exchange()
 				.expectStatus().isBadRequest();
