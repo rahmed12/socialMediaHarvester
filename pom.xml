@@ -266,6 +266,7 @@
 						<artifactId>pmd-java</artifactId>
 						<version>${pmd.version}</version>
 					</dependency>
+					<!-- Only Java is analysed, but the plugin brings these two at its older PMD: pinned to match pmd-core -->
 					<dependency>
 						<groupId>net.sourceforge.pmd</groupId>
 						<artifactId>pmd-javascript</artifactId>
