@@ -1,55 +1,54 @@
 ---
 name: mutation-testing
-description: Running PIT mutation tests on Java changes and reading the report — list the surviving mutants and locate each one in the source. Use at the end of a change to check its tests, after `scripts/mutation-test`, or when asked which mutants survived.
+description: Mutation-test Java classes with PIT, then read the report: list the surviving mutants and locate each one in the source. Use when asked to mutation-test a change or a file, or which mutants survived.
+disable-model-invocation: true
 ---
 
 # Mutation testing with PIT
 
-PIT lives in the `mutation` Maven profile, so `./mvnw verify` and CI never run it. Run it through the script, which scopes it to your change:
+PIT lives in the `mutation` Maven profile, so `./mvnw verify` and CI never run it. Run it on the classes you were asked about, against their tests:
 
 ```bash
-scripts/mutation-test                      # the staged src/main/java changes; mutants on staged lines only
-scripts/mutation-test src/main/java/.../Foo.java   # whole files, staged or not
-scripts/mutation-test --tests '<glob>'     # tests to run when they aren't named <Class>*Test
-scripts/mutation-test --report             # reprint the last run's survivors, no rerun
+./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
+  -DtargetClasses='com.harvester.socialmediaharvester.model.CountedRateLimit' \
+  -DtargetTests='com.harvester.socialmediaharvester.service.RateLimitServiceTest'
 ```
 
-Under the hood it is `./mvnw -Pmutation -Dskip.npm test-compile pitest:mutationCoverage -DtargetClasses=… -DtargetTests=…`. Never run that without `targetClasses`: the whole codebase takes far too long.
+Both take comma-separated class names or globs (`…model.*`). Always set `targetClasses`: the whole codebase takes far too long. Every mutant `NO_COVERAGE` usually means `targetTests` missed the class's real tests.
 
-Staged mode refuses when a staged file also has unstaged edits, since they shift the line numbers. Every mutant `NO_COVERAGE` usually means no test matched `<Class>*Test`: pass the real tests with `--tests` (comma-separated globs).
+Each run replaces `target/pit-reports/`, and `clean` deletes it:
 
-## The report
-
-Each run replaces `target/pit-reports/` (`clean` deletes it):
-
-- `target/pit-reports/mutations.xml` — **the report**: every mutant of the targeted classes, the file to query.
-- `target/pit-reports/index.html` — the same, line by line, for a human to open in a browser.
-- `target/mutation-test.log` — PIT's output, for when the run fails.
+- `target/pit-reports/mutations.csv`: **the report**, one mutant per row, and the file to query.
+- `target/pit-reports/index.html`: the same data, line by line, for a human to open in a browser.
 
 ## The survivors
 
-The script prints them, one per line, then the counts and the mutation score:
+Every run, start here:
+
+```bash
+awk -F, '$6 == "SURVIVED" || $6 == "NO_COVERAGE" { n = split($3, m, "."); print $2 ":" $5 "  " $4 "  " m[n] "  " $6 }' \
+  target/pit-reports/mutations.csv
+```
 
 ```
-src/main/java/.../model/CountedRateLimit.java:25  SURVIVED     NegateConditionalsMutator  negated conditional
-Mutants: 3 KILLED, 2 SURVIVED; score 60%
+com.harvester.socialmediaharvester.model.CountedRateLimit:25  limitFor  NegateConditionalsMutator  SURVIVED
 ```
 
-Each line is one change to the compiled code that the suite stayed green through. `description` says what PIT changed; read that line of the file to see the original. In `mutations.xml`, a `<mutation>` also has `mutatedMethod`, `killingTest` and `succeedingTests`.
+Each line is one change to the compiled code that the suite stayed green through: the class and line, the method, and the mutator (what PIT changed). To see the original, read that line of the source file. The CSV columns are `sourceFile, mutatedClass, mutator, method, lineNumber, status, killingTest`.
 
 ## The statuses
+
+`status` decides whether a mutant is your problem:
 
 | Status | Meaning |
 | --- | --- |
 | `SURVIVED` | A test ran the mutated code and passed. **Act on it.** |
-| `NO_COVERAGE` | No test ran the mutated line. **Act on it.** |
-| `KILLED`, `TIMED_OUT` | A test caught the change. Not printed. |
+| `NO_COVERAGE` | No test ran the mutated code at all. **Act on it.** |
+| `KILLED`, `TIMED_OUT` | A test caught the change. `killingTest` names it. |
 | `MEMORY_ERROR`, `RUN_ERROR`, `NON_VIABLE` | PIT could not test the mutant. Not a signal about your tests. |
 
 ## Acting on a survivor
 
 A survivor is a review comment on the **test**, not on the implementation: the behaviour changed and the suite did not notice. For each one, either tighten the test until it fails against the mutant, or state why that behaviour is unspecified and the mutant is accepted.
 
-The score is information for you, not a gate: don't chase 100% with tests that pin down nothing real. Report the score before and after.
-
-Done when every `SURVIVED` and `NO_COVERAGE` mutant printed is accounted for.
+Done when every `SURVIVED` and `NO_COVERAGE` mutant in the report is accounted for.
