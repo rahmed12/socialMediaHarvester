@@ -36,15 +36,15 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 			new FacebookLoginSettings(META_APP_ID, null, "https://www.facebook.test/v27.0/dialog/oauth");
 
 	/** Three retries without the wait, and a timeout short enough for a test to reach. */
-	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
+	static final PlatformCalls CALLS = new PlatformCalls(3, 1, 2);
 
 	static final ReportedRateLimit RATE_LIMIT =
-			new ReportedRateLimit("meta", 70, 85, Duration.ofHours(1), Duration.ofMinutes(10));
+			new ReportedRateLimit("meta", 70, 85, 1, 10);
 
 	static final FacebookSchedulingSettings SCHEDULING = new FacebookSchedulingSettings(
 			new FacebookSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(11, 0)), DayRuleKind.EVERY_DAY, null,
 					null, null, null),
-			2, Duration.ofMinutes(10));
+			2, 10);
 
 	/** Three feed Posts of the first page, one of the second (the other is the Reel's own feed entry), one Reel. */
 	static final FacebookRetentionSettings RETENTION = new FacebookRetentionSettings(30, 730, 30);

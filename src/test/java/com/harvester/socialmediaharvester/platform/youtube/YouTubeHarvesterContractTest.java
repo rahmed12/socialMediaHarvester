@@ -30,10 +30,10 @@ class YouTubeHarvesterContractTest extends PlatformHarvesterContract {
 	static final YouTubeSchedulingSettings SCHEDULING = new YouTubeSchedulingSettings(
 			new YouTubeSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(9, 0)), DayRuleKind.EVERY_DAY, null,
 					null, null, null),
-			4, Duration.ofMinutes(10));
+			4, 10);
 
 	/** Three retries without the wait, and a timeout no ordinary call to the stub reaches. */
-	static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofSeconds(2));
+	static final PlatformCalls CALLS = new PlatformCalls(3, 1, 2);
 	static final YouTubeRetentionSettings RETENTION = new YouTubeRetentionSettings(30, 730, 30, 21, 25);
 
 	@Override

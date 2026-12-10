@@ -19,13 +19,21 @@ import reactor.test.StepVerifier;
 /** A Platform's {@code WebClient} carries the Platform's timeout, so even a call made without retries times out. */
 class PlatformCallsTest {
 
-	private static final PlatformCalls CALLS = new PlatformCalls(3, Duration.ofMillis(1), Duration.ofMillis(500));
+	private static final PlatformCalls CALLS = new PlatformCalls(3, 1, 1);
 
 	private final PlatformApiStub platformApi = new PlatformApiStub();
 
 	@AfterEach
 	void stopStub() {
 		platformApi.close();
+	}
+
+	@Test
+	void theBackoffIsInMillisecondsAndTheTimeoutInSeconds() {
+		PlatformCalls calls = new PlatformCalls(3, 2000, 30);
+
+		assertThat(calls.firstBackoff()).isEqualTo(Duration.ofSeconds(2));
+		assertThat(calls.timeout()).isEqualTo(Duration.ofSeconds(30));
 	}
 
 	@Test

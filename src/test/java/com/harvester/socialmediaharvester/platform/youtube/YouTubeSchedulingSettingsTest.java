@@ -42,7 +42,7 @@ class YouTubeSchedulingSettingsTest {
 	@Test
 	void theSlotLengthComesFromTheSettings() {
 		PlatformScheduling scheduling = bind(Map.of(PREFIX + ".default-schedule.times[0]", "09:00",
-				PREFIX + ".default-schedule.day-rule", "EVERY_DAY", PREFIX + ".slot-length", "15m"));
+				PREFIX + ".default-schedule.day-rule", "EVERY_DAY", PREFIX + ".slot-length-minutes", "15"));
 
 		assertThat(scheduling.slotLength()).isEqualTo(Duration.ofMinutes(15));
 	}
@@ -53,13 +53,13 @@ class YouTubeSchedulingSettingsTest {
 				PREFIX + ".default-schedule.day-rule", "EVERY_DAY");
 		Binder binder = new Binder(List.of(new MapConfigurationPropertySource(noSlotLength)));
 
-		assertThat(binder.bind(PREFIX, YouTubeSchedulingSettings.class).get().slotLength()).isNull();
+		assertThat(binder.bind(PREFIX, YouTubeSchedulingSettings.class).get().slotLengthMinutes()).isNull();
 	}
 
 	/** Binds the settings, with {@code platforms/youtube.yml}'s 10-minute slots unless they name a slot length. */
 	private static PlatformScheduling bind(Map<String, String> settings) {
 		Map<String, String> withSlotLength = new HashMap<>(settings);
-		withSlotLength.putIfAbsent(PREFIX + ".slot-length", "10m");
+		withSlotLength.putIfAbsent(PREFIX + ".slot-length-minutes", "10");
 		Binder binder = new Binder(List.of(new MapConfigurationPropertySource(withSlotLength)));
 		return binder.bind(PREFIX, YouTubeSchedulingSettings.class).get().toScheduling();
 	}

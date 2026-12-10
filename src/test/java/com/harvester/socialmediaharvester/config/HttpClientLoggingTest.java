@@ -2,7 +2,6 @@ package com.harvester.socialmediaharvester.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,7 +44,7 @@ class HttpClientLoggingTest {
 	@Test
 	void aPlatformsTimedWebClientStillLogsWithCredentialsMasked(CapturedOutput output) {
 		assertCallLoggedMasked(
-				new PlatformCalls(0, Duration.ofMillis(1), Duration.ofSeconds(5)).webClientBuilder(webClients), output);
+				new PlatformCalls(0, 1, 5).webClientBuilder(webClients), output);
 	}
 
 	private void assertCallLoggedMasked(WebClient.Builder platformClients, CapturedOutput output) {

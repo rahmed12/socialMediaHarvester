@@ -24,12 +24,12 @@ import jakarta.validation.constraints.Positive;
  *
  * @param defaultSchedule the Collection Schedule a new Facebook Handle gets
  * @param maxParallelRuns how many Facebook runs may run at once; left empty for no limit
- * @param slotLength the slots slot staggering cuts Facebook's day into (ADR 0008)
+ * @param slotLengthMinutes the slots slot staggering cuts Facebook's day into (ADR 0008)
  */
 @ConfigurationProperties(FacebookSchedulingSettings.PREFIX)
 @Validated
 public record FacebookSchedulingSettings(@NotNull @Valid DefaultSchedule defaultSchedule,
-		@Positive Integer maxParallelRuns, @NotNull Duration slotLength) {
+		@Positive Integer maxParallelRuns, @NotNull @Positive Integer slotLengthMinutes) {
 
 	public static final String PREFIX = FacebookSettings.PREFIX + ".scheduling";
 
@@ -42,6 +42,11 @@ public record FacebookSchedulingSettings(@NotNull @Valid DefaultSchedule default
 		DayRule dayRule = DayRule.of(defaultSchedule.dayRule(), defaultSchedule.weekdays(),
 				defaultSchedule.monthDays(), defaultSchedule.everyDays(), defaultSchedule.startDate());
 		return new PlatformScheduling(new CollectionSchedule(defaultSchedule.times(), dayRule), maxParallelRuns,
-				slotLength);
+				slotLength());
+	}
+
+	/** The length of one slot. */
+	Duration slotLength() {
+		return Duration.ofMinutes(slotLengthMinutes);
 	}
 }

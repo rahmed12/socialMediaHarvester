@@ -11,9 +11,9 @@ harvester:
       # Every call (Data API, Analytics API, Google sign-in), per attempt, in place of spring.http.clients.*.
       # 5xx, timeouts and network errors are retried with a growing backoff.
       calls:
-        timeout: 30s
+        timeout-seconds: 30
         max-retries: 3
-        first-backoff: 2s
+        first-backoff-millis: 2000
       # Daily units from midnight Pacific, in the app's own ledger; scheduled runs leave reserve-percent for Manual Runs.
       rate-limit:
         daily-cap: 10000
@@ -29,9 +29,9 @@ harvester:
         # YouTube wants Authorized Handles' Frozen Posts refreshed every 30 days (ADR 0009).
         retention-refresh-days: 25
       # ADR 0008. times are quoted UTC HH:mm; day-rule is EVERY_DAY, WEEKDAYS, MONTH_DAYS or EVERY_N_DAYS (every-days, start-date).
-      # Empty max-parallel-runs means no limit; slot-length must cut the day evenly into whole minutes.
+      # Empty max-parallel-runs means no limit; slot-length-minutes must cut the day evenly.
       scheduling:
-        slot-length: 10m
+        slot-length-minutes: 10
         default-schedule:
           times: ["09:00"]
           day-rule: EVERY_DAY

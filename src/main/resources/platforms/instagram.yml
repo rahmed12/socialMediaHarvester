@@ -24,17 +24,17 @@ harvester:
       default-tracking-window-days: 14
       # Per attempt, in place of spring.http.clients.*; 5xx, timeouts and network errors are retried with a growing backoff.
       calls:
-        timeout: 30s
+        timeout-seconds: 30
         max-retries: 3
-        first-backoff: 2s
+        first-backoff-millis: 2000
       # Meta's app-wide hourly Rate Limit (X-App-Usage), shared with Facebook under the name "meta".
-      # Error code 4 pauses every run for pause-when-reached; a report older than recheck-after lets one call through.
+      # Error code 4 pauses every run for pause-when-reached-hours; a report older than recheck-after-minutes lets one call through.
       rate-limit:
         name: meta
         scheduled-pause-percent: 70
         manual-pause-percent: 85
-        pause-when-reached: 1h
-        recheck-after: 10m
+        pause-when-reached-hours: 1
+        recheck-after-minutes: 10
       # ADR 0006, 0009; the latest Raw Payload of each Post and Handle is kept.
       # Meta sets no 30-day cap on Business Discovery data, so Unavailable Posts are kept until normalized-data-days.
       retention:
@@ -45,7 +45,7 @@ harvester:
         expired-revoked-days: 30
       # ADR 0008. Meta's Rate Limit isn't counted in units, so slots don't move times entered; new Handles still go to the least busy slot.
       scheduling:
-        slot-length: 10m
+        slot-length-minutes: 10
         default-schedule:
           times: ["10:00"]
           day-rule: EVERY_DAY

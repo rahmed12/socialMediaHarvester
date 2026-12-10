@@ -24,12 +24,12 @@ import jakarta.validation.constraints.Positive;
  *
  * @param defaultSchedule the Collection Schedule a new Instagram Handle gets
  * @param maxParallelRuns how many Instagram runs may run at once; left empty for no limit
- * @param slotLength the slots slot staggering cuts Instagram's day into (ADR 0008)
+ * @param slotLengthMinutes the slots slot staggering cuts Instagram's day into (ADR 0008)
  */
 @ConfigurationProperties(InstagramSchedulingSettings.PREFIX)
 @Validated
 public record InstagramSchedulingSettings(@NotNull @Valid DefaultSchedule defaultSchedule,
-		@Positive Integer maxParallelRuns, @NotNull Duration slotLength) {
+		@Positive Integer maxParallelRuns, @NotNull @Positive Integer slotLengthMinutes) {
 
 	public static final String PREFIX = InstagramSettings.PREFIX + ".scheduling";
 
@@ -42,6 +42,11 @@ public record InstagramSchedulingSettings(@NotNull @Valid DefaultSchedule defaul
 		DayRule dayRule = DayRule.of(defaultSchedule.dayRule(), defaultSchedule.weekdays(),
 				defaultSchedule.monthDays(), defaultSchedule.everyDays(), defaultSchedule.startDate());
 		return new PlatformScheduling(new CollectionSchedule(defaultSchedule.times(), dayRule), maxParallelRuns,
-				slotLength);
+				slotLength());
+	}
+
+	/** The length of one slot. */
+	Duration slotLength() {
+		return Duration.ofMinutes(slotLengthMinutes);
 	}
 }

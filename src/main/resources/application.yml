@@ -6,7 +6,7 @@ spring:
   config:
     import: classpath:platforms/youtube.yml, classpath:platforms/instagram.yml, classpath:platforms/facebook.yml
 
-  # Fallback for WebClients from Spring's builder; a Platform's own WebClients use its calls.timeout (platforms/*.yml).
+  # Fallback for WebClients from Spring's builder; a Platform's own WebClients use its calls.timeout-seconds (platforms/*.yml).
   http:
     clients:
       connect-timeout: 10s
