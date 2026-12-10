@@ -1,6 +1,6 @@
 ---
 name: mutation-testing
-description: Mutation-test Java classes with PIT, then read the report: list the surviving mutants and locate each one in the source. Use when asked to mutation-test a change or a file, or which mutants survived.
+description: "Mutation-test Java classes with PIT, then read the report: list the surviving mutants and locate each one in the source. Use when asked to mutation-test a change or a file, or which mutants survived."
 disable-model-invocation: true
 ---
 
