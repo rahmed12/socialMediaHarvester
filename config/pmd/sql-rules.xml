@@ -1,0 +1,259 @@
+<?xml version="1.0"?>
+<ruleset name="SQL"
+	xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+	<description>
+		The SQL text passed to DatabaseClient.sql(...) is fixed: a string literal or text block, a static final String,
+		or + of those. Every value goes through .bind(...). Run over src/main at verify (pom.xml); samples in
+		src/test/resources/com/harvester/socialmediaharvester/architecture/xml.
+
+		Every rule sorts the SQL argument the same way, so each mistake gets one rule: the prelude before "return" is
+		the same in each (PMD refuses the DTD entities that would let it be written once). A message has no final
+		period because the Maven plugin adds one, and a quote in it is doubled because PMD formats it with
+		MessageFormat.
+	</description>
+
+	<rule name="SqlValueConcatenated"
+		language="java"
+		message="SQL text must be fixed. Put :name in the SQL and send the value with .bind(&quot;name&quot;, value). For LIKE, bind &quot;%&quot; + term + &quot;%&quot;"
+		class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+		<description>
+			A value joined into the SQL with + or put in with String.format or .formatted inside a method becomes part
+			of the SQL text, so input like ' OR '1'='1 rewrites the query. Also flagged where such a piece is appended
+			to a StringBuilder whose text becomes the SQL.
+		</description>
+		<priority>1</priority>
+		<properties>
+			<property name="xpath">
+				<value><![CDATA[
+let
+	$parts := function($text) {
+		$text/descendant-or-self::*[not(self::InfixExpression[@Operator = '+'])]
+			[every $joint in (ancestor::* intersect $text/descendant-or-self::*)
+				satisfies exists($joint/self::InfixExpression[@Operator = '+'])]
+	},
+	$fixed := function($part) {
+		exists($part/self::StringLiteral)
+		or exists($part[not(self::VariableAccess)][@CompileTimeConstant = true()])
+		or exists($part/self::VariableAccess[pmd-java:typeIs('java.lang.String') or @CompileTimeConstant = true()]
+			[ancestor::*/FieldDeclaration[pmd-java:modifiers() = 'static'][pmd-java:modifiers() = 'final']
+				/VariableDeclarator/VariableId/@Name = @Name]
+			[not(ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration or self::Initializer
+				or self::LambdaExpression]//VariableId/@Name = @Name)])
+	},
+	$builderText := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#toString()')
+			or pmd-java:matchesSig('java.lang.StringBuffer#toString()')])
+	},
+	$formatCall := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.String#formatted(_*)')
+			or pmd-java:matchesSig('java.lang.String#format(_*)')])
+	},
+	$problem := function($text) {
+		let $all := $parts($text), $loose := $all[not($fixed(.))]
+		return
+			if (empty($loose)) then ()
+			else if (some $part in $all satisfies $builderText($part)) then 'builder'
+			else if ((some $orderBy in $all[self::StringLiteral][matches(@Image, 'ORDER\s+BY', 'i')], $value in $loose
+					satisfies $orderBy << $value)
+				or (some $format in $all[$formatCall(.)]
+					satisfies exists($format//StringLiteral[matches(@Image, 'ORDER\s+BY.*%', 'is')])))
+				then 'sort'
+			else if (exists($text/self::InfixExpression[@Operator = '+']) or (some $part in $all satisfies $formatCall($part)))
+				then 'value'
+			else 'constant'
+	},
+	$sqlCalls := //MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')],
+	$sqlAppends := //MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#append(_)')]
+		[(*[1]/descendant-or-self::VariableAccess)[1]/@Name
+			= ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration][1]
+				//MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')]
+				/ArgumentList/*[1]/descendant-or-self::MethodCall[@MethodName = 'toString']/VariableAccess/@Name]
+return ($sqlCalls | $sqlAppends)[$problem(ArgumentList/*[1]) = 'value']
+]]></value>
+			</property>
+		</properties>
+	</rule>
+	<rule name="SqlSortConcatenated"
+		language="java"
+		message="Sort with an enum, never a column name: bind the enum as :sort and choose the column with CASE :sort WHEN ''X'' THEN ... END in a fixed ORDER BY"
+		class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+		<description>
+			A non-constant joined after ORDER BY. A column name can't be bound, so a column from the request can inject
+			SQL; only a fixed list in the code (an enum) may choose it.
+		</description>
+		<priority>1</priority>
+		<properties>
+			<property name="xpath">
+				<value><![CDATA[
+let
+	$parts := function($text) {
+		$text/descendant-or-self::*[not(self::InfixExpression[@Operator = '+'])]
+			[every $joint in (ancestor::* intersect $text/descendant-or-self::*)
+				satisfies exists($joint/self::InfixExpression[@Operator = '+'])]
+	},
+	$fixed := function($part) {
+		exists($part/self::StringLiteral)
+		or exists($part[not(self::VariableAccess)][@CompileTimeConstant = true()])
+		or exists($part/self::VariableAccess[pmd-java:typeIs('java.lang.String') or @CompileTimeConstant = true()]
+			[ancestor::*/FieldDeclaration[pmd-java:modifiers() = 'static'][pmd-java:modifiers() = 'final']
+				/VariableDeclarator/VariableId/@Name = @Name]
+			[not(ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration or self::Initializer
+				or self::LambdaExpression]//VariableId/@Name = @Name)])
+	},
+	$builderText := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#toString()')
+			or pmd-java:matchesSig('java.lang.StringBuffer#toString()')])
+	},
+	$formatCall := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.String#formatted(_*)')
+			or pmd-java:matchesSig('java.lang.String#format(_*)')])
+	},
+	$problem := function($text) {
+		let $all := $parts($text), $loose := $all[not($fixed(.))]
+		return
+			if (empty($loose)) then ()
+			else if (some $part in $all satisfies $builderText($part)) then 'builder'
+			else if ((some $orderBy in $all[self::StringLiteral][matches(@Image, 'ORDER\s+BY', 'i')], $value in $loose
+					satisfies $orderBy << $value)
+				or (some $format in $all[$formatCall(.)]
+					satisfies exists($format//StringLiteral[matches(@Image, 'ORDER\s+BY.*%', 'is')])))
+				then 'sort'
+			else if (exists($text/self::InfixExpression[@Operator = '+']) or (some $part in $all satisfies $formatCall($part)))
+				then 'value'
+			else 'constant'
+	},
+	$sqlCalls := //MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')],
+	$sqlAppends := //MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#append(_)')]
+		[(*[1]/descendant-or-self::VariableAccess)[1]/@Name
+			= ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration][1]
+				//MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')]
+				/ArgumentList/*[1]/descendant-or-self::MethodCall[@MethodName = 'toString']/VariableAccess/@Name]
+return ($sqlCalls | $sqlAppends)[$problem(ArgumentList/*[1]) = 'sort']
+]]></value>
+			</property>
+		</properties>
+	</rule>
+	<rule name="SqlBuiltWithStringBuilder"
+		language="java"
+		message="Don''t add SQL pieces at runtime. Write every filter into one fixed query as (CAST(:x AS type) IS NULL OR col = :x) and bind null to switch it off"
+		class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+		<description>
+			SQL text taken from a StringBuilder or StringBuffer. PMD can't see what was appended, so one unsafe append
+			(a search box) would be invisible.
+		</description>
+		<priority>1</priority>
+		<properties>
+			<property name="xpath">
+				<value><![CDATA[
+let
+	$parts := function($text) {
+		$text/descendant-or-self::*[not(self::InfixExpression[@Operator = '+'])]
+			[every $joint in (ancestor::* intersect $text/descendant-or-self::*)
+				satisfies exists($joint/self::InfixExpression[@Operator = '+'])]
+	},
+	$fixed := function($part) {
+		exists($part/self::StringLiteral)
+		or exists($part[not(self::VariableAccess)][@CompileTimeConstant = true()])
+		or exists($part/self::VariableAccess[pmd-java:typeIs('java.lang.String') or @CompileTimeConstant = true()]
+			[ancestor::*/FieldDeclaration[pmd-java:modifiers() = 'static'][pmd-java:modifiers() = 'final']
+				/VariableDeclarator/VariableId/@Name = @Name]
+			[not(ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration or self::Initializer
+				or self::LambdaExpression]//VariableId/@Name = @Name)])
+	},
+	$builderText := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#toString()')
+			or pmd-java:matchesSig('java.lang.StringBuffer#toString()')])
+	},
+	$formatCall := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.String#formatted(_*)')
+			or pmd-java:matchesSig('java.lang.String#format(_*)')])
+	},
+	$problem := function($text) {
+		let $all := $parts($text), $loose := $all[not($fixed(.))]
+		return
+			if (empty($loose)) then ()
+			else if (some $part in $all satisfies $builderText($part)) then 'builder'
+			else if ((some $orderBy in $all[self::StringLiteral][matches(@Image, 'ORDER\s+BY', 'i')], $value in $loose
+					satisfies $orderBy << $value)
+				or (some $format in $all[$formatCall(.)]
+					satisfies exists($format//StringLiteral[matches(@Image, 'ORDER\s+BY.*%', 'is')])))
+				then 'sort'
+			else if (exists($text/self::InfixExpression[@Operator = '+']) or (some $part in $all satisfies $formatCall($part)))
+				then 'value'
+			else 'constant'
+	},
+	$sqlCalls := //MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')],
+	$sqlAppends := //MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#append(_)')]
+		[(*[1]/descendant-or-self::VariableAccess)[1]/@Name
+			= ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration][1]
+				//MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')]
+				/ArgumentList/*[1]/descendant-or-self::MethodCall[@MethodName = 'toString']/VariableAccess/@Name]
+return $sqlCalls[$problem(ArgumentList/*[1]) = 'builder']
+]]></value>
+			</property>
+		</properties>
+	</rule>
+	<rule name="SqlMustBeConstant"
+		language="java"
+		message="database.sql(...) must receive fixed SQL text: a literal or a static final constant. Values go through .bind(...)"
+		class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+		<description>
+			The catch-all, for whatever the rules above don't name: a local variable, a method result, a lambda (the
+			Supplier form), a ? : between strings. Requiring fixed text is the only way to prove no request value is in
+			the SQL.
+		</description>
+		<priority>1</priority>
+		<properties>
+			<property name="xpath">
+				<value><![CDATA[
+let
+	$parts := function($text) {
+		$text/descendant-or-self::*[not(self::InfixExpression[@Operator = '+'])]
+			[every $joint in (ancestor::* intersect $text/descendant-or-self::*)
+				satisfies exists($joint/self::InfixExpression[@Operator = '+'])]
+	},
+	$fixed := function($part) {
+		exists($part/self::StringLiteral)
+		or exists($part[not(self::VariableAccess)][@CompileTimeConstant = true()])
+		or exists($part/self::VariableAccess[pmd-java:typeIs('java.lang.String') or @CompileTimeConstant = true()]
+			[ancestor::*/FieldDeclaration[pmd-java:modifiers() = 'static'][pmd-java:modifiers() = 'final']
+				/VariableDeclarator/VariableId/@Name = @Name]
+			[not(ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration or self::Initializer
+				or self::LambdaExpression]//VariableId/@Name = @Name)])
+	},
+	$builderText := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#toString()')
+			or pmd-java:matchesSig('java.lang.StringBuffer#toString()')])
+	},
+	$formatCall := function($part) {
+		exists($part/self::MethodCall[pmd-java:matchesSig('java.lang.String#formatted(_*)')
+			or pmd-java:matchesSig('java.lang.String#format(_*)')])
+	},
+	$problem := function($text) {
+		let $all := $parts($text), $loose := $all[not($fixed(.))]
+		return
+			if (empty($loose)) then ()
+			else if (some $part in $all satisfies $builderText($part)) then 'builder'
+			else if ((some $orderBy in $all[self::StringLiteral][matches(@Image, 'ORDER\s+BY', 'i')], $value in $loose
+					satisfies $orderBy << $value)
+				or (some $format in $all[$formatCall(.)]
+					satisfies exists($format//StringLiteral[matches(@Image, 'ORDER\s+BY.*%', 'is')])))
+				then 'sort'
+			else if (exists($text/self::InfixExpression[@Operator = '+']) or (some $part in $all satisfies $formatCall($part)))
+				then 'value'
+			else 'constant'
+	},
+	$sqlCalls := //MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')],
+	$sqlAppends := //MethodCall[pmd-java:matchesSig('java.lang.StringBuilder#append(_)')]
+		[(*[1]/descendant-or-self::VariableAccess)[1]/@Name
+			= ancestor::*[self::MethodDeclaration or self::ConstructorDeclaration][1]
+				//MethodCall[pmd-java:matchesSig('org.springframework.r2dbc.core.DatabaseClient#sql(_)')]
+				/ArgumentList/*[1]/descendant-or-self::MethodCall[@MethodName = 'toString']/VariableAccess/@Name]
+return $sqlCalls[$problem(ArgumentList/*[1]) = 'constant']
+]]></value>
+			</property>
+		</properties>
+	</rule>
+</ruleset>

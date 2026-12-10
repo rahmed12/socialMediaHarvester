@@ -18,6 +18,19 @@ public class DataDeletionRequestRepository {
 
 	private static final String COLUMNS = "id, confirmation_code, platform_keys, requested_at, purge_run_id, "
 			+ "completed_at";
+	private static final String RECORD_REQUEST = """
+			WITH request AS (
+			    INSERT INTO data_deletion_request (confirmation_code, platform_keys, requested_at)
+			    VALUES (:code, :platforms, :requestedAt)
+			    RETURNING %s
+			), covered AS (
+			    INSERT INTO data_deletion_request_authorization (data_deletion_request_id, authorization_id)
+			    SELECT request.id, a.id
+			    FROM request, handle_authorization a JOIN handle h ON h.id = a.handle_id
+			    WHERE a.granted_by_user_id = :user AND h.platform_key = ANY(:platforms)
+			)
+			SELECT * FROM request
+			""".formatted(COLUMNS);
 
 	private final DatabaseClient database;
 
@@ -31,19 +44,7 @@ public class DataDeletionRequestRepository {
 	 */
 	public Mono<DataDeletionRequest> record(String confirmationCode, List<String> platformKeys,
 			String platformUserId, Instant requestedAt) {
-		return database.sql("""
-				WITH request AS (
-				    INSERT INTO data_deletion_request (confirmation_code, platform_keys, requested_at)
-				    VALUES (:code, :platforms, :requestedAt)
-				    RETURNING %s
-				), covered AS (
-				    INSERT INTO data_deletion_request_authorization (data_deletion_request_id, authorization_id)
-				    SELECT request.id, a.id
-				    FROM request, handle_authorization a JOIN handle h ON h.id = a.handle_id
-				    WHERE a.granted_by_user_id = :user AND h.platform_key = ANY(:platforms)
-				)
-				SELECT * FROM request
-				""".formatted(COLUMNS))
+		return database.sql(RECORD_REQUEST)
 				.bind("code", confirmationCode)
 				.bind("platforms", platformKeys.toArray(String[]::new))
 				.bind("requestedAt", requestedAt)

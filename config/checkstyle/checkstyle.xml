@@ -27,5 +27,15 @@
 			<property name="ignoreComments" value="true"/>
 			<property name="message" value="Declare the local variable with its type, not var."/>
 		</module>
+		<!--
+			No PMD suppression, as an annotation or a NOPMD comment: one would switch the SQL rules in
+			config/pmd/sql-rules.xml off for a whole method. Here, not in PMD, which could suppress its own ban.
+		-->
+		<module name="RegexpSinglelineJava">
+			<property name="format" value="@(java\.lang\.)?SuppressWarnings\b.*PMD|&quot;PMD(\.\w+)?&quot;|NOPMD"/>
+			<property name="ignoreComments" value="false"/>
+			<property name="message"
+				value="PMD rules can''t be suppressed. Fix the SQL: fixed text, values through .bind(...)."/>
+		</module>
 	</module>
 </module>

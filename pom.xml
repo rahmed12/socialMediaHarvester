@@ -36,6 +36,9 @@
 		<frontend.npm.version>10.9.4</frontend.npm.version>
 		<maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
 		<checkstyle.version>14.5.0</checkstyle.version>
+		<maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
+		<!-- One PMD for the build and the rule tests; the plugin's bundled PMD is older -->
+		<pmd.version>7.30.0</pmd.version>
 		<!-- A property, not a literal in Surefire's configuration, so -DforkCount=1 still overrides it -->
 		<forkCount>2</forkCount>
 	</properties>
@@ -137,6 +140,26 @@
 			<version>${archunit.version}</version>
 			<scope>test</scope>
 		</dependency>
+		<!-- Runs the XML test cases of the SQL rules in config/pmd/sql-rules.xml (architecture.Sql*Test) -->
+		<dependency>
+			<groupId>net.sourceforge.pmd</groupId>
+			<artifactId>pmd-test</artifactId>
+			<version>${pmd.version}</version>
+			<scope>test</scope>
+			<exclusions>
+				<!-- The app logs through Logback; a second SLF4J provider would take over the tests' logging -->
+				<exclusion>
+					<groupId>org.slf4j</groupId>
+					<artifactId>slf4j-simple</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>net.sourceforge.pmd</groupId>
+			<artifactId>pmd-java</artifactId>
+			<version>${pmd.version}</version>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -218,6 +241,53 @@
 					<execution>
 						<id>checkstyle</id>
 						<phase>validate</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<!--
+					Fails the build at verify on unsafe SQL passed to DatabaseClient.sql(...): our own rules in
+					config/pmd/sql-rules.xml, over src/main only, the default. The Checkstyle guard refuses suppressions.
+				-->
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-pmd-plugin</artifactId>
+				<version>${maven-pmd-plugin.version}</version>
+				<dependencies>
+					<dependency>
+						<groupId>net.sourceforge.pmd</groupId>
+						<artifactId>pmd-core</artifactId>
+						<version>${pmd.version}</version>
+					</dependency>
+					<dependency>
+						<groupId>net.sourceforge.pmd</groupId>
+						<artifactId>pmd-java</artifactId>
+						<version>${pmd.version}</version>
+					</dependency>
+					<dependency>
+						<groupId>net.sourceforge.pmd</groupId>
+						<artifactId>pmd-javascript</artifactId>
+						<version>${pmd.version}</version>
+					</dependency>
+					<dependency>
+						<groupId>net.sourceforge.pmd</groupId>
+						<artifactId>pmd-jsp</artifactId>
+						<version>${pmd.version}</version>
+					</dependency>
+				</dependencies>
+				<configuration>
+					<rulesets>
+						<ruleset>${project.basedir}/config/pmd/sql-rules.xml</ruleset>
+					</rulesets>
+					<targetJdk>${java.version}</targetJdk>
+					<printFailingErrors>true</printFailingErrors>
+					<linkXRef>false</linkXRef>
+				</configuration>
+				<executions>
+					<execution>
+						<id>pmd</id>
 						<goals>
 							<goal>check</goal>
 						</goals>

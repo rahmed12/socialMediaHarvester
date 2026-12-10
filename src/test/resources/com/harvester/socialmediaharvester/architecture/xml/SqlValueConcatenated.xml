@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test-data
+	xmlns="http://pmd.sourceforge.net/rule-tests"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://pmd.sourceforge.net/rule-tests http://pmd.sourceforge.net/rule-tests_1_0_0.xsd">
+
+	<test-code>
+		<description>A value joined into the SQL is flagged</description>
+		<expected-problems>1</expected-problems>
+		<expected-linenumbers>6</expected-linenumbers>
+		<expected-messages>
+			<message>SQL text must be fixed. Put :name in the SQL and send the value with .bind("name", value). For LIKE, bind "%" + term + "%"</message>
+		</expected-messages>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	DatabaseClient database;
+	Object find(long id) {
+		return database.sql("SELECT * FROM post WHERE id = " + id).fetch().one();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A search term joined into a LIKE is flagged</description>
+		<expected-problems>1</expected-problems>
+		<expected-linenumbers>7</expected-linenumbers>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	private static final String SELECT = "SELECT * FROM post";
+	DatabaseClient database;
+	Object search(String term) {
+		return database.sql(SELECT + " WHERE title LIKE '%" + term + "%'").fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>String.format and .formatted called inside a method are flagged</description>
+		<expected-problems>2</expected-problems>
+		<expected-linenumbers>7,10</expected-linenumbers>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	private static final String SELECT = "SELECT * FROM post WHERE id = %d";
+	DatabaseClient database;
+	Object find(long id) {
+		return database.sql(String.format(SELECT, id)).fetch().one();
+	}
+	Object findAgain(long id) {
+		return database.sql("SELECT * FROM post WHERE id = %d".formatted(id)).fetch().one();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>The Supplier form is left to SqlMustBeConstant, which refuses every lambda</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	DatabaseClient database;
+	Object find(long id) {
+		return database.sql(() -> "SELECT * FROM post WHERE id = " + id).fetch().one();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A value appended to a StringBuilder that becomes the SQL is flagged where it is appended</description>
+		<expected-problems>1</expected-problems>
+		<expected-linenumbers>8</expected-linenumbers>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostListRepository {
+	private static final String LISTED_POSTS = "SELECT * FROM post listed WHERE TRUE";
+	DatabaseClient database;
+	Object find(String search) {
+		StringBuilder sql = new StringBuilder(LISTED_POSTS);
+		sql.append(" AND listed.title LIKE '%" + search + "%'");
+		return database.sql(sql.toString()).fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>Fixed text passes: a literal, a text block, a constant joined to a literal, and a constant built with .formatted at class level</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class AlertRepository {
+	private static final String COLUMNS = "a.id, a.state";
+	private static final String SELECT = """
+			SELECT %s FROM alert a
+			""".formatted(COLUMNS);
+	private static final int LIMIT = 10;
+	DatabaseClient database;
+	void all(long id, String term) {
+		database.sql("SELECT 1");
+		database.sql("""
+				SELECT * FROM alert
+				WHERE id = :id
+				""").bind("id", id);
+		database.sql(SELECT + " WHERE a.id = :id").bind("id", id);
+		database.sql("SELECT " + COLUMNS + " FROM alert a WHERE a.title ILIKE :search")
+				.bind("search", "%" + term + "%");
+		database.sql(SELECT + " LIMIT " + LIMIT);
+		database.sql(SELECT + (" WHERE a.state = 'OPEN'" + " ORDER BY a.id"));
+		database.sql("SELECT " + AlertRepository.COLUMNS + " FROM alert a");
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A method named sql on another type is ignored</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+class Report {
+	String sql(String text) {
+		return text;
+	}
+	String build(long id) {
+		return sql("SELECT * FROM post WHERE id = " + id);
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A column joined after ORDER BY is left to SqlSortConcatenated</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	DatabaseClient database;
+	Object list(String column) {
+		return database.sql("SELECT * FROM post ORDER BY " + column).fetch().all();
+	}
+}
+]]></code>
+	</test-code>
+
+	<test-code>
+		<description>A StringBuilder passed as the SQL is left to SqlBuiltWithStringBuilder, and a plain local to SqlMustBeConstant</description>
+		<expected-problems>0</expected-problems>
+		<code><![CDATA[
+import org.springframework.r2dbc.core.DatabaseClient;
+
+class PostRepository {
+	DatabaseClient database;
+	void list(boolean flag) {
+		StringBuilder sql = new StringBuilder("SELECT * FROM post");
+		sql.append(" WHERE brand_id = :brand");
+		database.sql(sql.toString());
+		String text = "SELECT * FROM post";
+		database.sql(text);
+		database.sql(flag ? "SELECT 1" : "SELECT 2");
+	}
+}
+]]></code>
+	</test-code>
+</test-data>
