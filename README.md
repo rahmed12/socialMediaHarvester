@@ -36,7 +36,7 @@ Environment variables:
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | to email Admins | The SMTP server that emails every Admin about a failed or missed daily purge. Without a host the alert is still raised on the Alerts page, and the email is tried again at each check. The password is masked in Actuator |
 | `HARVESTER_MAIL_FROM` | no (`harvester@localhost`) | The sender of those emails |
 | `PORT` | no (8080) | HTTP port |
-| `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT` | no (`1m`) | How long startup waits for the first Admin to be saved |
+| `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT_MINUTES` | no (`1`) | How long startup waits for the first Admin to be saved |
 | `APP_LOG_LEVEL` | no (INFO; DEBUG in `local`) | Log level of the application's own code. Any other logger's level is set with `LOGGING_LEVEL_<LOGGER>` (for example `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY=DEBUG`); log levels can't be changed over HTTP, since Actuator's `loggers` endpoint is not exposed |
 
 ```sh
