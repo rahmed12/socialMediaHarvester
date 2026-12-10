@@ -27,10 +27,10 @@ spring:
 # The first Admin comes from HARVESTER_FIRST_ADMIN_EMAIL and _PASSWORD, no defaults, needed only on an empty database.
 harvester:
   first-admin:
-    startup-timeout: 1m
+    startup-timeout-minutes: 1
   # public-url is the app's address as owners reach it; each Platform returns them to <public-url>/connect/callback/<key>.
   connect:
-    link-lifetime: 1h
+    link-lifetime-hours: 1
     public-url: ${HARVESTER_PUBLIC_URL:http://localhost:${server.port}}
   # A Handle's Posts tab and the Posts screen.
   post-list:
@@ -41,36 +41,36 @@ harvester:
   purge:
     hour-utc: 3
     batch-size: 1000
-    check-interval: 1m
+    check-interval-millis: 60000
     timer-enabled: true
     shown-log-entries: 200
     shown-runs: 14
   # A Handle is stale after stale-after-gaps times its longest run gap without a Completed run (#43).
   # Failed or missed purges are emailed to Admins via SPRING_MAIL_HOST (_PORT, _USERNAME, _PASSWORD); without it the email waits.
   alerts:
-    check-interval: 1m
+    check-interval-millis: 60000
     timer-enabled: true
-    purge-overdue-after: 1h
-    purge-running-too-long-after: 6h
+    purge-overdue-after-hours: 1
+    purge-running-too-long-after-hours: 6
     shown-closed: 100
     mail-from: ${HARVESTER_MAIL_FROM:harvester@localhost}
     stale-after-gaps: 2
     purge-due-times-checked: 14
   collection-runs-screen:
     recent-runs: 50
-  # A run time found more than missed-after late (app down) is skipped; a run still going after stale-run-after ends Failed.
+  # A run time found more than missed-after-minutes late (app down) is skipped; a run still going after stale-run-after-hours ends Failed.
   scheduler:
     enabled: true
-    wake-up-interval: 30s
-    missed-after: 10m
-    stale-run-after: 6h
+    wake-up-interval-seconds: 30
+    missed-after-minutes: 10
+    stale-run-after-hours: 6
   # AES-GCM key for owner tokens (32 random bytes, base64); losing it means every Authorization must be granted again.
   token-encryption:
     key: ${PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY:}
-  # A run refreshes a token expiring within refresh-margin; an Expired Authorization past expired-revoked-days becomes Revoked (ADR 0005).
+  # A run refreshes a token expiring within refresh-margin-minutes; an Expired Authorization past expired-revoked-days becomes Revoked (ADR 0005).
   authorizations:
-    refresh-margin: 5m
-    expiry-check-interval: 1h
+    refresh-margin-minutes: 5
+    expiry-check-interval-millis: 3600000
     expiry-timer-enabled: true
 
 server:

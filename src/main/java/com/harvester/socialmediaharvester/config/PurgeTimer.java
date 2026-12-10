@@ -12,7 +12,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Checks every {@code check-interval} whether the daily purge is due, from startup to shutdown. A purge that is
+ * Checks every {@code check-interval-millis} whether the daily purge is due, from startup to shutdown. A purge that is
  * still running when the next check comes holds that check back, so purges never overlap.
  */
 @Component

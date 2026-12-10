@@ -7,8 +7,6 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
-
 import org.junit.jupiter.api.Test;
 
 import com.harvester.socialmediaharvester.service.AuthorizationService;
@@ -46,6 +44,6 @@ class ExpiredAuthorizationTimerTest {
 	}
 
 	private static AuthorizationProperties settings(boolean timerEnabled) {
-		return new AuthorizationProperties(Duration.ofMinutes(5), Duration.ofMillis(5), timerEnabled);
+		return new AuthorizationProperties(5, 5, timerEnabled);
 	}
 }

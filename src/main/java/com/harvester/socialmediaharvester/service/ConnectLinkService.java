@@ -22,7 +22,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * Connect Links: created by an Admin for one Brand, usable by anyone holding the address until they expire
- * ({@code harvester.connect.link-lifetime}) or are cancelled, for as many Platform Logins as the owner runs.
+ * ({@code harvester.connect.link-lifetime-hours}) or are cancelled, for as many Platform Logins as the owner runs.
  */
 @Service
 public class ConnectLinkService {

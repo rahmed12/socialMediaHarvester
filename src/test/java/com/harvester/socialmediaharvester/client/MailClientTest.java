@@ -2,7 +2,6 @@ package com.harvester.socialmediaharvester.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -20,7 +19,7 @@ class MailClientTest {
 	@Test
 	void anEmailWithoutAnSmtpServerFailsNamingTheVariableToSet() {
 		MailClient mail = new MailClient(new StaticListableBeanFactory().getBeanProvider(JavaMailSender.class),
-				new AlertProperties(Duration.ofMinutes(1), false, Duration.ofHours(1), Duration.ofHours(6), 100,
+				new AlertProperties(60_000, false, 1, 6, 100,
 						"harvester@harvester.test", 2, 14));
 
 		StepVerifier.create(mail.send(List.of("admin@harvester.test"), "Subject", "Text"))
