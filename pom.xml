@@ -394,6 +394,46 @@
 				</plugins>
 			</build>
 		</profile>
+		<!--
+			Mutation testing (scripts/mutation-test, skill mutation-testing): PIT mutates the
+			classes in -DtargetClasses and runs -DtargetTests against each mutant. Reports go to target/pit-reports/.
+		-->
+		<profile>
+			<id>mutation</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.pitest</groupId>
+						<artifactId>pitest-maven</artifactId>
+						<version>1.30.2</version>
+						<dependencies>
+							<!-- Uses the project's junit-platform-launcher, so it runs JUnit 6 -->
+							<dependency>
+								<groupId>org.pitest</groupId>
+								<artifactId>pitest-junit5-plugin</artifactId>
+								<version>1.2.3</version>
+							</dependency>
+						</dependencies>
+						<configuration>
+							<!-- As in Surefire's configuration above: BlockHound's flags, UTC, a throwaway PostgreSQL -->
+							<jvmArgs>
+								<jvmArg>-XX:+AllowRedefinitionToAddDeleteMethods</jvmArg>
+								<jvmArg>-XX:+EnableDynamicAgentLoading</jvmArg>
+								<jvmArg>-Duser.timezone=UTC</jvmArg>
+								<jvmArg>-Dharvester.test-postgres.start=true</jvmArg>
+							</jvmArgs>
+							<outputFormats>
+								<outputFormat>CSV</outputFormat>
+								<outputFormat>HTML</outputFormat>
+							</outputFormats>
+							<timestampedReports>false</timestampedReports>
+							<!-- An interface or record without logic has no mutants: report that, not fail -->
+							<failWhenNoMutations>false</failWhenNoMutations>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
 	</profiles>
 
 </project>
