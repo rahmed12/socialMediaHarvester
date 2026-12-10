@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
@@ -41,6 +42,13 @@ class PostControllerTest {
 
 	private static final String WNBA_SUFFIX = "-wnba";
 	private static final UnaryOperator<String> AS_THE_WNBA_HANDLE = NbaRecordings.asAnotherHandle(WNBA_SUFFIX);
+	private static final String TOP_PLAYS_RECORDED_COMMENTS = "2310";
+	private static final String POSTGAME_SHOW_RECORDED_COMMENTS = "512";
+	private static final String BUZZER_BEATERS_RECORDED_COMMENTS = "980";
+	private static final String MORE_COMMENTS_THAN_ANY_RECORDED = "5000";
+	private static final String PLATFORM_WITHOUT_A_PLUG_IN = "vine";
+	private static final String MOVE_POST_TO_PLATFORM =
+			"UPDATE post SET platform_key = :platform WHERE platform_post_id = :post";
 
 	@Autowired
 	SignIn signIn;
@@ -56,6 +64,9 @@ class PostControllerTest {
 
 	@Autowired
 	PostRows postRows;
+
+	@Autowired
+	DatabaseClient database;
 
 	private WebTestClient viewer;
 	private WebTestClient admin;
@@ -100,6 +111,23 @@ class PostControllerTest {
 	}
 
 	@Test
+	void aPostOnAPlatformWithNoDefaultTrackingWindowIsFrozenWhateverItsHandlesWindow() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		admin().put().uri("/api/handles/{id}/tracking-window", handle).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("days", 20)).exchange()
+				.expectStatus().isOk();
+		database.sql(MOVE_POST_TO_PLATFORM)
+				.bind("platform", PLATFORM_WITHOUT_A_PLUG_IN)
+				.bind("post", TOP_PLAYS)
+				.then().block();
+
+		viewer().get().uri("/api/posts/{id}", postId(handle, TOP_PLAYS)).exchange()
+				.expectBody()
+				.jsonPath("$.platform").isEqualTo(PLATFORM_WITHOUT_A_PLUG_IN)
+				.jsonPath("$.state").isEqualTo("FROZEN");
+	}
+
+	@Test
 	void theHandlesTabFiltersByState() {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
 		postRows.markUnavailable(BUZZER_BEATERS, Instant.parse("2026-01-05T00:00:00Z")).block();
@@ -140,11 +168,10 @@ class PostControllerTest {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
 		clock.advance(Duration.ofHours(6));
 		handles.queueYouTubeHarvest(videos -> videos
-				.replace("\"commentCount\": \"512\"", "\"commentCount\": \"5000\"")
-				.replace("\"commentCount\": \"980\"", "\"commentCount\": \"2310\""));
+				.replace(commentCount(POSTGAME_SHOW_RECORDED_COMMENTS), commentCount(MORE_COMMENTS_THAN_ANY_RECORDED))
+				.replace(commentCount(BUZZER_BEATERS_RECORDED_COMMENTS), commentCount(TOP_PLAYS_RECORDED_COMMENTS)));
 		manualRuns.run(admin(), handle);
 
-		// The Postgame Show now has the most comments; Top Plays and the Buzzer Beaters tie on 2310.
 		assertPostsOf("/api/handles/" + handle + "/posts?sort=MOST_COMMENTS", POSTGAME_SHOW, TOP_PLAYS,
 				BUZZER_BEATERS);
 	}
@@ -266,6 +293,10 @@ class PostControllerTest {
 				.expectStatus().isOk()
 				.expectBody()
 				.jsonPath("$[*].platformPostId").value(contains((Object[]) platformPostIds));
+	}
+
+	private static String commentCount(String count) {
+		return "\"commentCount\": \"" + count + "\"";
 	}
 
 	/** A new Handle under a new Brand, with one Manual Run collected at {@link TestClock#START}. */
