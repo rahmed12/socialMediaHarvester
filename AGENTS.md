@@ -6,7 +6,8 @@
 - Adding or moving a class: also run `LayerBoundariesTest`.
 - Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it. A merge of subagents' commits is the exception: push it and let the pull request's CI build the combination. Build it yourself only when you changed code while merging, such as resolving a conflict.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
-- Start subagents that build or run tests with `isolation: "worktree"`. Once you've taken their commit, remove their worktree and its branch: `git worktree remove --force <path>`, then `git branch -D <branch>`.
+- Start subagents that build or run tests with `isolation: "worktree"`. Once you've merged their commit, remove their worktree and branch in one line, so neither is left behind: `git worktree remove --force <path> && git branch -D <branch>`.
+- Merge a pull request with `gh pr merge <n> --squash --delete-branch`: it deletes the branch locally and on GitHub. Remove any worktree on that branch first, or its local branch stays.
 - Split a list of work (review findings, several fixes or tickets) into independent tasks small enough that each subagent finishes under about 150k tokens; past 200k they lose track. Run them in parallel, each with `isolation: "worktree"`. Parallel builds are safe because each test JVM gets its own throwaway PostgreSQL; only one build may run per worktree.
 
 ### Seeing the app run
