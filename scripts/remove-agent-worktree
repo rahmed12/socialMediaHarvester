@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Removes each named subagent branch and its worktree, once the current branch holds its last commit.
+# Refuses a branch that isn't merged, or whose worktree has uncommitted changes.
+#   scripts/remove-agent-worktree <branch>...
+set -uo pipefail
+[ $# -gt 0 ] || { echo "usage: scripts/remove-agent-worktree <branch>..." >&2; exit 2; }
+
+status=0
+for branch in "$@"; do
+	if ! git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
+		echo "refused $branch: no such branch" >&2; status=1; continue
+	fi
+	if ! git merge-base --is-ancestor "$branch" HEAD; then
+		echo "refused $branch: not merged into $(git branch --show-current)" >&2; status=1; continue
+	fi
+	path=$(git worktree list --porcelain | awk -v ref="refs/heads/$branch" '
+		/^worktree / { path = substr($0, 10) } $0 == "branch " ref { print path }')
+	if [ -n "$path" ]; then
+		if [ -n "$(git -C "$path" status --porcelain)" ]; then
+			echo "refused $branch: $path has uncommitted changes" >&2; status=1; continue
+		fi
+		git worktree remove --force "$path" && echo "removed worktree $path"
+	fi
+	git branch -D "$branch"
+done
+exit $status
