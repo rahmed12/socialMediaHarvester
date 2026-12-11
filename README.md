@@ -135,7 +135,7 @@ Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v se
 
 - [ ] Git runs the hooks. Check: `git config core.hooksPath` prints `scripts/git-hooks`. Fix, once per clone (its worktrees share the setting): `git config core.hooksPath scripts/git-hooks`.
 
-`scripts/git-hooks/post-merge` runs after every `git pull` that brings in changes and deletes the local branches whose GitHub branch is gone, printing each one. GitHub deletes a merged PR's branch ("Automatically delete head branches" is on), and `fetch.prune` marks the local copy `[gone]`. It uses `-D`, because a squash merge leaves the branch looking unmerged; a checked-out branch, and a branch never pushed, are kept.
+`scripts/git-hooks/post-merge` runs after every `git pull` that brings in changes and deletes the local branches whose PR merged, printing each one with the commit to restore it from. GitHub deletes a merged PR's branch ("Automatically delete head branches" is on) and `fetch.prune` marks the local copy `[gone]`; the hook then asks GitHub (`gh`) for a merged PR whose last commit is the branch's tip. A closed PR, a branch deleted by hand, commits added after the merge, or `gh` failing keep the branch, and each pull says why. It uses `-D`, because a squash merge leaves the branch looking unmerged; a checked-out branch, and a branch never pushed, are kept.
 
 - [ ] A pull marks deleted branches. Check: `git config fetch.prune` prints `true`. Fix, once per clone: `git config fetch.prune true`.
 

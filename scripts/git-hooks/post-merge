@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# After a pull brings in changes, delete the local branches whose GitHub branch is gone: GitHub deletes a
-# merged PR's branch, and fetch.prune marks the local copy [gone]. Needs, once per clone:
-#   git config fetch.prune true
-# -D, because a squash merge leaves the branch looking unmerged to git. A branch never pushed has no upstream,
-# so it is never [gone]; a branch checked out here or in a worktree is kept, since git refuses to delete it.
-# Commits made on a branch after its PR merged, and never pushed, go with it. Never fails the pull.
+# After a pull brings in changes, delete the local branches whose PR merged: GitHub deletes a merged PR's branch,
+# and fetch.prune marks the local copy [gone]. Needs, once per clone: git config fetch.prune true
+# A [gone] branch is deleted only if GitHub has a merged PR whose last commit is the branch's tip, so a closed PR,
+# a branch deleted by hand, or commits added after the merge keep it. -D, because a squash merge leaves the branch
+# looking unmerged to git. When gh can't answer, the branch is kept. Never fails the pull.
 set -uo pipefail
 
-git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads |
-	awk '$2 == "[gone]" { print $1 }' |
-	while IFS= read -r branch; do
+git for-each-ref --format='%(refname:short) %(objectname) %(upstream:track)' refs/heads |
+	awk '$3 == "[gone]" { print $1, $2 }' |
+	while read -r branch sha; do
+		merged_tips=$(gh pr list --head "$branch" --state merged --limit 100 --json headRefOid --jq '.[].headRefOid' 2>/dev/null) || {
+			echo "post-merge: kept $branch: couldn't ask GitHub whether its PR merged"
+			continue
+		}
+		if ! grep -qxF "$sha" <<<"$merged_tips"; then
+			echo "post-merge: kept $branch: its GitHub branch is gone, but no merged PR ends at its last commit"
+			continue
+		fi
 		if git branch -D "$branch" >/dev/null 2>&1; then
-			echo "post-merge: deleted $branch, its GitHub branch is gone (merged)"
+			echo "post-merge: deleted $branch, its PR merged (restore: git branch $branch ${sha:0:7})"
 		fi
 	done
 exit 0
