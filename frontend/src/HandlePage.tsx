@@ -1,12 +1,13 @@
 import { getJson, send } from './api.ts'
 import AuthorizationBadge from './AuthorizationBadge.tsx'
-import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './authorizations.ts'
+import { grantedBy, revokedIn, when } from './authorizations.ts'
 import { HandleCharts } from './Charts.tsx'
 import ManualRunForm from './ManualRunForm.tsx'
 import PostsBrowser from './PostsBrowser.tsx'
 import { shown } from './posts.ts'
-import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.ts'
+import { RUN_KIND_LABELS, windowOf } from './runs.ts'
 import ScheduleTab from './ScheduleTab.tsx'
+import StateChip from './StateChip.tsx'
 import { useCallback, useEffect, useState } from './ui/index.ts'
 
 const TABS = ['Runs', 'Posts', 'Charts', 'Schedule', 'Authorization']
@@ -104,15 +105,15 @@ export default function HandlePage(
       {error && <p role="alert" className="error">{error}</p>}
       {stopped && (
         <p role="note" className="notice">
-          <span className="chip problem">Stopped</span> {handle.platformName} reported a lasting problem with this
+          <StateChip kind="handle" state="STOPPED" /> {handle.platformName} reported a lasting problem with this
           Handle, so it is not collected. Its history is kept.
-          {canStartRuns && <button type="button" onClick={restart}>Restart Handle</button>}
+          {canStartRuns && <button type="button" className="primary" onClick={restart}>Restart Handle</button>}
         </p>
       )}
       {canStartRuns && !stopped && (
         <ManualRunForm label="Start Manual Run" scope={{ handleId: Number(handleId) }} onStarted={load} />
       )}
-      <div role="tablist" aria-label="Handle tabs">
+      <div role="tablist" aria-label="Handle tabs" className="tabs">
         {TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
             {name}
@@ -150,7 +151,7 @@ function RunsTable({ runs }: { runs: Run[] }) {
             <td>{run.startedAt ?? `Waiting, due ${run.dueAt}`}</td>
             <td>{shown(run.endedAt)}</td>
             <td>{RUN_KIND_LABELS[run.kind] ?? run.kind}</td>
-            <td>{RUN_STATUS_LABELS[run.status] ?? run.status}</td>
+            <td><StateChip kind="run" state={run.status} /></td>
             <td>{windowOf(run)}</td>
             <td>{shown(run.cost)}</td>
             <td>{`${shown(run.postsCollected)} Posts, ${shown(run.followers)} followers`}</td>
@@ -178,7 +179,7 @@ function AuthorizationTab({ authorizations }: { authorizations: Authorization[] 
             <tbody>
               {past.map((authorization) => (
                 <tr key={authorization.id}>
-                  <td>{AUTHORIZATION_STATE_LABELS[authorization.state] ?? authorization.state}</td>
+                  <td><StateChip kind="authorization" state={authorization.state} /></td>
                   <td>{when(authorization.grantedAt)}</td>
                   <td>{grantedBy(authorization)}</td>
                   <td>{when(authorization.endedAt)}</td>
@@ -196,7 +197,7 @@ function CurrentAuthorization({ authorization }: { authorization: Authorization 
   return (
     <>
       <p>
-        <strong>{AUTHORIZATION_STATE_LABELS[authorization.state]}</strong>: granted {when(authorization.grantedAt)} by{' '}
+        <StateChip kind="authorization" state={authorization.state} />: granted {when(authorization.grantedAt)} by{' '}
         {grantedBy(authorization)}.
       </p>
       <p>

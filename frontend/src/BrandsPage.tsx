@@ -69,13 +69,13 @@ function PlatformCount({ platform }: { platform: PlatformCounts }) {
     <li>
       {platform.platformName}: {platform.handles} {platform.handles === 1 ? 'Handle' : 'Handles'},{' '}
       {platform.authorized} Authorized
-      {platform.stopped > 0 && <span className="chip problem">{platform.stopped} Stopped</span>}
+      {platform.stopped > 0 && <span className="chip bad">{platform.stopped} Stopped</span>}
       {platform.needsReconnect > 0 && (
-        <span className="chip problem">
+        <span className="chip warn">
           {platform.needsReconnect} {platform.needsReconnect === 1 ? 'Needs' : 'Need'} reconnect
         </span>
       )}
-      {platform.revoked > 0 && <span className="chip problem">{platform.revoked} Revoked</span>}
+      {platform.revoked > 0 && <span className="chip bad">{platform.revoked} Revoked</span>}
     </li>
   )
 }
@@ -91,7 +91,7 @@ function AddBrandForm({ onAdd }: { onAdd: (name: string) => Promise<void> }) {
   return (
     <form aria-label="Add Brand" onSubmit={submit}>
       <label>Name <input value={name} onChange={(e) => setName(e.target.value)} required /></label>
-      <button type="submit">Add Brand</button>
+      <button type="submit" className="primary">Add Brand</button>
     </form>
   )
 }

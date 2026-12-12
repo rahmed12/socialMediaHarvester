@@ -101,7 +101,9 @@ function AlertTable({ section, alerts, onAcknowledge }: AlertTableProps) {
           <tbody>
             {alerts.map((alert) => (
               <tr key={alert.id}>
-                <td>{KINDS[alert.kind] ?? alert.kind}</td>
+                <td>
+                  <span className={section.state === 'OPEN' ? 'chip bad' : 'chip'}>{KINDS[alert.kind] ?? alert.kind}</span>
+                </td>
                 <td>{alert.handleId ? <a href={`/handles/${alert.handleId}`}>{alert.handleName}</a> : ''}</td>
                 <td>{alert.message}</td>
                 <td>{when(alert.raisedAt)}</td>

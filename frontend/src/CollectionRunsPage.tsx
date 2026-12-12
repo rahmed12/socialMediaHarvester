@@ -1,7 +1,8 @@
 import { getJson } from './api.ts'
 import { WholePlatformManualRun } from './ManualRunForm.tsx'
 import { shown } from './posts.ts'
-import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.ts'
+import { RUN_KIND_LABELS, windowOf } from './runs.ts'
+import StateChip from './StateChip.tsx'
 import { useCallback, useEffect, useState } from './ui/index.ts'
 
 interface Run {
@@ -87,7 +88,7 @@ function RunsTable({ labelledBy, runs, queued = false }: { labelledBy: string; r
             <td><a href={`/brands/${run.brandId}`}>{run.brandName}</a></td>
             <td>{run.platformName}</td>
             <td>{RUN_KIND_LABELS[run.kind] ?? run.kind}</td>
-            <td>{RUN_STATUS_LABELS[run.status] ?? run.status}</td>
+            <td><StateChip kind="run" state={run.status} /></td>
             <td>{windowOf(run)}</td>
             <td>{when(queued ? run.dueAt : run.startedAt)}</td>
             {!queued && <td>{when(run.endedAt)}</td>}

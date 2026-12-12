@@ -91,7 +91,7 @@ export default function App() {
         {currentUser && <span className="who">{currentUser.email}</span>}
         {failed && <span role="alert" className="error">Could not load your account. Try reloading the page.</span>}
       </header>
-      {currentUser && <Sidebar role={currentUser.role} />}
+      {currentUser && <Sidebar role={currentUser.role} currentPath={window.location.pathname} />}
       <main className="content">{currentUser && <Page role={currentUser.role} />}</main>
     </div>
   )

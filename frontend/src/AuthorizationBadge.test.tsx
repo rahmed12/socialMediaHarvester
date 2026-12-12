@@ -5,7 +5,7 @@ import { render, screen } from './ui/testing.ts'
 test('shows the badge of the Handle\'s latest Authorization', () => {
   render(<AuthorizationBadge handle={{ authorization: 'NEEDS_RECONNECT' }} />)
 
-  expect(screen.getByText('Needs reconnect')).toHaveClass('chip', 'problem')
+  expect(screen.getByText('Needs reconnect')).toHaveClass('chip', 'warn')
 })
 
 test('shows nothing for a Handle never authorized', () => {

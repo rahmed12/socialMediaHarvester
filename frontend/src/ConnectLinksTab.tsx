@@ -35,7 +35,11 @@ export default function ConnectLinksTab({ brandId }: { brandId: string }) {
     <div role="tabpanel" aria-label="Connect Links">
       {error && <p role="alert" className="error">{error}</p>}
       <p>Send the account owner a Connect Link. They choose the accounts to connect; new ones land under this Brand.</p>
-      <button type="button" onClick={() => change(() => send('POST', `/api/brands/${brandId}/connect-links`))}>
+      <button
+        type="button"
+        className="primary"
+        onClick={() => change(() => send('POST', `/api/brands/${brandId}/connect-links`))}
+      >
         Create Connect Link
       </button>
       <table>

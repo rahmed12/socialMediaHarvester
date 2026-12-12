@@ -86,6 +86,9 @@ interface SpecificProps {
   img: DomProps<HTMLImageElement> & { src?: string; alt?: string; width?: string | number; height?: string | number }
   input: InputProps
   label: DomProps<HTMLLabelElement> & { htmlFor?: string }
+  meter: DomProps<HTMLMeterElement> & {
+    value?: number; min?: number; max?: number; low?: number; high?: number; optimum?: number
+  }
   ol: DomProps<HTMLOListElement> & { start?: number; reversed?: boolean }
   option: DomProps<HTMLOptionElement> & { value?: string | number; disabled?: boolean; label?: string }
   select: SelectProps

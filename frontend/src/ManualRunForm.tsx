@@ -89,7 +89,7 @@ export default function ManualRunForm({ label, scope, platforms, allPlatforms = 
             <input type="number" min="1" value={overrideDays} onChange={(event) => setOverrideDays(event.target.value)} />
           </label>
           {estimates ? <Estimates estimates={estimates} /> : <p>Working out the expected cost…</p>}
-          <button type="submit">Queue Manual Run</button>
+          <button type="submit" className="primary">Queue Manual Run</button>
         </form>
       )}
     </div>

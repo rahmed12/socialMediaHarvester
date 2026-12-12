@@ -81,7 +81,7 @@ function AddUserForm({ onAdd }: { onAdd: (user: NewUser) => Promise<void> }) {
           onChange={(e) => setTemporaryPassword(e.target.value)} />
       </label>
       <RoleSelect label="Role" value={role} onChange={setRole} />
-      <button type="submit">Add user</button>
+      <button type="submit" className="primary">Add user</button>
     </form>
   )
 }

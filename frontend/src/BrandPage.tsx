@@ -84,7 +84,7 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
           allPlatforms
         />
       )}
-      <div role="tablist" aria-label="Brand tabs">
+      <div role="tablist" aria-label="Brand tabs" className="tabs">
         <button type="button" role="tab" aria-selected={tab === 'handles'} onClick={() => setTab('handles')}>
           Handles
         </button>
@@ -164,7 +164,7 @@ function AddHandleForm({ onAdd }: { onAdd: (handle: NewHandle) => Promise<unknow
         </select>
       </label>
       <label>Handle name <input value={name} placeholder="@NBA" onChange={(e) => setName(e.target.value)} required /></label>
-      <button type="submit">Add Handle</button>
+      <button type="submit" className="primary">Add Handle</button>
     </form>
   )
 }
