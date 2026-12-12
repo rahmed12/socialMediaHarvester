@@ -16,7 +16,7 @@
 
 #### About agent-browser
 
-agent-browser lets you drive a real browser through the app from the terminal: open a page, click, and read the DOM back. Use it to check a change that the build and tests cannot see, and to answer a question about the page yourself rather than asking the person you are working for. It also takes the before/after screenshots for a PR. See the `run-agent-browser` skill.
+agent-browser lets you drive a real browser through the app from the terminal: open a page, click, and read the DOM back. Use it to check a change that the build and tests cannot see, and to answer a question about the page yourself rather than asking the person you are working for. See the `run-agent-browser` skill.
 
 ## When something breaks
 

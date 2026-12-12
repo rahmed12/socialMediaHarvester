@@ -1,6 +1,6 @@
 ---
 name: run-agent-browser
-description: "Drive the running app in a real browser with agent-browser: click through a screen, read the DOM back, take screenshots. Use to verify a UI or sign-in change that the tests can't see, to answer a question about a page yourself, or to put before/after screenshots in a PR."
+description: "Drive the running app in a real browser with agent-browser: click through a screen and read the DOM back. Use to verify a UI or sign-in change that the tests can't see, or to answer a question about a page yourself."
 ---
 
 # Driving the app in a browser
@@ -52,35 +52,6 @@ The commands worth knowing are `open`, `click`, `fill`, `find <role|text|label|p
 
 **Vite re-optimizes on the first load** (only on the dev server at 5173). On a fresh checkout, the first page load discovers dependencies Vite hasn't pre-bundled. A moment after the response finishes, it forces a full-page reload. Absorb that reload with one throwaway `open` before the real run. Otherwise it lands mid-interaction, and every click after it hits a page that is already navigating away. The jar at 8080 never does this.
 
-## Screenshots as PR evidence
-
-For a change that shows in the UI, the PR gets a **before** and an **after**: the same steps, run on `main` and on the branch. The before proves you reproduced the problem; the after proves the fix. Save them outside the repo, in `/fastbuild/socialMediaHarvester/screenshots/<branch>/`, with names such as `before-<step>.png` and `after-<step>.png`:
-
-```bash
-agent-browser screenshot /fastbuild/socialMediaHarvester/screenshots/<branch>/after-sidebar.png
-```
-
-GitHub's API cannot attach images, so the PNGs go in a commit with no parent, on the branch `pr-assets/<branch>`. That commit isn't part of the PR's changes. Run this from the repo root:
-
-```bash
-dir=/fastbuild/socialMediaHarvester/screenshots/<branch>
-tree=$(for f in "$dir"/*.png; do printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$(basename "$f")"; done | git mktree)
-commit=$(git commit-tree "$tree" -m "PR screenshots for <branch>")
-git push origin "$commit:refs/heads/pr-assets/<branch>"
-echo "https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/blob/$commit/<file>.png?raw=true"
-```
-
-In the PR body, put each image in a before/after table, and under it write the DOM answer it shows:
-
-```markdown
-|            | Picking a Brand |
-| ---------- | --------------- |
-| **Before** | ![before](https://github.com/<owner>/<repo>/blob/<commit>/before-pick.png?raw=true) Sidebar still highlights Alerts |
-| **After**  | ![after](https://github.com/<owner>/<repo>/blob/<commit>/after-pick.png?raw=true) Sidebar highlights Brands |
-```
-
-The links point at the commit, so keep `pr-assets/<branch>` until the PR is merged. Once nothing references a commit, GitHub can eventually delete it.
-
 ## When to use the smoke tests instead
 
-agent-browser answers one-off questions and produces PR evidence. A check that should run on every build belongs in the Playwright smoke tests in `smoke/`.
+agent-browser answers one-off questions. Screenshots for a PR are the `pr` skill's job. A check that should run on every build belongs in the Playwright smoke tests in `smoke/`.
