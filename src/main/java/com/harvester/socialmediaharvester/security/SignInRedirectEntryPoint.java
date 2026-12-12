@@ -13,9 +13,8 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * Sends a page asked for without signing in to the frontend's sign-in page, which returns to it once signed in.
- * The redirect always goes to the fixed {@code /login}; the path asked for rides along only as the encoded value of
- * {@code next}, without its query, and the sign-in page follows it only when it is a path of this app.
+ * Sends a signed-out page request to the fixed {@code /login}, with its path (not its query) as the encoded
+ * {@code next}, which the sign-in page follows once signed in only when it is a path of this app.
  */
 public class SignInRedirectEntryPoint implements ServerAuthenticationEntryPoint {
 

@@ -32,8 +32,7 @@ import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 
 /**
  * Form sign-in on {@link ServerHttpSecurity} (ADR 0010) and every role check, enforced here whatever the UI shows.
- * Signed out, pages redirect to the frontend's /login, carrying the path asked for as next; the API and a failed
- * sign-in answer 401; sign-in, sign-out 204.
+ * Signed out, pages redirect to the frontend's /login, the API and a failed sign-in answer 401; sign-in, sign-out 204.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
