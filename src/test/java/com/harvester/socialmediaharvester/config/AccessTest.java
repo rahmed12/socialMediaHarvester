@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,12 +60,23 @@ class AccessTest {
 				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML);
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = { "/", "/index.html", "/actuator/info", "/anything" })
-	void pagesRedirectToSignInWithoutSigningIn(String path) {
-		client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+	@Test
+	void theStartPageRedirectsToSignInWithoutSigningIn() {
+		client.get().uri("/").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isFound()
 				.expectHeader().location("/login");
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			"/index.html, /login?next=%2Findex.html",
+			"/actuator/info, /login?next=%2Factuator%2Finfo",
+			"/brands/7, /login?next=%2Fbrands%2F7",
+			"/posts?brand=1, /login?next=%2Fposts" })
+	void pagesRedirectToSignInCarryingThePathButNotTheQuery(String path, String location) {
+		client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isFound()
+				.expectHeader().location(location);
 	}
 
 	@ParameterizedTest

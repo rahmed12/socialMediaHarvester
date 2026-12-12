@@ -76,6 +76,12 @@ export default function Sidebar({ role }: { role: Role }) {
   )
 }
 
+// The start page of the role: the first item its sidebar shows.
+export function startPath(role: Role): string {
+  const items = GROUPS.flatMap((group) => (canUse(role, group.role) ? group.items : []))
+  return items.find((item) => canUse(role, item.role))!.href
+}
+
 function isCurrent(href: string, currentPath: string) {
   return currentPath === href || currentPath.startsWith(`${href}/`)
 }

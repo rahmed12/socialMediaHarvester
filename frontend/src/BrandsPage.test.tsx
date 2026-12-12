@@ -48,6 +48,16 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
+})
+
+test('a Brand\'s link opens its page without loading a page', async () => {
+  render(<BrandsPage canChange={false} />)
+
+  const clicked = fireEvent.click(await screen.findByRole('link', { name: 'NBA' }))
+
+  expect(clicked).toBe(false)
+  expect(window.location.pathname).toBe('/brands/1')
 })
 
 test('the Brands list shows Handles per Platform, how many are Authorized, and a Stopped chip', async () => {

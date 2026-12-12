@@ -13,7 +13,6 @@ import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.web.server.DelegatingServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.DelegatingServerAuthenticationEntryPoint.DelegateEntry;
 import org.springframework.security.web.server.SecurityWebFilterChain;
-import org.springframework.security.web.server.authentication.RedirectServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.authentication.ServerAuthenticationEntryPointFailureHandler;
 import org.springframework.security.web.server.authentication.ServerAuthenticationSuccessHandler;
 import org.springframework.security.web.server.authentication.logout.HttpStatusReturningServerLogoutSuccessHandler;
@@ -27,11 +26,13 @@ import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.security.NotAvailableToYourRoleHandler;
 import com.harvester.socialmediaharvester.security.ProblemDetailAuthenticationEntryPoint;
+import com.harvester.socialmediaharvester.security.SignInRedirectEntryPoint;
 import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 
 /**
  * Form sign-in on {@link ServerHttpSecurity} (ADR 0010) and every role check, enforced here whatever the UI shows.
- * Signed out, pages redirect to the frontend's /login, the API and a failed sign-in answer 401; sign-in, sign-out 204.
+ * Signed out, pages redirect to the frontend's /login, carrying the path asked for as next; the API and a failed
+ * sign-in answer 401; sign-in, sign-out 204.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
@@ -54,7 +55,7 @@ public class SecurityConfig {
 		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(), signInRequired);
 		DelegatingServerAuthenticationEntryPoint entryPoint =
 				new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
-		entryPoint.setDefaultEntryPoint(new RedirectServerAuthenticationEntryPoint("/login"));
+		entryPoint.setDefaultEntryPoint(new SignInRedirectEntryPoint());
 
 		return http
 				.authorizeExchange(exchanges -> exchanges
@@ -95,7 +96,7 @@ public class SecurityConfig {
 						.authenticationFailureHandler(new ServerAuthenticationEntryPointFailureHandler(signInRequired)))
 				.logout(logout -> logout
 						.logoutSuccessHandler(new HttpStatusReturningServerLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
-				// Nothing is sent back to a page asked for before signing in, so nothing needs remembering.
+				// The page asked for before signing in rides along to /login as next, so the server remembers nothing.
 				.requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
 				.addFilterBefore(new SignedInAccountRefreshFilter(users), SecurityWebFiltersOrder.AUTHORIZATION)
 				.exceptionHandling(handling -> handling

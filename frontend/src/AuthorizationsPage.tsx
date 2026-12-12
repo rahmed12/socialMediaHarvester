@@ -1,7 +1,9 @@
 import { getJson, send } from './api.ts'
 import { grantedBy, revokedIn, when } from './authorizations.ts'
 import StateChip from './StateChip.tsx'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { brandPath, handlePath } from './paths.ts'
 
 interface Authorization {
   id: number
@@ -39,20 +41,15 @@ const LINK_STATE_LABELS: Record<string, string> = { USABLE: 'Usable', EXPIRED: '
 export default function AuthorizationsPage() {
   const [authorizations, setAuthorizations] = useState<Authorization[]>([])
   const [links, setLinks] = useState<ConnectLink[]>([])
-  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(() => Promise.all([
+  const { error, setError, reload } = useLoad(() => Promise.all([
     getJson('/api/authorizations').then((body) => { if (body) setAuthorizations(body) }),
     getJson('/api/connect-links').then((body) => { if (body) setLinks(body) }),
   ]), [])
 
-  useEffect(() => {
-    load().catch((failure: Error) => setError(failure.message))
-  }, [load])
-
   const change = (action: () => Promise<unknown>) => {
     setError(null)
-    return action().then(load).catch((failure: Error) => setError(failure.message))
+    return action().then(reload).catch((failure: Error) => setError(failure.message))
   }
 
   return (
@@ -76,8 +73,8 @@ export default function AuthorizationsPage() {
         <tbody>
           {authorizations.map((authorization) => (
             <tr key={authorization.id}>
-              <td><a href={`/handles/${authorization.handleId}`}>{authorization.handleName}</a></td>
-              <td><a href={`/brands/${authorization.brandId}`}>{authorization.brandName}</a></td>
+              <td><Link to={handlePath(authorization.handleId)}>{authorization.handleName}</Link></td>
+              <td><Link to={brandPath(authorization.brandId)}>{authorization.brandName}</Link></td>
               <td>{authorization.platformName}</td>
               <td><StateChip kind="authorization" state={authorization.state} /></td>
               <td>{when(authorization.grantedAt)}</td>
@@ -120,7 +117,7 @@ export default function AuthorizationsPage() {
         <tbody>
           {links.map((link) => (
             <tr key={link.id}>
-              <td><a href={`/brands/${link.brandId}`}>{link.brandName}</a></td>
+              <td><Link to={brandPath(link.brandId)}>{link.brandName}</Link></td>
               <td>
                 {link.state === 'USABLE'
                   ? <input readOnly aria-label={`Connect Link ${link.id}`} value={window.location.origin + link.path} />

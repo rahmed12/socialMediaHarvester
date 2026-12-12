@@ -1,5 +1,5 @@
 import { getJson, send } from './api.ts'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 interface ConnectLink {
   id: number
@@ -15,20 +15,12 @@ const STATE_LABELS: Record<string, string> = { USABLE: 'Usable', EXPIRED: 'Expir
 // the account owner runs; an Admin can cancel it sooner.
 export default function ConnectLinksTab({ brandId }: { brandId: string }) {
   const [links, setLinks] = useState<ConnectLink[]>([])
-  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(
-    () => getJson(`/api/brands/${brandId}/connect-links`).then((body) => { if (body) setLinks(body) }),
-    [brandId],
-  )
-
-  useEffect(() => {
-    load().catch((failure: Error) => setError(failure.message))
-  }, [load])
+  const { error, setError, reload } = useLoad(() => getJson(`/api/brands/${brandId}/connect-links`).then((body) => { if (body) setLinks(body) }), [brandId])
 
   const change = (action: () => Promise<unknown>) => {
     setError(null)
-    return action().then(load).catch((failure: Error) => setError(failure.message))
+    return action().then(reload).catch((failure: Error) => setError(failure.message))
   }
 
   return (

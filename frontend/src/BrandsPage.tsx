@@ -1,5 +1,7 @@
 import { getJson, send } from './api.ts'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { brandPath } from './paths.ts'
 
 interface PlatformCounts {
   platform: string
@@ -21,17 +23,14 @@ interface BrandSummary {
 // Every role sees it; Admins also add Brands.
 export default function BrandsPage({ canChange }: { canChange: boolean }) {
   const [brands, setBrands] = useState<BrandSummary[]>([])
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(() => getJson('/api/brands').then((body) => { if (body) setBrands(body) }), [])
-
-  useEffect(() => {
-    load().catch((failure: Error) => setError(failure.message))
-  }, [load])
+  const { error, setError, reload } = useLoad(
+    () => getJson('/api/brands').then((body) => { if (body) setBrands(body) }),
+    [],
+  )
 
   const add = (name: string): Promise<void> => {
     setError(null)
-    return send('POST', '/api/brands', { name }).then(load).catch((failure: Error) => {
+    return send('POST', '/api/brands', { name }).then(reload).catch((failure: Error) => {
       setError(failure.message)
       throw failure
     })
@@ -49,7 +48,7 @@ export default function BrandsPage({ canChange }: { canChange: boolean }) {
         <tbody>
           {brands.map((brand) => (
             <tr key={brand.id}>
-              <td><a href={`/brands/${brand.id}`}>{brand.name}</a></td>
+              <td><Link to={brandPath(brand.id)}>{brand.name}</Link></td>
               <td>
                 {brand.platforms.length === 0 && 'No Handles yet'}
                 <ul className="platform-counts">

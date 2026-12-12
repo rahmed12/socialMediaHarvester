@@ -1,5 +1,7 @@
 import { getJson, send } from './api.ts'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { handlePath } from './paths.ts'
 
 const KINDS: Record<string, string> = {
   FAILED_RUN: 'Failed run',
@@ -43,18 +45,13 @@ function when(instant: string | null | undefined): string {
 // problem clears; until then an Operator or Admin can acknowledge it.
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([])
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(() => getJson('/api/alerts')
-    .then((body: Alert[] | null) => { if (body) setAlerts(body) })
-    .catch((failure: Error) => setError(failure.message)), [])
-
-  useEffect(() => { load() }, [load])
+  const { error, setError, reload } = useLoad(() => getJson('/api/alerts')
+    .then((body: Alert[] | null) => { if (body) setAlerts(body) }), [])
 
   function acknowledge(alert: Alert) {
     setError(null)
     send('POST', `/api/alerts/${alert.id}/acknowledgement`)
-      .then(load)
+      .then(reload)
       .catch((failure: Error) => setError(failure.message))
   }
 
@@ -104,7 +101,7 @@ function AlertTable({ section, alerts, onAcknowledge }: AlertTableProps) {
                 <td>
                   <span className={section.state === 'OPEN' ? 'chip bad' : 'chip'}>{KINDS[alert.kind] ?? alert.kind}</span>
                 </td>
-                <td>{alert.handleId ? <a href={`/handles/${alert.handleId}`}>{alert.handleName}</a> : ''}</td>
+                <td>{alert.handleId ? <Link to={handlePath(alert.handleId)}>{alert.handleName}</Link> : ''}</td>
                 <td>{alert.message}</td>
                 <td>{when(alert.raisedAt)}</td>
                 {section.state !== 'OPEN' && (

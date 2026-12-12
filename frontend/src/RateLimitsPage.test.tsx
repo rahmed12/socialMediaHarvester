@@ -35,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('shows used, cap and reserve per Platform and quota bucket', async () => {
+test('shows used, cap and reserve of each Rate Limit of each Platform', async () => {
   render(<RateLimitsPage />)
 
   expect(screen.getByRole('heading', { name: 'Rate Limits' })).toBeInTheDocument()
@@ -46,13 +46,13 @@ test('shows used, cap and reserve per Platform and quota bucket', async () => {
   const analyticsApi = screen.getByRole('row', { name: /YouTube analytics-api/ })
   expect(within(analyticsApi).getByText('12')).toBeInTheDocument()
   expect(within(analyticsApi).getByText('5,000')).toBeInTheDocument()
-  const buckets = screen.getByRole('table', { name: 'Quota buckets' })
-  for (const column of ['Platform', 'Quota bucket', 'Used', 'Cap', 'Reserve', 'Resets at']) {
-    expect(within(buckets).getByRole('columnheader', { name: column })).toBeInTheDocument()
+  const rateLimitUse = screen.getByRole('table', { name: 'Rate Limit use' })
+  for (const column of ['Platform', 'Rate Limit', 'Used', 'Cap', 'Reserve', 'Resets at']) {
+    expect(within(rateLimitUse).getByRole('columnheader', { name: column })).toBeInTheDocument()
   }
 })
 
-test('draws each quota bucket\'s use as a bar that turns amber once runs reach the reserve', async () => {
+test('draws each Rate Limit\'s use as a bar that turns amber once runs reach the reserve', async () => {
   render(<RateLimitsPage />)
 
   const dataApi = await screen.findByRole('row', { name: /YouTube data-api/ })

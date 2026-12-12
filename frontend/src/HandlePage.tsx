@@ -8,7 +8,9 @@ import { shown } from './posts.ts'
 import { RUN_KIND_LABELS, windowOf } from './runs.ts'
 import ScheduleTab from './ScheduleTab.tsx'
 import StateChip from './StateChip.tsx'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useEffect, useLoad, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { brandPath } from './paths.ts'
 
 const TABS = ['Runs', 'Posts', 'Charts', 'Schedule', 'Authorization']
 
@@ -65,16 +67,11 @@ export default function HandlePage(
   const [runs, setRuns] = useState<Run[]>([])
   const [authorizations, setAuthorizations] = useState<Authorization[]>([])
   const [tab, setTab] = useState('Runs')
-  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(() => Promise.all([
+  const { error, setError, reload } = useLoad(() => Promise.all([
     getJson(`/api/handles/${handleId}`).then((body) => { if (body) setHandle(body) }),
     getJson(`/api/handles/${handleId}/runs`).then((body) => { if (body) setRuns(body) }),
   ]), [handleId])
-
-  useEffect(() => {
-    load().catch((failure) => setError(failure.message))
-  }, [load])
 
   // Authorizations are read when their tab is opened.
   useEffect(() => {
@@ -87,7 +84,7 @@ export default function HandlePage(
   const restart = () => {
     setError(null)
     send('POST', `/api/handles/${handleId}/restart`)
-      .then(load)
+      .then(reload)
       .catch((failure) => setError(failure.message))
   }
 
@@ -98,7 +95,7 @@ export default function HandlePage(
       <h1 id="handle-heading">{handle ? handle.name : 'Handle'}</h1>
       {handle && (
         <p>
-          {handle.platformName} Handle of <a href={`/brands/${handle.brandId}`}>{handle.brandName}</a>
+          {handle.platformName} Handle of <Link to={brandPath(handle.brandId)}>{handle.brandName}</Link>
           <AuthorizationBadge handle={handle} />
         </p>
       )}
@@ -111,7 +108,7 @@ export default function HandlePage(
         </p>
       )}
       {canStartRuns && !stopped && (
-        <ManualRunForm label="Start Manual Run" scope={{ handleId: Number(handleId) }} onStarted={load} />
+        <ManualRunForm label="Start Manual Run" scope={{ handleId: Number(handleId) }} onStarted={reload} />
       )}
       <div role="tablist" aria-label="Handle tabs" className="tabs">
         {TABS.map((name) => (

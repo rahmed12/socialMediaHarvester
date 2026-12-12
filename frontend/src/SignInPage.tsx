@@ -1,11 +1,13 @@
 import { signIn } from './api.ts'
 import { useState } from './ui/index.ts'
 import { navigate } from './ui/router.tsx'
+import { returnPath } from './paths.ts'
 
 type Problem = 'WRONG' | 'FAILED' | null
 
 // The sign-in page at /login. Only the presence of ?logout is read from the URL, never its value: it shows the fixed
-// "signed out" status after signing out.
+// "signed out" status after signing out. ?next= is the page to return to once signed in, followed only when it is a
+// path in this app and never shown.
 export default function SignInPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -17,7 +19,7 @@ export default function SignInPage() {
     setProblem(null)
     signIn(email, password)
       .then((signedIn) => {
-        if (signedIn) navigate('/', { replace: true })
+        if (signedIn) navigate(returnPath(window.location.search), { replace: true })
         else setProblem('WRONG')
       })
       .catch(() => setProblem('FAILED'))

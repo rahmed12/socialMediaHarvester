@@ -1,5 +1,5 @@
 import { getJson } from './api.ts'
-import { useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 const number = new Intl.NumberFormat('en-US')
 
@@ -21,33 +21,28 @@ interface PlatformFlag {
   on: boolean
 }
 
-// The Rate Limits screen (Operators and Admins): how many units each Platform's runs used today in each quota
-// bucket, the daily cap, and the reserve held back for Manual Runs. Scheduled runs stop at the cap minus the reserve.
-// Each bucket's use is drawn as a bar, amber once scheduled runs reach the reserve.
+// The Rate Limits screen (Operators and Admins): how many units each Platform's runs used today of each of its Rate
+// Limits (YouTube counts two, which it calls quota buckets), the daily cap, and the reserve held back for Manual Runs.
+// Scheduled runs stop at the cap minus the reserve. Each Rate Limit's use is drawn as a bar, amber once scheduled runs
+// reach the reserve.
 // Below them, the Platform switches that decide what may be collected, such as Facebook's public-pages flag.
 export default function RateLimitsPage() {
   const [rateLimits, setRateLimits] = useState<RateLimit[]>([])
   const [flags, setFlags] = useState<PlatformFlag[]>([])
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    getJson('/api/rate-limits')
-      .then((body: RateLimit[] | null) => { if (body) setRateLimits(body) })
-      .catch((failure: Error) => setError(failure.message))
-    getJson('/api/rate-limits/flags')
-      .then((body: PlatformFlag[] | null) => { if (body) setFlags(body) })
-      .catch((failure: Error) => setError(failure.message))
-  }, [])
+  const { error } = useLoad(() => Promise.all([
+    getJson('/api/rate-limits').then((body: RateLimit[] | null) => { if (body) setRateLimits(body) }),
+    getJson('/api/rate-limits/flags').then((body: PlatformFlag[] | null) => { if (body) setFlags(body) }),
+  ]), [])
 
   return (
     <section aria-labelledby="rate-limits-heading">
       <h1 id="rate-limits-heading">Rate Limits</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      <table aria-label="Quota buckets">
+      <table aria-label="Rate Limit use">
         <thead>
           <tr>
             <th>Platform</th>
-            <th>Quota bucket</th>
+            <th>Rate Limit</th>
             <th>Used</th>
             <th>Cap</th>
             <th>Reserve</th>

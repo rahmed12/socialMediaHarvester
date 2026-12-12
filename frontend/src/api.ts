@@ -1,5 +1,6 @@
 // Calls to the app's own API, and signing in and out. Every change carries the session's CSRF token.
 import { navigate } from './ui/router.tsx'
+import { signInPath } from './paths.ts'
 
 interface CsrfToken {
   headerName: string
@@ -55,9 +56,10 @@ export class ApiError extends Error {
   }
 }
 
+// A 401 means the session ended: the app goes to the sign-in page, which returns to this page once signed in.
 async function answer(response: Response): Promise<unknown> {
   if (response.status === 401) {
-    navigate('/login', { replace: true })
+    navigate(signInPath(`${window.location.pathname}${window.location.search}`), { replace: true })
     return null
   }
   if (!response.ok) {

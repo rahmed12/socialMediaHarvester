@@ -3,7 +3,8 @@ import { BrandCharts } from './Charts.tsx'
 import ConnectLinksTab from './ConnectLinksTab.tsx'
 import HandlesTable, { type HandleRow } from './HandlesTable.tsx'
 import ManualRunForm from './ManualRunForm.tsx'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useEffect, useLoad, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
 
 interface Brand {
   id: number
@@ -35,21 +36,16 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
   const [handles, setHandles] = useState<HandleRow[]>([])
   const [removed, setRemoved] = useState(false)
   const [tab, setTab] = useState('handles')
-  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(() => Promise.all([
+  const { error, setError, reload } = useLoad(() => Promise.all([
     getJson(`/api/brands/${brandId}`).then((body) => { if (body) setBrand(body) }),
     getJson(`/api/brands/${brandId}/handles`).then((body) => { if (body) setHandles(body) }),
   ]), [brandId])
 
-  useEffect(() => {
-    load().catch((failure) => setError(failure.message))
-  }, [load])
-
   // Runs one change, then reloads; a refusal shows as the page's error and is passed on to the form.
   const change = (action: () => Promise<unknown>) => {
     setError(null)
-    return action().then(load).catch((failure) => {
+    return action().then(reload).catch((failure) => {
       setError(failure.message)
       throw failure
     })
@@ -64,7 +60,7 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
   }
 
   if (removed) {
-    return <p>The Brand was removed. <a href="/brands">Back to Brands</a></p>
+    return <p>The Brand was removed. <Link to="/brands">Back to Brands</Link></p>
   }
   return (
     <section aria-labelledby="brand-heading">

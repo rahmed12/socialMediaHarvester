@@ -2,6 +2,8 @@ import { getJson } from './api.ts'
 import MetricChart, { type MetricSnapshot } from './MetricChart.tsx'
 import { DATA_LABELS, shown, stateOf } from './posts.ts'
 import { useEffect, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { handlePath } from './paths.ts'
 
 const SNAPSHOT_METRICS = [
   ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['saves', 'Saves'],
@@ -75,7 +77,7 @@ export default function PostSidePanel({ postId, canSeeRawPayload, onClose }: Pos
             <dt>Published</dt>
             <dd>{shown(post.publishedAt)}</dd>
             <dt>Handle</dt>
-            <dd><a href={`/handles/${post.handleId}`}>{post.handleName}</a> ({post.brandName})</dd>
+            <dd><Link to={handlePath(post.handleId)}>{post.handleName}</Link> ({post.brandName})</dd>
           </dl>
           {post.permalink && (
             <p><a href={post.permalink} target="_blank" rel="noreferrer">Open on {post.platformName}</a></p>

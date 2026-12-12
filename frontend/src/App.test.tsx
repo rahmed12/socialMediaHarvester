@@ -151,7 +151,7 @@ test('sends a signed-out user to the sign-in page', async () => {
   render(<App />)
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
-  expect(window.location.pathname).toBe('/login')
+  expect(`${window.location.pathname}${window.location.search}`).toBe('/login?next=%2Fbrands')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.queryByRole('navigation', { name: 'Sidebar' })).not.toBeInTheDocument()
 })
@@ -191,9 +191,66 @@ test('signing in opens the app as the signed-in user', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
   expect(await screen.findByRole('navigation', { name: 'Sidebar' })).toBeInTheDocument()
-  expect(window.location.pathname).toBe('/')
+  expect(window.location.pathname).toBe('/brands')
   expect(screen.getByText('admin@harvester.test')).toBeInTheDocument()
 })
+
+test('signing in returns to the page that was asked for', async () => {
+  window.history.replaceState(null, '', '/login?next=%2Fusers')
+  render(<App />)
+
+  signInAs('admin@harvester.test')
+
+  expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/users')
+})
+
+test.each([
+  'https://evil.example/',
+  '//evil.example/',
+  '/\\evil.example/',
+  'javascript:alert(1)',
+])('signing in with ?next=%s goes to the start page, never another site', async (next) => {
+  window.history.replaceState(null, '', `/login?${new URLSearchParams({ next })}`)
+  render(<App />)
+
+  signInAs('admin@harvester.test')
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Brands' })).toBeInTheDocument()
+  expect(window.location.href).toBe(`${window.location.origin}/brands`)
+  expect(document.body).not.toHaveTextContent('evil.example')
+})
+
+test.each([
+  ['VIEWER'],
+  ['OPERATOR'],
+  ['ADMIN'],
+] as [Role][])('the start page opens the first screen in the sidebar of %s', async (role) => {
+  signedInAs(role, '/')
+
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Brands' })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/brands')
+  const sidebar = screen.getByRole('navigation', { name: 'Sidebar' })
+  expect(within(sidebar).getByRole('link', { name: 'Brands' })).toHaveAttribute('aria-current', 'page')
+})
+
+test.each(['/brands/abc', '/handles/abc', '/brands/1x'])('%s is not found: a Brand or Handle id is a number',
+  async (path) => {
+    signedInAs('ADMIN', path)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContainEqual(expect.stringContaining('abc'))
+  })
+
+function signInAs(email: string) {
+  fireEvent.input(screen.getByLabelText('Email'), { target: { value: email } })
+  fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'the-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+}
 
 test('signing out shows the sign-in page saying so', async () => {
   render(<App />)

@@ -84,7 +84,7 @@ class FrontendTest {
 	void aSignedOutPageRequestGoesToSignIn() {
 		client.get().uri("/no-such-page").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isFound()
-				.expectHeader().location("/login");
+				.expectHeader().location("/login?next=%2Fno-such-page");
 	}
 
 	@ParameterizedTest

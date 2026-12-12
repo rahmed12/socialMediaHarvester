@@ -1,6 +1,6 @@
 import { getJson, send } from './api.ts'
 import { ROLES, type Role } from './roles.ts'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 const ROLE_LABELS: Record<Role, string> = { VIEWER: 'Viewer', OPERATOR: 'Operator', ADMIN: 'Admin' }
 
@@ -23,20 +23,15 @@ type Change = (action: () => Promise<unknown>) => Promise<void>
 // The Users screen: Admins add users, change roles, reset passwords and disable users.
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([])
-  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(() => {
+  const { error, setError, reload } = useLoad(() => {
     return getJson('/api/users').then((body: User[] | null) => { if (body) setUsers(body) })
   }, [])
-
-  useEffect(() => {
-    load().catch((failure: Error) => setError(failure.message))
-  }, [load])
 
   // Runs one change, then reloads the list; a refusal shows as the page's error.
   const change: Change = (action) => {
     setError(null)
-    return action().then(load).catch((failure: Error) => setError(failure.message))
+    return action().then(reload).catch((failure: Error) => setError(failure.message))
   }
 
   return (

@@ -3,6 +3,8 @@ import AuthorizationBadge from './AuthorizationBadge.tsx'
 import ManualRunForm from './ManualRunForm.tsx'
 import StateChip from './StateChip.tsx'
 import { useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { brandPath, handlePath } from './paths.ts'
 
 // A Handle as the Handles lists read it.
 export interface HandleRow {
@@ -64,10 +66,10 @@ export default function HandlesTable(
           {shownHandles.map((handle) => (
             <tr key={handle.id}>
               <td>
-                <a href={`/handles/${handle.id}`}>{handle.name}</a>
+                <Link to={handlePath(handle.id)}>{handle.name}</Link>
                 <AuthorizationBadge handle={handle} />
               </td>
-              {showBrand && <td><a href={`/brands/${handle.brandId}`}>{handle.brandName}</a></td>}
+              {showBrand && <td><Link to={brandPath(handle.brandId)}>{handle.brandName}</Link></td>}
               <td>{handle.platformName}</td>
               <td><HandleStatus handle={handle} canRestart={canRestart} change={change} /></td>
               {canStartRuns && (

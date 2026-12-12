@@ -75,6 +75,17 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
+})
+
+test('a Handle\'s link opens its page without loading a page', async () => {
+  handles = [NBA_HANDLE]
+  render(<HandlesPage canChange={false} />)
+
+  const clicked = fireEvent.click(await screen.findByRole('link', { name: '@NBA' }))
+
+  expect(clicked).toBe(false)
+  expect(window.location.pathname).toBe(`/handles/${NBA_HANDLE.id}`)
 })
 
 test('the Handles screen lists every Handle with its Brand and Platform', async () => {

@@ -3,7 +3,9 @@ import { WholePlatformManualRun } from './ManualRunForm.tsx'
 import { shown } from './posts.ts'
 import { RUN_KIND_LABELS, windowOf } from './runs.ts'
 import StateChip from './StateChip.tsx'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { brandPath, handlePath } from './paths.ts'
 
 interface Run {
   id: number
@@ -32,22 +34,15 @@ interface Runs {
 // the latest runs that started. Operators start a Manual Run on a whole Platform here too.
 export default function CollectionRunsPage() {
   const [runs, setRuns] = useState<Runs | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(() => getJson('/api/collection-runs')
-    .then((body: Runs | null) => { if (body) setRuns(body) })
-    .catch((failure: Error) => setError(failure.message)), [])
-
-  useEffect(() => {
-    load()
-  }, [load])
+  const { error, reload } = useLoad(() => getJson('/api/collection-runs')
+    .then((body: Runs | null) => { if (body) setRuns(body) }), [])
 
   return (
     <section aria-labelledby="collection-runs-heading">
       <h1 id="collection-runs-heading">Collection Runs</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      <WholePlatformManualRun onStarted={load} />
-      <button type="button" onClick={load}>Refresh</button>
+      <WholePlatformManualRun onStarted={reload} />
+      <button type="button" onClick={reload}>Refresh</button>
       {runs && (
         <>
           <h2 id="queue-heading">Queue</h2>
@@ -84,8 +79,8 @@ function RunsTable({ labelledBy, runs, queued = false }: { labelledBy: string; r
       <tbody>
         {runs.map((run) => (
           <tr key={run.id}>
-            <td><a href={`/handles/${run.handleId}`}>{run.handleName}</a></td>
-            <td><a href={`/brands/${run.brandId}`}>{run.brandName}</a></td>
+            <td><Link to={handlePath(run.handleId)}>{run.handleName}</Link></td>
+            <td><Link to={brandPath(run.brandId)}>{run.brandName}</Link></td>
             <td>{run.platformName}</td>
             <td>{RUN_KIND_LABELS[run.kind] ?? run.kind}</td>
             <td><StateChip kind="run" state={run.status} /></td>

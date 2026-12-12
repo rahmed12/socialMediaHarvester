@@ -1,7 +1,7 @@
 import { getJson } from './api.ts'
 import HandlesTable, { type HandleRow } from './HandlesTable.tsx'
 import { WholePlatformManualRun } from './ManualRunForm.tsx'
-import { useCallback, useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 interface HandlesPageProps {
   canChange?: boolean
@@ -13,17 +13,12 @@ interface HandlesPageProps {
 // Handles.
 export default function HandlesPage({ canChange, canRestart }: HandlesPageProps) {
   const [handles, setHandles] = useState<HandleRow[]>([])
-  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(() => getJson('/api/handles').then((body) => { if (body) setHandles(body) }), [])
-
-  useEffect(() => {
-    load().catch((failure) => setError(failure.message))
-  }, [load])
+  const { error, setError, reload } = useLoad(() => getJson('/api/handles').then((body) => { if (body) setHandles(body) }), [])
 
   const change = (action: () => Promise<unknown>) => {
     setError(null)
-    return action().then(load).catch((failure) => setError(failure.message))
+    return action().then(reload).catch((failure) => setError(failure.message))
   }
 
   return (

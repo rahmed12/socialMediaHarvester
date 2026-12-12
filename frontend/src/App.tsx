@@ -1,12 +1,13 @@
 import { useEffect, useState, type Child } from './ui/index.ts'
 import { Link, matchRoute, navigate, useLocation, type Params } from './ui/router.tsx'
-import { signOut } from './api.ts'
+import { getJson, signOut } from './api.ts'
+import { isId } from './paths.ts'
 import SignInPage from './SignInPage.tsx'
 import ConnectPage from './ConnectPage.tsx'
 import ConnectAccountsPage from './ConnectAccountsPage.tsx'
 import ConnectProblemPage from './ConnectProblemPage.tsx'
 import DataDeletionStatusPage from './DataDeletionStatusPage.tsx'
-import Sidebar from './Sidebar.tsx'
+import Sidebar, { startPath } from './Sidebar.tsx'
 import UsersPage from './UsersPage.tsx'
 import BrandsPage from './BrandsPage.tsx'
 import BrandPage from './BrandPage.tsx'
@@ -28,6 +29,8 @@ interface CurrentUser {
 interface PageRoute {
   path: string
   role: Role
+  // The :params that are a Brand's or Handle's id; a page path with anything else there is not found.
+  ids?: string[]
   render(context: { role: Role; params: Params }): Child
 }
 
@@ -35,12 +38,13 @@ interface PageRoute {
 // Only Admins change Brands, Handles and Collection Schedules and see Raw Payloads; Operators and Admins start
 // Manual Runs and restart Stopped Handles.
 const PAGES: PageRoute[] = [
-  { path: '/', role: 'VIEWER', render: () => null },
+  { path: '/', role: 'VIEWER', render: ({ role }) => <StartPage role={role} /> },
   { path: '/users', role: 'ADMIN', render: () => <UsersPage /> },
   { path: '/brands', role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
   {
     path: '/brands/:brandId',
     role: 'VIEWER',
+    ids: ['brandId'],
     render: ({ role, params }) => (
       <BrandPage brandId={params.brandId} canChange={role === 'ADMIN'} canRestart={canUse(role, 'OPERATOR')} />
     ),
@@ -53,6 +57,7 @@ const PAGES: PageRoute[] = [
   {
     path: '/handles/:handleId',
     role: 'VIEWER',
+    ids: ['handleId'],
     render: ({ role, params }) => (
       <HandlePage
         handleId={params.handleId}
@@ -102,17 +107,7 @@ function SignedInApp() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/me', { headers: { Accept: 'application/json' } })
-      .then((response) => {
-        if (response.status === 401) {
-          navigate('/login', { replace: true })
-          return null
-        }
-        if (!response.ok) {
-          throw new Error(`/api/me answered ${response.status}`)
-        }
-        return response.json()
-      })
+    getJson('/api/me')
       .then((body: CurrentUser | null) => { if (!cancelled && body) setCurrentUser(body) })
       .catch(() => { if (!cancelled) setFailed('Could not load your account. Try reloading the page.') })
     return () => { cancelled = true }
@@ -144,7 +139,7 @@ function SignedInApp() {
 
 function Page({ role }: { role: Role }) {
   const found = matchRoute(PAGES, useLocation())
-  if (!found) {
+  if (!found || found.route.ids?.some((name) => !isId(found.params[name]))) {
     return <h1>Page not found</h1>
   }
   if (!canUse(role, found.route.role)) {
@@ -156,4 +151,10 @@ function Page({ role }: { role: Role }) {
     )
   }
   return found.route.render({ role, params: found.params })
+}
+
+// The start page (/) shows the first screen the role's sidebar lists, under its own path.
+function StartPage({ role }: { role: Role }) {
+  useEffect(() => navigate(startPath(role), { replace: true }), [role])
+  return null
 }
