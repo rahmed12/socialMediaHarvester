@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import DeletionLogPage from './DeletionLogPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -123,7 +123,7 @@ test('a whole-Platform purge is asked for only once the Platform\'s name is type
   const waiting = await screen.findByRole('list', { name: 'Waiting for the next purge' })
   expect(within(waiting).getByText('YouTube', { exact: false })).toBeInTheDocument()
   expect(requests).toEqual([{ url: '/api/platforms/youtube/purges', body: { confirmation: 'YouTube' } }])
-  expect(confirmation).toHaveValue('')
+  await waitFor(() => expect(confirmation).toHaveValue(''))
 })
 
 test('lists the whole-Platform purges waiting for the next purge', async () => {

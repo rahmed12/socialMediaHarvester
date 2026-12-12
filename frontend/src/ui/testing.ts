@@ -1,5 +1,5 @@
 // Testing Library for the app's own runtime: render() mounts a tree into the document, the queries, fireEvent and
-// waitFor come from @testing-library/dom, and cleanup() (run after each test by setupTests.js) unmounts everything.
+// waitFor come from @testing-library/dom, and cleanup() (run after each test by setupTests.ts) unmounts everything.
 import { createRoot, type Child, type Root } from './runtime.ts'
 
 export * from '@testing-library/dom'

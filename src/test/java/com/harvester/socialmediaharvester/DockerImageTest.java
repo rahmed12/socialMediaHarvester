@@ -28,8 +28,8 @@ class DockerImageTest {
 	}
 
 	@Test
-	void theBuildStageBuildsTheReactAppIntoTheJar() throws IOException {
-		// The Maven build runs the frontend build (frontend-maven-plugin), so -Dskip.npm would ship no React app.
+	void theBuildStageBuildsTheFrontendIntoTheJar() throws IOException {
+		// The Maven build runs the frontend build (frontend-maven-plugin), so -Dskip.npm would ship no frontend.
 		assertThat(instructions()).anyMatch(line -> line.startsWith("COPY frontend/"))
 				.noneMatch(line -> line.contains("skip.npm"));
 	}

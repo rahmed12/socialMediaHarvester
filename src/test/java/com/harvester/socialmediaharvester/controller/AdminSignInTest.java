@@ -31,7 +31,7 @@ class AdminSignInTest {
 	}
 
 	@Test
-	void signingInLeadsToTheReactApp() {
+	void signingInLeadsToTheFrontend() {
 		ResponseCookie session = signIn.submitAsFirstAdmin()
 				.expectStatus().isFound()
 				.expectHeader().location("/")

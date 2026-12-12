@@ -1,6 +1,6 @@
 # Reactive stack end to end: WebFlux, WebClient and R2DBC
 
-The backend is reactive from the HTTP edge to the database: Spring WebFlux serves the React app and its API, Harvesters call Platforms with `WebClient` and return `Mono<Harvest>`, PostgreSQL is reached through Spring Data R2DBC, and Spring Security runs its reactive variant (form login on `ServerHttpSecurity`). No `.block()` in application code.
+The backend is reactive from the HTTP edge to the database: Spring WebFlux serves the frontend and its API, Harvesters call Platforms with `WebClient` and return `Mono<Harvest>`, PostgreSQL is reached through Spring Data R2DBC, and Spring Security runs its reactive variant (form login on `ServerHttpSecurity`). No `.block()` in application code.
 
 We chose this over a blocking Spring MVC app with `RestClient` and JPA, and over reactive Harvesters inside a blocking core. Performance did not decide it: collection is limited by each Platform's Rate Limit, not by threads, and blocking code on Java 25 virtual threads would have been simpler and fast enough. We chose it deliberately for the team's learning and experience with the reactive model, accepting the extra complexity.
 

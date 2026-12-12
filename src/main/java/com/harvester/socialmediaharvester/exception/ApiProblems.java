@@ -85,7 +85,7 @@ public class ApiProblems {
 		return problem;
 	}
 
-	/** 401 "Sign in": the React app sends the person to the sign-in page. Every 401 is this one. */
+	/** 401 "Sign in": the frontend sends the person to the sign-in page. Every 401 is this one. */
 	public ProblemDetail signInRequired(ServerWebExchange exchange) {
 		ProblemDetail problem = withStatus(HttpStatus.UNAUTHORIZED, exchange);
 		problem.setDetail(SIGN_IN);

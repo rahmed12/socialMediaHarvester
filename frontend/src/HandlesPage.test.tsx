@@ -24,7 +24,7 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-// A small stand-in for the Brands and Handles API (as in BrandsPage.test.jsx): it records each change and answers like the server.
+// A small stand-in for the Brands and Handles API (BrandsPage.test.tsx has a Brands-only one): it records each change and answers like the server.
 function fakeServer() {
   return vi.fn(async (url: string, options: RequestInit = {}) => {
     const method = options.method ?? 'GET'

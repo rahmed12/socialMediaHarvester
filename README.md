@@ -45,7 +45,7 @@ SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 
 ### Docker image
 
-The `Dockerfile` builds one image: a JDK stage runs the Maven build (React app included), and a JRE stage runs the jar, which serves the React app and the API. PostgreSQL stays outside the container. The image holds no secret: the profile, the profile's login variables and the first-Admin settings are passed at `docker run`.
+The `Dockerfile` builds one image: a JDK stage runs the Maven build (frontend included), and a JRE stage runs the jar, which serves the frontend and the API. PostgreSQL stays outside the container. The image holds no secret: the profile, the profile's login variables and the first-Admin settings are passed at `docker run`.
 
 ```sh
 docker build -t social-media-harvester .

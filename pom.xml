@@ -169,7 +169,7 @@
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
 			<plugin>
-				<!-- Builds the React app in frontend/ into target/classes/static and runs its tests -->
+				<!-- Builds the TypeScript frontend in frontend/ into target/classes/static and runs its tests -->
 				<groupId>com.github.eirslett</groupId>
 				<artifactId>frontend-maven-plugin</artifactId>
 				<version>${frontend-maven-plugin.version}</version>

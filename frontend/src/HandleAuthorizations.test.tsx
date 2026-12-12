@@ -4,7 +4,7 @@ import HandlePage from './HandlePage.tsx'
 import HandlesPage from './HandlesPage.tsx'
 import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
 
-// The Handle screens' Authorization cases from Authorizations.test.jsx.
+// The Handle screens' Authorization cases (the Authorizations screen's own are in Authorizations.test.tsx).
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const AUTHORIZED_HANDLE = {
   id: 7, brandId: 1, brandName: 'NBA', platform: 'youtube', platformName: 'YouTube',

@@ -9,7 +9,7 @@ import com.harvester.socialmediaharvester.dto.CsrfTokenResponse;
 
 import reactor.core.publisher.Mono;
 
-/** {@code /api/csrf}: the session's CSRF token, which the React app sends with every POST, PUT and DELETE. */
+/** {@code /api/csrf}: the session's CSRF token, which the frontend sends with every POST, PUT and DELETE. */
 @RestController
 public class CsrfController {
 

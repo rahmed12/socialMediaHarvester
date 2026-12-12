@@ -1,22 +1,33 @@
-import { useEffect, useState } from 'react'
-import Sidebar from './Sidebar.jsx'
-import UsersPage from './UsersPage.jsx'
-import BrandsPage from './BrandsPage.jsx'
-import BrandPage from './BrandPage.jsx'
-import HandlesPage from './HandlesPage.jsx'
-import HandlePage from './HandlePage.jsx'
-import PostsPage from './PostsPage.jsx'
-import RateLimitsPage from './RateLimitsPage.jsx'
-import DeletionLogPage from './DeletionLogPage.jsx'
-import AlertsPage from './AlertsPage.jsx'
-import AuthorizationsPage from './AuthorizationsPage.jsx'
-import CollectionRunsPage from './CollectionRunsPage.jsx'
-import { canUse } from './roles.ts'
+import { useEffect, useState, type Child } from './ui/index.ts'
+import Sidebar from './Sidebar.tsx'
+import UsersPage from './UsersPage.tsx'
+import BrandsPage from './BrandsPage.tsx'
+import BrandPage from './BrandPage.tsx'
+import HandlesPage from './HandlesPage.tsx'
+import HandlePage from './HandlePage.tsx'
+import PostsPage from './PostsPage.tsx'
+import RateLimitsPage from './RateLimitsPage.tsx'
+import DeletionLogPage from './DeletionLogPage.tsx'
+import AlertsPage from './AlertsPage.tsx'
+import AuthorizationsPage from './AuthorizationsPage.tsx'
+import CollectionRunsPage from './CollectionRunsPage.tsx'
+import { canUse, type Role } from './roles.ts'
 
-// The React app's own pages, matched on the path, and the role each needs; the server checks the same roles.
+interface CurrentUser {
+  email: string
+  role: Role
+}
+
+interface PageRoute {
+  path: RegExp
+  role: Role
+  render(context: { role: Role; match: RegExpMatchArray }): Child
+}
+
+// The app's own pages, matched on the path, and the role each needs; the server checks the same roles.
 // Only Admins change Brands, Handles and Collection Schedules and see Raw Payloads; Operators and Admins start
 // Manual Runs and restart Stopped Handles.
-const PAGES = [
+const PAGES: PageRoute[] = [
   { path: /^\/users$/, role: 'ADMIN', render: () => <UsersPage /> },
   { path: /^\/brands$/, role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
   {
@@ -52,7 +63,7 @@ const PAGES = [
 ]
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(null)
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
@@ -68,7 +79,7 @@ export default function App() {
         }
         return response.json()
       })
-      .then((body) => { if (!cancelled && body) setCurrentUser(body) })
+      .then((body: CurrentUser | null) => { if (!cancelled && body) setCurrentUser(body) })
       .catch(() => { if (!cancelled) setFailed(true) })
     return () => { cancelled = true }
   }, [])
@@ -86,7 +97,7 @@ export default function App() {
   )
 }
 
-function Page({ role }) {
+function Page({ role }: { role: Role }) {
   const pathname = window.location.pathname
   const page = PAGES.find((candidate) => candidate.path.test(pathname))
   if (!page) {
@@ -95,5 +106,6 @@ function Page({ role }) {
   if (!canUse(role, page.role)) {
     return <h1>Not available to your role</h1>
   }
-  return page.render({ role, match: pathname.match(page.path) })
+  const match = pathname.match(page.path)
+  return match && page.render({ role, match })
 }

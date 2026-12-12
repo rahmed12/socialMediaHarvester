@@ -16,9 +16,9 @@ import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
-/** The Maven build bundles the React app and Spring Boot serves it after signing in. */
+/** The Maven build bundles the frontend and Spring Boot serves it after signing in. */
 @AppTest
-class ReactAppTest {
+class FrontendTest {
 
 	@Autowired
 	WebTestClient client;
@@ -27,7 +27,7 @@ class ReactAppTest {
 	SignIn signIn;
 
 	@Test
-	void loggedInUserGetsTheReactAppWithItsAssetsReachable() {
+	void loggedInUserGetsTheFrontendWithItsAssetsReachable() {
 		String page = signIn.asFirstAdmin()
 				.get().uri("/").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()

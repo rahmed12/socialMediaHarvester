@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# One image: the React app and the API in one Spring Boot jar. PostgreSQL runs outside it.
+# One image: the frontend and the API in one Spring Boot jar. PostgreSQL runs outside it.
 # Build: docker build -t social-media-harvester .
 # Run and configure: README.md, "Docker image".
 

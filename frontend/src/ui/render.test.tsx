@@ -248,7 +248,7 @@ test('attributes: class, for, style, aria booleans, boolean attributes, and SVG 
   expect(line).toHaveAttribute('stroke-dasharray', '4 4')
 })
 
-test('.tsx compiles JSX with this runtime, not React, while .jsx screens are still on React', () => {
+test('JSX compiles with this runtime, not React', () => {
   const element = <p>Hi</p>
 
   expect(element).toEqual({ type: 'p', props: { children: 'Hi' }, key: undefined })

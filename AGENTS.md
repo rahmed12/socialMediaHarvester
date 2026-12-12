@@ -2,7 +2,7 @@
 
 ## Build and test
 
-- While working: `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes you changed. After deleting or renaming files, use `./mvnw clean test -Dtest=<Class>` (no `-Dskip.npm`: `clean` deletes the built React app).
+- While working: `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes you changed. After deleting or renaming files, use `./mvnw clean test -Dtest=<Class>` (no `-Dskip.npm`: `clean` deletes the built frontend).
 - Adding or moving a class: also run `LayerBoundariesTest`.
 - Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it. A merge of subagents' commits is the exception: push it and let the pull request's CI build the combination. Build it yourself only when you changed code while merging, such as resolving a conflict.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
@@ -22,4 +22,4 @@
 | `LayerBoundariesTest` fails | A class sits outside the package of its responsibility, or uses a package the failing rule in `LayerBoundariesTest` forbids. Move the class to the package that matches what it does, or call through the layer in between (controller → service → repository). Renaming it or moving it into `config` only hides the problem. |
 | Flyway "checksum mismatch" at startup | An applied `V*__*.sql` was edited, comments included. Restore it and put the change in a new migration. |
 | Startup: "Environment variable DB_..._HARVEST_<X> is not set", or PostgreSQL "permission denied for database" | Each profile has its own login, and PostgreSQL lets it open only that profile's database. Ask the person you're working for to set the missing variable; another profile's login will not work, and copying it in is the mistake this separation is there to stop. |
-| React change missing from the running app | Maven builds `frontend/` into the jar at `process-resources`; restart through `./mvnw`. |
+| Frontend change missing from the running app | Maven builds `frontend/` into the jar at `process-resources`; restart through `./mvnw`. |

@@ -1,16 +1,17 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from './ui/testing.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import App from './App.jsx'
+import App from './App.tsx'
+import type { Role } from './roles.ts'
 
-function answerCurrentUserWith(response) {
-  vi.stubGlobal('fetch', vi.fn(async (url) => (url === '/api/me' ? response() : json([]))))
+function answerCurrentUserWith(response: () => Response) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/me' ? response() : json([]))))
 }
 
-function json(body) {
+function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
 
-function signedInAs(role, pathname = '/') {
+function signedInAs(role: Role, pathname = '/') {
   answerCurrentUserWith(() => json({ email: `${role.toLowerCase()}@harvester.test`, role }))
   vi.stubGlobal('location', { assign: vi.fn(), pathname })
 }

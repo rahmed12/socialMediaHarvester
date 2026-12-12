@@ -10,11 +10,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import reactor.core.publisher.Mono;
 
 /**
- * The React app's own pages, opened by a link or a reload: each answers with the built {@code index.html}, and the
- * React app shows the page for the path. SecurityConfig decides which roles may open each one.
+ * The frontend's own pages, opened by a link or a reload: each answers with the built {@code index.html}, and the
+ * frontend shows the page for the path. SecurityConfig decides which roles may open each one.
  */
 @Controller
-public class ReactAppController {
+public class FrontendController {
 
 	private static final Resource INDEX = new ClassPathResource("static/index.html");
 

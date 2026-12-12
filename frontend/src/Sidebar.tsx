@@ -1,7 +1,13 @@
-import { canUse } from './roles.ts'
+import { canUse, type Role } from './roles.ts'
+
+interface SidebarGroup {
+  name: string
+  role: Role
+  items: { label: string; href: string; role: Role }[]
+}
 
 // The sidebar groups and the role each item needs. Later tickets add items.
-const GROUPS = [
+const GROUPS: SidebarGroup[] = [
   {
     name: 'Data',
     role: 'VIEWER',
@@ -32,7 +38,7 @@ const GROUPS = [
 ]
 
 // Shows only the groups and items the signed-in role can use.
-export default function Sidebar({ role }) {
+export default function Sidebar({ role }: { role: Role }) {
   const groups = GROUPS.filter((group) => canUse(role, group.role))
   return (
     <nav aria-label="Sidebar" className="sidebar">

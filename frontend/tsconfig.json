@@ -1,6 +1,5 @@
 {
-  // Type-checks the TypeScript in src/ (`npm run typecheck`, part of `npm run build`). The .jsx screens still on React
-  // are left out until they are ported.
+  // Type-checks the TypeScript in src/ (`npm run typecheck`, part of `npm run build`).
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -16,7 +15,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    // .tsx files build their JSX with the app's own runtime in src/ui, never with React.
+    // JSX builds with the app's own runtime in src/ui ("react-jsx" names the automatic JSX transform, not React).
     "jsx": "react-jsx",
     "jsxImportSource": "@ui",
     "paths": { "@ui/*": ["./src/ui/*"] }
