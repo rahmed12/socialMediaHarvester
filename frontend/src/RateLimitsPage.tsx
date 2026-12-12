@@ -23,6 +23,7 @@ interface PlatformFlag {
 
 // The Rate Limits screen (Operators and Admins): how many units each Platform's runs used today in each quota
 // bucket, the daily cap, and the reserve held back for Manual Runs. Scheduled runs stop at the cap minus the reserve.
+// Each bucket's use is drawn as a bar, amber once scheduled runs reach the reserve.
 // Below them, the Platform switches that decide what may be collected, such as Facebook's public-pages flag.
 export default function RateLimitsPage() {
   const [rateLimits, setRateLimits] = useState<RateLimit[]>([])
@@ -58,7 +59,17 @@ export default function RateLimitsPage() {
             <tr key={`${rateLimit.platform} ${rateLimit.bucket}`}>
               <td>{rateLimit.platformName}</td>
               <td>{rateLimit.bucket}</td>
-              <td>{number.format(rateLimit.used)}</td>
+              <td>
+                {number.format(rateLimit.used)}
+                <meter
+                  className="gauge"
+                  aria-label={usage(rateLimit)}
+                  min={0}
+                  max={rateLimit.cap}
+                  high={rateLimit.cap - rateLimit.reserve}
+                  value={rateLimit.used}
+                />
+              </td>
               <td>{number.format(rateLimit.cap)}</td>
               <td>{number.format(rateLimit.reserve)}</td>
               <td>{new Date(rateLimit.resetsAt).toLocaleString()}</td>
@@ -89,4 +100,8 @@ export default function RateLimitsPage() {
       </table>
     </section>
   )
+}
+
+function usage(rateLimit: RateLimit) {
+  return `${rateLimit.platformName} ${rateLimit.bucket}: ${number.format(rateLimit.used)} of ${number.format(rateLimit.cap)} used`
 }

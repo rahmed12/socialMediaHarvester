@@ -52,6 +52,16 @@ test('shows used, cap and reserve per Platform and quota bucket', async () => {
   }
 })
 
+test('draws each quota bucket\'s use as a bar that turns amber once runs reach the reserve', async () => {
+  render(<RateLimitsPage />)
+
+  const dataApi = await screen.findByRole('row', { name: /YouTube data-api/ })
+  const gauge = within(dataApi).getByRole('meter', { name: 'YouTube data-api: 1,234 of 10,000 used' })
+  expect(gauge).toHaveAttribute('value', '1234')
+  expect(gauge).toHaveAttribute('max', '10000')
+  expect(gauge).toHaveAttribute('high', '9000')
+})
+
 test('shows each Platform switch with its state', async () => {
   render(<RateLimitsPage />)
 

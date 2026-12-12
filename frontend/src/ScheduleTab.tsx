@@ -183,7 +183,7 @@ function ScheduleForm({ schedule, onSave }: { schedule: Schedule; onSave: (draft
           </label>
         </>
       )}
-      <button type="submit" disabled={saving}>Save schedule</button>
+      <button type="submit" className="primary" disabled={saving}>Save schedule</button>
     </form>
   )
 }

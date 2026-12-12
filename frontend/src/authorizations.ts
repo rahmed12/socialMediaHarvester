@@ -6,10 +6,8 @@ export const AUTHORIZATION_STATE_LABELS: Record<string, string> = {
 }
 
 // A Handle's badge, from its latest Authorization; a Handle never authorized has none.
-export const AUTHORIZATION_BADGES: Record<string, { label: string; className: string }> = {
-  AUTHORIZED: { label: 'Authorized', className: 'chip authorized' },
-  NEEDS_RECONNECT: { label: 'Needs reconnect', className: 'chip problem' },
-  REVOKED: { label: 'Revoked', className: 'chip' },
+export const AUTHORIZATION_BADGE_LABELS: Record<string, string> = {
+  AUTHORIZED: 'Authorized', NEEDS_RECONNECT: 'Needs reconnect', REVOKED: 'Revoked',
 }
 
 const DAY = 24 * 60 * 60 * 1000

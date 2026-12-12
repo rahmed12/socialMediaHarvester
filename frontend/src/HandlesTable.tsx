@@ -1,9 +1,8 @@
 import { send } from './api.ts'
 import AuthorizationBadge from './AuthorizationBadge.tsx'
 import ManualRunForm from './ManualRunForm.tsx'
+import StateChip from './StateChip.tsx'
 import { useState } from './ui/index.ts'
-
-const STATUS_LABELS: Record<string, string> = { ACTIVE: 'Active', STOPPED: 'Stopped', REMOVED: 'Removed' }
 
 // A Handle as the Handles lists read it.
 export interface HandleRow {
@@ -88,11 +87,10 @@ export default function HandlesTable(
 }
 
 function HandleStatus({ handle, canRestart, change }: { handle: HandleRow; canRestart?: boolean; change: Change }) {
-  if (handle.status !== 'STOPPED') return STATUS_LABELS[handle.status] ?? handle.status
   return (
     <>
-      <span className="chip problem">{STATUS_LABELS.STOPPED}</span>
-      {canRestart && (
+      <StateChip kind="handle" state={handle.status} />
+      {canRestart && handle.status === 'STOPPED' && (
         <button type="button" onClick={() => change(() => send('POST', `/api/handles/${handle.id}/restart`))}>
           Restart {handle.name}
         </button>

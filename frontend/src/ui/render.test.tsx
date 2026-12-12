@@ -248,6 +248,18 @@ test('attributes: class, for, style, aria booleans, boolean attributes, and SVG 
   expect(line).toHaveAttribute('stroke-dasharray', '4 4')
 })
 
+test('a meter shows its value against its range, with the low, high and optimum marks', () => {
+  render(<meter aria-label="Quota used" value={1234} min={0} max={10000} low={7000} high={9000} optimum={0} />)
+
+  const gauge = screen.getByRole('meter', { name: 'Quota used' }) as HTMLMeterElement
+  expect(gauge.value).toBe(1234)
+  expect(gauge).toHaveAttribute('min', '0')
+  expect(gauge).toHaveAttribute('max', '10000')
+  expect(gauge).toHaveAttribute('low', '7000')
+  expect(gauge).toHaveAttribute('high', '9000')
+  expect(gauge).toHaveAttribute('optimum', '0')
+})
+
 test('JSX compiles with this runtime, not React', () => {
   const element = <p>Hi</p>
 

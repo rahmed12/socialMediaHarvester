@@ -1,5 +1,6 @@
 import { getJson, send } from './api.ts'
-import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './authorizations.ts'
+import { grantedBy, revokedIn, when } from './authorizations.ts'
+import StateChip from './StateChip.tsx'
 import { useCallback, useEffect, useState } from './ui/index.ts'
 
 interface Authorization {
@@ -78,7 +79,7 @@ export default function AuthorizationsPage() {
               <td><a href={`/handles/${authorization.handleId}`}>{authorization.handleName}</a></td>
               <td><a href={`/brands/${authorization.brandId}`}>{authorization.brandName}</a></td>
               <td>{authorization.platformName}</td>
-              <td>{AUTHORIZATION_STATE_LABELS[authorization.state] ?? authorization.state}</td>
+              <td><StateChip kind="authorization" state={authorization.state} /></td>
               <td>{when(authorization.grantedAt)}</td>
               <td>{grantedBy(authorization)}</td>
               <td><Ending authorization={authorization} /></td>
