@@ -5,5 +5,5 @@ This amends ADR 0010, which says "No `.block()` in application code". Startup cr
 We chose this over subscribing without waiting. That way the app would report ready with no Admin, and a missing config would show up only as a log line. We also chose it over seeding in a Flyway migration, which cannot read runtime config or hash a password.
 
 Consequences:
-- `.block()` is allowed in application code only on a thread the app controls, never on a reactive thread (event loop or `parallel`). Each use carries a comment saying why the code can't stay reactive (CODING_STANDARDS.md, Reactive code).
+- `.block()` is allowed in application code only on a thread the app controls, never on a reactive thread (event loop or `parallel`). Each use carries a comment saying why the code can't stay reactive (BACKEND_CODING_STANDARDS.md, Reactive code).
 - Everything else in ADR 0010 still holds.

@@ -13,6 +13,17 @@ test('a pattern matches a path segment by segment, capturing :params', () => {
   expect(matchPath('/brands', '/handles')).toBeNull()
 })
 
+test('a path that is not valid percent-encoding matches nothing, so the page is not found', () => {
+  expect(matchPath('/brands/:brandId', '/brands/%E0')).toBeNull()
+})
+
+test('a trailing slash is the same path as without it', () => {
+  expect(matchPath('/brands', '/brands/')).toEqual({})
+  expect(matchPath('/brands/:brandId', '/brands/7/')).toEqual({ brandId: '7' })
+  expect(matchPath('/', '/')).toEqual({})
+  expect(matchPath('/brands/:brandId', '/brands//')).toBeNull()
+})
+
 test('the first route that matches wins', () => {
   const routes = [{ path: '/brands', name: 'list' }, { path: '/brands/:id', name: 'one' }]
 
@@ -52,10 +63,35 @@ test('navigate() and the browser Back button both re-render', () => {
   expect(screen.getByRole('heading')).toHaveTextContent('Home')
 })
 
+test('the Back button still re-renders one reader of the location after another one unmounts', () => {
+  const signedOut = render(<Pages />)
+  render(<Pages />)
+  signedOut.unmount()
+
+  navigate('/brands/3')
+  window.history.replaceState(null, '', '/')
+  window.dispatchEvent(new PopStateEvent('popstate'))
+
+  expect(screen.getByRole('heading')).toHaveTextContent('Home')
+})
+
 test('a Link clicked with a modifier key is left to the browser', () => {
   render(<Pages />)
+  // Stands in for the browser, which opens the link in a new tab; jsdom would try to load it in this one.
+  let leftToBrowser = false
+  const browser = (event: Event) => {
+    leftToBrowser = !event.defaultPrevented
+    event.preventDefault()
+  }
+  document.addEventListener('click', browser)
 
-  fireEvent.click(screen.getByRole('link', { name: 'Brand 7' }), { ctrlKey: true })
+  try {
+    fireEvent.click(screen.getByRole('link', { name: 'Brand 7' }), { ctrlKey: true })
+  }
+  finally {
+    document.removeEventListener('click', browser)
+  }
 
+  expect(leftToBrowser).toBe(true)
   expect(window.location.pathname).toBe('/')
 })

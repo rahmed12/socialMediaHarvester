@@ -1,5 +1,5 @@
 # The hard stop for pull requests to main and pushes to main (#84): the full build, the browser smoke tests when
-# a change can be seen in a browser, and a guard against editing a migration that is already on main.
+# a change can affect what a browser sees, and a guard against editing a migration that is already on main.
 name: CI
 
 on:
@@ -54,7 +54,7 @@ jobs:
           echo "No migration on main was modified or removed ($range)."
 
   changes:
-    name: Detect browser-visible changes
+    name: Detect changes the smoke tests cover
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -64,7 +64,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Does the change touch frontend/ or smoke/?
+      # The smoke tests drive the whole running app: sign-in and role checks (security, config), the API behind
+      # each screen (controller, service, repository, migrations), a collection through the stubbed Platform
+      # clients, and the frontend the jar serves. Listing packages would miss the next one a screen comes to
+      # depend on, so any change to the app's main code, the frontend, the smoke tests or the build runs them;
+      # a change only to unit tests or docs does not.
+      - name: Does the change touch src/main/, frontend/, smoke/ or pom.xml?
         id: paths
         shell: bash
         env:
@@ -80,13 +85,13 @@ jobs:
             echo "smoke=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          touched=$(git diff --name-only "$range" -- frontend smoke)
+          touched=$(git diff --name-only "$range" -- src/main frontend smoke pom.xml)
           if [ -n "$touched" ]; then
             smoke=true
           else
             smoke=false
           fi
-          echo "Browser-visible change in $range: $smoke"
+          echo "Change the smoke tests cover in $range: $smoke"
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
 
   build:

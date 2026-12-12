@@ -20,6 +20,7 @@ export interface DomProps<E extends Element> {
   [aria: `aria-${string}`]: string | number | boolean | null | undefined
   [data: `data-${string}`]: string | number | boolean | null | undefined
   onClick?: Handler<E, MouseEvent>
+  onDoubleClick?: Handler<E, MouseEvent>
   onSubmit?: Handler<E, SubmitEvent>
   onChange?: FieldHandler<E>
   onInput?: FieldHandler<E>

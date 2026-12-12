@@ -62,21 +62,32 @@ function slotsOf(children: unknown): readonly Child[] {
 }
 
 // Matches each new child to the old one with the same key (or, without a key, the same position) and type; the rest
-// are mounted new, and old ones left over are unmounted.
+// are mounted new, and old ones left over are unmounted. Children sharing a key are matched in order, and reported in
+// development, since a key is meant to name one child.
 function reconcile(parent: Instance, old: Instance[], slots: readonly Child[]): Instance[] {
-  const byKey = new Map(old.map((instance) => [instance.key, instance]))
+  const byKey = new Map<string, Instance[]>()
+  for (const instance of old) {
+    const same = byKey.get(instance.key)
+    if (same) same.push(instance)
+    else byKey.set(instance.key, [instance])
+  }
+  const seen = new Set<string>()
   const next = slots.map((slot, index) => {
     const vnode = describe(slot)
     const key = vnode.key === undefined ? `#${index}` : `k:${vnode.key}`
-    const previous = byKey.get(key)
+    if (import.meta.env.DEV && seen.has(key)) {
+      console.error(`Two children have the same key "${String(vnode.key)}"; give each child its own key.`)
+    }
+    seen.add(key)
+    const previous = byKey.get(key)?.[0]
     if (previous && previous.type === vnode.type) {
-      byKey.delete(key)
+      byKey.get(key)?.shift()
       update(previous, vnode)
       return previous
     }
     return create(vnode, key, parent)
   })
-  for (const left of byKey.values()) unmount(left, true)
+  for (const left of byKey.values()) for (const instance of left) unmount(instance, true)
   return next
 }
 
@@ -151,6 +162,9 @@ function hostOf(instance: Instance): Instance {
 // ---- Element properties -----------------------------------------------------------------------------------------
 
 const ATTRIBUTE_NAMES: Record<string, string> = { className: 'class', htmlFor: 'for' }
+// Attributes that load or follow a URL, and the schemes they may have: a stored `javascript:` link would run script.
+const URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'formaction', 'xlink:href'])
+const SAFE_SCHEMES = new Set(['http', 'https', 'mailto'])
 // SVG presentation attributes are written kebab-case in markup and camelCase in JSX (strokeWidth).
 const SVG_KEBAB = /^(stroke|fill|font|text|dominant|clip|marker|stop)[A-Z]/
 
@@ -171,9 +185,11 @@ function setProps(element: Element, previous: Props, next: Props, svg: boolean) 
 function setProp(element: Element, name: string, previous: unknown, value: unknown, svg: boolean) {
   if (name === 'children' || name === 'key') return
   if (/^on[A-Z]/.test(name)) {
-    setHandler(element, name.slice(2).toLowerCase(), value as EventHandler | undefined)
+    setHandler(element, EVENT_NAMES[name] ?? name.slice(2).toLowerCase(), value as EventHandler | undefined)
     return
   }
+  // A lowercase onclick would be an inline script attribute, which this runtime never writes.
+  if (/^on/i.test(name)) return
   if (name === 'value' || name === 'checked') {
     const field = element as HTMLInputElement
     const state = controlled.get(element) ?? {}
@@ -196,8 +212,16 @@ function setProp(element: Element, name: string, previous: unknown, value: unkno
   const attribute = ATTRIBUTE_NAMES[name]
     ?? (svg && SVG_KEBAB.test(name) ? name.replace(/[A-Z]/g, (upper) => `-${upper.toLowerCase()}`) : name)
   const stringly = attribute.startsWith('aria-') || attribute.startsWith('data-')
-  if (value === undefined || value === null || (value === false && !stringly)) element.removeAttribute(attribute)
+  const unsafe = URL_ATTRIBUTES.has(attribute.toLowerCase()) && typeof value === 'string' && !isSafeUrl(value)
+  if (value === undefined || value === null || (value === false && !stringly) || unsafe) element.removeAttribute(attribute)
   else element.setAttribute(attribute, value === true && !stringly ? '' : String(value))
+}
+
+// A web or mail URL, or a relative one. Browsers ignore tabs, newlines and leading control characters and spaces
+// when reading the scheme, so they are dropped here too before it is read.
+function isSafeUrl(url: string): boolean {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+/, ''))
+  return !scheme || SAFE_SCHEMES.has(scheme[1].toLowerCase())
 }
 
 function setStyle(element: HTMLElement, previous: unknown, value: Record<string, unknown> | undefined) {
@@ -214,6 +238,9 @@ function setStyle(element: HTMLElement, previous: unknown, value: Record<string,
 // ---- Events -----------------------------------------------------------------------------------------------------
 
 type EventHandler = (event: Event) => void
+
+// JSX names whose DOM event isn't the name lowercased.
+const EVENT_NAMES: Record<string, string> = { onDoubleClick: 'dblclick' }
 
 const handlers = new WeakMap<Element, Map<string, EventHandler>>()
 // A text field's value last passed to onChange, so `input` then `change` for the same edit reports it once.
@@ -305,6 +332,8 @@ function renderComponent(instance: Instance) {
   const outerIndex = hookIndex
   rendering = instance
   hookIndex = 0
+  // Before it runs, so state it sets while rendering marks it dirty again and it renders once more.
+  instance.dirty = false
   let output: Child
   try {
     output = (instance.type as Component)(instance.props)
@@ -313,7 +342,6 @@ function renderComponent(instance: Instance) {
     rendering = outer
     hookIndex = outerIndex
   }
-  instance.dirty = false
   // A list (a fragment's children) is the component's children itself, so it isn't wrapped in a fragment again.
   instance.children = reconcile(instance, instance.children, Array.isArray(output) ? output : [output])
   // Queued after the children's, so a child's effects run before its parent's, as in React.

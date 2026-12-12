@@ -23,12 +23,14 @@ export function useLocation(): string {
   const [path, setPath] = useState(window.location.pathname)
   useEffect(() => {
     const update = () => setPath(window.location.pathname)
+    // One popstate listener for all readers: the browser keeps one copy of the same listener, so each reader
+    // adding and removing its own would let the first to unmount stop Back and Forward for the rest.
+    if (listeners.size === 0) window.addEventListener('popstate', notify)
     listeners.add(update)
-    window.addEventListener('popstate', notify)
     update()
     return () => {
       listeners.delete(update)
-      window.removeEventListener('popstate', notify)
+      if (listeners.size === 0) window.removeEventListener('popstate', notify)
     }
   }, [])
   return path
@@ -36,20 +38,31 @@ export function useLocation(): string {
 
 export type Params = Record<string, string>
 
-// The :params of `path` if it matches `pattern` segment by segment ("/brands/:brandId"), else null.
+// The :params of `path` if it matches `pattern` segment by segment ("/brands/:brandId"), else null. A trailing slash
+// is the same path without it; a segment that isn't valid percent-encoding matches nothing.
 export function matchPath(pattern: string, path: string): Params | null {
   const wanted = pattern.split('/')
-  const actual = path.split('/')
+  const actual = (path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path).split('/')
   if (wanted.length !== actual.length) return null
   const params: Params = {}
   for (let i = 0; i < wanted.length; i++) {
     if (wanted[i].startsWith(':')) {
-      if (actual[i] === '') return null
-      params[wanted[i].slice(1)] = decodeURIComponent(actual[i])
+      const value = decoded(actual[i])
+      if (value === null || actual[i] === '') return null
+      params[wanted[i].slice(1)] = value
     }
     else if (wanted[i] !== actual[i]) return null
   }
   return params
+}
+
+function decoded(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  }
+  catch {
+    return null
+  }
 }
 
 // The first route whose path matches, with its params.

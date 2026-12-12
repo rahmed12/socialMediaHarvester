@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
@@ -50,7 +51,7 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems,
-			ReactiveUserDetailsService users) {
+			ReactiveUserDetailsService users, Resource frontendIndex) {
 		ProblemDetailAuthenticationEntryPoint signInRequired = new ProblemDetailAuthenticationEntryPoint(problems);
 		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(), signInRequired);
 		DelegatingServerAuthenticationEntryPoint entryPoint =
@@ -101,7 +102,7 @@ public class SecurityConfig {
 				.addFilterBefore(new SignedInAccountRefreshFilter(users), SecurityWebFiltersOrder.AUTHORIZATION)
 				.exceptionHandling(handling -> handling
 						.authenticationEntryPoint(entryPoint)
-						.accessDeniedHandler(new NotAvailableToYourRoleHandler(problems)))
+						.accessDeniedHandler(new NotAvailableToYourRoleHandler(problems, frontendIndex)))
 				.build();
 	}
 }
