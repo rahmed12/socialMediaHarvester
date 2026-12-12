@@ -1,6 +1,5 @@
 package com.harvester.socialmediaharvester.security;
 
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpStatus;
@@ -21,15 +20,16 @@ import reactor.core.scheduler.Schedulers;
  */
 public class NotAvailableToYourRoleHandler implements ServerAccessDeniedHandler {
 
-	/** The built frontend, the same file {@code controller.FrontendController} answers every page path with. */
-	private static final Resource FRONTEND = new ClassPathResource("static/index.html");
-
 	private static final int BUFFER_SIZE = 4096;
 
 	private final ApiProblems problems;
 
-	public NotAvailableToYourRoleHandler(ApiProblems problems) {
+	/** The built frontend, the same file every page path answers with. */
+	private final Resource frontendIndex;
+
+	public NotAvailableToYourRoleHandler(ApiProblems problems, Resource frontendIndex) {
 		this.problems = problems;
+		this.frontendIndex = frontendIndex;
 	}
 
 	@Override
@@ -40,7 +40,7 @@ public class NotAvailableToYourRoleHandler implements ServerAccessDeniedHandler 
 		ServerHttpResponse response = exchange.getResponse();
 		response.setStatusCode(HttpStatus.FORBIDDEN);
 		response.getHeaders().setContentType(MediaType.TEXT_HTML);
-		return response.writeWith(DataBufferUtils.read(FRONTEND, response.bufferFactory(), BUFFER_SIZE)
+		return response.writeWith(DataBufferUtils.read(frontendIndex, response.bufferFactory(), BUFFER_SIZE)
 				.subscribeOn(Schedulers.boundedElastic()));
 	}
 }
