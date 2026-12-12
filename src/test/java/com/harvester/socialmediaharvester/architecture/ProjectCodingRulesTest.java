@@ -29,7 +29,7 @@ import com.tngtech.archunit.junit.ArchTests;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * CODING_STANDARDS.md's mechanical rules on main code: {@link GenericCodingRules} with our exceptions, plus our own.
+ * The coding standards' mechanical rules on main code: {@link GenericCodingRules} with our exceptions, plus our own.
  * An exception is a named class here with the reason it may; never widen a rule to let a new class through.
  */
 @AnalyzeClasses(packagesOf = SocialMediaHarvesterApplication.class,
