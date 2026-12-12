@@ -31,7 +31,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * Which package each class sits in and may use; fix a failure by moving the class (CODING_STANDARDS.md, Packages).
+ * Which package each class sits in and may use; fix by moving the class (BACKEND_CODING_STANDARDS.md, Packages).
  * Why: skipping the service skips business rules, and a returned entity makes columns public API; a {@code dto} won't.
  */
 @AnalyzeClasses(packagesOf = SocialMediaHarvesterApplication.class,
@@ -104,7 +104,7 @@ class LayerBoundariesTest {
 			.should().resideInAnyPackage(ROOT + ".config..", ROOT + ".controller..", ROOT + ".service..",
 					ROOT + ".repository..", ROOT + ".model..", ROOT + ".dto..", ROOT + ".mapper..",
 					ROOT + ".exception..", ROOT + ".client..", ROOT + ".security..", PLATFORMS)
-			.because("a new package needs its row in the CODING_STANDARDS.md package table and its layer here");
+			.because("a new package needs its row in the BACKEND_CODING_STANDARDS.md package table and its layer here");
 
 	@ArchTest
 	static final ArchRule onlyConfigurationPropertiesLeaveConfig = noClasses()
