@@ -65,7 +65,7 @@ function gapWarning(schedule: Schedule): string {
 // A Handle's Collection Schedule: the UTC times slot staggering assigned (ADR 0008), day rule, Tracking Window and
 // next run. Admins (canChange) edit the schedule and the Handle's Tracking Window; a time entered moves to the first
 // slot with room, and can't be pinned.
-export default function ScheduleTab({ handleId, canChange }: { handleId: string; canChange: boolean }) {
+export default function ScheduleTab({ handleId, canChange }: { handleId: string | number; canChange: boolean }) {
   const [schedule, setSchedule] = useState<Schedule | null>(null)
   const [error, setError] = useState<string | null>(null)
 

@@ -97,7 +97,7 @@ export default function ManualRunForm({ label, scope, platforms, allPlatforms = 
 }
 
 // A Manual Run on every active Handle of one switched-on Platform.
-export function WholePlatformManualRun({ onStarted }: { onStarted: () => void }) {
+export function WholePlatformManualRun({ onStarted }: { onStarted?: () => void }) {
   const [platforms, setPlatforms] = useState<PlatformChoice[]>([])
 
   useEffect(() => {
