@@ -22,5 +22,14 @@ button.link { background: none; border: none; padding: 0; color: #0645ad; text-d
 .metric-chart .public { stroke: #1565c0; fill: #1565c0; }
 .metric-chart polyline.public, .metric-chart polyline.private { fill: none; }
 .metric-chart .private { stroke: #2e7d32; fill: #2e7d32; }
+/* A Brand chart's Handles, one colour each in the order the chart draws them (COLOURS in Charts.tsx). */
+.series-0 { color: #2563eb; }
+.series-1 { color: #dc2626; }
+.series-2 { color: #16a34a; }
+.series-3 { color: #d97706; }
+.series-4 { color: #7c3aed; }
+.series-5 { color: #0891b2; }
+.series-6 { color: #db2777; }
+.series-7 { color: #4b5563; }
 .raw-payload { background: #f6f6f6; padding: 0.5rem; overflow-x: auto; font-size: 0.8rem; }
 .pages { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
