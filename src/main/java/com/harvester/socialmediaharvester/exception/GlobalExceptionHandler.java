@@ -14,6 +14,7 @@ import org.springframework.web.reactive.result.method.annotation.ResponseEntityE
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebSession;
 
+import com.harvester.socialmediaharvester.dto.RetryResponse;
 import com.harvester.socialmediaharvester.model.DayRule;
 
 import reactor.core.publisher.Mono;
@@ -26,6 +27,10 @@ import reactor.core.publisher.Mono;
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	/** The problem properties the Connect screens read: the permissions to grant, and the Platform Login to retry. */
+	private static final String MISSING_PERMISSIONS = "missingPermissions";
+	private static final String RETRY = "retry";
 
 	private final ApiProblems problems;
 
@@ -86,7 +91,46 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(DataDeletionRequestNotFoundException.class)
 	Mono<ResponseEntity<Object>> dataDeletionRequestNotFound(DataDeletionRequestNotFoundException failure,
 			ServerWebExchange exchange) {
-		return withDetail(failure, HttpStatus.NOT_FOUND, "No deletion request has this confirmation code.", exchange);
+		return withDetail(failure, HttpStatus.NOT_FOUND, "No deletion request has this confirmation code", exchange);
+	}
+
+	@ExceptionHandler(ConnectLinkNotUsableException.class)
+	Mono<ResponseEntity<Object>> connectLinkNotUsable(ConnectLinkNotUsableException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.NOT_FOUND,
+				"This Connect Link has expired or was cancelled. Ask the person who sent it for a new one", exchange);
+	}
+
+	@ExceptionHandler(PlatformLoginNotMatchedException.class)
+	Mono<ResponseEntity<Object>> platformLoginNotMatched(PlatformLoginNotMatchedException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST, "This sign-in does not belong to a Connect Link opened in "
+				+ "this browser. Open your Connect Link again", exchange);
+	}
+
+	/** The reason's own problem, and the Platform Login the owner may start again. */
+	@ExceptionHandler(PlatformLoginFailedException.class)
+	Mono<ResponseEntity<Object>> platformLoginFailed(PlatformLoginFailedException failure,
+			ServerWebExchange exchange) {
+		ProblemDetail problem = switch (failure.reason()) {
+			case PlatformLoginDeclinedException declined -> problems.build(HttpStatus.BAD_REQUEST,
+					"You did not grant access, so nothing was connected", exchange);
+			case MissingPermissionsException missing -> missingPermissionsProblem(missing, exchange);
+			case PlatformRateLimitReachedException limitReached -> rateLimitReachedProblem(limitReached, exchange);
+			case PlatformCallFailedException callFailed -> callFailedProblem(callFailed, exchange);
+			default -> {
+				log.error("A Platform Login failed for an unexpected reason", failure);
+				yield problems.build(HttpStatus.INTERNAL_SERVER_ERROR, exchange);
+			}
+		};
+		problem.setProperty(RETRY, new RetryResponse(failure.platformKey()));
+		return answer(failure, problem, exchange);
+	}
+
+	@ExceptionHandler(MissingPermissionsException.class)
+	Mono<ResponseEntity<Object>> missingPermissions(MissingPermissionsException failure,
+			ServerWebExchange exchange) {
+		return answer(failure, missingPermissionsProblem(failure, exchange), exchange);
 	}
 
 	@ExceptionHandler(BrandNameInUseException.class)
@@ -215,22 +259,42 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	/** A Platform's API failing is not our failure: 502, so the person knows to try again later. */
 	@ExceptionHandler(PlatformCallFailedException.class)
 	Mono<ResponseEntity<Object>> platformCallFailed(PlatformCallFailedException failure, ServerWebExchange exchange) {
-		log.warn("{} API call failed", failure.platformName(), failure);
-		return withDetail(failure, HttpStatus.BAD_GATEWAY,
-				failure.platformName() + " did not answer as expected; try again later", exchange);
+		return answer(failure, callFailedProblem(failure, exchange), exchange);
 	}
 
 	/** A lookup the Platform's Rate Limit has no room for: 503, as the room comes back when the limit resets. */
 	@ExceptionHandler(PlatformRateLimitReachedException.class)
 	Mono<ResponseEntity<Object>> platformRateLimitReached(PlatformRateLimitReachedException failure,
 			ServerWebExchange exchange) {
-		return withDetail(failure, HttpStatus.SERVICE_UNAVAILABLE,
+		return answer(failure, rateLimitReachedProblem(failure, exchange), exchange);
+	}
+
+	private ProblemDetail missingPermissionsProblem(MissingPermissionsException failure, ServerWebExchange exchange) {
+		ProblemDetail problem = problems.build(HttpStatus.BAD_REQUEST,
+				"Please grant these permissions, then try again:", exchange);
+		problem.setProperty(MISSING_PERMISSIONS, failure.missingPermissions());
+		return problem;
+	}
+
+	private ProblemDetail callFailedProblem(PlatformCallFailedException failure, ServerWebExchange exchange) {
+		log.warn("{} API call failed", failure.platformName(), failure);
+		return problems.build(HttpStatus.BAD_GATEWAY,
+				failure.platformName() + " did not answer as expected; try again later", exchange);
+	}
+
+	private ProblemDetail rateLimitReachedProblem(PlatformRateLimitReachedException failure,
+			ServerWebExchange exchange) {
+		return problems.build(HttpStatus.SERVICE_UNAVAILABLE,
 				failure.platformName() + "'s Rate Limit for today is used up; try again after it resets", exchange);
 	}
 
 	private Mono<ResponseEntity<Object>> withDetail(Exception failure, HttpStatus status, String detail,
 			ServerWebExchange exchange) {
-		return super.handleExceptionInternal(failure, problems.build(status, detail, exchange), null, status,
+		return answer(failure, problems.build(status, detail, exchange), exchange);
+	}
+
+	private Mono<ResponseEntity<Object>> answer(Exception failure, ProblemDetail problem, ServerWebExchange exchange) {
+		return super.handleExceptionInternal(failure, problem, null, HttpStatusCode.valueOf(problem.getStatus()),
 				exchange);
 	}
 

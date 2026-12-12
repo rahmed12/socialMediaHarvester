@@ -7,5 +7,5 @@ import java.time.Instant;
  *
  * @param completedAt when the daily purge deleted the data; {@code null} while it waits
  */
-public record DataDeletionStatusResponse(String confirmationCode, Instant receivedAt, Instant completedAt) {
+public record DataDeletionStatusResponse(String confirmationCode, Instant requestedAt, Instant completedAt) {
 }

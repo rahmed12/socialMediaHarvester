@@ -1,4 +1,4 @@
-package com.harvester.socialmediaharvester.controller;
+package com.harvester.socialmediaharvester.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -6,8 +6,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.harvester.socialmediaharvester.controller.ConnectController.PendingGrant;
-import com.harvester.socialmediaharvester.controller.ConnectController.PendingPlatformLogin;
+import com.harvester.socialmediaharvester.service.ConnectSessionService.PendingGrant;
+import com.harvester.socialmediaharvester.service.ConnectSessionService.PendingPlatformLogin;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.PlatformUser;
 import com.harvester.socialmediaharvester.model.Secret;

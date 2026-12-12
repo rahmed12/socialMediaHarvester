@@ -3,7 +3,7 @@ import { useEffect, useState } from './ui/index.ts'
 
 interface DataDeletionStatus {
   confirmationCode: string
-  receivedAt: string
+  requestedAt: string
   completedAt: string | null
 }
 
@@ -40,8 +40,8 @@ export default function DataDeletionStatusPage({ confirmationCode }: { confirmat
           <dl>
             <dt>Confirmation code</dt>
             <dd>{request.confirmationCode}</dd>
-            <dt>Received</dt>
-            <dd>{utc(request.receivedAt)}</dd>
+            <dt>Requested</dt>
+            <dd>{utc(request.requestedAt)}</dd>
             <dt>Status</dt>
             <dd role="status">{statusOf(request)}</dd>
           </dl>

@@ -69,7 +69,7 @@ class ConnectPageRefusalTest {
 				.jsonPath("$.missingPermissions")
 				.isEqualTo(List.of("View YouTube Analytics reports for your YouTube content"))
 				.jsonPath("$.retry.platformKey").isEqualTo("youtube")
-				.jsonPath("$.retry.linkToken").isEqualTo(owner.link().substring("/connect/".length()));
+				.jsonPath("$.retry.linkToken").doesNotExist();
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
@@ -87,7 +87,7 @@ class ConnectPageRefusalTest {
 		owner.problemAfter(owner.callback("code=code-from-google&state=" + owner.state()))
 				.expectStatus().isEqualTo(503)
 				.expectBody()
-				.jsonPath("$.detail").isEqualTo("YouTube has reached its limit for today; please try again tomorrow.")
+				.jsonPath("$.detail").isEqualTo("YouTube's Rate Limit for today is used up; try again after it resets")
 				.jsonPath("$.retry.platformKey").isEqualTo("youtube");
 		assertThat(platformApi.requestsReceived()).as("the token and user info only").isEqualTo(2);
 	}
@@ -102,7 +102,7 @@ class ConnectPageRefusalTest {
 				.expectStatus().isBadRequest()
 				.expectBody()
 				.jsonPath("$.detail").isEqualTo("This sign-in does not belong to a Connect Link opened in this "
-						+ "browser. Open your Connect Link again.")
+						+ "browser. Open your Connect Link again")
 				.jsonPath("$.retry").doesNotExist();
 		owner.accounts().expectStatus().isBadRequest();
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
@@ -117,7 +117,7 @@ class ConnectPageRefusalTest {
 		owner.problemAfter(owner.callback("error=access_denied&state=" + owner.state()))
 				.expectStatus().isBadRequest()
 				.expectBody()
-				.jsonPath("$.detail").isEqualTo("You did not grant access, so nothing was connected.")
+				.jsonPath("$.detail").isEqualTo("You did not grant access, so nothing was connected")
 				.jsonPath("$.retry.platformKey").isEqualTo("youtube");
 	}
 
@@ -132,7 +132,7 @@ class ConnectPageRefusalTest {
 		owner.pickRequest(NBA_CHANNEL)
 				.expectStatus().isNotFound()
 				.expectBody().jsonPath("$.detail").isEqualTo("This Connect Link has expired or was cancelled. "
-						+ "Ask the person who sent it for a new one.");
+						+ "Ask the person who sent it for a new one");
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 

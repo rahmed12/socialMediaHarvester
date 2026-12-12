@@ -11,14 +11,14 @@ function answerStatusWith(response: Response) {
 }
 
 beforeEach(() => {
-  answerStatusWith(json({ confirmationCode: 'Q2hhbmdlZA', receivedAt: '2026-01-01T09:05:30Z', completedAt: null }))
+  answerStatusWith(json({ confirmationCode: 'Q2hhbmdlZA', requestedAt: '2026-01-01T09:05:30Z', completedAt: null }))
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('a waiting request shows its code, when it was received and that it waits for the daily purge', async () => {
+test('a waiting request shows its code, when it was requested and that it waits for the daily purge', async () => {
   render(<DataDeletionStatusPage confirmationCode="Q2hhbmdlZA" />)
 
   expect(screen.getByRole('heading', { level: 1, name: 'Data deletion request' })).toBeInTheDocument()
@@ -31,7 +31,7 @@ test('a waiting request shows its code, when it was received and that it waits f
 
 test('a completed request says when its data was deleted', async () => {
   answerStatusWith(json({
-    confirmationCode: 'Q2hhbmdlZA', receivedAt: '2026-01-01T09:05:30Z', completedAt: '2026-01-02T03:00:59Z',
+    confirmationCode: 'Q2hhbmdlZA', requestedAt: '2026-01-01T09:05:30Z', completedAt: '2026-01-02T03:00:59Z',
   }))
 
   render(<DataDeletionStatusPage confirmationCode="Q2hhbmdlZA" />)
@@ -41,17 +41,17 @@ test('a completed request says when its data was deleted', async () => {
 })
 
 test('an unknown confirmation code is said to have no deletion request', async () => {
-  answerStatusWith(json({ status: 404, detail: 'No deletion request has this confirmation code.' }, 404))
+  answerStatusWith(json({ status: 404, detail: 'No deletion request has this confirmation code' }, 404))
 
   render(<DataDeletionStatusPage confirmationCode="no-such-code" />)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('No deletion request has this confirmation code.')
+  expect(await screen.findByRole('alert')).toHaveTextContent('No deletion request has this confirmation code')
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
 test('the code from the URL goes into the request path encoded and onto the page as text only', async () => {
   const code = '<img src=x onerror=alert(1)>/..'
-  answerStatusWith(json({ confirmationCode: code, receivedAt: '2026-01-01T09:05:30Z', completedAt: null }))
+  answerStatusWith(json({ confirmationCode: code, requestedAt: '2026-01-01T09:05:30Z', completedAt: null }))
 
   const { container } = render(<DataDeletionStatusPage confirmationCode={code} />)
 
