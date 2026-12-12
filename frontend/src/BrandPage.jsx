@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson, send } from './api.js'
+import { getJson, send } from './api.ts'
 import HandlesTable from './HandlesTable.jsx'
 import ConnectLinksTab from './ConnectLinksTab.jsx'
 import ManualRunForm from './ManualRunForm.jsx'

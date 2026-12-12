@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson, send } from './api.js'
+import { getJson, send } from './api.ts'
 
 // The Brands list: each Brand's Handles per Platform, how many are Authorized, and problem chips.
 // Every role sees it; Admins also add Brands.

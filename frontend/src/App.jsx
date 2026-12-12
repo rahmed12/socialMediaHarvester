@@ -11,7 +11,7 @@ import DeletionLogPage from './DeletionLogPage.jsx'
 import AlertsPage from './AlertsPage.jsx'
 import AuthorizationsPage from './AuthorizationsPage.jsx'
 import CollectionRunsPage from './CollectionRunsPage.jsx'
-import { canUse } from './roles.js'
+import { canUse } from './roles.ts'
 
 // The React app's own pages, matched on the path, and the role each needs; the server checks the same roles.
 // Only Admins change Brands, Handles and Collection Schedules and see Raw Payloads; Operators and Admins start

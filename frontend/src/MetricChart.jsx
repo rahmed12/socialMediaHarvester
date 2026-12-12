@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DATA_LABELS } from './posts.js'
+import { DATA_LABELS } from './posts.ts'
 
 const CHART_METRICS = [['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares']]
 const WIDTH = 320

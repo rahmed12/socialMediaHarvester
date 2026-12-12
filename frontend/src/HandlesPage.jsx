@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson } from './api.ts'
 import HandlesTable from './HandlesTable.jsx'
 import { WholePlatformManualRun } from './ManualRunForm.jsx'
 

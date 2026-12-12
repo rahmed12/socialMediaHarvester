@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson } from './api.ts'
 import PostSidePanel from './PostSidePanel.jsx'
-import { POST_STATE_LABELS, POST_TYPES, shown, stateOf } from './posts.js'
+import { POST_STATE_LABELS, POST_TYPES, shown, stateOf } from './posts.ts'
 
 const SORTS = [
   ['NEWEST', 'Newest first'], ['OLDEST', 'Oldest first'], ['MOST_VIEWS', 'Most views'], ['MOST_LIKES', 'Most likes'],

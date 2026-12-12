@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson, send } from './api.js'
-import { ROLES } from './roles.js'
+import { getJson, send } from './api.ts'
+import { ROLES } from './roles.ts'
 
 const ROLE_LABELS = { VIEWER: 'Viewer', OPERATOR: 'Operator', ADMIN: 'Admin' }
 

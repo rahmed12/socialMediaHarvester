@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson } from './api.ts'
 
 const number = new Intl.NumberFormat('en-US')
 

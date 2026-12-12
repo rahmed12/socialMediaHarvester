@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ScheduleTab from './ScheduleTab.jsx'
-import { forgetCsrfToken } from './api.js'
+import { forgetCsrfToken } from './api.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const DAILY = {

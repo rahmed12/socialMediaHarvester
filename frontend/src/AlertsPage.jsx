@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson, send } from './api.js'
+import { getJson, send } from './api.ts'
 
 const KINDS = {
   FAILED_RUN: 'Failed run',

@@ -1,4 +1,4 @@
-import { canUse } from './roles.js'
+import { canUse } from './roles.ts'
 
 // The sidebar groups and the role each item needs. Later tickets add items.
 const GROUPS = [

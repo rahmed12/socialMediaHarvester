@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson, send } from './api.js'
-import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './authorizations.js'
+import { getJson, send } from './api.ts'
+import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './authorizations.ts'
 
 const LINK_STATE_LABELS = { USABLE: 'Usable', EXPIRED: 'Expired', CANCELLED: 'Cancelled' }
 

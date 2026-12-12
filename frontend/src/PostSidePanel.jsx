@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson } from './api.ts'
 import MetricChart from './MetricChart.jsx'
-import { DATA_LABELS, shown, stateOf } from './posts.js'
+import { DATA_LABELS, shown, stateOf } from './posts.ts'
 
 const SNAPSHOT_METRICS = [
   ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['saves', 'Saves'],

@@ -4,7 +4,7 @@ import AuthorizationsPage from './AuthorizationsPage.jsx'
 import BrandPage from './BrandPage.jsx'
 import HandlePage from './HandlePage.jsx'
 import HandlesPage from './HandlesPage.jsx'
-import { forgetCsrfToken } from './api.js'
+import { forgetCsrfToken } from './api.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const AUTHORIZED_HANDLE = {

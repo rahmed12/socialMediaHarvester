@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson, send } from './api.js'
+import { getJson, send } from './api.ts'
 import AuthorizationBadge from './AuthorizationBadge.jsx'
-import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './authorizations.js'
+import { AUTHORIZATION_STATE_LABELS, grantedBy, revokedIn, when } from './authorizations.ts'
 import { HandleCharts } from './Charts.jsx'
 import ManualRunForm from './ManualRunForm.jsx'
 import ScheduleTab from './ScheduleTab.jsx'
 import PostsBrowser from './PostsBrowser.jsx'
-import { shown } from './posts.js'
-import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.js'
+import { shown } from './posts.ts'
+import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.ts'
 
 const TABS = ['Runs', 'Posts', 'Charts', 'Schedule', 'Authorization']
 

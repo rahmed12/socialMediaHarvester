@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson } from './api.ts'
 
 // Charts show only what was observed: no totals across Platforms, no growth figures or other derived metrics.
 const HANDLE_METRICS = [

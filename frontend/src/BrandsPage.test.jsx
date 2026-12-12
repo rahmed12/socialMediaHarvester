@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import BrandsPage from './BrandsPage.jsx'
 import BrandPage from './BrandPage.jsx'
 import HandlesPage from './HandlesPage.jsx'
-import { forgetCsrfToken } from './api.js'
+import { forgetCsrfToken } from './api.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const NBA_HANDLE = {

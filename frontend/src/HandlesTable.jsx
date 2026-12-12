@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { send } from './api.js'
+import { send } from './api.ts'
 import AuthorizationBadge from './AuthorizationBadge.jsx'
 import ManualRunForm from './ManualRunForm.jsx'
 

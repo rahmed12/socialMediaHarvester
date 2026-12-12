@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import DeletionLogPage from './DeletionLogPage.jsx'
-import { forgetCsrfToken } from './api.js'
+import { forgetCsrfToken } from './api.ts'
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getJson, send } from './api.js'
+import { getJson, send } from './api.ts'
 
 const DAY_RULES = [
   ['EVERY_DAY', 'Every day'],

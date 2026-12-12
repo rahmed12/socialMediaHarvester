@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import HandlePage from './HandlePage.jsx'
 import BrandPage from './BrandPage.jsx'
-import { forgetCsrfToken } from './api.js'
+import { forgetCsrfToken } from './api.ts'
 
 const NBA_HANDLE = {
   id: 7, brandId: 1, brandName: 'NBA', platform: 'youtube', platformName: 'YouTube',

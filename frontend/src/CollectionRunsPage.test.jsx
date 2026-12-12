@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import CollectionRunsPage from './CollectionRunsPage.jsx'
-import { forgetCsrfToken } from './api.js'
+import { forgetCsrfToken } from './api.ts'
 
 const RUN = {
   id: 3, handleId: 7, handleName: '@NBA', brandId: 1, brandName: 'NBA', platform: 'youtube', platformName: 'YouTube',

@@ -1,4 +1,4 @@
-import { AUTHORIZATION_BADGES } from './authorizations.js'
+import { AUTHORIZATION_BADGES } from './authorizations.ts'
 
 // Authorized, Needs reconnect or Revoked, from the Handle's latest Authorization; nothing for a Handle never
 // authorized.

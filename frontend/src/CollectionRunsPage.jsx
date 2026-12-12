@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson } from './api.ts'
 import { WholePlatformManualRun } from './ManualRunForm.jsx'
-import { shown } from './posts.js'
-import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.js'
+import { shown } from './posts.ts'
+import { RUN_KIND_LABELS, RUN_STATUS_LABELS, windowOf } from './runs.ts'
 
 // The Collection Runs screen (Operators and Admins): the queue in the order runs will start, Manual Runs first, and
 // the latest runs that started. Operators start a Manual Run on a whole Platform here too.
