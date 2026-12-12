@@ -8,7 +8,7 @@
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
 - Start subagents that build or run tests with `isolation: "worktree"`. Once you've merged their commit, remove their worktree and branch in one line, so neither is left behind: `git worktree remove --force <path> && git branch -D <branch>`.
 - Merge a pull request with `gh pr merge <n> --squash --delete-branch`: it deletes the branch locally and on GitHub. Remove any worktree on that branch first, or its local branch stays.
-- Split a list of work (review findings, several fixes or tickets) into independent tasks small enough that each subagent finishes under about 150k tokens; past 200k they lose track. Run them in parallel, each with `isolation: "worktree"`. Parallel builds are safe because each test JVM gets its own throwaway PostgreSQL; only one build may run per worktree.
+- Split a list of work (review findings, several fixes or tickets) into independent tasks small enough that each subagent finishes under about 200k tokens; past 250k they lose track. Run them in parallel, each with `isolation: "worktree"`. Parallel builds are safe because each test JVM gets its own throwaway PostgreSQL; only one build may run per worktree.
 
 ### Seeing the app run
 
