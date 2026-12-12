@@ -14,6 +14,10 @@
 
 `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, then `curl localhost:8080/actuator/health`. Sign in as the first Admin to check a sign-in or UI change yourself instead of asking the person you're working for.
 
+#### About agent-browser
+
+agent-browser lets you drive a real browser through the app from the terminal: open a page, click, and read the DOM back. Use it to check a change that the build and tests cannot see, and to answer a question about the page yourself rather than asking the person you are working for. See the `run-agent-browser` skill.
+
 ## When something breaks
 
 | Symptom | Cause |
