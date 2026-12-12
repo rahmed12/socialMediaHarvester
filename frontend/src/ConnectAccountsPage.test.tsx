@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConnectAccountsPage from './ConnectAccountsPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen } from './ui/testing.ts'
+import { fireEvent, render, screen, waitFor } from './ui/testing.ts'
 
 const GRANT = {
   platformName: 'YouTube',
@@ -19,7 +19,7 @@ let connected: Response
 beforeEach(() => {
   forgetCsrfToken()
   accounts = json(GRANT)
-  connected = json({ platformName: 'YouTube', connected: ['@nba'], linkToken: 'link-token-1' })
+  connected = json({ platformName: 'YouTube', connected: ['@nba'] })
   vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit = {}) => {
     if (url === '/api/csrf') return json({ headerName: 'X-XSRF-TOKEN', token: 'token-1' })
     return (options.method ?? 'GET') === 'GET' ? accounts : connected
@@ -42,32 +42,19 @@ test('lists the accounts of the Platform Login to tick, saying who signed in', a
   expect(fetch).toHaveBeenCalledWith('/api/connect/accounts', expect.anything())
 })
 
-test('connects the ticked accounts with the CSRF token and says which were connected', async () => {
+test('connects the ticked accounts with the CSRF token and opens the page saying what was connected', async () => {
   render(<ConnectAccountsPage />)
 
   fireEvent.click(await screen.findByRole('checkbox', { name: '@nba' }))
   fireEvent.click(screen.getByRole('button', { name: 'Connect the ticked accounts' }))
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'YouTube accounts connected' })).toBeInTheDocument()
-  expect(screen.getByRole('listitem')).toHaveTextContent('@nba')
-  expect(screen.getByRole('link', { name: 'Connect accounts on another Platform' }))
-    .toHaveAttribute('href', '/connect/link-token-1')
+  await waitFor(() => expect(window.location.pathname).toBe('/connect/done'))
   const [, request] = vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST')!
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
   expect(JSON.parse(String(request?.body))).toEqual({ accountIds: ['UC-nba'] })
 })
 
-test('connecting nothing says nothing was connected', async () => {
-  connected = json({ platformName: 'YouTube', connected: [], linkToken: 'link-token-1' })
-  render(<ConnectAccountsPage />)
-
-  fireEvent.click(await screen.findByRole('button', { name: 'Connect the ticked accounts' }))
-
-  expect(await screen.findByRole('heading', { level: 1, name: 'Nothing was connected' })).toBeInTheDocument()
-  expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
-})
-
-test('says when the login manages nothing that can be connected', async () => {
+test('says when the Platform Login brings back nothing that can be connected', async () => {
   accounts = json({ ...GRANT, accounts: [] })
 
   render(<ConnectAccountsPage />)

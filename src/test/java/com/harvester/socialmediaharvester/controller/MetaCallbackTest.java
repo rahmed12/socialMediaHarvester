@@ -149,7 +149,7 @@ class MetaCallbackTest {
 				.assertNext(wiped -> assertThat(wiped).isTrue())
 				.verifyComplete();
 		status(code).jsonPath("$.confirmationCode").isEqualTo(code)
-				.jsonPath("$.receivedAt").isEqualTo("2026-01-01T00:00:00Z")
+				.jsonPath("$.requestedAt").isEqualTo("2026-01-01T00:00:00Z")
 				.jsonPath("$.completedAt").isEmpty();
 	}
 
@@ -251,7 +251,7 @@ class MetaCallbackTest {
 		client.get().uri("/api/data-deletion/{code}", "no-such-code").exchange()
 				.expectStatus().isNotFound()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-				.expectBody().jsonPath("$.detail").isEqualTo("No deletion request has this confirmation code.");
+				.expectBody().jsonPath("$.detail").isEqualTo("No deletion request has this confirmation code");
 	}
 
 	@Test

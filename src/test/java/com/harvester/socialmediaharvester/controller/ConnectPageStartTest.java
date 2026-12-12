@@ -60,7 +60,8 @@ class ConnectPageStartTest {
 		WebTestClient admin = admin();
 		String link = linkPath(admin, addBrand(admin, "NBA"));
 
-		for (String path : List.of(link, OwnerBrowser.ACCOUNTS_PAGE, OwnerBrowser.PROBLEM_PAGE)) {
+		for (String path : List.of(link, OwnerBrowser.ACCOUNTS_PAGE, OwnerBrowser.DONE_PAGE,
+				OwnerBrowser.PROBLEM_PAGE)) {
 			client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 					.expectStatus().isOk()
 					.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
@@ -86,7 +87,7 @@ class ConnectPageStartTest {
 				.expectStatus().isNotFound()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
 				.expectBody().jsonPath("$.detail").isEqualTo("This Connect Link has expired or was cancelled. "
-						+ "Ask the person who sent it for a new one.");
+						+ "Ask the person who sent it for a new one");
 	}
 
 	@Test
@@ -105,8 +106,8 @@ class ConnectPageStartTest {
 		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
 
 		owner.startRequest("no-such-platform")
-				.expectStatus().isNotFound()
-				.expectBody().jsonPath("$.detail").isEqualTo("This Connect option does not exist.");
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("There is no Platform with this key");
 	}
 
 	@Test
@@ -117,7 +118,7 @@ class ConnectPageStartTest {
 		owner.accounts()
 				.expectStatus().isBadRequest()
 				.expectBody().jsonPath("$.detail").isEqualTo("This sign-in does not belong to a Connect Link opened "
-						+ "in this browser. Open your Connect Link again.");
+						+ "in this browser. Open your Connect Link again");
 		owner.pickRequest("any-account").expectStatus().isBadRequest();
 	}
 

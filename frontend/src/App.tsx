@@ -5,6 +5,7 @@ import { isId } from './paths.ts'
 import SignInPage from './SignInPage.tsx'
 import ConnectPage from './ConnectPage.tsx'
 import ConnectAccountsPage from './ConnectAccountsPage.tsx'
+import ConnectDonePage from './ConnectDonePage.tsx'
 import ConnectProblemPage from './ConnectProblemPage.tsx'
 import DataDeletionStatusPage from './DataDeletionStatusPage.tsx'
 import Sidebar, { startPath } from './Sidebar.tsx'
@@ -86,6 +87,7 @@ interface PublicRoute {
 const PUBLIC_PAGES: PublicRoute[] = [
   { path: '/login', render: () => <SignInPage /> },
   { path: '/connect/accounts', render: () => <ConnectAccountsPage /> },
+  { path: '/connect/done', render: () => <ConnectDonePage /> },
   { path: '/connect/problem', render: () => <ConnectProblemPage /> },
   { path: '/connect/:linkToken', render: ({ linkToken }) => <ConnectPage linkToken={linkToken} /> },
   {

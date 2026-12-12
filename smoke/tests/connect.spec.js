@@ -25,20 +25,20 @@ test('an unknown Connect Link says nothing was connected and why', async ({ page
 
   await expect(page.getByRole('heading', { level: 1, name: 'Nothing was connected' })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveText(
-    'This Connect Link has expired or was cancelled. Ask the person who sent it for a new one.')
+    'This Connect Link has expired or was cancelled. Ask the person who sent it for a new one')
 })
 
-test('coming back from a Platform without a login under way says to open the Connect Link again', async ({ page }) => {
+test('coming back from a Platform without a Platform Login under way says to open the Connect Link again', async ({ page }) => {
   await page.goto('/connect/callback/youtube?code=c&state=s')
 
   await expect(page).toHaveURL(/\/connect\/problem$/)
   await expect(page.getByRole('alert')).toHaveText(
-    'This sign-in does not belong to a Connect Link opened in this browser. Open your Connect Link again.')
+    'This sign-in does not belong to a Connect Link opened in this browser. Open your Connect Link again')
 })
 
 test('the status page of an unknown data deletion request says there is none', async ({ page }) => {
   await page.goto('/data-deletion/no-such-code')
 
   await expect(page.getByRole('heading', { level: 1, name: 'Data deletion request' })).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveText('No deletion request has this confirmation code.')
+  await expect(page.getByRole('alert')).toHaveText('No deletion request has this confirmation code')
 })

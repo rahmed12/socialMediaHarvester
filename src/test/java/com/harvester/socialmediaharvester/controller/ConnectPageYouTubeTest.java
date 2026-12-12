@@ -74,7 +74,7 @@ class ConnectPageYouTubeTest {
 		owner.pick(NBA_CHANNEL)
 				.jsonPath("$.platformName").isEqualTo("YouTube")
 				.jsonPath("$.connected").isEqualTo(List.of("@nba"))
-				.jsonPath("$.linkToken").isEqualTo(owner.link().substring("/connect/".length()));
+				.jsonPath("$.linkToken").doesNotExist();
 		admin.get().uri("/api/handles").exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)
@@ -209,6 +209,41 @@ class ConnectPageYouTubeTest {
 		admin.get().uri("/api/alerts").exchange()
 				.expectBody()
 				.jsonPath("$[?(@.kind == 'EXPIRED_AUTHORIZATION')].state").isEqualTo("CLOSED");
+	}
+
+	@Test
+	void theConfirmationOfWhatWasConnectedSurvivesAReload() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+		owner.startYouTube();
+		owner.comeBackFromGoogle();
+		owner.pick(NBA_CHANNEL);
+
+		owner.done()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.platformName").isEqualTo("YouTube")
+				.jsonPath("$.connected").isEqualTo(List.of("@nba"))
+				.jsonPath("$.linkToken").doesNotExist();
+	}
+
+	@Test
+	void withoutAnythingConnectedInThisBrowserTheConfirmationSaysToOpenTheLinkAgain() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+
+		owner.done().expectStatus().isBadRequest();
+	}
+
+	@Test
+	void aPickWithoutItsListOfAccountsIsRefused() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+		owner.startYouTube();
+		owner.comeBackFromGoogle();
+
+		owner.pickRequestWith(Map.of()).expectStatus().isBadRequest();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
 	@Test

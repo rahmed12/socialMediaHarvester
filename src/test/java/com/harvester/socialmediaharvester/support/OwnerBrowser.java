@@ -22,6 +22,9 @@ public final class OwnerBrowser {
 	public static final String ACCOUNTS_PAGE = "/connect/accounts";
 	public static final String PROBLEM_PAGE = "/connect/problem";
 
+	/** Where the frontend shows what was connected, after the pick or on a reload. */
+	public static final String DONE_PAGE = "/connect/done";
+
 	private final WebTestClient client;
 	private final PlatformApiStub platformApi;
 	private final String link;
@@ -112,6 +115,11 @@ public final class OwnerBrowser {
 		return client.get().uri("/api" + ACCOUNTS_PAGE).cookie(session.getName(), session.getValue()).exchange();
 	}
 
+	/** What was connected, as the confirmation page asks for it. */
+	public WebTestClient.ResponseSpec done() {
+		return client.get().uri("/api" + DONE_PAGE).cookie(session.getName(), session.getValue()).exchange();
+	}
+
 	public WebTestClient.ResponseSpec callback(String query) {
 		return callback("youtube", query);
 	}
@@ -136,10 +144,14 @@ public final class OwnerBrowser {
 	}
 
 	public WebTestClient.ResponseSpec pickRequest(String... accountIds) {
+		return pickRequestWith(Map.of("accountIds", List.of(accountIds)));
+	}
+
+	public WebTestClient.ResponseSpec pickRequestWith(Map<String, ?> body) {
 		return client.mutateWith(csrf()).post().uri("/api" + ACCOUNTS_PAGE)
 				.cookie(session.getName(), session.getValue())
 				.contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("accountIds", List.of(accountIds)))
+				.bodyValue(body)
 				.exchange();
 	}
 

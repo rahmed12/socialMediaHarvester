@@ -1,7 +1,10 @@
 import { getJson, send } from './api.ts'
 import { ConnectProblem, connectFailureOf, type ConnectFailure } from './ConnectProblem.tsx'
 import { useEffect, useState } from './ui/index.ts'
-import { Link } from './ui/router.tsx'
+import { navigate } from './ui/router.tsx'
+
+// The page saying what was connected; the server session keeps it, so a reload shows it again.
+const DONE_PAGE = '/connect/done'
 
 interface GrantableAccounts {
   platformName: string
@@ -9,18 +12,11 @@ interface GrantableAccounts {
   accounts: { accountId: string; name: string }[]
 }
 
-interface ConnectedAccounts {
-  platformName: string
-  connected: string[]
-  linkToken: string
-}
-
 // Where the server sends an account owner back from the Platform: they tick the accounts to connect; each becomes
 // an Authorization, the others store nothing.
 export default function ConnectAccountsPage() {
   const [grant, setGrant] = useState<GrantableAccounts | null>(null)
   const [picked, setPicked] = useState<string[]>([])
-  const [done, setDone] = useState<ConnectedAccounts | null>(null)
   const [failure, setFailure] = useState<ConnectFailure | null>(null)
 
   useEffect(() => {
@@ -36,27 +32,12 @@ export default function ConnectAccountsPage() {
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
     send('POST', '/api/connect/accounts', { accountIds: picked })
-      .then((body: ConnectedAccounts | null) => { if (body) setDone(body) })
+      .then((body: unknown) => { if (body) navigate(DONE_PAGE) })
       .catch((problem: Error) => setFailure(connectFailureOf(problem)))
   }
 
   if (failure) {
     return <main className="public"><ConnectProblem failure={failure} /></main>
-  }
-  if (done) {
-    return (
-      <main className="public">
-        <section className="card" aria-labelledby="connect-done-heading">
-          <h1 id="connect-done-heading">
-            {done.connected.length === 0 ? 'Nothing was connected' : `${done.platformName} accounts connected`}
-          </h1>
-          {done.connected.length > 0 && <ul>{done.connected.map((name) => <li>{name}</li>)}</ul>}
-          <p>
-            <Link to={`/connect/${encodeURIComponent(done.linkToken)}`}>Connect accounts on another Platform</Link>
-          </p>
-        </section>
-      </main>
-    )
   }
   return (
     <main className="public">
