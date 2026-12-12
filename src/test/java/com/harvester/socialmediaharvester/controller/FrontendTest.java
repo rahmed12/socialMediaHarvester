@@ -113,6 +113,17 @@ class FrontendTest {
 	}
 
 	@Test
+	void anUnknownApiPathIsANotFoundProblem() {
+		signIn.asFirstAdmin().get().uri("/api/no-such-thing").accept(MediaType.APPLICATION_JSON).exchange()
+				.expectStatus().isNotFound()
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody()
+				.jsonPath("$.status").isEqualTo(404)
+				.jsonPath("$.title").isEqualTo("Not Found")
+				.jsonPath("$.instance").isEqualTo("/api/no-such-thing");
+	}
+
+	@Test
 	void signingOutAnswersWithoutRedirecting() {
 		signIn.asFirstAdmin().mutateWith(csrf()).post().uri("/logout").exchange()
 				.expectStatus().isNoContent()

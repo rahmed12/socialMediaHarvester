@@ -1,6 +1,5 @@
 package com.harvester.socialmediaharvester.controller;
 
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -16,13 +15,17 @@ import reactor.core.publisher.Mono;
 @Controller
 public class FrontendController {
 
-	private static final Resource INDEX = new ClassPathResource("static/index.html");
-
 	/** First path segments the frontend never answers: API, Actuator, assets and sign-out. */
 	private static final String NOT_FRONTEND = "api|actuator|assets|favicon\\.ico|logout";
 
+	private final Resource frontendIndex;
+
+	FrontendController(Resource frontendIndex) {
+		this.frontendIndex = frontendIndex;
+	}
+
 	@GetMapping("/{section:(?!(?:" + NOT_FRONTEND + ")$).+}/**")
 	Mono<ResponseEntity<Resource>> page() {
-		return Mono.just(ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(INDEX));
+		return Mono.just(ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(frontendIndex));
 	}
 }
