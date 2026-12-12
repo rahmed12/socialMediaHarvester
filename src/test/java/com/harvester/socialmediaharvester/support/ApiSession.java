@@ -8,8 +8,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -20,7 +18,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class ApiSession {
 
-	private static final Pattern HIDDEN_CSRF = Pattern.compile("name=\"([^\"]+)\" value=\"([^\"]+)\"");
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final HttpClient client;
@@ -38,22 +35,20 @@ public final class ApiSession {
 	public static ApiSession signIn(String baseUrl, String email, String password) {
 		HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
 				.followRedirects(HttpClient.Redirect.NEVER).build();
-		Matcher formToken = HIDDEN_CSRF.matcher(send(client, HttpRequest.newBuilder(URI.create(baseUrl + "/login"))
-				.GET().build(), 200).body());
-		if (!formToken.find()) {
-			throw new IllegalStateException("The sign-in form has no CSRF token");
-		}
-		String form = field(formToken.group(1), formToken.group(2)) + "&" + field("username", email) + "&"
-				+ field("password", password);
-		HttpResponse<String> signedIn = send(client, HttpRequest.newBuilder(URI.create(baseUrl + "/login"))
+		// As the frontend's sign-in page does: the session's CSRF token first, then the email and password.
+		JsonNode signedOut = csrfToken(client, baseUrl);
+		String form = field("username", email) + "&" + field("password", password);
+		send(client, HttpRequest.newBuilder(URI.create(baseUrl + "/login"))
 				.header("Content-Type", "application/x-www-form-urlencoded")
-				.POST(HttpRequest.BodyPublishers.ofString(form)).build(), 302);
-		if (!"/".equals(signedIn.headers().firstValue("Location").orElse(""))) {
-			throw new IllegalStateException("Sign-in as " + email + " failed");
-		}
-		JsonNode csrf = JSON.readTree(send(client, HttpRequest.newBuilder(URI.create(baseUrl + "/api/csrf")).GET()
-				.build(), 200).body());
+				.header(signedOut.get("headerName").stringValue(), signedOut.get("token").stringValue())
+				.POST(HttpRequest.BodyPublishers.ofString(form)).build(), 204);
+		JsonNode csrf = csrfToken(client, baseUrl);
 		return new ApiSession(client, baseUrl, csrf.get("headerName").stringValue(), csrf.get("token").stringValue());
+	}
+
+	private static JsonNode csrfToken(HttpClient client, String baseUrl) {
+		return JSON.readTree(send(client, HttpRequest.newBuilder(URI.create(baseUrl + "/api/csrf")).GET().build(), 200)
+				.body());
 	}
 
 	public JsonNode get(String path) {

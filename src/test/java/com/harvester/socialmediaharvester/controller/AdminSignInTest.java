@@ -31,10 +31,9 @@ class AdminSignInTest {
 	}
 
 	@Test
-	void signingInLeadsToTheFrontend() {
+	void signingInOpensTheFrontend() {
 		ResponseCookie session = signIn.submitAsFirstAdmin()
-				.expectStatus().isFound()
-				.expectHeader().location("/")
+				.expectStatus().isNoContent()
 				.returnResult(Void.class)
 				.getResponseCookies().getFirst("SESSION");
 		assertThat(session).as("sign-in starts a session").isNotNull();
@@ -64,14 +63,12 @@ class AdminSignInTest {
 	@Test
 	void wrongPasswordIsRefused() {
 		signIn.submit(signIn.firstAdminEmail(), "not-the-password")
-				.expectStatus().isFound()
-				.expectHeader().location("/login?error");
+				.expectStatus().isUnauthorized();
 	}
 
 	@Test
 	void unknownEmailIsRefused() {
 		signIn.submit("nobody@harvester.test", signIn.firstAdminPassword())
-				.expectStatus().isFound()
-				.expectHeader().location("/login?error");
+				.expectStatus().isUnauthorized();
 	}
 }

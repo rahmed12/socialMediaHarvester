@@ -88,7 +88,7 @@ class FrontendTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "/login", "/login?logout", "/connect/no-such-link", "/connect/no-such-link/deeper",
+	@ValueSource(strings = { "/connect/no-such-link", "/connect/no-such-link/deeper",
 			"/data-deletion/no-such-code" })
 	void theServerRenderedPagesKeepTheirOwnAnswers(String path) {
 		signIn.asFirstAdmin().get().uri(path).accept(MediaType.TEXT_HTML).exchange()
@@ -105,9 +105,9 @@ class FrontendTest {
 	}
 
 	@Test
-	void signingOutStillWorks() {
+	void signingOutAnswersWithoutRedirecting() {
 		signIn.asFirstAdmin().mutateWith(csrf()).post().uri("/logout").exchange()
-				.expectStatus().isFound()
-				.expectHeader().location("/login?logout");
+				.expectStatus().isNoContent()
+				.expectHeader().doesNotExist("Location");
 	}
 }

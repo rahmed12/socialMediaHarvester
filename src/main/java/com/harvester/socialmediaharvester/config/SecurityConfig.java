@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
@@ -13,7 +14,11 @@ import org.springframework.security.web.server.DelegatingServerAuthenticationEnt
 import org.springframework.security.web.server.DelegatingServerAuthenticationEntryPoint.DelegateEntry;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationEntryPoint;
+import org.springframework.security.web.server.authentication.ServerAuthenticationEntryPointFailureHandler;
+import org.springframework.security.web.server.authentication.ServerAuthenticationSuccessHandler;
+import org.springframework.security.web.server.authentication.logout.HttpStatusReturningServerLogoutSuccessHandler;
 import org.springframework.security.web.server.csrf.CsrfWebFilter;
+import org.springframework.security.web.server.savedrequest.NoOpServerRequestCache;
 import org.springframework.security.web.server.util.matcher.AndServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.NegatedServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
@@ -27,7 +32,7 @@ import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 
 /**
  * Form sign-in on {@link ServerHttpSecurity} (ADR 0010) and every role check, enforced here whatever the UI shows.
- * Signed out, pages redirect to sign-in and the API answers 401 {@code ProblemDetail}; a barred role gets 403.
+ * Signed out, pages redirect to the frontend's /login, the API and a failed sign-in answer 401; sign-in, sign-out 204.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
@@ -38,17 +43,24 @@ public class SecurityConfig {
 	private static final String VIEWER = Role.VIEWER.name();
 	private static final String META_CALLBACKS = "/api/meta/*";
 
+	private static final ServerAuthenticationSuccessHandler NO_CONTENT = (filterExchange, authentication) -> {
+		filterExchange.getExchange().getResponse().setStatusCode(HttpStatus.NO_CONTENT);
+		return filterExchange.getExchange().getResponse().setComplete();
+	};
+
 	@Bean
 	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems,
 			ReactiveUserDetailsService users, ISpringWebFluxTemplateEngine templates) {
-		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(),
-				new ProblemDetailAuthenticationEntryPoint(problems));
+		ProblemDetailAuthenticationEntryPoint signInRequired = new ProblemDetailAuthenticationEntryPoint(problems);
+		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(), signInRequired);
 		DelegatingServerAuthenticationEntryPoint entryPoint =
 				new DelegatingServerAuthenticationEntryPoint(List.of(apiRefused));
 		entryPoint.setDefaultEntryPoint(new RedirectServerAuthenticationEntryPoint("/login"));
 
 		return http
 				.authorizeExchange(exchanges -> exchanges
+						// The sign-in page asks for its session's CSRF token before posting the email and password.
+						.pathMatchers(HttpMethod.GET, "/api/csrf").permitAll()
 						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**")
 								.permitAll()
 						// Account owners are not users of the app: a usable Connect Link is their only access.
@@ -58,7 +70,7 @@ public class SecurityConfig {
 						.pathMatchers(HttpMethod.POST, META_CALLBACKS).permitAll()
 						.pathMatchers(HttpMethod.GET, "/data-deletion/*").permitAll()
 						.pathMatchers("/actuator", "/actuator/**").hasRole(ADMIN)
-						.pathMatchers(HttpMethod.GET, "/api/me", "/api/csrf").authenticated()
+						.pathMatchers(HttpMethod.GET, "/api/me").authenticated()
 						.pathMatchers("/api/brands/*/connect-links").hasRole(ADMIN)
 						// Raw Payload content is for Admins only (#33).
 						.pathMatchers("/api/posts/*/raw-payload").hasRole(ADMIN)
@@ -78,7 +90,14 @@ public class SecurityConfig {
 				.csrf(csrf -> csrf.requireCsrfProtectionMatcher(new AndServerWebExchangeMatcher(
 						CsrfWebFilter.DEFAULT_CSRF_MATCHER,
 						new NegatedServerWebExchangeMatcher(ServerWebExchangeMatchers.pathMatchers(META_CALLBACKS)))))
-				.formLogin(form -> form.loginPage("/login"))
+				// loginPage keeps Spring's generated sign-in page away; the frontend draws it at /login.
+				.formLogin(form -> form.loginPage("/login")
+						.authenticationSuccessHandler(NO_CONTENT)
+						.authenticationFailureHandler(new ServerAuthenticationEntryPointFailureHandler(signInRequired)))
+				.logout(logout -> logout
+						.logoutSuccessHandler(new HttpStatusReturningServerLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
+				// Nothing is sent back to a page asked for before signing in, so nothing needs remembering.
+				.requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
 				.addFilterBefore(new SignedInAccountRefreshFilter(users), SecurityWebFiltersOrder.AUTHORIZATION)
 				.exceptionHandling(handling -> handling
 						.authenticationEntryPoint(entryPoint)

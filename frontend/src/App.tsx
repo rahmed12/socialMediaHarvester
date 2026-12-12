@@ -1,5 +1,7 @@
 import { useEffect, useState, type Child } from './ui/index.ts'
-import { matchRoute, useLocation, type Params } from './ui/router.tsx'
+import { matchRoute, navigate, useLocation, type Params } from './ui/router.tsx'
+import { signOut } from './api.ts'
+import SignInPage from './SignInPage.tsx'
 import Sidebar from './Sidebar.tsx'
 import UsersPage from './UsersPage.tsx'
 import BrandsPage from './BrandsPage.tsx'
@@ -64,16 +66,21 @@ const PAGES: PageRoute[] = [
   { path: '/authorizations', role: 'ADMIN', render: () => <AuthorizationsPage /> },
 ]
 
+// The sign-in page at /login; every other path is the signed-in app, which goes to /login when the session ends.
 export default function App() {
+  return useLocation() === '/login' ? <SignInPage /> : <SignedInApp />
+}
+
+function SignedInApp() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
     fetch('/api/me', { headers: { Accept: 'application/json' } })
       .then((response) => {
         if (response.status === 401) {
-          window.location.assign('/login')
+          navigate('/login', { replace: true })
           return null
         }
         if (!response.ok) {
@@ -82,16 +89,27 @@ export default function App() {
         return response.json()
       })
       .then((body: CurrentUser | null) => { if (!cancelled && body) setCurrentUser(body) })
-      .catch(() => { if (!cancelled) setFailed(true) })
+      .catch(() => { if (!cancelled) setFailed('Could not load your account. Try reloading the page.') })
     return () => { cancelled = true }
   }, [])
+
+  function signOutAndSaySo() {
+    signOut()
+      .then(() => navigate('/login?logout'))
+      .catch(() => setFailed('Could not sign out. Try again.'))
+  }
 
   return (
     <div className="shell">
       <header className="topbar">
         <span className="title">Social Media Harvester</span>
-        {currentUser && <span className="who">{currentUser.email}</span>}
-        {failed && <span role="alert" className="error">Could not load your account. Try reloading the page.</span>}
+        {currentUser && (
+          <span className="who">
+            {currentUser.email}
+            <button type="button" className="link" onClick={signOutAndSaySo}>Sign out</button>
+          </span>
+        )}
+        {failed && <span role="alert" className="error">{failed}</span>}
       </header>
       {currentUser && <Sidebar role={currentUser.role} />}
       <main className="content">{currentUser && <Page role={currentUser.role} />}</main>

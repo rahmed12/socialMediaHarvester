@@ -1,10 +1,16 @@
-import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
+import { fireEvent, render, screen, within } from './ui/testing.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
+import { forgetCsrfToken } from './api.ts'
 import type { Role } from './roles.ts'
 
 function answerCurrentUserWith(response: () => Response) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/me' ? response() : json([]))))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/me') return response()
+    if (url === '/api/csrf') return json({ headerName: 'X-XSRF-TOKEN', token: 'token-1' })
+    if (url === '/login' || url === '/logout') return new Response(null, { status: 204 })
+    return json([])
+  }))
 }
 
 function json(body: unknown) {
@@ -13,10 +19,11 @@ function json(body: unknown) {
 
 function signedInAs(role: Role, pathname = '/') {
   answerCurrentUserWith(() => json({ email: `${role.toLowerCase()}@harvester.test`, role }))
-  vi.stubGlobal('location', { assign: vi.fn(), pathname })
+  window.history.replaceState(null, '', pathname)
 }
 
 beforeEach(() => {
+  forgetCsrfToken()
   signedInAs('ADMIN')
 })
 
@@ -118,9 +125,7 @@ test('an unknown page shows the not found screen', async () => {
 })
 
 test('a sidebar link shows its screen without loading a page', async () => {
-  vi.unstubAllGlobals()
-  answerCurrentUserWith(() => json({ email: 'admin@harvester.test', role: 'ADMIN' }))
-  window.history.replaceState(null, '', '/no-such-page')
+  signedInAs('ADMIN', '/no-such-page')
   render(<App />)
   const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
 
@@ -140,11 +145,49 @@ test('shows who is signed in', async () => {
 
 test('sends a signed-out user to the sign-in page', async () => {
   answerCurrentUserWith(() => new Response(null, { status: 401 }))
+  window.history.replaceState(null, '', '/brands')
 
   render(<App />)
 
-  await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith('/login'))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/login')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.queryByRole('navigation', { name: 'Sidebar' })).not.toBeInTheDocument()
+})
+
+test('the sign-in page asks for no account', async () => {
+  window.history.replaceState(null, '', '/login')
+
+  render(<App />)
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
+  expect(fetch).not.toHaveBeenCalledWith('/api/me', expect.anything())
+})
+
+test('signing in opens the app as the signed-in user', async () => {
+  window.history.replaceState(null, '', '/login')
+  render(<App />)
+
+  fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'admin@harvester.test' } })
+  fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'the-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+  expect(await screen.findByRole('navigation', { name: 'Sidebar' })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/')
+  expect(screen.getByText('admin@harvester.test')).toBeInTheDocument()
+})
+
+test('signing out shows the sign-in page saying so', async () => {
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+
+  expect(await screen.findByRole('status')).toHaveTextContent('You have been signed out.')
+  expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
+  expect(screen.queryByText('admin@harvester.test')).not.toBeInTheDocument()
+  const [, request] = vi.mocked(fetch).mock.calls.find(([url]) => url === '/logout')!
+  expect(request?.method).toBe('POST')
+  expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
 })
 
 test('shows an error when the server answers with an error', async () => {
@@ -153,7 +196,7 @@ test('shows an error when the server answers with an error', async () => {
   render(<App />)
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your account')
-  expect(window.location.assign).not.toHaveBeenCalled()
+  expect(window.location.pathname).toBe('/')
 })
 
 test('shows an error when the server cannot be reached', async () => {

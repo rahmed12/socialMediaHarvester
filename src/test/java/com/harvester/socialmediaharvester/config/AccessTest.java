@@ -2,26 +2,20 @@ package com.harvester.socialmediaharvester.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseCookie;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.FluxExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
+import com.harvester.socialmediaharvester.support.SignIn.Visit;
 
 @AppTest
 class AccessTest {
-
-	private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
 
 	@Autowired
 	WebTestClient client;
@@ -91,21 +85,14 @@ class AccessTest {
 
 	@Test
 	void aRefusedApiRequestKeepsTheSessionOfSomeoneNotSignedIn() {
-		EntityExchangeResult<String> page = client.get().uri("/login").exchange()
-				.expectStatus().isOk()
-				.expectBody(String.class).returnResult();
-		ResponseCookie session = page.getResponseCookies().getFirst("SESSION");
-		assertThat(session).as("loading the sign-in page starts a session").isNotNull();
-		Matcher csrf = CSRF_FIELD.matcher(page.getResponseBody());
-		assertThat(csrf.find()).as("the sign-in page carries a CSRF token").isTrue();
+		Visit visit = signIn.visitSignedOut();
 
-		client.get().uri("/api/me").cookie(session.getName(), session.getValue()).exchange()
+		client.get().uri("/api/me").cookie(visit.session().getName(), visit.session().getValue()).exchange()
 				.expectStatus().isUnauthorized()
 				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
 
 		// The CSRF token lives in the session, so signing in with it proves the session survived.
-		signIn.submit(session, csrf.group(1), signIn.firstAdminEmail(), signIn.firstAdminPassword())
-				.expectStatus().isFound()
-				.expectHeader().location("/");
+		signIn.submit(visit, signIn.firstAdminEmail(), signIn.firstAdminPassword())
+				.expectStatus().isNoContent();
 	}
 }
