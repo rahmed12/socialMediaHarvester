@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { useCallback, useEffect, useState } from './index.ts'
 import { fireEvent, render, screen } from './testing.ts'
 
@@ -281,4 +281,77 @@ test('useCallback keeps the same function until a dependency changes, so effects
   rerender(<Page id="2" />)
 
   expect(loads).toEqual(['1', '2'])
+})
+
+test('a link or source with a script URL is left out, while web, mail and relative URLs are kept', () => {
+  const stored = ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\tscript:alert(1)', 'data:text/html,<b>x</b>', 'vbscript:x']
+  const kept = ['https://example.com/p', 'http://example.com', 'mailto:a@example.com', '/brands/7', 'brands?x=1', '#top']
+  const { container, rerender } = render(
+    <div>
+      {[...stored, ...kept].map((url) => <a key={url} href={url}>{url}</a>)}
+      <img src="javascript:alert(1)" alt="pic" />
+      <form action="javascript:alert(1)"><button type="submit" {...{ formAction: 'javascript:alert(1)' }}>Go</button></form>
+      <svg><a {...{ 'xlink:href': 'javascript:alert(1)' }}><text>svg link</text></a></svg>
+    </div>,
+  )
+
+  const links = [...container.querySelectorAll('div > a')]
+  links.slice(0, stored.length).forEach((link) => expect(link).not.toHaveAttribute('href'))
+  expect(links.slice(stored.length).map((link) => link.getAttribute('href'))).toEqual(kept)
+  expect(screen.getByAltText('pic')).not.toHaveAttribute('src')
+  expect(container.querySelector('form')).not.toHaveAttribute('action')
+  expect(screen.getByRole('button', { name: 'Go' })).not.toHaveAttribute('formaction')
+  expect(container.querySelector('svg a')).not.toHaveAttribute('xlink:href')
+
+  rerender(<a href="https://example.com">Post</a>)
+  rerender(<a href="javascript:alert(1)">Post</a>)
+  expect(screen.getByText('Post')).not.toHaveAttribute('href')
+})
+
+test('a lowercase onclick prop never becomes an inline script attribute', () => {
+  render(<button type="button" {...{ onclick: 'alert(1)', onmouseover: 'alert(2)' }}>Go</button>)
+
+  expect(screen.getByRole('button', { name: 'Go' })).not.toHaveAttribute('onclick')
+  expect(screen.getByRole('button', { name: 'Go' })).not.toHaveAttribute('onmouseover')
+})
+
+test('state set while a component renders renders again', () => {
+  function Climb() {
+    const [step, setStep] = useState(0)
+    if (step < 2) setStep(step + 1)
+    return <p>Step {step}</p>
+  }
+
+  render(<Climb />)
+
+  expect(screen.getByText('Step 2')).toBeInTheDocument()
+})
+
+test('children with the same key all unmount, and the duplicate key is reported', () => {
+  const log: string[] = []
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  function List({ topics }: { topics: string[] }) {
+    return <ul>{topics.map((topic) => <li key={topic === 'b' ? 'b' : 'same'}><Subscriber topic={topic} log={log} /></li>)}</ul>
+  }
+
+  try {
+    const { container, rerender } = render(<List topics={['x', 'y']} />)
+    rerender(<List topics={['b']} />)
+
+    expect(container.querySelectorAll('li')).toHaveLength(1)
+    expect(log).toEqual(['subscribe x', 'subscribe y', 'unsubscribe x', 'unsubscribe y', 'subscribe b'])
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('same key'))
+  }
+  finally {
+    errors.mockRestore()
+  }
+})
+
+test('onDoubleClick fires on a double click', () => {
+  let clicks = 0
+  render(<button type="button" onDoubleClick={() => clicks++}>Open</button>)
+
+  fireEvent.dblClick(screen.getByRole('button', { name: 'Open' }))
+
+  expect(clicks).toBe(1)
 })
