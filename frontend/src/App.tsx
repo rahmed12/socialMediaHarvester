@@ -1,4 +1,5 @@
 import { useEffect, useState, type Child } from './ui/index.ts'
+import { matchRoute, useLocation, type Params } from './ui/router.tsx'
 import Sidebar from './Sidebar.tsx'
 import UsersPage from './UsersPage.tsx'
 import BrandsPage from './BrandsPage.tsx'
@@ -19,47 +20,48 @@ interface CurrentUser {
 }
 
 interface PageRoute {
-  path: RegExp
+  path: string
   role: Role
-  render(context: { role: Role; match: RegExpMatchArray }): Child
+  render(context: { role: Role; params: Params }): Child
 }
 
-// The app's own pages, matched on the path, and the role each needs; the server checks the same roles.
+// The app's own pages, matched on the path, and the role each needs (any other path is not found); the server checks the same roles.
 // Only Admins change Brands, Handles and Collection Schedules and see Raw Payloads; Operators and Admins start
 // Manual Runs and restart Stopped Handles.
 const PAGES: PageRoute[] = [
-  { path: /^\/users$/, role: 'ADMIN', render: () => <UsersPage /> },
-  { path: /^\/brands$/, role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
+  { path: '/', role: 'VIEWER', render: () => null },
+  { path: '/users', role: 'ADMIN', render: () => <UsersPage /> },
+  { path: '/brands', role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
   {
-    path: /^\/brands\/(\d+)$/,
+    path: '/brands/:brandId',
     role: 'VIEWER',
-    render: ({ role, match }) => (
-      <BrandPage brandId={match[1]} canChange={role === 'ADMIN'} canRestart={canUse(role, 'OPERATOR')} />
+    render: ({ role, params }) => (
+      <BrandPage brandId={params.brandId} canChange={role === 'ADMIN'} canRestart={canUse(role, 'OPERATOR')} />
     ),
   },
   {
-    path: /^\/handles$/,
+    path: '/handles',
     role: 'VIEWER',
     render: ({ role }) => <HandlesPage canChange={role === 'ADMIN'} canRestart={canUse(role, 'OPERATOR')} />,
   },
   {
-    path: /^\/handles\/(\d+)$/,
+    path: '/handles/:handleId',
     role: 'VIEWER',
-    render: ({ role, match }) => (
+    render: ({ role, params }) => (
       <HandlePage
-        handleId={match[1]}
+        handleId={params.handleId}
         canStartRuns={canUse(role, 'OPERATOR')}
         canSeeRawPayloads={role === 'ADMIN'}
         canChangeSchedule={role === 'ADMIN'}
       />
     ),
   },
-  { path: /^\/posts$/, role: 'VIEWER', render: ({ role }) => <PostsPage canSeeRawPayloads={role === 'ADMIN'} /> },
-  { path: /^\/rate-limits$/, role: 'OPERATOR', render: () => <RateLimitsPage /> },
-  { path: /^\/alerts$/, role: 'OPERATOR', render: () => <AlertsPage /> },
-  { path: /^\/collection-runs$/, role: 'OPERATOR', render: () => <CollectionRunsPage /> },
-  { path: /^\/deletion-log$/, role: 'ADMIN', render: () => <DeletionLogPage /> },
-  { path: /^\/authorizations$/, role: 'ADMIN', render: () => <AuthorizationsPage /> },
+  { path: '/posts', role: 'VIEWER', render: ({ role }) => <PostsPage canSeeRawPayloads={role === 'ADMIN'} /> },
+  { path: '/rate-limits', role: 'OPERATOR', render: () => <RateLimitsPage /> },
+  { path: '/alerts', role: 'OPERATOR', render: () => <AlertsPage /> },
+  { path: '/collection-runs', role: 'OPERATOR', render: () => <CollectionRunsPage /> },
+  { path: '/deletion-log', role: 'ADMIN', render: () => <DeletionLogPage /> },
+  { path: '/authorizations', role: 'ADMIN', render: () => <AuthorizationsPage /> },
 ]
 
 export default function App() {
@@ -98,14 +100,12 @@ export default function App() {
 }
 
 function Page({ role }: { role: Role }) {
-  const pathname = window.location.pathname
-  const page = PAGES.find((candidate) => candidate.path.test(pathname))
-  if (!page) {
-    return null
+  const found = matchRoute(PAGES, useLocation())
+  if (!found) {
+    return <h1>Page not found</h1>
   }
-  if (!canUse(role, page.role)) {
+  if (!canUse(role, found.route.role)) {
     return <h1>Not available to your role</h1>
   }
-  const match = pathname.match(page.path)
-  return match && page.render({ role, match })
+  return found.route.render({ role, params: found.params })
 }

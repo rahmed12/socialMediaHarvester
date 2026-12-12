@@ -55,7 +55,8 @@ class ApiErrorWebExceptionHandlerTest {
 
 	@Test
 	void pageErrorsAreLeftToTheDefaultHandling() {
-		client.mutateWith(mockUser()).get().uri("/no-such-page").accept(MediaType.TEXT_HTML).exchange()
+		client.mutateWith(mockUser()).get().uri("/assets/no-such-file.js").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isNotFound()
 				.expectHeader().value("Content-Type",
 						contentType -> assertThat(contentType)
 								.doesNotContain(MediaType.APPLICATION_PROBLEM_JSON_VALUE));

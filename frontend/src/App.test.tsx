@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from './ui/testing.ts'
+import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import type { Role } from './roles.ts'
@@ -22,6 +22,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
 })
 
 test('an Admin sees the Data, Operate and Admin groups, with Users under Admin', async () => {
@@ -105,6 +106,29 @@ test('an Admin opening /users sees the Users screen', async () => {
   render(<App />)
 
   expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+})
+
+test('an unknown page shows the not found screen', async () => {
+  signedInAs('ADMIN', '/no-such-page')
+
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  expect(screen.getByRole('navigation', { name: 'Sidebar' })).toBeInTheDocument()
+})
+
+test('a sidebar link shows its screen without loading a page', async () => {
+  vi.unstubAllGlobals()
+  answerCurrentUserWith(() => json({ email: 'admin@harvester.test', role: 'ADMIN' }))
+  window.history.replaceState(null, '', '/no-such-page')
+  render(<App />)
+  const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' })
+
+  fireEvent.click(within(sidebar).getByRole('link', { name: 'Users' }))
+
+  expect(window.location.pathname).toBe('/users')
+  expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
 })
 
 test('shows who is signed in', async () => {

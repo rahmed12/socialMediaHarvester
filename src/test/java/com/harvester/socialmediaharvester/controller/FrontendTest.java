@@ -1,6 +1,7 @@
 package com.harvester.socialmediaharvester.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -16,12 +17,17 @@ import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
-/** The Maven build bundles the frontend and Spring Boot serves it after signing in. */
+/**
+ * The Maven build bundles the frontend and Spring Boot serves it after signing in: every page path but the
+ * server-rendered ones, the API, Actuator and the built assets answers with its index page.
+ */
 @AppTest
 class FrontendTest {
 
 	@Autowired
 	WebTestClient client;
+
+	private static final String FRONTEND_ROOT = "<div id=\"root\"></div>";
 
 	@Autowired
 	SignIn signIn;
@@ -63,5 +69,45 @@ class FrontendTest {
 				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
 		signIn.asA(Role.OPERATOR).get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isForbidden();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/users", "/no-such-page", "/brands/1/no-such-tab", "/apis", "/connections" })
+	void anAppRouteAndAnUnknownPagePathBothGetTheFrontend(String path) {
+		signIn.asFirstAdmin().get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
+				.expectBody(String.class).value(page -> assertThat(page).contains(FRONTEND_ROOT));
+	}
+
+	@Test
+	void aSignedOutPageRequestGoesToSignIn() {
+		client.get().uri("/no-such-page").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isFound()
+				.expectHeader().location("/login");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/login", "/login?logout", "/connect/no-such-link", "/connect/no-such-link/deeper",
+			"/data-deletion/no-such-code" })
+	void theServerRenderedPagesKeepTheirOwnAnswers(String path) {
+		signIn.asFirstAdmin().get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+				.expectBody(String.class).value(page -> assertThat(page).doesNotContain(FRONTEND_ROOT));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/assets/no-such-file.js", "/favicon.ico", "/actuator/no-such-endpoint",
+			"/api/no-such-thing" })
+	void anUnknownAssetActuatorOrApiPathIsNotFound(String path) {
+		signIn.asFirstAdmin().get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isNotFound()
+				.expectBody(String.class).value(page -> assertThat(page).doesNotContain(FRONTEND_ROOT));
+	}
+
+	@Test
+	void signingOutStillWorks() {
+		signIn.asFirstAdmin().mutateWith(csrf()).post().uri("/logout").exchange()
+				.expectStatus().isFound()
+				.expectHeader().location("/login?logout");
 	}
 }

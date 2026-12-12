@@ -10,16 +10,18 @@ import org.springframework.web.bind.annotation.GetMapping;
 import reactor.core.publisher.Mono;
 
 /**
- * The frontend's own pages, opened by a link or a reload: each answers with the built {@code index.html}, and the
- * frontend shows the page for the path. SecurityConfig decides which roles may open each one.
+ * Any page path, known or not, answers with the built {@code index.html}; the frontend shows that page or its
+ * "not found" screen. SecurityConfig decides which roles may open each one.
  */
 @Controller
 public class FrontendController {
 
 	private static final Resource INDEX = new ClassPathResource("static/index.html");
 
-	@GetMapping({ "/users", "/brands", "/brands/{id}", "/handles", "/handles/{id}", "/posts", "/rate-limits",
-			"/collection-runs", "/deletion-log", "/alerts", "/authorizations" })
+	/** First path segments the frontend never answers: API, Actuator, assets and the server-rendered pages. */
+	private static final String NOT_FRONTEND = "api|actuator|assets|favicon\\.ico|login|logout|connect|data-deletion";
+
+	@GetMapping("/{section:(?!(?:" + NOT_FRONTEND + ")$).+}/**")
 	Mono<ResponseEntity<Resource>> page() {
 		return Mono.just(ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(INDEX));
 	}

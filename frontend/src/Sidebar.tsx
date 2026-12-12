@@ -1,4 +1,5 @@
 import { canUse, type Role } from './roles.ts'
+import { Link } from './ui/router.tsx'
 
 interface SidebarGroup {
   name: string
@@ -50,7 +51,7 @@ export default function Sidebar({ role }: { role: Role }) {
             <ul>
               {group.items
                 .filter((item) => canUse(role, item.role))
-                .map((item) => <li key={item.label}><a href={item.href}>{item.label}</a></li>)}
+                .map((item) => <li key={item.label}><Link to={item.href}>{item.label}</Link></li>)}
             </ul>
           </section>
         )
