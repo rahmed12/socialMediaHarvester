@@ -236,6 +236,17 @@ class ConnectPageYouTubeTest {
 	}
 
 	@Test
+	void aPickWithoutItsListOfAccountsIsRefused() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+		owner.startYouTube();
+		owner.comeBackFromGoogle();
+
+		owner.pickRequestWith(Map.of()).expectStatus().isBadRequest();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
+	}
+
+	@Test
 	void pickingNothingStoresNothing() {
 		WebTestClient admin = admin();
 		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));

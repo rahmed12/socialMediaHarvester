@@ -27,6 +27,7 @@ import com.harvester.socialmediaharvester.service.ConnectService;
 import com.harvester.socialmediaharvester.service.ConnectSessionService;
 import com.harvester.socialmediaharvester.service.ConnectSessionService.Outcome;
 
+import jakarta.validation.Valid;
 import reactor.core.publisher.Mono;
 
 /**
@@ -96,7 +97,7 @@ public class ConnectController {
 
 	/** The owner's pick: each picked account becomes an Authorization; the others store nothing. */
 	@PostMapping("/api" + ACCOUNTS_PAGE)
-	Mono<ConnectedAccountsResponse> connectAccounts(@RequestBody ConnectAccountsRequest picked,
+	Mono<ConnectedAccountsResponse> connectAccounts(@Valid @RequestBody ConnectAccountsRequest picked,
 			ServerWebExchange exchange) {
 		return exchange.getSession()
 				.flatMap(session -> sessions.connect(session, picked.accountIds()))

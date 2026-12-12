@@ -27,9 +27,8 @@ import com.harvester.socialmediaharvester.model.Secret;
 import reactor.core.publisher.Mono;
 
 /**
- * An account owner's Connect steps across their browser session: the OAuth {@code state} of the Platform Login under
- * way, then the grant awaiting their pick and what it connected, or what went wrong at the Platform. Starting a
- * Platform Login forgets the previous one's outcome.
+ * An account owner's Connect steps across their browser session: the Platform Login under way and its OAuth
+ * {@code state}, then the grant awaiting their pick and what it connected, or what went wrong at the Platform.
  */
 @Service
 public class ConnectSessionService {

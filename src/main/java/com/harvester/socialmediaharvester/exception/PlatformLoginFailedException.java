@@ -1,11 +1,8 @@
 package com.harvester.socialmediaharvester.exception;
 
 /**
- * A Platform Login that came back but could not finish, for a reason the owner may fix by starting the same Platform
- * Login again: they declined, left out permissions, or the Platform's Rate Limit or API failed.
- *
- * @param reason one of {@link PlatformLoginDeclinedException}, {@link MissingPermissionsException},
- *     {@link PlatformRateLimitReachedException} or {@link PlatformCallFailedException}
+ * A Platform Login that came back but could not finish, for a reason the owner may fix by starting it again: they
+ * declined, left out permissions, or the Platform's Rate Limit or API failed.
  */
 public class PlatformLoginFailedException extends RuntimeException {
 

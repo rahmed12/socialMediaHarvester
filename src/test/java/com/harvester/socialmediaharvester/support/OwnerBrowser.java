@@ -144,10 +144,14 @@ public final class OwnerBrowser {
 	}
 
 	public WebTestClient.ResponseSpec pickRequest(String... accountIds) {
+		return pickRequestWith(Map.of("accountIds", List.of(accountIds)));
+	}
+
+	public WebTestClient.ResponseSpec pickRequestWith(Map<String, ?> body) {
 		return client.mutateWith(csrf()).post().uri("/api" + ACCOUNTS_PAGE)
 				.cookie(session.getName(), session.getValue())
 				.contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("accountIds", List.of(accountIds)))
+				.bodyValue(body)
 				.exchange();
 	}
 
