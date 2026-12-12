@@ -9,7 +9,7 @@ The application is organised layer-first, with one exception: each external prov
 | Package | Responsibility |
 | --- | --- |
 | `config` | Wiring: `@Configuration` classes that build beans, `@ConfigurationProperties` records, startup triggers (an `ApplicationRunner` that calls a service) and startup guards (`EnvironmentPostProcessor`, Flyway customizers). |
-| `controller` | The HTTP edge: read the request, call a service, map the result to a `dto`. A static server-rendered page, such as a sign-in form, needs no service. |
+| `controller` | The HTTP edge: read the request, call a service, map the result to a `dto`. |
 | `service` | Business behaviour: business rules and repository calls. A business failure is signalled with an application exception from `exception`. |
 | `repository` | Data access: Spring Data repositories and other storage implementations. |
 | `model` | Domain types: entities, value objects, enums. A model need not be a table; a result an external integration returns is a model too. |
@@ -74,7 +74,7 @@ Introduce an abstraction (an interface, a base class, a factory) only when it so
 
 ## Web security
 
-- Server-rendered pages are Thymeleaf templates in `src/main/resources/templates`, never HTML built in Java strings.
+- The backend renders no HTML: every page is the frontend's, and the backend answers it with JSON. A redirect, such as the end of a Platform Login, goes to a page of the frontend.
 - An endpoint about the signed-in user finds that user from the session (`/api/me`), never from an id, username or email in the path or query, so no request can ask for another user's data.
 - Redirect targets are fixed paths, never taken from a request parameter.
 - Every state-changing request (POST, PUT, PATCH, DELETE) is CSRF-protected, and a GET never changes state.

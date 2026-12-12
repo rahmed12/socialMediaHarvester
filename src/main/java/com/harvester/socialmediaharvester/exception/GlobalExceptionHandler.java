@@ -83,6 +83,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);
 	}
 
+	@ExceptionHandler(DataDeletionRequestNotFoundException.class)
+	Mono<ResponseEntity<Object>> dataDeletionRequestNotFound(DataDeletionRequestNotFoundException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.NOT_FOUND, "No deletion request has this confirmation code.", exchange);
+	}
+
 	@ExceptionHandler(BrandNameInUseException.class)
 	Mono<ResponseEntity<Object>> brandNameInUse(BrandNameInUseException failure, ServerWebExchange exchange) {
 		return withDetail(failure, HttpStatus.CONFLICT, "A Brand with this name already exists", exchange);

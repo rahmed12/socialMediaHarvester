@@ -54,6 +54,6 @@ public class ConnectLinkController {
 	private ConnectLinkResponse toResponse(ConnectLinkOfBrand linkOfBrand) {
 		ConnectLink link = linkOfBrand.link();
 		return new ConnectLinkResponse(link.id(), link.brandId(), linkOfBrand.brandName(),
-				ConnectPageController.pathOf(link), link.createdAt(), link.expiresAt(), links.stateOf(link));
+				ConnectController.pathOf(link), link.createdAt(), link.expiresAt(), links.stateOf(link));
 	}
 }

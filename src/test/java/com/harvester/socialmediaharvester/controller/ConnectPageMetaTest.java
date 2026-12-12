@@ -64,9 +64,9 @@ class ConnectPageMetaTest {
 		String pick = owner.comeBackFromMetaForInstagram();
 		assertThat(pick).contains("@nba").contains("@nbahistory").contains("Jane Owner")
 				.doesNotContain("NBA Store");
-		String done = owner.pickOn("instagram", INSTAGRAM_NBA);
-
-		assertThat(done).contains("Instagram accounts connected").contains("@nba").doesNotContain("@nbahistory");
+		owner.pick(INSTAGRAM_NBA)
+				.jsonPath("$.platformName").isEqualTo("Instagram")
+				.jsonPath("$.connected").isEqualTo(List.of("@nba"));
 		admin.get().uri("/api/handles").exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)
@@ -96,7 +96,7 @@ class ConnectPageMetaTest {
 		OwnerBrowser first = new OwnerBrowser(client, platformApi, link);
 		first.start("instagram");
 		first.comeBackFromMetaForInstagram();
-		first.pickOn("instagram", INSTAGRAM_NBA);
+		first.pick(INSTAGRAM_NBA);
 		long handle = onlyHandleId(admin);
 		long disconnected = authorizationIdsOfHandle(admin, handle).getFirst();
 		admin.post().uri("/api/authorizations/{id}/disconnection", disconnected).exchange()
@@ -106,7 +106,7 @@ class ConnectPageMetaTest {
 		reconnect.start("instagram");
 		reconnect.comeBackFromMetaForInstagram();
 
-		reconnect.pickOn("instagram", INSTAGRAM_NBA);
+		reconnect.pick(INSTAGRAM_NBA);
 
 		admin.get().uri("/api/handles/{id}/authorizations", handle).exchange()
 				.expectBody()
@@ -134,10 +134,9 @@ class ConnectPageMetaTest {
 
 		String pick = owner.comeBackFromMetaForFacebook();
 		assertThat(pick).contains("@harvestertestpage").contains("Harvester Second Page").contains("Jane Owner");
-		String done = owner.pickOn("facebook", FACEBOOK_TEST_PAGE);
-
-		assertThat(done).contains("Facebook accounts connected").contains("@harvestertestpage")
-				.doesNotContain("Harvester Second Page");
+		owner.pick(FACEBOOK_TEST_PAGE)
+				.jsonPath("$.platformName").isEqualTo("Facebook")
+				.jsonPath("$.connected").isEqualTo(List.of("@harvestertestpage"));
 		admin.get().uri("/api/handles").exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)

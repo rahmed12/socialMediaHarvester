@@ -1,36 +1,35 @@
 package com.harvester.socialmediaharvester.security;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Locale;
-
-import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.server.authorization.ServerAccessDeniedHandler;
 import org.springframework.web.server.ServerWebExchange;
-import org.thymeleaf.context.Context;
-import org.thymeleaf.spring6.ISpringWebFluxTemplateEngine;
 
 import com.harvester.socialmediaharvester.exception.ApiProblems;
 
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 /**
- * Answers a signed-in person whose role may not open what they asked for: the API with
- * {@link ApiProblems#notAvailableToYourRole}, a page with the plain {@code templates/not-available.html}.
+ * Answers a role that may not open what it asked for: the API with {@link ApiProblems#notAvailableToYourRole}, a
+ * page with 403 and the frontend, which says the page is not available to the role.
  */
 public class NotAvailableToYourRoleHandler implements ServerAccessDeniedHandler {
 
-	private static final String TEMPLATE = "not-available";
+	/** The built frontend, the same file {@code controller.FrontendController} answers every page path with. */
+	private static final Resource FRONTEND = new ClassPathResource("static/index.html");
+
+	private static final int BUFFER_SIZE = 4096;
 
 	private final ApiProblems problems;
-	private final ISpringWebFluxTemplateEngine templates;
 
-	public NotAvailableToYourRoleHandler(ApiProblems problems, ISpringWebFluxTemplateEngine templates) {
+	public NotAvailableToYourRoleHandler(ApiProblems problems) {
 		this.problems = problems;
-		this.templates = templates;
 	}
 
 	@Override
@@ -41,14 +40,7 @@ public class NotAvailableToYourRoleHandler implements ServerAccessDeniedHandler 
 		ServerHttpResponse response = exchange.getResponse();
 		response.setStatusCode(HttpStatus.FORBIDDEN);
 		response.getHeaders().setContentType(MediaType.TEXT_HTML);
-		return Mono.fromSupplier(() -> page(response))
-				.flatMap(body -> response.writeWith(Mono.just(body)));
-	}
-
-	private DataBuffer page(ServerHttpResponse response) {
-		Context context = new Context(Locale.ENGLISH);
-		context.setVariable("message", ApiProblems.NOT_AVAILABLE_TO_YOUR_ROLE);
-		byte[] html = templates.process(TEMPLATE, context).getBytes(StandardCharsets.UTF_8);
-		return response.bufferFactory().wrap(html);
+		return response.writeWith(DataBufferUtils.read(FRONTEND, response.bufferFactory(), BUFFER_SIZE)
+				.subscribeOn(Schedulers.boundedElastic()));
 	}
 }

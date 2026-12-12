@@ -95,6 +95,7 @@ test('a direct link to a page the role cannot open says so', async () => {
   render(<App />)
 
   expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back to the start page' })).toHaveAttribute('href', '/')
   expect(fetch).not.toHaveBeenCalledWith('/api/users', expect.anything())
 })
 
@@ -162,6 +163,23 @@ test('the sign-in page asks for no account', async () => {
 
   expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
   expect(fetch).not.toHaveBeenCalledWith('/api/me', expect.anything())
+})
+
+test.each([
+  ['/data-deletion/Q2hhbmdlZA', 'Data deletion request'],
+  ['/connect/link-token', 'Connect your accounts'],
+  ['/connect/accounts', 'Choose accounts to connect'],
+  ['/connect/problem', 'Nothing was connected'],
+])('%s is open to anyone: it asks for no account', async (path, heading) => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 404, detail: 'Not found' }),
+    { status: 404, headers: { 'Content-Type': 'application/problem+json' } })))
+  window.history.replaceState(null, '', path)
+
+  render(<App />)
+
+  expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
+  expect(fetch).not.toHaveBeenCalledWith('/api/me', expect.anything())
+  expect(window.location.pathname).toBe(path)
 })
 
 test('signing in opens the app as the signed-in user', async () => {

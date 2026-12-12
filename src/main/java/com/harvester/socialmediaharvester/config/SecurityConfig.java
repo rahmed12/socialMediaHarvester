@@ -22,7 +22,6 @@ import org.springframework.security.web.server.savedrequest.NoOpServerRequestCac
 import org.springframework.security.web.server.util.matcher.AndServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.NegatedServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
-import org.thymeleaf.spring6.ISpringWebFluxTemplateEngine;
 
 import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.model.Role;
@@ -50,7 +49,7 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems,
-			ReactiveUserDetailsService users, ISpringWebFluxTemplateEngine templates) {
+			ReactiveUserDetailsService users) {
 		ProblemDetailAuthenticationEntryPoint signInRequired = new ProblemDetailAuthenticationEntryPoint(problems);
 		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(), signInRequired);
 		DelegatingServerAuthenticationEntryPoint entryPoint =
@@ -64,11 +63,11 @@ public class SecurityConfig {
 						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**")
 								.permitAll()
 						// Account owners are not users of the app: a usable Connect Link is their only access.
-						.pathMatchers("/connect/**").permitAll()
+						.pathMatchers("/connect/**", "/api/connect/**").permitAll()
 						// Meta's callbacks (#50) prove themselves with Meta's signed request; a deletion's status
 						// page is found by its confirmation code.
 						.pathMatchers(HttpMethod.POST, META_CALLBACKS).permitAll()
-						.pathMatchers(HttpMethod.GET, "/data-deletion/*").permitAll()
+						.pathMatchers(HttpMethod.GET, "/data-deletion/*", "/api/data-deletion/*").permitAll()
 						.pathMatchers("/actuator", "/actuator/**").hasRole(ADMIN)
 						.pathMatchers(HttpMethod.GET, "/api/me").authenticated()
 						.pathMatchers("/api/brands/*/connect-links").hasRole(ADMIN)
@@ -101,7 +100,7 @@ public class SecurityConfig {
 				.addFilterBefore(new SignedInAccountRefreshFilter(users), SecurityWebFiltersOrder.AUTHORIZATION)
 				.exceptionHandling(handling -> handling
 						.authenticationEntryPoint(entryPoint)
-						.accessDeniedHandler(new NotAvailableToYourRoleHandler(problems, templates)))
+						.accessDeniedHandler(new NotAvailableToYourRoleHandler(problems)))
 				.build();
 	}
 }

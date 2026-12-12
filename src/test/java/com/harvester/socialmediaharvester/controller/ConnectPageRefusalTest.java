@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
@@ -59,13 +61,15 @@ class ConnectPageRefusalTest {
 		platformApi.enqueueRecorded("youtube/oauth-token-without-analytics.json");
 		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
 
-		String page = owner.callback("code=code-from-google&state=" + owner.state())
+		owner.problemAfter(owner.callback("code=code-from-google&state=" + owner.state()))
 				.expectStatus().isBadRequest()
-				.expectBody(String.class).returnResult().getResponseBody();
-
-		assertThat(page).contains("Please grant these permissions")
-				.contains("View YouTube Analytics reports for your YouTube content")
-				.contains("Try again");
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("Please grant these permissions, then try again:")
+				.jsonPath("$.missingPermissions")
+				.isEqualTo(List.of("View YouTube Analytics reports for your YouTube content"))
+				.jsonPath("$.retry.platformKey").isEqualTo("youtube")
+				.jsonPath("$.retry.linkToken").isEqualTo(owner.link().substring("/connect/".length()));
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
@@ -80,11 +84,11 @@ class ConnectPageRefusalTest {
 		platformApi.enqueueRecorded("youtube/oauth-token-granted.json");
 		platformApi.enqueueRecorded("youtube/oauth-userinfo.json");
 
-		String page = owner.callback("code=code-from-google&state=" + owner.state())
+		owner.problemAfter(owner.callback("code=code-from-google&state=" + owner.state()))
 				.expectStatus().isEqualTo(503)
-				.expectBody(String.class).returnResult().getResponseBody();
-
-		assertThat(page).contains("YouTube has reached its limit for today").contains("Try again");
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("YouTube has reached its limit for today; please try again tomorrow.")
+				.jsonPath("$.retry.platformKey").isEqualTo("youtube");
 		assertThat(platformApi.requestsReceived()).as("the token and user info only").isEqualTo(2);
 	}
 
@@ -94,7 +98,13 @@ class ConnectPageRefusalTest {
 		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
 		owner.startYouTube();
 
-		owner.callback("code=code-from-google&state=forged").expectStatus().isBadRequest();
+		owner.problemAfter(owner.callback("code=code-from-google&state=forged"))
+				.expectStatus().isBadRequest()
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("This sign-in does not belong to a Connect Link opened in this "
+						+ "browser. Open your Connect Link again.")
+				.jsonPath("$.retry").doesNotExist();
+		owner.accounts().expectStatus().isBadRequest();
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
@@ -104,11 +114,11 @@ class ConnectPageRefusalTest {
 		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
 		owner.startYouTube();
 
-		String page = owner.callback("error=access_denied&state=" + owner.state())
+		owner.problemAfter(owner.callback("error=access_denied&state=" + owner.state()))
 				.expectStatus().isBadRequest()
-				.expectBody(String.class).returnResult().getResponseBody();
-
-		assertThat(page).contains("You did not grant access, so nothing was connected.");
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("You did not grant access, so nothing was connected.")
+				.jsonPath("$.retry.platformKey").isEqualTo("youtube");
 	}
 
 	@Test
@@ -119,7 +129,10 @@ class ConnectPageRefusalTest {
 		owner.comeBackFromGoogle();
 		clock.advance(Duration.ofHours(1));
 
-		owner.post(owner.link() + "/youtube/accounts", NBA_CHANNEL).expectStatus().isNotFound();
+		owner.pickRequest(NBA_CHANNEL)
+				.expectStatus().isNotFound()
+				.expectBody().jsonPath("$.detail").isEqualTo("This Connect Link has expired or was cancelled. "
+						+ "Ask the person who sent it for a new one.");
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
@@ -132,12 +145,11 @@ class ConnectPageRefusalTest {
 		platformApi.enqueueRecorded("meta/oauth-long-lived-token.json");
 		platformApi.enqueueRecorded("meta/permissions-instagram-without-insights.json");
 
-		String page = owner.callback("instagram", "code=code-from-meta&state=" + owner.state())
+		owner.problemAfter(owner.callback("instagram", "code=code-from-meta&state=" + owner.state()))
 				.expectStatus().isBadRequest()
-				.expectBody(String.class).returnResult().getResponseBody();
-
-		assertThat(page).contains("Please grant these permissions")
-				.contains("View insights of the Instagram account connected to your Page");
+				.expectBody()
+				.jsonPath("$.missingPermissions")
+				.isEqualTo(List.of("View insights of the Instagram account connected to your Page"));
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
@@ -150,12 +162,10 @@ class ConnectPageRefusalTest {
 		platformApi.enqueueRecorded("meta/oauth-long-lived-token.json");
 		platformApi.enqueueRecorded("meta/permissions-facebook-without-insights.json");
 
-		String page = owner.callback("facebook", "code=code-from-meta&state=" + owner.state())
+		owner.problemAfter(owner.callback("facebook", "code=code-from-meta&state=" + owner.state()))
 				.expectStatus().isBadRequest()
-				.expectBody(String.class).returnResult().getResponseBody();
-
-		assertThat(page).contains("Please grant these permissions")
-				.contains("Read Insights of your Page and its posts");
+				.expectBody()
+				.jsonPath("$.missingPermissions").isEqualTo(List.of("Read Insights of your Page and its posts"));
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 

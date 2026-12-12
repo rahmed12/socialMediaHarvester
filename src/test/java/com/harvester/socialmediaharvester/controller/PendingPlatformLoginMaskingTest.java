@@ -6,8 +6,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.harvester.socialmediaharvester.controller.ConnectPageController.PendingGrant;
-import com.harvester.socialmediaharvester.controller.ConnectPageController.PendingPlatformLogin;
+import com.harvester.socialmediaharvester.controller.ConnectController.PendingGrant;
+import com.harvester.socialmediaharvester.controller.ConnectController.PendingPlatformLogin;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.PlatformUser;
 import com.harvester.socialmediaharvester.model.Secret;

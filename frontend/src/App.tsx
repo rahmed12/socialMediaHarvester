@@ -1,7 +1,11 @@
 import { useEffect, useState, type Child } from './ui/index.ts'
-import { matchRoute, navigate, useLocation, type Params } from './ui/router.tsx'
+import { Link, matchRoute, navigate, useLocation, type Params } from './ui/router.tsx'
 import { signOut } from './api.ts'
 import SignInPage from './SignInPage.tsx'
+import ConnectPage from './ConnectPage.tsx'
+import ConnectAccountsPage from './ConnectAccountsPage.tsx'
+import ConnectProblemPage from './ConnectProblemPage.tsx'
+import DataDeletionStatusPage from './DataDeletionStatusPage.tsx'
 import Sidebar from './Sidebar.tsx'
 import UsersPage from './UsersPage.tsx'
 import BrandsPage from './BrandsPage.tsx'
@@ -66,9 +70,30 @@ const PAGES: PageRoute[] = [
   { path: '/authorizations', role: 'ADMIN', render: () => <AuthorizationsPage /> },
 ]
 
-// The sign-in page at /login; every other path is the signed-in app, which goes to /login when the session ends.
+interface PublicRoute {
+  path: string
+  render(params: Params): Child
+}
+
+// The pages for people who are not signed in: the sign-in page, the Connect pages an account owner opens through a
+// Connect Link (the fixed pages the server sends them back to from the Platform come before the link's own), and a
+// Meta Data Deletion Request's status page.
+const PUBLIC_PAGES: PublicRoute[] = [
+  { path: '/login', render: () => <SignInPage /> },
+  { path: '/connect/accounts', render: () => <ConnectAccountsPage /> },
+  { path: '/connect/problem', render: () => <ConnectProblemPage /> },
+  { path: '/connect/:linkToken', render: ({ linkToken }) => <ConnectPage linkToken={linkToken} /> },
+  {
+    path: '/data-deletion/:confirmationCode',
+    render: ({ confirmationCode }) => <DataDeletionStatusPage confirmationCode={confirmationCode} />,
+  },
+]
+
+// A public page when the path is one; every other path is the signed-in app, which goes to /login when the session
+// ends.
 export default function App() {
-  return useLocation() === '/login' ? <SignInPage /> : <SignedInApp />
+  const found = matchRoute(PUBLIC_PAGES, useLocation())
+  return found ? found.route.render(found.params) : <SignedInApp />
 }
 
 function SignedInApp() {
@@ -123,7 +148,12 @@ function Page({ role }: { role: Role }) {
     return <h1>Page not found</h1>
   }
   if (!canUse(role, found.route.role)) {
-    return <h1>Not available to your role</h1>
+    return (
+      <>
+        <h1>Not available to your role</h1>
+        <p><Link to="/">Back to the start page</Link></p>
+      </>
+    )
   }
   return found.route.render({ role, params: found.params })
 }

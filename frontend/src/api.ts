@@ -37,14 +37,32 @@ export async function send(method: string, url: string, body?: unknown): Promise
   return answer(response)
 }
 
+// The backend's problem body (RFC 9457): a status, wording for the user, and properties some endpoints add.
+export interface Problem {
+  status?: number
+  title?: string
+  detail?: string
+  [property: string]: unknown
+}
+
+// A failed API call: its message is the problem's wording, and `problem` the whole body for screens that read more.
+export class ApiError extends Error {
+  readonly problem: Problem | null
+
+  constructor(message: string, problem: Problem | null) {
+    super(message)
+    this.problem = problem
+  }
+}
+
 async function answer(response: Response): Promise<unknown> {
   if (response.status === 401) {
     navigate('/login', { replace: true })
     return null
   }
   if (!response.ok) {
-    const problem = await response.json().catch(() => null)
-    throw new Error(problem?.detail ?? problem?.title ?? `The server answered ${response.status}`)
+    const problem: Problem | null = await response.json().catch(() => null)
+    throw new ApiError(problem?.detail ?? problem?.title ?? `The server answered ${response.status}`, problem)
   }
   return response.status === 204 ? null : response.json()
 }

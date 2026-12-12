@@ -20,6 +20,9 @@ export const PAGES = [
   { path: () => '/users', heading: 'Users', role: 'ADMIN', sidebar: 'Users' },
   { path: () => '/deletion-log', heading: 'Deletion Log & purge', role: 'ADMIN', sidebar: 'Deletion Log & purge' },
   { path: () => '/authorizations', heading: 'Authorizations & Connect Links', role: 'ADMIN', sidebar: 'Authorizations & Connect Links' },
+  // Pages for account owners and Meta, open to anyone, signed in or not (connect.spec.js opens them signed out).
+  { path: () => '/connect/no-such-link', heading: 'Nothing was connected', role: 'VIEWER' },
+  { path: () => '/data-deletion/no-such-code', heading: 'Data deletion request', role: 'VIEWER' },
 ]
 
 // Controls only some roles get: the page they are on, the control's accessible role and name, and the lowest role

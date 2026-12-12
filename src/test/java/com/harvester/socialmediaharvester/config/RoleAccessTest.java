@@ -58,12 +58,12 @@ class RoleAccessTest {
 
 	@ParameterizedTest
 	@EnumSource(value = Role.class, names = { "VIEWER", "OPERATOR" })
-	void aPageTheRoleCannotOpenSaysSo(Role role) {
+	void aPageTheRoleCannotOpenIsRefusedWithTheFrontendWhichSaysSo(Role role) {
 		signedInAs(role).get().uri("/users").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isForbidden()
 				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
 				.expectBody(String.class).value(page -> assertThat(page)
-						.contains("Not available to your role"));
+						.contains("<div id=\"root\"></div>"));
 	}
 
 	@Test

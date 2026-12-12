@@ -18,8 +18,8 @@ import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /**
- * The Maven build bundles the frontend and Spring Boot serves it after signing in: every page path but the
- * server-rendered ones, the API, Actuator and the built assets answers with its index page.
+ * The Maven build bundles the frontend and Spring Boot serves it: every page path but the API, Actuator, sign-out and
+ * the built assets answers with its index page, after signing in unless the page is for people who are not users.
  */
 @AppTest
 class FrontendTest {
@@ -88,11 +88,19 @@ class FrontendTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "/connect/no-such-link", "/connect/no-such-link/deeper",
+	@ValueSource(strings = { "/connect/no-such-link", "/connect/accounts", "/connect/problem",
 			"/data-deletion/no-such-code" })
-	void theServerRenderedPagesKeepTheirOwnAnswers(String path) {
-		signIn.asFirstAdmin().get().uri(path).accept(MediaType.TEXT_HTML).exchange()
-				.expectBody(String.class).value(page -> assertThat(page).doesNotContain(FRONTEND_ROOT));
+	void theConnectAndDataDeletionPagesAreTheFrontendWithoutSigningIn(String path) {
+		client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).value(page -> assertThat(page).contains(FRONTEND_ROOT));
+	}
+
+	@Test
+	void thePlatformsReturnToTheConnectCallbackNotTheFrontend() {
+		client.get().uri("/connect/callback/youtube?code=c&state=s").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isSeeOther()
+				.expectHeader().location("/connect/problem");
 	}
 
 	@ParameterizedTest
