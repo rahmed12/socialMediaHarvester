@@ -7,7 +7,7 @@ interface DataDeletionStatus {
   completedAt: string | null
 }
 
-// "2026-01-02T03:00:59Z" as "2026-01-02 03:00 UTC", the same for every reader wherever they are.
+// In UTC, so every reader sees the same time wherever they are.
 function utc(instant: string): string {
   const iso = new Date(instant).toISOString()
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`

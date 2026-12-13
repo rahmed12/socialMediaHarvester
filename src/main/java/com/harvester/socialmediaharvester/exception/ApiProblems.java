@@ -36,6 +36,10 @@ public class ApiProblems {
 
 	private static final String SIGN_IN = "Sign in";
 
+	private static final String WRONG_EMAIL_OR_PASSWORD = "Wrong email or password.";
+
+	private static final String COULD_NOT_SIGN_OUT = "Could not sign out. Try again.";
+
 	/** The wording for a 403, shared with the page a role can't open. */
 	public static final String NOT_AVAILABLE_TO_YOUR_ROLE = "Not available to your role";
 
@@ -85,7 +89,9 @@ public class ApiProblems {
 		return problem;
 	}
 
-	/** 401 "Sign in": the frontend sends the person to the sign-in page. Every 401 is this one. */
+	/**
+	 * 401 "Sign in": the frontend sends the person to the sign-in page. Every 401 but a refused sign-in is this one.
+	 */
 	public ProblemDetail signInRequired(ServerWebExchange exchange) {
 		ProblemDetail problem = withStatus(HttpStatus.UNAUTHORIZED, exchange);
 		problem.setDetail(SIGN_IN);
@@ -95,6 +101,23 @@ public class ApiProblems {
 	private static ProblemDetail withStatus(HttpStatusCode status, ServerWebExchange exchange) {
 		ProblemDetail problem = ProblemDetail.forStatus(status);
 		problem.setInstance(URI.create(exchange.getRequest().getPath().value()));
+		return problem;
+	}
+
+	/**
+	 * 401 "Wrong email or password." for a refused sign-in. It names neither which was wrong nor whether the email
+	 * has an account, so the answer can't be used to find accounts.
+	 */
+	public ProblemDetail wrongEmailOrPassword(ServerWebExchange exchange) {
+		ProblemDetail problem = withStatus(HttpStatus.UNAUTHORIZED, exchange);
+		problem.setDetail(WRONG_EMAIL_OR_PASSWORD);
+		return problem;
+	}
+
+	/** 403 "Could not sign out. Try again.": sign-out came without the session's CSRF token, so the session stays. */
+	public ProblemDetail couldNotSignOut(ServerWebExchange exchange) {
+		ProblemDetail problem = withStatus(HttpStatus.FORBIDDEN, exchange);
+		problem.setDetail(COULD_NOT_SIGN_OUT);
 		return problem;
 	}
 
@@ -108,6 +131,16 @@ public class ApiProblems {
 	/** Writes {@link #notAvailableToYourRole}. */
 	public Mono<Void> writeNotAvailableToYourRole(ServerWebExchange exchange) {
 		return write(exchange, notAvailableToYourRole(exchange));
+	}
+
+	/** Writes {@link #wrongEmailOrPassword}. */
+	public Mono<Void> writeWrongEmailOrPassword(ServerWebExchange exchange) {
+		return write(exchange, wrongEmailOrPassword(exchange));
+	}
+
+	/** Writes {@link #couldNotSignOut}. */
+	public Mono<Void> writeCouldNotSignOut(ServerWebExchange exchange) {
+		return write(exchange, couldNotSignOut(exchange));
 	}
 
 	/** Writes {@link #signInRequired}. */
