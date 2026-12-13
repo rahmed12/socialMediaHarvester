@@ -56,15 +56,19 @@ test('Connect starts the Platform Login with the CSRF token and opens the Platfo
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
 })
 
-test('a consent page that is not a web address is never opened', async () => {
-  started = json({ consentPage: 'javascript:alert(1)' })
-  render(<ConnectPage linkToken={LINK_TOKEN} />)
+test.each(['javascript:alert(1)', 'mailto:owner@example.com', 'brands', '/connect/other-link'])(
+  'a consent page that is not a web address (%s) is never opened, and the owner is told',
+  async (consentPage) => {
+    started = json({ consentPage })
+    render(<ConnectPage linkToken={LINK_TOKEN} />)
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Connect YouTube' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect YouTube' }))
 
-  expect(await screen.findByRole('alert')).toBeInTheDocument()
-  expect(opened).toEqual([])
-})
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('The Platform\'s sign-in page could not be opened. Try again later.')
+    expect(opened).toEqual([])
+  },
+)
 
 test('says when no Platform can be connected', async () => {
   offer = json({ brandName: 'NBA', platforms: [] })
