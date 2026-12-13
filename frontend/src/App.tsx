@@ -1,80 +1,21 @@
 import { useEffect, useState, type Child } from './ui/index.ts'
 import { Link, matchRoute, navigate, useLocation, type Params } from './ui/router.tsx'
 import { getJson, signOut } from './api.ts'
-import { isId } from './paths.ts'
+import { isId, SIGN_IN_PATH, SIGNED_OUT_PATH, START_PATH } from './paths.ts'
 import SignInPage from './SignInPage.tsx'
 import ConnectPage from './ConnectPage.tsx'
 import ConnectAccountsPage from './ConnectAccountsPage.tsx'
 import ConnectDonePage from './ConnectDonePage.tsx'
 import ConnectProblemPage from './ConnectProblemPage.tsx'
 import DataDeletionStatusPage from './DataDeletionStatusPage.tsx'
-import Sidebar, { startPath } from './Sidebar.tsx'
-import UsersPage from './UsersPage.tsx'
-import BrandsPage from './BrandsPage.tsx'
-import BrandPage from './BrandPage.tsx'
-import HandlesPage from './HandlesPage.tsx'
-import HandlePage from './HandlePage.tsx'
-import PostsPage from './PostsPage.tsx'
-import RateLimitsPage from './RateLimitsPage.tsx'
-import DeletionLogPage from './DeletionLogPage.tsx'
-import AlertsPage from './AlertsPage.tsx'
-import AuthorizationsPage from './AuthorizationsPage.tsx'
-import CollectionRunsPage from './CollectionRunsPage.tsx'
+import Sidebar from './Sidebar.tsx'
+import { PAGES } from './pages.tsx'
 import { canUse, type Role } from './roles.ts'
 
 interface CurrentUser {
   email: string
   role: Role
 }
-
-interface PageRoute {
-  path: string
-  role: Role
-  // The :params that are a Brand's or Handle's id; a page path with anything else there is not found.
-  ids?: string[]
-  render(context: { role: Role; params: Params }): Child
-}
-
-// The app's own pages, matched on the path, and the role each needs (any other path is not found); the server checks the same roles.
-// Only Admins change Brands, Handles and Collection Schedules and see Raw Payloads; Operators and Admins start
-// Manual Runs and restart Stopped Handles.
-const PAGES: PageRoute[] = [
-  { path: '/', role: 'VIEWER', render: ({ role }) => <StartPage role={role} /> },
-  { path: '/users', role: 'ADMIN', render: () => <UsersPage /> },
-  { path: '/brands', role: 'VIEWER', render: ({ role }) => <BrandsPage canChange={role === 'ADMIN'} /> },
-  {
-    path: '/brands/:brandId',
-    role: 'VIEWER',
-    ids: ['brandId'],
-    render: ({ role, params }) => (
-      <BrandPage brandId={params.brandId} canChange={role === 'ADMIN'} canRestart={canUse(role, 'OPERATOR')} />
-    ),
-  },
-  {
-    path: '/handles',
-    role: 'VIEWER',
-    render: ({ role }) => <HandlesPage canChange={role === 'ADMIN'} canRestart={canUse(role, 'OPERATOR')} />,
-  },
-  {
-    path: '/handles/:handleId',
-    role: 'VIEWER',
-    ids: ['handleId'],
-    render: ({ role, params }) => (
-      <HandlePage
-        handleId={params.handleId}
-        canStartRuns={canUse(role, 'OPERATOR')}
-        canSeeRawPayloads={role === 'ADMIN'}
-        canChangeSchedule={role === 'ADMIN'}
-      />
-    ),
-  },
-  { path: '/posts', role: 'VIEWER', render: ({ role }) => <PostsPage canSeeRawPayloads={role === 'ADMIN'} /> },
-  { path: '/rate-limits', role: 'OPERATOR', render: () => <RateLimitsPage /> },
-  { path: '/alerts', role: 'OPERATOR', render: () => <AlertsPage /> },
-  { path: '/collection-runs', role: 'OPERATOR', render: () => <CollectionRunsPage /> },
-  { path: '/deletion-log', role: 'ADMIN', render: () => <DeletionLogPage /> },
-  { path: '/authorizations', role: 'ADMIN', render: () => <AuthorizationsPage /> },
-]
 
 interface PublicRoute {
   path: string
@@ -85,7 +26,7 @@ interface PublicRoute {
 // Connect Link (the fixed pages the server sends them back to from the Platform come before the link's own), and a
 // Meta Data Deletion Request's status page.
 const PUBLIC_PAGES: PublicRoute[] = [
-  { path: '/login', render: () => <SignInPage /> },
+  { path: SIGN_IN_PATH, render: () => <SignInPage /> },
   { path: '/connect/accounts', render: () => <ConnectAccountsPage /> },
   { path: '/connect/done', render: () => <ConnectDonePage /> },
   { path: '/connect/problem', render: () => <ConnectProblemPage /> },
@@ -117,7 +58,7 @@ function SignedInApp() {
 
   function signOutAndSaySo() {
     signOut()
-      .then(() => navigate('/login?logout'))
+      .then(() => navigate(SIGNED_OUT_PATH))
       .catch(() => setFailed('Could not sign out. Try again.'))
   }
 
@@ -148,15 +89,9 @@ function Page({ role }: { role: Role }) {
     return (
       <>
         <h1>Not available to your role</h1>
-        <p><Link to="/">Back to the start page</Link></p>
+        <p><Link to={START_PATH}>Back to the start page</Link></p>
       </>
     )
   }
   return found.route.render({ role, params: found.params })
-}
-
-// The start page (/) shows the first screen the role's sidebar lists, under its own path.
-function StartPage({ role }: { role: Role }) {
-  useEffect(() => navigate(startPath(role), { replace: true }), [role])
-  return null
 }

@@ -20,9 +20,14 @@ export const PAGES = [
   { path: () => '/users', heading: 'Users', role: 'ADMIN', sidebar: 'Users' },
   { path: () => '/deletion-log', heading: 'Deletion Log & purge', role: 'ADMIN', sidebar: 'Deletion Log & purge' },
   { path: () => '/authorizations', heading: 'Authorizations & Connect Links', role: 'ADMIN', sidebar: 'Authorizations & Connect Links' },
-  // Pages for account owners and Meta, open to anyone, signed in or not (connect.spec.js opens them signed out).
+  // Pages open to anyone, signed in or not: the sign-in page, and the pages for account owners and Meta
+  // (connect.spec.js opens those signed out). Without a Platform Login under way the Connect pages say nothing was
+  // connected.
+  { path: () => '/login', heading: 'Sign in', role: 'VIEWER' },
   { path: () => '/connect/no-such-link', heading: 'Nothing was connected', role: 'VIEWER' },
+  { path: () => '/connect/accounts', heading: 'Nothing was connected', role: 'VIEWER' },
   { path: () => '/connect/done', heading: 'Nothing was connected', role: 'VIEWER' },
+  { path: () => '/connect/problem', heading: 'Nothing was connected', role: 'VIEWER' },
   { path: () => '/data-deletion/no-such-code', heading: 'Data deletion request', role: 'VIEWER' },
 ]
 

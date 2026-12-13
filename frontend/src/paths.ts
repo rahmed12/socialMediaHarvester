@@ -26,3 +26,14 @@ export function returnPath(search: string): string {
   const url = new URL(next, window.location.origin)
   return url.origin === window.location.origin ? `${url.pathname}${url.search}` : '/'
 }
+
+// Page paths the app's code goes to or checks for by name; the rest are only in the page list (pages.tsx).
+export const START_PATH = '/'
+export const BRANDS_PATH = '/brands'
+export const HANDLES_PATH = '/handles'
+export const ALERTS_PATH = '/alerts'
+
+export const SIGN_IN_PATH = '/login'
+
+// The sign-in page saying the user has been signed out.
+export const SIGNED_OUT_PATH = '/login?logout'
