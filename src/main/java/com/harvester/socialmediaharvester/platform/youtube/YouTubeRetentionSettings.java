@@ -3,6 +3,8 @@ package com.harvester.socialmediaharvester.platform.youtube;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
@@ -18,8 +20,24 @@ import jakarta.validation.constraints.Positive;
 @ConfigurationProperties(YouTubeRetentionSettings.PREFIX)
 @Validated
 public record YouTubeRetentionSettings(@Positive int rawPayloadDays, @Positive int normalizedDataDays,
-		@NotNull @Positive Integer plainHandleDays, @Positive int expiredRevokedDays,
-		@Positive int retentionRefreshDays) {
+		@NotNull @Positive @Max(value = DEADLINE_DAYS, message = PLAIN_HANDLE_OVER_DEADLINE) Integer plainHandleDays,
+		@Positive int expiredRevokedDays,
+		@Positive @Max(value = DEADLINE_DAYS - 1, message = REFRESH_NOT_UNDER_DEADLINE) int retentionRefreshDays) {
 
 	public static final String PREFIX = YouTubeSettings.PREFIX + ".retention";
+
+	/** YouTube's API terms: its data is deleted within 30 days (ADR 0002, 0005, 0009). */
+	private static final int DEADLINE_DAYS = 30;
+	/** A Revoked Authorization's data waits up to a day for the next daily purge (ADR 0009). */
+	private static final int PURGE_DELAY_DAYS = 1;
+	private static final String DEADLINE = "YouTube's " + DEADLINE_DAYS + "-day deletion deadline";
+	private static final String PLAIN_HANDLE_OVER_DEADLINE = "plain-handle-days must be at most " + DEADLINE;
+	private static final String REFRESH_NOT_UNDER_DEADLINE = "retention-refresh-days must be under " + DEADLINE;
+	private static final String REVOKE_PURGED_AFTER_PLAIN_HANDLE = "expired-revoked-days plus the purge's "
+			+ PURGE_DELAY_DAYS + "-day delay must be at most plain-handle-days, so " + DEADLINE + " holds";
+
+	@AssertTrue(message = REVOKE_PURGED_AFTER_PLAIN_HANDLE)
+	boolean isRevokedDataPurgedWithinPlainHandleRetention() {
+		return plainHandleDays == null || expiredRevokedDays + PURGE_DELAY_DAYS <= plainHandleDays;
+	}
 }
