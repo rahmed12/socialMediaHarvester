@@ -18,7 +18,8 @@ import reactor.core.publisher.Mono;
  */
 public class SignInRedirectEntryPoint implements ServerAuthenticationEntryPoint {
 
-	private static final String SIGN_IN = "/login";
+	/** The frontend's sign-in page, which form sign-in also posts to. */
+	public static final String SIGN_IN_PAGE = "/login";
 
 	private final ServerRedirectStrategy redirect = new DefaultServerRedirectStrategy();
 
@@ -26,8 +27,8 @@ public class SignInRedirectEntryPoint implements ServerAuthenticationEntryPoint 
 	public Mono<Void> commence(ServerWebExchange exchange, AuthenticationException ex) {
 		String askedFor = exchange.getRequest().getPath().pathWithinApplication().value();
 		URI location = "/".equals(askedFor)
-				? URI.create(SIGN_IN)
-				: URI.create(SIGN_IN + "?next=" + URLEncoder.encode(askedFor, StandardCharsets.UTF_8));
+				? URI.create(SIGN_IN_PAGE)
+				: URI.create(SIGN_IN_PAGE + "?next=" + URLEncoder.encode(askedFor, StandardCharsets.UTF_8));
 		return redirect.sendRedirect(exchange, location);
 	}
 }

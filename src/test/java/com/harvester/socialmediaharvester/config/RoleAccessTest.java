@@ -13,10 +13,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.model.UserAccount;
 import com.harvester.socialmediaharvester.service.UserAccountService;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /** Role checks happen on the server, whatever the UI shows. */
@@ -63,7 +65,7 @@ class RoleAccessTest {
 				.expectStatus().isForbidden()
 				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
 				.expectBody(String.class).value(page -> assertThat(page)
-						.contains("<div id=\"root\"></div>"));
+						.contains(FrontendPage.ROOT));
 	}
 
 	@Test
@@ -71,7 +73,7 @@ class RoleAccessTest {
 		signIn.asFirstAdmin().get().uri("/users").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectBody(String.class).value(page -> assertThat(page)
-						.contains("<div id=\"root\"></div>"));
+						.contains(FrontendPage.ROOT));
 	}
 
 	@ParameterizedTest
@@ -125,7 +127,7 @@ class RoleAccessTest {
 
 		leaving.get().uri("/api/users").exchange()
 				.expectStatus().isUnauthorized()
-				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.SIGN_IN);
 	}
 
 	private WebTestClient signedInAs(Role role) {

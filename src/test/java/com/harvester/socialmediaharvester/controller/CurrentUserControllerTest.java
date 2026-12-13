@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.service.UserAccountService;
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -38,7 +39,7 @@ class CurrentUserControllerTest {
 		signedIn.get().uri("/api/me").exchange()
 				.expectStatus().isUnauthorized()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.SIGN_IN);
 
 		// With an account of that email back, only an ended session can still answer 401.
 		StepVerifier.create(accounts.create(EMAIL, PASSWORD, Role.VIEWER)).expectNextCount(1).verifyComplete();

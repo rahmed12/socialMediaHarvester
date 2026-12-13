@@ -9,7 +9,9 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.reactive.function.BodyInserters;
 
+import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.SignIn.Visit;
 
@@ -19,8 +21,6 @@ import com.harvester.socialmediaharvester.support.SignIn.Visit;
  */
 @AppTest
 class SignInAndOutTest {
-
-	private static final String FRONTEND_ROOT = "<div id=\"root\"></div>";
 
 	@Autowired
 	WebTestClient client;
@@ -49,7 +49,7 @@ class SignInAndOutTest {
 		String wrongPassword = refusal(signIn.firstAdminEmail(), "not-the-password");
 		String unknownEmail = refusal("nobody@harvester.test", signIn.firstAdminPassword());
 
-		assertThat(wrongPassword).contains("\"detail\":\"Sign in\"").isEqualTo(unknownEmail);
+		assertThat(wrongPassword).contains("\"detail\":\"" + ApiProblems.SIGN_IN + "\"").isEqualTo(unknownEmail);
 	}
 
 	@Test
@@ -89,7 +89,7 @@ class SignInAndOutTest {
 		client.get().uri("/login").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
-				.expectBody(String.class).value(page -> assertThat(page).contains(FRONTEND_ROOT));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	@Test

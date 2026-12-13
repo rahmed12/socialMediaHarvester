@@ -15,6 +15,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /**
@@ -27,8 +28,6 @@ class FrontendTest {
 	@Autowired
 	WebTestClient client;
 
-	private static final String FRONTEND_ROOT = "<div id=\"root\"></div>";
-
 	@Autowired
 	SignIn signIn;
 
@@ -39,7 +38,7 @@ class FrontendTest {
 				.expectStatus().isOk()
 				.expectBody(String.class).returnResult().getResponseBody();
 
-		assertThat(page).contains("<div id=\"root\"></div>");
+		assertThat(page).contains(FrontendPage.ROOT);
 		Matcher script = Pattern.compile("src=\"(/assets/[^\"]+\\.js)\"").matcher(page);
 		assertThat(script.find()).as("index.html references a bundled script").isTrue();
 
@@ -52,21 +51,21 @@ class FrontendTest {
 	void aViewerOpensTheBrandsHandlesAndPostsPages(String path) {
 		signIn.asA(Role.VIEWER).get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
-				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	@Test
 	void anOperatorOpensTheRateLimitsPage() {
 		signIn.asA(Role.OPERATOR).get().uri("/rate-limits").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
-				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	@Test
 	void onlyAnAdminOpensTheDeletionLogPage() {
 		signIn.asA(Role.ADMIN).get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
-				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 		signIn.asA(Role.OPERATOR).get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isForbidden();
 	}
@@ -77,7 +76,7 @@ class FrontendTest {
 		signIn.asFirstAdmin().get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
-				.expectBody(String.class).value(page -> assertThat(page).contains(FRONTEND_ROOT));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	@Test
@@ -93,7 +92,7 @@ class FrontendTest {
 	void theConnectAndDataDeletionPagesAreTheFrontendWithoutSigningIn(String path) {
 		client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
-				.expectBody(String.class).value(page -> assertThat(page).contains(FRONTEND_ROOT));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	@Test
@@ -109,7 +108,7 @@ class FrontendTest {
 	void anUnknownAssetActuatorOrApiPathIsNotFound(String path) {
 		signIn.asFirstAdmin().get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isNotFound()
-				.expectBody(String.class).value(page -> assertThat(page).doesNotContain(FRONTEND_ROOT));
+				.expectBody(String.class).value(page -> assertThat(page).doesNotContain(FrontendPage.ROOT));
 	}
 
 	@Test

@@ -23,6 +23,7 @@ import com.harvester.socialmediaharvester.platform.facebook.FacebookLoginSetting
 import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.OwnerBrowser;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -65,7 +66,7 @@ class ConnectPageStartTest {
 			client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 					.expectStatus().isOk()
 					.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
-					.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+					.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 		}
 	}
 

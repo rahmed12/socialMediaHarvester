@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.reactive.server.FluxExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.SignIn.Visit;
@@ -92,7 +93,7 @@ class AccessTest {
 		client.get().uri("/api/me").header("Accept", accept).exchange()
 				.expectStatus().isUnauthorized()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.SIGN_IN);
 	}
 
 	@Test
@@ -101,7 +102,7 @@ class AccessTest {
 
 		client.get().uri("/api/me").cookie(visit.session().getName(), visit.session().getValue()).exchange()
 				.expectStatus().isUnauthorized()
-				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.SIGN_IN);
 
 		// The CSRF token lives in the session, so signing in with it proves the session survived.
 		signIn.submit(visit, signIn.firstAdminEmail(), signIn.firstAdminPassword())

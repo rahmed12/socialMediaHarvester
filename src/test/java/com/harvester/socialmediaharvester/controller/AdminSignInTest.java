@@ -9,6 +9,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 @AppTest
@@ -41,7 +42,7 @@ class AdminSignInTest {
 		client.get().uri("/").cookie(session.getName(), session.getValue()).accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
-				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	@Test

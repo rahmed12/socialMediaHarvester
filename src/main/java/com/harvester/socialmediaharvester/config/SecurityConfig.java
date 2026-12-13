@@ -61,7 +61,8 @@ public class SecurityConfig {
 				.authorizeExchange(exchanges -> exchanges
 						// The sign-in page asks for its session's CSRF token before posting the email and password.
 						.pathMatchers(HttpMethod.GET, "/api/csrf").permitAll()
-						.pathMatchers("/login", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**")
+						.pathMatchers(SignInRedirectEntryPoint.SIGN_IN_PAGE, "/assets/**", "/favicon.ico",
+								"/actuator/health", "/actuator/health/**")
 								.permitAll()
 						// Account owners are not users of the app: a usable Connect Link is their only access.
 						.pathMatchers("/connect/**", "/api/connect/**").permitAll()
@@ -91,7 +92,7 @@ public class SecurityConfig {
 						CsrfWebFilter.DEFAULT_CSRF_MATCHER,
 						new NegatedServerWebExchangeMatcher(ServerWebExchangeMatchers.pathMatchers(META_CALLBACKS)))))
 				// loginPage keeps Spring's generated sign-in page away; the frontend draws it at /login.
-				.formLogin(form -> form.loginPage("/login")
+				.formLogin(form -> form.loginPage(SignInRedirectEntryPoint.SIGN_IN_PAGE)
 						.authenticationSuccessHandler(NO_CONTENT)
 						.authenticationFailureHandler(new ServerAuthenticationEntryPointFailureHandler(signInRequired)))
 				.logout(logout -> logout

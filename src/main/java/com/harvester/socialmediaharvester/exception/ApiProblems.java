@@ -34,7 +34,8 @@ public class ApiProblems {
 
 	private static final PathPattern API_PATHS = PathPatternParser.defaultInstance.parse("/api/**");
 
-	private static final String SIGN_IN = "Sign in";
+	/** The detail of every 401. */
+	public static final String SIGN_IN = "Sign in";
 
 	/** The wording for a 403, shared with the page a role can't open. */
 	public static final String NOT_AVAILABLE_TO_YOUR_ROLE = "Not available to your role";

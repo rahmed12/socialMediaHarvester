@@ -21,6 +21,7 @@ import com.harvester.socialmediaharvester.service.PurgeService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.CollectedRows;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.MetaSignedRequests;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -258,7 +259,7 @@ class MetaCallbackTest {
 	void theStatusPageIsTheFrontendForAnyoneWithTheCode() {
 		client.get().uri("/data-deletion/{code}", "any-code").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
-				.expectBody(String.class).value(page -> assertThat(page).contains("<div id=\"root\"></div>"));
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	private WebTestClient.ResponseSpec post(String path, String signedRequest) {
