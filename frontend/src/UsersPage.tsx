@@ -24,15 +24,9 @@ type Change = (action: () => Promise<unknown>) => Promise<void>
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([])
 
-  const { error, setError, reload } = useLoad(() => {
+  const { error, change } = useLoad(() => {
     return getJson('/api/users').then((body: User[] | null) => { if (body) setUsers(body) })
   }, [])
-
-  // Runs one change, then reloads the list; a refusal shows as the page's error.
-  const change: Change = (action) => {
-    setError(null)
-    return action().then(reload).catch((failure: Error) => setError(failure.message))
-  }
 
   return (
     <section aria-labelledby="users-heading">

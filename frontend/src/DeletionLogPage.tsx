@@ -1,5 +1,5 @@
 import { getJson, send } from './api.ts'
-import { useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 const number = new Intl.NumberFormat('en-US')
 
@@ -109,19 +109,18 @@ export default function DeletionLogPage() {
   const [purges, setPurges] = useState<Purges | null>(null)
   const [log, setLog] = useState<DeletionLogEntry[]>([])
   const [platforms, setPlatforms] = useState<Platform[]>([])
-  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  // The Platforms only fill the purge form's list, so failing to read them shows no error.
+  const { error, setError } = useLoad(() => Promise.all([
     Promise.all([getJson('/api/purges'), getJson('/api/deletion-log')])
       .then(([overview, entries]: [Purges | null, DeletionLogEntry[] | null]) => {
         if (overview) setPurges(overview)
         if (entries) setLog(entries)
-      })
-      .catch((failure: Error) => setError(failure.message))
+      }),
     getJson('/api/platforms')
       .then((body: Platform[] | null) => { if (body) setPlatforms(body) })
-      .catch(() => setPlatforms([]))
-  }, [])
+      .catch(() => setPlatforms([])),
+  ]), [])
 
   const requestPurge = (platformKey: string, confirmation: string): Promise<void> => {
     setError(null)

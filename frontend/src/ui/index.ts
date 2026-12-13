@@ -2,4 +2,4 @@
 export { batch, createRoot, Fragment, useCallback, useEffect, useState } from './runtime.ts'
 export type { Child, Component, Root, SetState, VNode } from './runtime.ts'
 export { useLoad } from './useLoad.ts'
-export type { Loaded } from './useLoad.ts'
+export type { ChangeOptions, Loaded } from './useLoad.ts'

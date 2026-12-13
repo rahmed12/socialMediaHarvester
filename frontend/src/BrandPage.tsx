@@ -37,20 +37,13 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
   const [removed, setRemoved] = useState(false)
   const [tab, setTab] = useState('handles')
 
-  const { error, setError, reload } = useLoad(() => Promise.all([
+  const { error, setError, change } = useLoad(() => Promise.all([
     getJson(`/api/brands/${brandId}`).then((body) => { if (body) setBrand(body) }),
     getJson(`/api/brands/${brandId}/handles`).then((body) => { if (body) setHandles(body) }),
   ]), [brandId])
 
-  // Runs one change, then reloads; a refusal shows as the page's error and is passed on to the form.
-  const change = (action: () => Promise<unknown>) => {
-    setError(null)
-    return action().then(reload).catch((failure) => {
-      setError(failure.message)
-      throw failure
-    })
-  }
-  const changeQuietly = (action: () => Promise<unknown>) => change(action).catch(() => {})
+  // A refusal shows as the page's error and is passed on to the form.
+  const changeOrRefuse = (action: () => Promise<unknown>) => change(action, { rethrow: true })
 
   const remove = () => {
     setError(null)
@@ -68,7 +61,7 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
       {error && <p role="alert" className="error">{error}</p>}
       {canChange && brand && (
         <>
-          <RenameBrandForm brand={brand} onRename={(name) => change(() => send('PUT', `/api/brands/${brandId}/name`, { name }))} />
+          <RenameBrandForm brand={brand} onRename={(name) => changeOrRefuse(() => send('PUT', `/api/brands/${brandId}/name`, { name }))} />
           <button type="button" onClick={remove}>Remove Brand and its Handles</button>
         </>
       )}
@@ -96,9 +89,9 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
       {tab === 'handles' && (
         <div role="tabpanel" aria-label="Handles">
           {canChange && (
-            <AddHandleForm onAdd={(handle) => change(() => send('POST', `/api/brands/${brandId}/handles`, handle))} />
+            <AddHandleForm onAdd={(handle) => changeOrRefuse(() => send('POST', `/api/brands/${brandId}/handles`, handle))} />
           )}
-          <HandlesTable handles={handles} canChange={canChange} canRestart={canRestart} change={changeQuietly} />
+          <HandlesTable handles={handles} canChange={canChange} canRestart={canRestart} change={change} />
         </div>
       )}
       {tab === 'charts' && (
