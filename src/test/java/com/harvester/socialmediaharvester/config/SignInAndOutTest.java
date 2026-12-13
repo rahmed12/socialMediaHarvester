@@ -49,7 +49,8 @@ class SignInAndOutTest {
 		String wrongPassword = refusal(signIn.firstAdminEmail(), "not-the-password");
 		String unknownEmail = refusal("nobody@harvester.test", signIn.firstAdminPassword());
 
-		assertThat(wrongPassword).contains("\"detail\":\"" + ApiProblems.WRONG_EMAIL_OR_PASSWORD + "\"").isEqualTo(unknownEmail);
+		assertThat(wrongPassword).contains("\"detail\":\"" + ApiProblems.WRONG_EMAIL_OR_PASSWORD + "\"")
+				.isEqualTo(unknownEmail);
 	}
 
 	@Test
@@ -59,7 +60,8 @@ class SignInAndOutTest {
 						.with("password", signIn.firstAdminPassword()))
 				.exchange()
 				.expectStatus().isForbidden()
-				.expectBody(String.class).value(body -> assertThat(body).doesNotContain(ApiProblems.COULD_NOT_SIGN_OUT));
+				.expectBody(String.class)
+				.value(body -> assertThat(body).doesNotContain(ApiProblems.COULD_NOT_SIGN_OUT));
 	}
 
 	@Test
