@@ -5,13 +5,17 @@ import SignInPage from './SignInPage.tsx'
 
 const CSRF = { headerName: 'X-XSRF-TOKEN', token: 'token-1' }
 
-function answerSignInWith(status: number) {
+function answerSignInWith(status: number, body: string | null = null) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url === '/api/csrf') {
       return new Response(JSON.stringify(CSRF), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
-    return new Response(status === 401 ? JSON.stringify({ status: 401, detail: 'Sign in' }) : null, { status })
+    return new Response(body, { status, headers: body ? { 'Content-Type': 'application/problem+json' } : {} })
   }))
+}
+
+function problem(status: number, detail: string): string {
+  return JSON.stringify({ status, title: 'Unauthorized', detail, instance: '/login' })
 }
 
 function signInWith(email: string, password: string) {
@@ -56,22 +60,42 @@ test('posts the email and password with the CSRF token and opens the app', async
   const [, request] = vi.mocked(fetch).mock.calls.find(([url]) => url === '/login')!
   expect(request?.method).toBe('POST')
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
+  expect(new Headers(request?.headers).get('Content-Type')).toBe('application/x-www-form-urlencoded')
   const form = new URLSearchParams(String(request?.body))
   expect(form.get('username')).toBe('admin@harvester.test')
   expect(form.get('password')).toBe('the-password')
 })
 
-test('says "Wrong email or password." in an alert when sign-in answers 401', async () => {
-  answerSignInWith(401)
+test('says "Wrong email or password." in an alert when sign-in answers 401 with that problem', async () => {
+  answerSignInWith(401, problem(401, 'Wrong email or password.'))
   render(<SignInPage />)
 
   signInWith('admin@harvester.test', 'not-the-password')
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password.')
   expect(window.location.pathname).toBe('/login')
+  expect(window.location.search).toBe('')
 })
 
-test('says it could not sign in when the server fails', async () => {
+test('shows the wording of the server\'s problem, not wording of its own', async () => {
+  answerSignInWith(401, problem(401, 'The server says no.'))
+  render(<SignInPage />)
+
+  signInWith('admin@harvester.test', 'not-the-password')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^The server says no\.$/)
+})
+
+test('shows the problem\'s title when it has no detail', async () => {
+  answerSignInWith(503, JSON.stringify({ status: 503, title: 'Service Unavailable' }))
+  render(<SignInPage />)
+
+  signInWith('admin@harvester.test', 'the-password')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^Service Unavailable$/)
+})
+
+test('says it could not sign in when the server fails without a problem body', async () => {
   answerSignInWith(500)
   render(<SignInPage />)
 

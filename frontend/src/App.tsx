@@ -1,6 +1,6 @@
 import { useEffect, useState, type Child } from './ui/index.ts'
 import { Link, matchRoute, navigate, useLocation, type Params } from './ui/router.tsx'
-import { getJson, signOut } from './api.ts'
+import { getJson, signOut, wordingOf } from './api.ts'
 import { isId, SIGN_IN_PATH, SIGNED_OUT_PATH, START_PATH } from './paths.ts'
 import SignInPage from './SignInPage.tsx'
 import ConnectPage from './ConnectPage.tsx'
@@ -59,7 +59,7 @@ function SignedInApp() {
   function signOutAndSaySo() {
     signOut()
       .then(() => navigate(SIGNED_OUT_PATH))
-      .catch(() => setFailed('Could not sign out. Try again.'))
+      .catch((failure) => setFailed(wordingOf(failure, 'Could not sign out. Try again.')))
   }
 
   return (

@@ -1,5 +1,3 @@
-// The app's own page paths that screens link to, and the path sign-in returns to.
-
 export function brandPath(brandId: number | string): string {
   return `/brands/${brandId}`
 }

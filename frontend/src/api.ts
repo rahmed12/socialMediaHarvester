@@ -27,15 +27,25 @@ export async function getJson(url: string): Promise<any> {
   return answer(response)
 }
 
+type Method = 'POST' | 'PUT' | 'DELETE'
+
 // `any`: as for getJson, the screen declares the shape of the answer.
-export async function send(method: string, url: string, body?: unknown): Promise<any> {
+export async function send(method: Method, url: string, body?: unknown): Promise<any> {
+  const json = body === undefined ? undefined : { contentType: 'application/json', content: JSON.stringify(body) }
+  return answer(await sendWithCsrfToken(method, url, json))
+}
+
+interface RequestBody {
+  contentType: string
+  content: string
+}
+
+// The one path every change takes to the server, so none goes without the CSRF token.
+async function sendWithCsrfToken(method: Method, url: string, body?: RequestBody): Promise<Response> {
   const { headerName, token } = await csrfToken()
-  const response = await fetch(url, {
-    method,
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json', [headerName]: token },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  return answer(response)
+  const headers: Record<string, string> = { Accept: 'application/json', [headerName]: token }
+  if (body) headers['Content-Type'] = body.contentType
+  return fetch(url, { method, headers, body: body?.content })
 }
 
 // The backend's problem body (RFC 9457): a status, wording for the user, and properties some endpoints add.
@@ -62,34 +72,38 @@ async function answer(response: Response): Promise<unknown> {
     navigate(signInPath(`${window.location.pathname}${window.location.search}`), { replace: true })
     return null
   }
-  if (!response.ok) {
-    const problem: Problem | null = await response.json().catch(() => null)
-    throw new ApiError(problem?.detail ?? problem?.title ?? `The server answered ${response.status}`, problem)
-  }
+  if (!response.ok) throw await failureOf(response)
   return response.status === 204 ? null : response.json()
 }
 
-// Posts the email and password to Spring Security's form sign-in: true once signed in (204), false for a wrong email
-// or password (401). The signed-in session gets its own CSRF token, so the next change asks for it again.
-export async function signIn(email: string, password: string): Promise<boolean> {
-  const { headerName, token } = await csrfToken()
-  const response = await fetch('/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', [headerName]: token },
-    body: new URLSearchParams({ username: email, password }),
-  })
-  if (response.status === 401) return false
-  if (!response.ok) throw new Error(`Sign-in answered ${response.status}`)
-  forgetCsrfToken()
-  return true
+async function failureOf(response: Response): Promise<ApiError> {
+  const problem: Problem | null = await response.json().catch(() => null)
+  return new ApiError(problem?.detail ?? problem?.title ?? `The server answered ${response.status}`, problem)
 }
 
-// Ends the session (204); its CSRF token ends with it.
-export async function signOut(): Promise<void> {
-  const { headerName, token } = await csrfToken()
-  const response = await fetch('/logout', { method: 'POST', headers: { [headerName]: token } })
+// The backend's wording for a failure when its problem body has one. A failure without it (the network, or an error
+// page from outside the app's API) gets the screen's own wording instead of "The server answered 500".
+export function wordingOf(failure: unknown, otherwise: string): string {
+  const problem = failure instanceof ApiError ? failure.problem : null
+  return problem?.detail ?? problem?.title ?? otherwise
+}
+
+// Spring Security's form sign-in reads a form, not JSON. Its 401 is a refused email or password, not an ended
+// session, so it is thrown as the problem rather than sending the user to the sign-in page they are on. The
+// signed-in session gets its own CSRF token, so the next change asks for it again.
+export async function signIn(email: string, password: string): Promise<void> {
+  const form = new URLSearchParams({ username: email, password })
+  const response = await sendWithCsrfToken('POST', '/login',
+    { contentType: 'application/x-www-form-urlencoded', content: form.toString() })
+  if (!response.ok) throw await failureOf(response)
   forgetCsrfToken()
-  if (!response.ok) throw new Error(`Sign-out answered ${response.status}`)
+}
+
+// The CSRF token belongs to the session, so it is forgotten whether or not sign-out ended the session.
+export async function signOut(): Promise<void> {
+  const response = await sendWithCsrfToken('POST', '/logout')
+  forgetCsrfToken()
+  if (!response.ok) throw await failureOf(response)
 }
 
 // Tests start each case without a token from an earlier one.

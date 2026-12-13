@@ -282,3 +282,32 @@ test('shows an error when the server cannot be reached', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your account')
 })
+
+function answerSignOutWith(response: () => Response) {
+  const answerTheRest = vi.mocked(fetch).getMockImplementation()!
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) =>
+    url === '/logout' ? response() : answerTheRest(url, init)))
+}
+
+test('a refused sign-out shows the server\'s problem in an alert and stays signed in', async () => {
+  answerSignOutWith(() => new Response(
+    JSON.stringify({ status: 403, title: 'Forbidden', detail: 'The server says sign-out failed.' }),
+    { status: 403, headers: { 'Content-Type': 'application/problem+json' } }))
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The server says sign-out failed.')
+  expect(screen.getByText('admin@harvester.test')).toBeInTheDocument()
+  expect(window.location.pathname).not.toBe('/login')
+})
+
+test('a sign-out failing without a problem body says it could not sign out', async () => {
+  answerSignOutWith(() => new Response('Access Denied', { status: 403 }))
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not sign out. Try again.')
+  expect(screen.queryByText('Access Denied')).not.toBeInTheDocument()
+})

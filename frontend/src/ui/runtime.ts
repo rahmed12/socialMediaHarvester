@@ -19,7 +19,6 @@ export function h(type: string | Component, props: Props | null, key?: Key | nul
   return { type, props: props ?? {}, key: key ?? undefined }
 }
 
-// <>...</>: its children, with no element around them.
 export function Fragment(props: { children?: Child }): Child {
   return props.children
 }
@@ -143,7 +142,7 @@ function domNodes(instance: Instance): Node[] {
   return instance.dom ? [instance.dom] : instance.children.flatMap(domNodes)
 }
 
-// Puts an element's DOM children in the order of its instances, moving only nodes that are out of place.
+// A moved DOM node loses focus and selection, so only the nodes out of place are moved.
 function arrange(element: Instance) {
   const parent = element.dom as Node
   element.children.flatMap(domNodes).forEach((node, index) => {
@@ -392,7 +391,6 @@ export function useEffect(effect: () => void | (() => void), deps?: readonly unk
   }
 }
 
-// The same function across renders until deps change.
 export function useCallback<F extends (...args: never[]) => unknown>(callback: F, deps: readonly unknown[]): F {
   const hook = nextHook<MemoHook>(() => ({ kind: 'memo', deps: undefined, value: undefined }))
   if (depsChanged(hook.deps, deps)) {

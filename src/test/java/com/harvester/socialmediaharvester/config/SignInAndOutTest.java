@@ -16,8 +16,8 @@ import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.SignIn.Visit;
 
 /**
- * Spring Security's form sign-in and sign-out answer the frontend without redirecting: 204 when they worked,
- * 401 "Sign in" when the email or password is wrong. The frontend draws the sign-in page and does all navigation.
+ * Spring Security's form sign-in and sign-out answer the frontend without redirecting: 204 when they worked, and
+ * otherwise a problem whose wording the frontend shows. The frontend draws the sign-in page and does all navigation.
  */
 @AppTest
 class SignInAndOutTest {
@@ -49,7 +49,7 @@ class SignInAndOutTest {
 		String wrongPassword = refusal(signIn.firstAdminEmail(), "not-the-password");
 		String unknownEmail = refusal("nobody@harvester.test", signIn.firstAdminPassword());
 
-		assertThat(wrongPassword).contains("\"detail\":\"" + ApiProblems.SIGN_IN + "\"").isEqualTo(unknownEmail);
+		assertThat(wrongPassword).contains("\"detail\":\"" + ApiProblems.WRONG_EMAIL_OR_PASSWORD + "\"").isEqualTo(unknownEmail);
 	}
 
 	@Test
@@ -58,7 +58,8 @@ class SignInAndOutTest {
 				.body(BodyInserters.fromFormData("username", signIn.firstAdminEmail())
 						.with("password", signIn.firstAdminPassword()))
 				.exchange()
-				.expectStatus().isForbidden();
+				.expectStatus().isForbidden()
+				.expectBody(String.class).value(body -> assertThat(body).doesNotContain(ApiProblems.COULD_NOT_SIGN_OUT));
 	}
 
 	@Test
@@ -78,7 +79,9 @@ class SignInAndOutTest {
 		Visit signedIn = signIn.visitSignedInAsFirstAdmin();
 
 		client.post().uri("/logout").cookie(signedIn.session().getName(), signedIn.session().getValue()).exchange()
-				.expectStatus().isForbidden();
+				.expectStatus().isForbidden()
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.COULD_NOT_SIGN_OUT);
 
 		client.get().uri("/api/me").cookie(signedIn.session().getName(), signedIn.session().getValue()).exchange()
 				.expectStatus().isOk();
