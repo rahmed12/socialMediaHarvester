@@ -23,18 +23,12 @@ interface BrandSummary {
 // Every role sees it; Admins also add Brands.
 export default function BrandsPage({ canChange }: { canChange: boolean }) {
   const [brands, setBrands] = useState<BrandSummary[]>([])
-  const { error, setError, reload } = useLoad(
+  const { error, change } = useLoad(
     () => getJson('/api/brands').then((body) => { if (body) setBrands(body) }),
     [],
   )
 
-  const add = (name: string): Promise<void> => {
-    setError(null)
-    return send('POST', '/api/brands', { name }).then(reload).catch((failure: Error) => {
-      setError(failure.message)
-      throw failure
-    })
-  }
+  const add = (name: string): Promise<void> => change(() => send('POST', '/api/brands', { name }), { rethrow: true })
 
   return (
     <section aria-labelledby="brands-heading">

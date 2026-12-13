@@ -16,12 +16,7 @@ const STATE_LABELS: Record<string, string> = { USABLE: 'Usable', EXPIRED: 'Expir
 export default function ConnectLinksTab({ brandId }: { brandId: string }) {
   const [links, setLinks] = useState<ConnectLink[]>([])
 
-  const { error, setError, reload } = useLoad(() => getJson(`/api/brands/${brandId}/connect-links`).then((body) => { if (body) setLinks(body) }), [brandId])
-
-  const change = (action: () => Promise<unknown>) => {
-    setError(null)
-    return action().then(reload).catch((failure: Error) => setError(failure.message))
-  }
+  const { error, change } = useLoad(() => getJson(`/api/brands/${brandId}/connect-links`).then((body) => { if (body) setLinks(body) }), [brandId])
 
   return (
     <div role="tabpanel" aria-label="Connect Links">

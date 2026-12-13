@@ -42,15 +42,10 @@ export default function AuthorizationsPage() {
   const [authorizations, setAuthorizations] = useState<Authorization[]>([])
   const [links, setLinks] = useState<ConnectLink[]>([])
 
-  const { error, setError, reload } = useLoad(() => Promise.all([
+  const { error, change } = useLoad(() => Promise.all([
     getJson('/api/authorizations').then((body) => { if (body) setAuthorizations(body) }),
     getJson('/api/connect-links').then((body) => { if (body) setLinks(body) }),
   ]), [])
-
-  const change = (action: () => Promise<unknown>) => {
-    setError(null)
-    return action().then(reload).catch((failure: Error) => setError(failure.message))
-  }
 
   return (
     <section aria-labelledby="authorizations-heading">

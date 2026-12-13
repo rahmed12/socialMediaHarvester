@@ -1,5 +1,5 @@
 import { getJson } from './api.ts'
-import { useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 interface DataDeletionStatus {
   confirmationCode: string
@@ -23,13 +23,8 @@ function statusOf(request: DataDeletionStatus): string {
 // confirmation code alone, and showing only whether the deletion is waiting or done.
 export default function DataDeletionStatusPage({ confirmationCode }: { confirmationCode: string }) {
   const [request, setRequest] = useState<DataDeletionStatus | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    getJson(`/api/data-deletion/${encodeURIComponent(confirmationCode)}`)
-      .then((body: DataDeletionStatus | null) => { if (body) setRequest(body) })
-      .catch((failure: Error) => setError(failure.message))
-  }, [confirmationCode])
+  const { error } = useLoad(() => getJson(`/api/data-deletion/${encodeURIComponent(confirmationCode)}`)
+    .then((body: DataDeletionStatus | null) => { if (body) setRequest(body) }), [confirmationCode])
 
   return (
     <main className="public">

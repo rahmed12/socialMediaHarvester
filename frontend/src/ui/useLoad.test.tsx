@@ -53,3 +53,65 @@ test('a load that fails after the screen moved on to another dependency shows no
 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+function ChangingScreen({ load, action, onRefused }: {
+  load: () => Promise<unknown>
+  action: () => Promise<unknown>
+  onRefused?: (failure: Error) => void
+}) {
+  const { error, change } = useLoad(load, [])
+  const run = () => onRefused
+    ? change(action, { rethrow: true }).catch(onRefused)
+    : change(action)
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <button type="button" onClick={run}>Change</button>
+    </>
+  )
+}
+
+test('change runs the action, then loads again', async () => {
+  const load = vi.fn(async () => {})
+  const action = vi.fn(async () => {})
+  render(<ChangingScreen load={load} action={action} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+  expect(action).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('a refused change shows its message as the error and does not load again', async () => {
+  const load = vi.fn(async () => {})
+  render(<ChangingScreen load={load} action={async () => { throw new Error('Name taken') }} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Name taken')
+  expect(load).toHaveBeenCalledTimes(1)
+})
+
+test('change clears the error a refused change left', async () => {
+  const action = vi.fn<() => Promise<unknown>>()
+    .mockRejectedValueOnce(new Error('Name taken'))
+    .mockReturnValueOnce(new Promise(() => {}))
+  render(<ChangingScreen load={async () => {}} action={action} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+  await screen.findByRole('alert')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+
+  await vi.waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+})
+
+test('with rethrow, a refused change also passes the refusal on', async () => {
+  const onRefused = vi.fn()
+  render(<ChangingScreen load={async () => {}} action={async () => { throw new Error('Name taken') }} onRefused={onRefused} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Name taken')
+  expect(onRefused).toHaveBeenCalledWith(new Error('Name taken'))
+})

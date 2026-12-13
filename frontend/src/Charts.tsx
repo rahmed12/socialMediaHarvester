@@ -1,5 +1,5 @@
 import { getJson } from './api.ts'
-import { useEffect, useState } from './ui/index.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 // Charts show only what was observed: no totals across Platforms, no growth figures or other derived metrics.
 const HANDLE_METRICS = [
@@ -84,13 +84,8 @@ function SwitchNotes({ label, sources, xLabels }: { label: string; sources: Sour
 // otherwise Public Data, with a marker where the source switches.
 export function HandleCharts({ handleId }: { handleId: string | number }) {
   const [charts, setCharts] = useState<HandleChartsBody | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    getJson(`/api/handles/${handleId}/charts`)
-      .then((body) => { if (body) setCharts(body) })
-      .catch((failure) => setError(failure.message))
-  }, [handleId])
+  const { error } = useLoad(() => getJson(`/api/handles/${handleId}/charts`)
+    .then((body) => { if (body) setCharts(body) }), [handleId])
 
   if (error) return <p role="alert" className="error">{error}</p>
   if (!charts) return <p>Loading charts…</p>
@@ -118,13 +113,8 @@ export function HandleCharts({ handleId }: { handleId: string | number }) {
 export function BrandCharts({ brandId }: { brandId: string | number }) {
   const [charts, setCharts] = useState<BrandChart[] | null>(null)
   const [metric, setMetric] = useState<BrandMetric>('views')
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    getJson(`/api/brands/${brandId}/charts`)
-      .then((body) => { if (body) setCharts(body) })
-      .catch((failure) => setError(failure.message))
-  }, [brandId])
+  const { error } = useLoad(() => getJson(`/api/brands/${brandId}/charts`)
+    .then((body) => { if (body) setCharts(body) }), [brandId])
 
   if (error) return <p role="alert" className="error">{error}</p>
   if (!charts) return <p>Loading charts…</p>

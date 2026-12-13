@@ -68,7 +68,7 @@ export default function HandlePage(
   const [authorizations, setAuthorizations] = useState<Authorization[]>([])
   const [tab, setTab] = useState('Runs')
 
-  const { error, setError, reload } = useLoad(() => Promise.all([
+  const { error, setError, reload, change } = useLoad(() => Promise.all([
     getJson(`/api/handles/${handleId}`).then((body) => { if (body) setHandle(body) }),
     getJson(`/api/handles/${handleId}/runs`).then((body) => { if (body) setRuns(body) }),
   ]), [handleId])
@@ -81,12 +81,7 @@ export default function HandlePage(
       .catch((failure) => setError(failure.message))
   }, [handleId, tab])
 
-  const restart = () => {
-    setError(null)
-    send('POST', `/api/handles/${handleId}/restart`)
-      .then(reload)
-      .catch((failure) => setError(failure.message))
-  }
+  const restart = () => { change(() => send('POST', `/api/handles/${handleId}/restart`)) }
 
   const stopped = handle?.status === 'STOPPED'
 

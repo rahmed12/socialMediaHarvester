@@ -45,14 +45,11 @@ function when(instant: string | null | undefined): string {
 // problem clears; until then an Operator or Admin can acknowledge it.
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([])
-  const { error, setError, reload } = useLoad(() => getJson('/api/alerts')
+  const { error, change } = useLoad(() => getJson('/api/alerts')
     .then((body: Alert[] | null) => { if (body) setAlerts(body) }), [])
 
   function acknowledge(alert: Alert) {
-    setError(null)
-    send('POST', `/api/alerts/${alert.id}/acknowledgement`)
-      .then(reload)
-      .catch((failure: Error) => setError(failure.message))
+    change(() => send('POST', `/api/alerts/${alert.id}/acknowledgement`))
   }
 
   return (
