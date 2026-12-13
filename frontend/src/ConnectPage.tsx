@@ -1,8 +1,9 @@
 import { getJson } from './api.ts'
-import {
-  ConnectProblem, connectFailureOf, rememberConnectLink, startPlatformLogin, type ConnectFailure,
-} from './ConnectProblem.tsx'
-import { useEffect, useState } from './ui/index.ts'
+import { connectFailureOf, type ConnectFailure } from './connectFailure.ts'
+import { rememberConnectLink } from './connectLink.ts'
+import { ConnectProblem } from './ConnectProblem.tsx'
+import { startPlatformLogin } from './platformLogin.ts'
+import { useLoad, useState } from './ui/index.ts'
 
 interface ConnectOffer {
   brandName: string
@@ -14,9 +15,9 @@ export default function ConnectPage({ linkToken }: { linkToken: string }) {
   const [offer, setOffer] = useState<ConnectOffer | null>(null)
   const [failure, setFailure] = useState<ConnectFailure | null>(null)
 
-  useEffect(() => {
+  useLoad(() => {
     rememberConnectLink(linkToken)
-    getJson(`/api/connect/${encodeURIComponent(linkToken)}`)
+    return getJson(`/api/connect/${encodeURIComponent(linkToken)}`)
       .then((body: ConnectOffer | null) => { if (body) setOffer(body) })
       .catch((problem: Error) => setFailure(connectFailureOf(problem)))
   }, [linkToken])

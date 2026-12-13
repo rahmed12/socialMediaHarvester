@@ -26,7 +26,6 @@ export const PAGES = [
   { path: () => '/login', heading: 'Sign in', role: 'VIEWER' },
   { path: () => '/connect/no-such-link', heading: 'Nothing was connected', role: 'VIEWER' },
   { path: () => '/connect/accounts', heading: 'Nothing was connected', role: 'VIEWER' },
-  { path: () => '/connect/done', heading: 'Nothing was connected', role: 'VIEWER' },
   { path: () => '/connect/problem', heading: 'Nothing was connected', role: 'VIEWER' },
   { path: () => '/data-deletion/no-such-code', heading: 'Data deletion request', role: 'VIEWER' },
 ]

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { brandPath, handlePath, isId, returnPath, signInPath } from './paths.ts'
+import { brandPath, connectLinkPath, handlePath, isId, returnPath, signInPath } from './paths.ts'
 
 test('a Brand\'s and a Handle\'s page', () => {
   expect(brandPath(7)).toBe('/brands/7')
@@ -35,4 +35,9 @@ test.each([
   ['a relative path', '?next=brands'],
 ])('after sign-in the app goes to the start page for %s', (_, search) => {
   expect(returnPath(search)).toBe('/')
+})
+
+test('a Connect Link\'s page keeps its token one path segment', () => {
+  expect(connectLinkPath('link-token-1')).toBe('/connect/link-token-1')
+  expect(connectLinkPath('a/../b?c')).toBe('/connect/a%2F..%2Fb%3Fc')
 })

@@ -35,3 +35,8 @@ export const SIGN_IN_PATH = '/login'
 
 // The sign-in page saying the user has been signed out.
 export const SIGNED_OUT_PATH = '/login?logout'
+
+// The page a Connect Link opens for an account owner.
+export function connectLinkPath(linkToken: string): string {
+  return `/connect/${encodeURIComponent(linkToken)}`
+}

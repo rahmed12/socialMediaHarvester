@@ -8,8 +8,8 @@ public class PlatformLoginFailedException extends RuntimeException {
 
 	private final String platformKey;
 
-	public PlatformLoginFailedException(String platformKey, RuntimeException reason) {
-		super("Platform Login on " + platformKey + " failed", reason);
+	public PlatformLoginFailedException(String platformKey, RetryablePlatformLoginFailure reason) {
+		super("Platform Login on " + platformKey + " failed", (Throwable) reason);
 		this.platformKey = platformKey;
 	}
 
@@ -18,7 +18,7 @@ public class PlatformLoginFailedException extends RuntimeException {
 		return platformKey;
 	}
 
-	public RuntimeException reason() {
-		return (RuntimeException) getCause();
+	public RetryablePlatformLoginFailure reason() {
+		return (RetryablePlatformLoginFailure) getCause();
 	}
 }

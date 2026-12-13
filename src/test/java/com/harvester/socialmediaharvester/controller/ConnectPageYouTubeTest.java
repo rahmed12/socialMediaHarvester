@@ -212,27 +212,19 @@ class ConnectPageYouTubeTest {
 	}
 
 	@Test
-	void theConfirmationOfWhatWasConnectedSurvivesAReload() {
+	void aReloadAfterThePickSaysToOpenTheLinkAgainAndConnectsNothingMore() {
 		WebTestClient admin = admin();
 		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
 		owner.startYouTube();
 		owner.comeBackFromGoogle();
 		owner.pick(NBA_CHANNEL);
 
-		owner.done()
-				.expectStatus().isOk()
-				.expectBody()
-				.jsonPath("$.platformName").isEqualTo("YouTube")
-				.jsonPath("$.connected").isEqualTo(List.of("@nba"))
-				.jsonPath("$.linkToken").doesNotExist();
-	}
-
-	@Test
-	void withoutAnythingConnectedInThisBrowserTheConfirmationSaysToOpenTheLinkAgain() {
-		WebTestClient admin = admin();
-		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
-
-		owner.done().expectStatus().isBadRequest();
+		owner.accounts()
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("This sign-in does not belong to a Connect Link opened "
+						+ "in this browser. Open your Connect Link again");
+		owner.pickRequest(NBA_CHANNEL).expectStatus().isBadRequest();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(1);
 	}
 
 	@Test

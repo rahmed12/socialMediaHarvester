@@ -41,9 +41,6 @@ public class ConnectController {
 	private static final String ACCOUNTS_PAGE = "/connect/accounts";
 	private static final String PROBLEM_PAGE = "/connect/problem";
 
-	/** The frontend's page saying what was connected, which it opens after the pick. */
-	private static final String DONE_PAGE = "/connect/done";
-
 	private final ConnectService connect;
 	private final ConnectSessionService sessions;
 
@@ -95,19 +92,16 @@ public class ConnectController {
 		return exchange.getSession().flatMap(sessions::grantAwaitingPick).map(ConnectController::toResponse);
 	}
 
-	/** The owner's pick: each picked account becomes an Authorization; the others store nothing. */
+	/**
+	 * The owner's pick: each picked account becomes an Authorization; the others store nothing. The answer is all the
+	 * frontend shows of what was connected; nothing keeps it for a reload.
+	 */
 	@PostMapping("/api" + ACCOUNTS_PAGE)
 	Mono<ConnectedAccountsResponse> connectAccounts(@Valid @RequestBody ConnectAccountsRequest picked,
 			ServerWebExchange exchange) {
 		return exchange.getSession()
 				.flatMap(session -> sessions.connect(session, picked.accountIds()))
 				.map(ConnectController::toResponse);
-	}
-
-	/** What the owner's pick connected, for the page that says so, also after a reload. */
-	@GetMapping("/api" + DONE_PAGE)
-	Mono<ConnectedAccountsResponse> connected(ServerWebExchange exchange) {
-		return exchange.getSession().flatMap(sessions::connected).map(ConnectController::toResponse);
 	}
 
 	private static ConnectOfferResponse toResponse(ConnectOffer offer) {

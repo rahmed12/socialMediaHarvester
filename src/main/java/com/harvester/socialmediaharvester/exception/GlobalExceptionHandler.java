@@ -101,6 +101,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				"This Connect Link has expired or was cancelled. Ask the person who sent it for a new one", exchange);
 	}
 
+	@ExceptionHandler(ConnectOptionNotFoundException.class)
+	Mono<ResponseEntity<Object>> connectOptionNotFound(ConnectOptionNotFoundException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.NOT_FOUND, "This Connect option does not exist", exchange);
+	}
+
 	@ExceptionHandler(PlatformLoginNotMatchedException.class)
 	Mono<ResponseEntity<Object>> platformLoginNotMatched(PlatformLoginNotMatchedException failure,
 			ServerWebExchange exchange) {
@@ -118,10 +124,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			case MissingPermissionsException missing -> missingPermissionsProblem(missing, exchange);
 			case PlatformRateLimitReachedException limitReached -> rateLimitReachedProblem(limitReached, exchange);
 			case PlatformCallFailedException callFailed -> callFailedProblem(callFailed, exchange);
-			default -> {
-				log.error("A Platform Login failed for an unexpected reason", failure);
-				yield problems.build(HttpStatus.INTERNAL_SERVER_ERROR, exchange);
-			}
 		};
 		problem.setProperty(RETRY, new RetryResponse(failure.platformKey()));
 		return answer(failure, problem, exchange);

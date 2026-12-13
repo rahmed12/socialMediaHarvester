@@ -1,10 +1,8 @@
 import { getJson, send } from './api.ts'
-import { ConnectProblem, connectFailureOf, type ConnectFailure } from './ConnectProblem.tsx'
-import { useEffect, useState } from './ui/index.ts'
-import { navigate } from './ui/router.tsx'
-
-// The page saying what was connected; the server session keeps it, so a reload shows it again.
-const DONE_PAGE = '/connect/done'
+import { ConnectDone, type ConnectedAccounts } from './ConnectDone.tsx'
+import { connectFailureOf, type ConnectFailure } from './connectFailure.ts'
+import { ConnectProblem } from './ConnectProblem.tsx'
+import { useLoad, useState } from './ui/index.ts'
 
 interface GrantableAccounts {
   platformName: string
@@ -13,17 +11,16 @@ interface GrantableAccounts {
 }
 
 // Where the server sends an account owner back from the Platform: they tick the accounts to connect; each becomes
-// an Authorization, the others store nothing.
+// an Authorization, the others store nothing. The answer to the pick then says what was connected.
 export default function ConnectAccountsPage() {
   const [grant, setGrant] = useState<GrantableAccounts | null>(null)
   const [picked, setPicked] = useState<string[]>([])
+  const [done, setDone] = useState<ConnectedAccounts | null>(null)
   const [failure, setFailure] = useState<ConnectFailure | null>(null)
 
-  useEffect(() => {
-    getJson('/api/connect/accounts')
-      .then((body: GrantableAccounts | null) => { if (body) setGrant(body) })
-      .catch((problem: Error) => setFailure(connectFailureOf(problem)))
-  }, [])
+  useLoad(() => getJson('/api/connect/accounts')
+    .then((body: GrantableAccounts | null) => { if (body) setGrant(body) })
+    .catch((problem: Error) => setFailure(connectFailureOf(problem))), [])
 
   const toggle = (accountId: string) => setPicked(picked.includes(accountId)
     ? picked.filter((id) => id !== accountId)
@@ -32,12 +29,15 @@ export default function ConnectAccountsPage() {
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
     send('POST', '/api/connect/accounts', { accountIds: picked })
-      .then((body: unknown) => { if (body) navigate(DONE_PAGE) })
+      .then((body: ConnectedAccounts | null) => { if (body) setDone(body) })
       .catch((problem: Error) => setFailure(connectFailureOf(problem)))
   }
 
   if (failure) {
     return <main className="public"><ConnectProblem failure={failure} /></main>
+  }
+  if (done) {
+    return <main className="public"><ConnectDone done={done} /></main>
   }
   return (
     <main className="public">

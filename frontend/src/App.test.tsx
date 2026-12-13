@@ -169,7 +169,6 @@ test.each([
   ['/data-deletion/Q2hhbmdlZA', 'Data deletion request'],
   ['/connect/link-token', 'Connect your accounts'],
   ['/connect/accounts', 'Choose accounts to connect'],
-  ['/connect/done', 'Connected accounts'],
   ['/connect/problem', 'Nothing was connected'],
 ])('%s is open to anyone: it asks for no account', async (path, heading) => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 404, detail: 'Not found' }),

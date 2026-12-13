@@ -3,7 +3,8 @@ package com.harvester.socialmediaharvester.exception;
 import java.util.List;
 
 /** The owner left out permissions the Platform Login needs, so no Authorization is made. */
-public class MissingPermissionsException extends RuntimeException {
+public final class MissingPermissionsException extends RuntimeException
+		implements RetryablePlatformLoginFailure {
 
 	private final List<String> missingPermissions;
 
