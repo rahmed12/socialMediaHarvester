@@ -26,3 +26,8 @@ export function returnPath(search: string): string {
   const url = new URL(next, window.location.origin)
   return url.origin === window.location.origin ? `${url.pathname}${url.search}` : '/'
 }
+
+// The page a Connect Link opens for an account owner.
+export function connectLinkPath(linkToken: string): string {
+  return `/connect/${encodeURIComponent(linkToken)}`
+}

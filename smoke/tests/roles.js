@@ -22,7 +22,6 @@ export const PAGES = [
   { path: () => '/authorizations', heading: 'Authorizations & Connect Links', role: 'ADMIN', sidebar: 'Authorizations & Connect Links' },
   // Pages for account owners and Meta, open to anyone, signed in or not (connect.spec.js opens them signed out).
   { path: () => '/connect/no-such-link', heading: 'Nothing was connected', role: 'VIEWER' },
-  { path: () => '/connect/done', heading: 'Nothing was connected', role: 'VIEWER' },
   { path: () => '/data-deletion/no-such-code', heading: 'Data deletion request', role: 'VIEWER' },
 ]
 

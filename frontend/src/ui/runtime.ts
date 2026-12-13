@@ -219,7 +219,7 @@ function setProp(element: Element, name: string, previous: unknown, value: unkno
 
 // A web or mail URL, or a relative one. Browsers ignore tabs, newlines and leading control characters and spaces
 // when reading the scheme, so they are dropped here too before it is read.
-function isSafeUrl(url: string): boolean {
+export function isSafeUrl(url: string): boolean {
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+/, ''))
   return !scheme || SAFE_SCHEMES.has(scheme[1].toLowerCase())
 }

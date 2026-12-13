@@ -22,9 +22,6 @@ public final class OwnerBrowser {
 	public static final String ACCOUNTS_PAGE = "/connect/accounts";
 	public static final String PROBLEM_PAGE = "/connect/problem";
 
-	/** Where the frontend shows what was connected, after the pick or on a reload. */
-	public static final String DONE_PAGE = "/connect/done";
-
 	private final WebTestClient client;
 	private final PlatformApiStub platformApi;
 	private final String link;
@@ -113,11 +110,6 @@ public final class OwnerBrowser {
 
 	public WebTestClient.ResponseSpec accounts() {
 		return client.get().uri("/api" + ACCOUNTS_PAGE).cookie(session.getName(), session.getValue()).exchange();
-	}
-
-	/** What was connected, as the confirmation page asks for it. */
-	public WebTestClient.ResponseSpec done() {
-		return client.get().uri("/api" + DONE_PAGE).cookie(session.getName(), session.getValue()).exchange();
 	}
 
 	public WebTestClient.ResponseSpec callback(String query) {

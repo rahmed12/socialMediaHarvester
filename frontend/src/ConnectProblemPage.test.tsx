@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConnectProblemPage from './ConnectProblemPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { rememberConnectLink } from './ConnectProblem.tsx'
+import { rememberConnectLink } from './connectLink.ts'
 import { fireEvent, render, screen, waitFor } from './ui/testing.ts'
 
 function json(body: unknown, status = 200) {
