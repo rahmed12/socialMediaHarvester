@@ -1,85 +1,48 @@
 import { getJson } from './api.ts'
+import { ALERTS_PATH } from './paths.ts'
+import { SIDEBAR_GROUPS, sidebarPages } from './pages.tsx'
 import { canUse, type Role } from './roles.ts'
 import { useEffect, useState } from './ui/index.ts'
 import { Link, useLocation } from './ui/router.tsx'
-
-interface SidebarGroup {
-  name: string
-  role: Role
-  items: { label: string; href: string; role: Role }[]
-}
-
-// The sidebar groups and the role each item needs. Later tickets add items.
-const GROUPS: SidebarGroup[] = [
-  {
-    name: 'Data',
-    role: 'VIEWER',
-    items: [
-      { label: 'Brands', href: '/brands', role: 'VIEWER' },
-      { label: 'Handles', href: '/handles', role: 'VIEWER' },
-      { label: 'Posts', href: '/posts', role: 'VIEWER' },
-    ],
-  },
-  {
-    name: 'Operate',
-    role: 'OPERATOR',
-    items: [
-      { label: 'Alerts', href: '/alerts', role: 'OPERATOR' },
-      { label: 'Collection Runs', href: '/collection-runs', role: 'OPERATOR' },
-      { label: 'Rate Limits', href: '/rate-limits', role: 'OPERATOR' },
-    ],
-  },
-  {
-    name: 'Admin',
-    role: 'ADMIN',
-    items: [
-      { label: 'Users', href: '/users', role: 'ADMIN' },
-      { label: 'Deletion Log & purge', href: '/deletion-log', role: 'ADMIN' },
-      { label: 'Authorizations & Connect Links', href: '/authorizations', role: 'ADMIN' },
-    ],
-  },
-]
 
 // Shows only the groups and items the signed-in role can use, marks the page being shown (a Brand's or Handle's own
 // page counts as its list), following in-page navigation, and, for Operators and Admins, how many Alerts are open.
 export default function Sidebar({ role }: { role: Role }) {
   const currentPath = useLocation()
   const openAlerts = useOpenAlerts(role, currentPath)
-  const groups = GROUPS.filter((group) => canUse(role, group.role))
+  const pages = sidebarPages(role)
+  const groups = SIDEBAR_GROUPS.filter((group) => pages.some((page) => page.sidebar.group === group))
   return (
     <nav aria-label="Sidebar" className="sidebar">
       {groups.map((group) => {
-        const headingId = `sidebar-${group.name.toLowerCase()}`
+        const headingId = `sidebar-${group.toLowerCase()}`
         return (
-          <section key={group.name} aria-labelledby={headingId}>
-            <h2 id={headingId}>{group.name}</h2>
+          <section key={group} aria-labelledby={headingId}>
+            <h2 id={headingId}>{group}</h2>
             <ul>
-              {group.items
-                .filter((item) => canUse(role, item.role))
-                .map((item) => (
-                  <li key={item.label}>
-                    <Link
-                      to={item.href}
-                      aria-current={isCurrent(item.href, currentPath) ? 'page' : undefined}
-                      aria-label={item.href === '/alerts' && openAlerts > 0 ? `Alerts, ${openAlerts} open` : undefined}
-                    >
-                      {item.label}
-                      {item.href === '/alerts' && openAlerts > 0 && <span className="chip bad">{openAlerts}</span>}
-                    </Link>
-                  </li>
-                ))}
+              {pages
+                .filter((page) => page.sidebar.group === group)
+                .map(({ path, sidebar: { title } }) => {
+                  const countsOpenAlerts = path === ALERTS_PATH && openAlerts > 0
+                  return (
+                    <li key={title}>
+                      <Link
+                        to={path}
+                        aria-current={isCurrent(path, currentPath) ? 'page' : undefined}
+                        aria-label={countsOpenAlerts ? `Alerts, ${openAlerts} open` : undefined}
+                      >
+                        {title}
+                        {countsOpenAlerts && <span className="chip bad">{openAlerts}</span>}
+                      </Link>
+                    </li>
+                  )
+                })}
             </ul>
           </section>
         )
       })}
     </nav>
   )
-}
-
-// The start page of the role: the first item its sidebar shows.
-export function startPath(role: Role): string {
-  const items = GROUPS.flatMap((group) => (canUse(role, group.role) ? group.items : []))
-  return items.find((item) => canUse(role, item.role))!.href
 }
 
 function isCurrent(href: string, currentPath: string) {

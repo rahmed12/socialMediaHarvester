@@ -35,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('shows used, cap and reserve of each Rate Limit of each Platform', async () => {
+test('shows used, cap and reserve per Platform and quota bucket', async () => {
   render(<RateLimitsPage />)
 
   expect(screen.getByRole('heading', { name: 'Rate Limits' })).toBeInTheDocument()
@@ -46,9 +46,9 @@ test('shows used, cap and reserve of each Rate Limit of each Platform', async ()
   const analyticsApi = screen.getByRole('row', { name: /YouTube analytics-api/ })
   expect(within(analyticsApi).getByText('12')).toBeInTheDocument()
   expect(within(analyticsApi).getByText('5,000')).toBeInTheDocument()
-  const rateLimitUse = screen.getByRole('table', { name: 'Rate Limit use' })
-  for (const column of ['Platform', 'Rate Limit', 'Used', 'Cap', 'Reserve', 'Resets at']) {
-    expect(within(rateLimitUse).getByRole('columnheader', { name: column })).toBeInTheDocument()
+  const buckets = screen.getByRole('table', { name: 'Quota buckets' })
+  for (const column of ['Platform', 'Quota bucket', 'Used', 'Cap', 'Reserve', 'Resets at']) {
+    expect(within(buckets).getByRole('columnheader', { name: column })).toBeInTheDocument()
   }
 })
 

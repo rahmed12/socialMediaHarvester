@@ -38,11 +38,11 @@ export default function RateLimitsPage() {
     <section aria-labelledby="rate-limits-heading">
       <h1 id="rate-limits-heading">Rate Limits</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      <table aria-label="Rate Limit use">
+      <table aria-label="Quota buckets">
         <thead>
           <tr>
             <th>Platform</th>
-            <th>Rate Limit</th>
+            <th>Quota bucket</th>
             <th>Used</th>
             <th>Cap</th>
             <th>Reserve</th>

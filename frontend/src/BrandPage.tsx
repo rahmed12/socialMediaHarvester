@@ -3,6 +3,7 @@ import { BrandCharts } from './Charts.tsx'
 import ConnectLinksTab from './ConnectLinksTab.tsx'
 import HandlesTable, { type HandleRow } from './HandlesTable.tsx'
 import ManualRunForm from './ManualRunForm.tsx'
+import { BRANDS_PATH } from './paths.ts'
 import { useEffect, useLoad, useState } from './ui/index.ts'
 import { Link } from './ui/router.tsx'
 
@@ -60,7 +61,7 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
   }
 
   if (removed) {
-    return <p>The Brand was removed. <Link to="/brands">Back to Brands</Link></p>
+    return <p>The Brand was removed. <Link to={BRANDS_PATH}>Back to Brands</Link></p>
   }
   return (
     <section aria-labelledby="brand-heading">
