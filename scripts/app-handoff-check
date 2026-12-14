@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+# Claude Code Stop/SubagentStop hook. An agent can sign in to the running app as the first Admin and click
+# through it with the run-agent-browser skill, so a reply that hands the person app steps (sign in, go to a
+# screen, click, open localhost) is sent back once for the agent to do the steps itself. The second stop of the
+# same turn passes, so an agent whose action was refused can still explain why.
+import json
+import re
+import sys
+
+NUMBERED_OR_BULLET = r"(?:^|\n)\s*(?:\d+[.)]|[-*•])?\s*(?:\*\*)?\s*"
+ASKING = r"\b(?:you(?:'ll| will)?(?: need to| have to| must| should| can| could)?|please|can you|could you|would you|then|next|first|now|just)\s+"
+
+HANDOFFS = {
+    "sign in": [
+        NUMBERED_OR_BULLET + r"(?:sign|log) ?(?:in|into|on)(?:\s+(?:as|with|to|using|again|first|then|and)\b|[,.:]|\s*$)",
+        ASKING + r"(?:sign|log)[ -]?(?:in|into|on|back in)\b",
+        ASKING + r"(?:enter|type|use)\s+(?:your|the)\s+(?:admin\s+)?(?:email|password|credentials)\b",
+        r"\b(?:sign|log)[ -]?in\s+(?:as|with)\s+(?:the\s+)?(?:first\s+)?(?:admin|operator|viewer|your)\b",
+        r"\bwith\s+your\s+(?:admin\s+)?(?:account|password|credentials|login)\b",
+        ASKING + r"authenticate\b",
+    ],
+    "go to a screen": [
+        NUMBERED_OR_BULLET + r"(?:go|navigate|head|browse|switch|return)\s+(?:back\s+)?to\b",
+        NUMBERED_OR_BULLET + r"(?:open|visit)\s+(?:the|your|its|their)\s+\S+\s+(?:page|screen|tab|panel|link)\b",
+        ASKING + r"(?:go|navigate|head|browse|switch|return)\s+(?:back\s+)?to\b",
+        ASKING + r"(?:open|visit)\s+(?:the|your|its)\b",
+        r"\b(?:go|navigate|head|click|look)\s+\S+(?:\s+\S+)?\s+(?:in|from|on)\s+the\s+(?:sidebar|top bar|menu)\b",
+        r"\b(?:go|navigate|head)\s+to\s+(?:the\s+)?\S+\s+(?:page|screen|tab|panel)\b",
+    ],
+    "click": [
+        NUMBERED_OR_BULLET + r"(?:click|double-click|right-click|press|tap|hit|choose|select|tick|untick|toggle|"
+        r"check the box|uncheck|fill in|fill out|type|paste|submit|drag|scroll|hover)\b",
+        ASKING + r"(?:click|double-click|right-click|press|tap|hit|choose|select|tick|untick|toggle|fill in|"
+        r"fill out|type|paste|submit|drag|scroll|hover)\b",
+        r"\b(?:click|press|tap|hit)\s+(?:on\s+)?(?:the\s+)?[\"'“*`]*[\w &/.-]+[\"'”*`]*\s+(?:button|link|tab|icon|"
+        r"checkbox|toggle|menu|row)\b",
+        r"\b(?:button|link|tab)\s+(?:labelled|labeled|called|named)\b",
+    ],
+    "open the app": [
+        r"\b(?:open|visit|go to|navigate to|browse to|load|point (?:your|the) browser (?:at|to)|paste)\s+"
+        r"[`<]?(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])",
+        r"\b(?:open|visit|go to|load)\s+[`<]?https?://\S*:(?:8080|5173|3000)\b",
+        ASKING + r"(?:start|run|restart|launch|boot)\s+the\s+(?:app|application|server|backend|frontend)\b",
+        ASKING + r"(?:refresh|reload)\s+(?:the|your)\s+(?:page|browser|tab)\b",
+        ASKING + r"(?:open|use|check)\s+(?:your|the)\s+browser\b",
+        ASKING + r"(?:clear|delete|reset)\s+(?:your\s+)?(?:cookies|cache|session|local storage)\b",
+    ],
+}
+COMPILED = {kind: [re.compile(p, re.IGNORECASE) for p in patterns] for kind, patterns in HANDOFFS.items()}
+
+
+def last_reply(hook_input):
+    if hook_input.get("last_assistant_message"):
+        return hook_input["last_assistant_message"]
+    path = hook_input.get("agent_transcript_path") or hook_input.get("transcript_path")
+    if not path:
+        return ""
+    texts = []
+    with open(path, encoding="utf-8") as transcript:
+        for line in transcript:
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            message = entry.get("message") or {}
+            content = message.get("content")
+            if entry.get("type") == "user" and not is_tool_result(content):
+                texts = []  # a new prompt starts a new turn
+            elif entry.get("type") == "assistant" and isinstance(content, list):
+                texts += [block.get("text", "") for block in content if block.get("type") == "text"]
+    return "\n".join(texts)
+
+
+def is_tool_result(content):
+    return isinstance(content, list) and any(block.get("type") == "tool_result" for block in content)
+
+
+def without_code(text):
+    # Commands in code blocks are for the agent's own shell, or a `! command` the person is asked to run.
+    return re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+
+
+def handoffs_in(text):
+    found = []
+    for kind, patterns in COMPILED.items():
+        for pattern in patterns:
+            match = pattern.search(text)
+            if match:
+                found.append(f'{kind}: "{match.group(0).strip()[:60]}"')
+                break
+    return found
+
+
+def main():
+    hook_input = json.load(sys.stdin)
+    if hook_input.get("stop_hook_active"):
+        return
+    found = handoffs_in(without_code(last_reply(hook_input)))
+    if not found:
+        return
+    print(json.dumps({
+        "decision": "block",
+        "reason": (
+            "Your reply hands the person steps in the running app (" + "; ".join(found) + "). "
+            "Do those steps yourself with the run-agent-browser skill, signed in as the first Admin, and report "
+            "what you did and what the page showed. If a step was refused even when narrowed to your own "
+            "agent-check data, or it needs something only the person has, say exactly which step and why. "
+            "If the match is wrong and you are not handing over app steps, finish as you were."
+        ),
+    }))
+
+
+if __name__ == "__main__":
+    main()
