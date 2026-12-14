@@ -14,7 +14,7 @@ const STOPPED = {
 const PURGE = {
   id: 2, kind: 'PURGE_FAILED', state: 'ACKNOWLEDGED', handleId: null, handleName: null,
   message: 'The daily purge due at 2026-01-01T03:00:00Z failed', raisedAt: '2026-01-01T03:01:00Z',
-  acknowledgedAt: '2026-01-01T04:00:00Z', acknowledgedBy: 'operator@harvester.test',
+  acknowledgedAt: '2026-01-01T04:00:00Z', acknowledgedBy: 'sam.operator',
 }
 const FAILED = {
   id: 3, kind: 'FAILED_RUN', state: 'CLOSED', handleId: 8, handleName: '@WNBA',
@@ -35,7 +35,7 @@ beforeEach(() => {
     }
     if (url === '/api/alerts/1/acknowledgement' && options?.method === 'POST') {
       const acknowledged = { ...STOPPED, state: 'ACKNOWLEDGED', acknowledgedAt: '2026-01-01T00:05:00Z',
-        acknowledgedBy: 'operator@harvester.test' }
+        acknowledgedBy: 'jo_admin' }
       alerts = [acknowledged, PURGE, FAILED]
       return json(acknowledged)
     }
@@ -58,7 +58,7 @@ test('shows open, acknowledged and closed alerts apart', async () => {
 
   const acknowledged = screen.getByRole('region', { name: 'Acknowledged' })
   const purge = within(acknowledged).getByRole('row', { name: /Purge failed/ })
-  expect(within(purge).getByText(/by operator@harvester.test/)).toBeInTheDocument()
+  expect(within(purge).getByText(/by sam\.operator$/)).toBeInTheDocument()
   expect(within(acknowledged).queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument()
 
   const closed = screen.getByRole('region', { name: 'Closed' })
@@ -74,7 +74,8 @@ test('acknowledging an open alert moves it to the acknowledged ones', async () =
 
   expect(await within(open).findByText('No open alerts.')).toBeInTheDocument()
   const acknowledged = screen.getByRole('region', { name: 'Acknowledged' })
-  expect(within(acknowledged).getByRole('row', { name: /Stopped Handle/ })).toBeInTheDocument()
+  const stoppedNow = within(acknowledged).getByRole('row', { name: /Stopped Handle/ })
+  expect(within(stoppedNow).getByText(/by jo_admin$/)).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledWith('/api/alerts/1/acknowledgement', expect.objectContaining({
     method: 'POST',
     headers: expect.objectContaining({ 'X-XSRF-TOKEN': 'token' }),

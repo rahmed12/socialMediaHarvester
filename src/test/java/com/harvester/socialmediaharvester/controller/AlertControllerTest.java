@@ -147,7 +147,7 @@ class AlertControllerTest {
 	}
 
 	@Test
-	void anOperatorAcknowledgesAnOpenAlertWhichStillClosesOnItsOwn() {
+	void anOperatorAcknowledgesAnOpenAlertWhichStillClosesOnItsOwnAndShowsTheirUsername() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
 		handleRows.markStopped(handle).block();
@@ -161,10 +161,10 @@ class AlertControllerTest {
 				.expectBody()
 				.jsonPath("$.state").isEqualTo("ACKNOWLEDGED")
 				.jsonPath("$.acknowledgedAt").isEqualTo("2026-01-01T00:02:00Z")
-				.jsonPath("$.acknowledgedBy").isEqualTo("operator.member@harvester.test");
+				.jsonPath("$.acknowledgedBy").isEqualTo("operator.member");
 		admin.post().uri("/api/alerts/{id}/acknowledgement", alert).exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.acknowledgedBy").isEqualTo("operator.member@harvester.test");
+				.expectBody().jsonPath("$.acknowledgedBy").isEqualTo("operator.member");
 
 		alerts.check().block();
 		operator.get().uri("/api/alerts").exchange()
@@ -177,7 +177,10 @@ class AlertControllerTest {
 		operator.get().uri("/api/alerts").exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("CLOSED")
-				.jsonPath("$[0].acknowledgedBy").isEqualTo("operator.member@harvester.test");
+				.jsonPath("$[0].acknowledgedBy").isEqualTo("operator.member");
+		assertThat(operator.get().uri("/api/alerts").exchange()
+				.expectBody(String.class).returnResult().getResponseBody())
+				.as("no email in the alerts").doesNotContain("@harvester.test");
 
 		operator.post().uri("/api/alerts/{id}/acknowledgement", alert).exchange()
 				.expectStatus().isEqualTo(409)
