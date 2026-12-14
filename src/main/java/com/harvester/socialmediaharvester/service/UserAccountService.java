@@ -13,6 +13,7 @@ import com.harvester.socialmediaharvester.exception.UsernameAlreadyInUseExceptio
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.model.UserAccount;
 import com.harvester.socialmediaharvester.repository.UserAccountRepository;
+import com.harvester.socialmediaharvester.repository.ViolatedConstraint;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -49,10 +50,9 @@ public class UserAccountService {
 				.onErrorMap(DuplicateKeyException.class, duplicate -> alreadyInUse(duplicate, username));
 	}
 
-	/** Which unique index refused the row: its name is in the database's message. */
+	/** Which unique index refused the row, as the database names it. */
 	private static RuntimeException alreadyInUse(DuplicateKeyException duplicate, String username) {
-		String message = duplicate.getMessage();
-		if (message != null && message.contains(USERNAME_INDEX)) {
+		if (ViolatedConstraint.nameOf(duplicate).filter(USERNAME_INDEX::equals).isPresent()) {
 			return new UsernameAlreadyInUseException(username, duplicate);
 		}
 		return new EmailAlreadyInUseException(duplicate);

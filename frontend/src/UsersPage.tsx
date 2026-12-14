@@ -24,7 +24,7 @@ const USERNAME_RULES = {
   maxLength: 30,
   pattern: '[A-Za-z0-9._\\-]+',
   required: true,
-  title: 'Up to 30 letters, digits, ".", "-" or "_"',
+  title: '1 to 30 letters, digits, ".", "-" or "_"',
 }
 
 // Runs one change to the users; resolves once the list is reloaded or the refusal is shown.
