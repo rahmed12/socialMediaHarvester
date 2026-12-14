@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import PostsBrowser from './PostsBrowser.tsx'
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, within } from './ui/testing.ts'
 
 const POSTGAME_SHOW = {
   id: 11, platformPostId: 'Lw3pQmZ7cFo', publishedAt: '2025-12-28T02:15:00Z',
@@ -47,7 +47,7 @@ afterEach(() => {
 test("a Handle's Posts are filtered by Post Type, state and published dates, and sorted, with no free-text search", async () => {
   render(<PostsBrowser handleId="7" />)
 
-  const row = (await screen.findByRole('button', { name: 'NBA Christmas Day Postgame Show' })).closest('tr')!
+  const row = present((await screen.findByRole('button', { name: 'NBA Christmas Day Postgame Show' })).closest('tr'))
   expect(within(row).getByText('Frozen')).toBeInTheDocument()
   expect(within(row).getByText('90000')).toBeInTheDocument()
 
@@ -68,7 +68,7 @@ test("a Handle's Posts are filtered by Post Type, state and published dates, and
 test('the Posts screen adds Brand and Platform filters and shows each Post\'s Handle', async () => {
   render(<PostsBrowser />)
 
-  const row = (await screen.findByRole('button', { name: 'NBA Christmas Day Postgame Show' })).closest('tr')!
+  const row = present((await screen.findByRole('button', { name: 'NBA Christmas Day Postgame Show' })).closest('tr'))
   expect(within(row).getByText('@NBA')).toBeInTheDocument()
   expect(within(row).getByText('YouTube')).toBeInTheDocument()
 

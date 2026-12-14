@@ -17,8 +17,8 @@ export default function ConnectPage({ linkToken }: { linkToken: string }) {
 
   useLoad(() => {
     rememberConnectLink(linkToken)
-    return getJson(`/api/connect/${encodeURIComponent(linkToken)}`)
-      .then((body: ConnectOffer | null) => { if (body) setOffer(body) })
+    return getJson<ConnectOffer>(`/api/connect/${encodeURIComponent(linkToken)}`)
+      .then((body) => { if (body) setOffer(body) })
       .catch((problem: Error) => setFailure(connectFailureOf(problem)))
   }, [linkToken])
 

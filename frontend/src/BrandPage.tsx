@@ -39,8 +39,8 @@ export default function BrandPage({ brandId, canChange, canRestart, canSendConne
   const [tab, setTab] = useState('handles')
 
   const { error, setError, change } = useLoad(() => Promise.all([
-    getJson(`/api/brands/${brandId}`).then((body) => { if (body) setBrand(body) }),
-    getJson(`/api/brands/${brandId}/handles`).then((body) => { if (body) setHandles(body) }),
+    getJson<Brand>(`/api/brands/${brandId}`).then((body) => { if (body) setBrand(body) }),
+    getJson<HandleRow[]>(`/api/brands/${brandId}/handles`).then((body) => { if (body) setHandles(body) }),
   ]), [brandId])
 
   // A refusal shows as the page's error and is passed on to the form.
@@ -133,7 +133,7 @@ function AddHandleForm({ onAdd }: { onAdd: (handle: NewHandle) => Promise<unknow
   const [name, setName] = useState('')
 
   useEffect(() => {
-    getJson('/api/platforms').then((body: Platform[] | null) => {
+    getJson<Platform[]>('/api/platforms').then((body) => {
       const switchedOn = (body ?? []).filter((candidate) => candidate.enabled)
       setPlatforms(switchedOn)
       if (switchedOn.length > 0) setPlatform(switchedOn[0].key)

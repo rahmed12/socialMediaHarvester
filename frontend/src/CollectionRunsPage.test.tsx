@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import CollectionRunsPage from './CollectionRunsPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { render, screen, within } from './ui/testing.ts'
+import { present, render, screen, within } from './ui/testing.ts'
 
 const RUN = {
   id: 3, handleId: 7, handleName: '@NBA', brandId: 1, brandName: 'NBA', platform: 'youtube', platformName: 'YouTube',
@@ -34,11 +34,11 @@ test('the screen shows the queue and the recent runs, each with its Handle, Bran
   render(<CollectionRunsPage />)
 
   const queue = await screen.findByRole('table', { name: 'Queue' })
-  const waiting = within(queue).getByText('Queued').closest('tr')!
+  const waiting = present(within(queue).getByText('Queued').closest('tr'))
   expect(within(waiting).getByRole('link', { name: '@NBA' })).toHaveAttribute('href', '/handles/7')
   expect(within(waiting).getByText('100 days (Override)')).toBeInTheDocument()
   const recent = screen.getByRole('table', { name: 'Recent runs' })
-  const ended = within(recent).getByText('Completed').closest('tr')!
+  const ended = present(within(recent).getByText('Completed').closest('tr'))
   expect(within(ended).getByRole('link', { name: 'NBA' })).toHaveAttribute('href', '/brands/1')
   expect(within(ended).getByText('YouTube')).toBeInTheDocument()
   expect(within(ended).getByText('Manual')).toBeInTheDocument()

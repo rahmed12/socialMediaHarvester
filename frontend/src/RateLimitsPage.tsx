@@ -27,8 +27,8 @@ export default function RateLimitsPage() {
   const [rateLimits, setRateLimits] = useState<RateLimit[]>([])
   const [flags, setFlags] = useState<PlatformFlag[]>([])
   const { error } = useLoad(() => Promise.all([
-    getJson('/api/rate-limits').then((body: RateLimit[] | null) => { if (body) setRateLimits(body) }),
-    getJson('/api/rate-limits/flags').then((body: PlatformFlag[] | null) => { if (body) setFlags(body) }),
+    getJson<RateLimit[]>('/api/rate-limits').then((body) => { if (body) setRateLimits(body) }),
+    getJson<PlatformFlag[]>('/api/rate-limits/flags').then((body) => { if (body) setFlags(body) }),
   ]), [])
 
   return (

@@ -34,8 +34,8 @@ interface Runs {
 // the latest runs that started. Operators start a Manual Run on a whole Platform here too.
 export default function CollectionRunsPage() {
   const [runs, setRuns] = useState<Runs | null>(null)
-  const { error, reload } = useLoad(() => getJson('/api/collection-runs')
-    .then((body: Runs | null) => { if (body) setRuns(body) }), [])
+  const { error, reload } = useLoad(() => getJson<Runs>('/api/collection-runs')
+    .then((body) => { if (body) setRuns(body) }), [])
 
   return (
     <section aria-labelledby="collection-runs-heading">

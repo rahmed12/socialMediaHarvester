@@ -13,7 +13,7 @@ interface HandlesPageProps {
 export default function HandlesPage({ canChange, canRestart }: HandlesPageProps) {
   const [handles, setHandles] = useState<HandleRow[]>([])
 
-  const { error, change } = useLoad(() => getJson('/api/handles').then((body) => { if (body) setHandles(body) }), [])
+  const { error, change } = useLoad(() => getJson<HandleRow[]>('/api/handles').then((body) => { if (body) setHandles(body) }), [])
 
   return (
     <section aria-labelledby="handles-heading">

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { forgetCsrfToken } from './api.ts'
 import HandlesPage from './HandlesPage.tsx'
-import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const NBA_HANDLE = {
@@ -92,7 +92,7 @@ test('the Handles screen lists every Handle with its Brand and Platform', async 
   handles = [NBA_HANDLE]
   render(<HandlesPage canChange={false} />)
 
-  const row = (await screen.findByRole('cell', { name: '@NBA' })).closest('tr')!
+  const row = present((await screen.findByRole('cell', { name: '@NBA' })).closest('tr'))
   expect(within(row).getByRole('link', { name: 'NBA' })).toHaveAttribute('href', '/brands/1')
   expect(within(row).getByText('YouTube')).toBeInTheDocument()
   expect(within(row).getByText('Active')).toBeInTheDocument()
@@ -112,7 +112,7 @@ test('the Handles screen shows a Stopped Handle, and an Operator restarts it', a
   handles = [{ ...NBA_HANDLE, status: 'STOPPED' }]
   render(<HandlesPage canChange={false} canRestart />)
 
-  const row = (await screen.findByRole('cell', { name: '@NBA' })).closest('tr')!
+  const row = present((await screen.findByRole('cell', { name: '@NBA' })).closest('tr'))
   expect(within(row).getByText('Stopped')).toBeInTheDocument()
   fireEvent.click(within(row).getByRole('button', { name: 'Restart @NBA' }))
 

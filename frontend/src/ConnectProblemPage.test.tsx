@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConnectProblemPage from './ConnectProblemPage.tsx'
 import { forgetCsrfToken } from './api.ts'
 import { rememberConnectLink } from './connectLink.ts'
-import { fireEvent, render, screen, waitFor } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor } from './ui/testing.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -47,7 +47,7 @@ test('Try again starts the same Platform Login again', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
 
   await waitFor(() => expect(opened).toEqual(['https://accounts.google.test/o/oauth2/auth?state=s2']))
-  const [, request] = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/connect/link-token-1/youtube')!
+  const [, request] = present(vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/connect/link-token-1/youtube'))
   expect(request?.method).toBe('POST')
 })
 

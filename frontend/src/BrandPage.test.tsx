@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import BrandPage from './BrandPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const NBA_HANDLE = {
@@ -140,7 +140,7 @@ test('a Viewer sees a Stopped Handle on the Brand page but cannot restart it', a
   handles = [{ ...NBA_HANDLE, status: 'STOPPED' }]
   render(<BrandPage brandId="1" canChange={false} canRestart={false} />)
 
-  const row = (await screen.findByRole('cell', { name: '@NBA' })).closest('tr')!
+  const row = present((await screen.findByRole('cell', { name: '@NBA' })).closest('tr'))
   expect(within(row).getByText('Stopped')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Restart/ })).not.toBeInTheDocument()
 })

@@ -3,8 +3,8 @@
 
 export type Key = string | number
 export type Props = Record<string, unknown>
-// `any` by default: a component's props are checked where the component is written and used, not here.
-export type Component<P = any> = (props: P) => Child
+// `never` by default, which any component fits: its props are checked where it is written and used, not here.
+export type Component<P = never> = (props: P) => Child
 
 export interface VNode {
   readonly type: string | Component
@@ -333,7 +333,7 @@ function renderComponent(instance: Instance) {
   instance.dirty = false
   let output: Child
   try {
-    output = (instance.type as Component)(instance.props)
+    output = (instance.type as Component<Props>)(instance.props)
   }
   finally {
     rendering = outer

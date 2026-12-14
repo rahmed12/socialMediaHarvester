@@ -23,19 +23,19 @@ async function csrfToken(): Promise<CsrfToken> {
   return token
 }
 
-// The body is whatever the endpoint answers; null when the session ended and the app went to the sign-in page.
-// `any`: each endpoint answers its own shape, which the screen calling it declares where it reads the fields.
-export async function getJson(url: string): Promise<any> {
+// The body, of the shape T the caller names for its endpoint; null when the session ended and the app went to the
+// sign-in page.
+export async function getJson<T>(url: string): Promise<T | null> {
   const response = await fetch(url, { headers: { Accept: 'application/json' } })
-  return answer(response)
+  return answer<T>(response)
 }
 
 type Method = 'POST' | 'PUT' | 'DELETE'
 
-// `any`: as for getJson, the screen declares the shape of the answer.
-export async function send(method: Method, url: string, body?: unknown): Promise<any> {
+// As for getJson, the caller names the shape T of the answer, if it reads one.
+export async function send<T = unknown>(method: Method, url: string, body?: unknown): Promise<T | null> {
   const json = body === undefined ? undefined : { contentType: 'application/json', content: JSON.stringify(body) }
-  return answer(await sendWithCsrfToken(method, url, json))
+  return answer<T>(await sendWithCsrfToken(method, url, json))
 }
 
 interface RequestBody {
@@ -70,7 +70,7 @@ export class ApiError extends Error {
 }
 
 // A 401 means the session ended: the app goes to the sign-in page, which returns to this page once signed in.
-async function answer(response: Response): Promise<unknown> {
+async function answer<T>(response: Response): Promise<T | null> {
   if (response.status === 401) {
     navigate(signInPath(`${window.location.pathname}${window.location.search}`), { replace: true })
     return null

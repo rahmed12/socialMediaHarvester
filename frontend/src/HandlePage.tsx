@@ -68,14 +68,14 @@ export default function HandlePage(
   const [tab, setTab] = useState('Runs')
 
   const { error, setError, reload, change } = useLoad(() => Promise.all([
-    getJson(`/api/handles/${handleId}`).then((body) => { if (body) setHandle(body) }),
-    getJson(`/api/handles/${handleId}/runs`).then((body) => { if (body) setRuns(body) }),
+    getJson<Handle>(`/api/handles/${handleId}`).then((body) => { if (body) setHandle(body) }),
+    getJson<Run[]>(`/api/handles/${handleId}/runs`).then((body) => { if (body) setRuns(body) }),
   ]), [handleId])
 
   // Authorizations are read when their tab is opened.
   useEffect(() => {
     if (tab !== 'Authorization') return
-    getJson(`/api/handles/${handleId}/authorizations`)
+    getJson<Authorization[]>(`/api/handles/${handleId}/authorizations`)
       .then((body) => { if (body) setAuthorizations(body) })
       .catch((failure) => setError(failure.message))
   }, [handleId, tab])
@@ -185,6 +185,7 @@ function AuthorizationTab({ authorizations }: { authorizations: Authorization[] 
 }
 
 function CurrentAuthorization({ authorization }: { authorization: Authorization }) {
+  const revokesAt = authorization.state === 'EXPIRED' ? authorization.revokesAt : null
   return (
     <>
       <p>
@@ -195,10 +196,10 @@ function CurrentAuthorization({ authorization }: { authorization: Authorization 
         Last verified by a Collection Run:{' '}
         {authorization.lastVerifiedAt ? when(authorization.lastVerifiedAt) : 'not yet'}.
       </p>
-      {authorization.state === 'EXPIRED' && (
+      {revokesAt && (
         <p role="note" className="notice">
           Expired {when(authorization.endedAt)}: the owner's token stopped working, so only Public Data is
-          collected. Becomes Revoked {revokedIn(authorization.revokesAt!)} unless the owner reconnects through a new
+          collected. Becomes Revoked {revokedIn(revokesAt)} unless the owner reconnects through a new
           Connect Link.
         </p>
       )}

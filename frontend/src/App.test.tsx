@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, within } from './ui/testing.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App, { ACCOUNT_NOT_LOADED, NOT_AVAILABLE_TO_ROLE, SIGN_OUT_FAILED } from './App.tsx'
 import { forgetCsrfToken } from './api.ts'
@@ -271,7 +271,7 @@ test('signing out shows the sign-in page saying so', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('You have been signed out.')
   expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
   expect(screen.queryByText('admin@harvester.test')).not.toBeInTheDocument()
-  const [, request] = vi.mocked(fetch).mock.calls.find(([url]) => url === '/logout')!
+  const [, request] = present(vi.mocked(fetch).mock.calls.find(([url]) => url === '/logout'))
   expect(request?.method).toBe('POST')
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
 })
@@ -294,7 +294,7 @@ test('shows an error when the server cannot be reached', async () => {
 })
 
 function answerSignOutWith(response: () => Response) {
-  const answerTheRest = vi.mocked(fetch).getMockImplementation()!
+  const answerTheRest = present(vi.mocked(fetch).getMockImplementation())
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) =>
     url === '/logout' ? response() : answerTheRest(url, init)))
 }

@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // The react plugin reads JSX syntax only (for forbid-dom-props); it brings in no React.
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // The URL checks in paths.ts and ui/runtime.ts match control characters on purpose, to refuse them.
+    "no-control-regex": "off",
+    // React's own conventions, which the app's runtime does not share: it matches unkeyed children by position, and
+    // useLoad takes a deps list from its caller.
+    "react/jsx-key": "off",
+    "react/immutability": "off",
+    "react-hooks/exhaustive-deps": "off",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/ban-ts-comment": "error",
+    "no-restricted-globals": ["error", {
+      "name": "fetch",
+      "message": "Call the server through api.ts (getJson, send), which carries the CSRF token and handles a 401."
+    }],
+    "no-restricted-imports": ["error", {
+      "patterns": [
+        {
+          "group": ["react", "react/*", "react-dom", "react-dom/*", "preact", "preact/*", "vue", "vue/*", "@vue/*",
+            "svelte", "svelte/*", "solid-js", "solid-js/*", "lit", "lit/*", "jquery", "@angular/*", "tailwindcss",
+            "tailwindcss/*", "bootstrap", "bootstrap/*", "d3", "d3-*", "three", "three/*", "chart.js", "chart.js/*",
+            "echarts", "highcharts", "plotly.js", "plotly.js-*", "recharts", "@mui/*", "@emotion/*", "styled-components"],
+          "message": "No UI framework or library: build the piece in src/ui (FRONTEND_CODING_STANDARDS.md, Dependencies)."
+        },
+        {
+          // Files in src/ui import each other as ./name.ts, which this does not match.
+          "group": ["**/ui/*", "!**/ui/index.ts", "!**/ui/router.tsx", "!**/ui/testing.ts"],
+          "message": "Outside src/ui, import the UI runtime only through ui/index.ts, ui/router.tsx or ui/testing.ts."
+        }
+      ]
+    }],
+    "no-restricted-properties": ["error",
+      { "property": "innerHTML", "message": "Put page text in through JSX, which writes it as text, not HTML." },
+      { "property": "outerHTML", "message": "Put page text in through JSX, which writes it as text, not HTML." },
+      { "property": "insertAdjacentHTML", "message": "Put page text in through JSX, which writes it as text, not HTML." },
+      { "object": "document", "property": "write", "message": "Put page text in through JSX, which writes it as text, not HTML." }
+    ],
+    "react/forbid-dom-props": ["error", {
+      "forbid": [{ "propName": "style", "message": "Give the element a class and style it in app.css." }]
+    }]
+  },
+  "overrides": [
+    {
+      // Tests stand in for the server by replacing fetch.
+      "files": ["src/api.ts", "src/**/*.test.ts", "src/**/*.test.tsx", "src/setupTests.ts"],
+      "rules": { "no-restricted-globals": "off" }
+    },
+    {
+      // The runtime supports `style` and tests that it does.
+      "files": ["src/ui/**"],
+      "rules": { "react/forbid-dom-props": "off" }
+    }
+  ]
+}

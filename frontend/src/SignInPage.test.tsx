@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor } from './ui/testing.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { forgetCsrfToken } from './api.ts'
 import SignInPage from './SignInPage.tsx'
@@ -57,7 +57,7 @@ test('posts the email and password with the CSRF token and opens the app', async
   signInWith('admin@harvester.test', 'the-password')
 
   await waitFor(() => expect(window.location.pathname).toBe('/'))
-  const [, request] = vi.mocked(fetch).mock.calls.find(([url]) => url === '/login')!
+  const [, request] = present(vi.mocked(fetch).mock.calls.find(([url]) => url === '/login'))
   expect(request?.method).toBe('POST')
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
   expect(new Headers(request?.headers).get('Content-Type')).toBe('application/x-www-form-urlencoded')

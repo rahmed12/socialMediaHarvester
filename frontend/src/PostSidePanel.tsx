@@ -49,11 +49,11 @@ export default function PostSidePanel({ postId, canSeeRawPayload, onClose }: Pos
 
   useEffect(() => {
     let cancelled = false
-    getJson(`/api/posts/${postId}`)
+    getJson<PostDetail>(`/api/posts/${postId}`)
       .then((body) => { if (!cancelled && body) setPost(body) })
       .catch((failure) => { if (!cancelled) setError(failure.message) })
     if (canSeeRawPayload) {
-      getJson(`/api/posts/${postId}/raw-payload`)
+      getJson<RawPayloadBody>(`/api/posts/${postId}/raw-payload`)
         .then((body) => { if (!cancelled && body) setRawPayload(body) })
         .catch((failure) => { if (!cancelled) setError(failure.message) })
     }

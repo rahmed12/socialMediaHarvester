@@ -25,7 +25,7 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([])
 
   const { error, change } = useLoad(() => {
-    return getJson('/api/users').then((body: User[] | null) => { if (body) setUsers(body) })
+    return getJson<User[]>('/api/users').then((body) => { if (body) setUsers(body) })
   }, [])
 
   return (

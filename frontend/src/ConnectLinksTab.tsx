@@ -7,7 +7,7 @@ import { useLoad, useState } from './ui/index.ts'
 export default function ConnectLinksTab({ brandId }: { brandId: string }) {
   const [links, setLinks] = useState<ConnectLink[]>([])
 
-  const { error, change } = useLoad(() => getJson(`/api/brands/${brandId}/connect-links`).then((body) => { if (body) setLinks(body) }), [brandId])
+  const { error, change } = useLoad(() => getJson<ConnectLink[]>(`/api/brands/${brandId}/connect-links`).then((body) => { if (body) setLinks(body) }), [brandId])
 
   return (
     <div role="tabpanel" aria-label="Connect Links">

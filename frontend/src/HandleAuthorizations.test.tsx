@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { forgetCsrfToken } from './api.ts'
 import HandlePage from './HandlePage.tsx'
 import HandlesPage from './HandlesPage.tsx'
-import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor, within } from './ui/testing.ts'
 
 // The Handle screens' Authorization cases (the Authorizations screen's own are in Authorizations.test.tsx).
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
@@ -104,7 +104,7 @@ test('Handle tables show an Authorized badge', async () => {
 
   const link = await screen.findByRole('link', { name: '@nba' })
   expect(link).toHaveAttribute('href', '/handles/7')
-  expect(within(link.closest('td')!).getByText('Authorized')).toBeInTheDocument()
+  expect(within(present(link.closest('td'))).getByText('Authorized')).toBeInTheDocument()
 })
 
 test('the Authorization tab shows the Active Authorization, who granted it and past ones', async () => {
@@ -128,7 +128,7 @@ test('the Authorization tab shows the Active Authorization, who granted it and p
   expect(within(panel).getByText('Active')).toBeInTheDocument()
   expect(within(panel).getByText('Last verified by a Collection Run: not yet.')).toBeInTheDocument()
   expect(within(panel).getByRole('note')).toHaveTextContent('Granted through a Connect Link for Basketball')
-  const past = within(panel).getByRole('cell', { name: 'Replaced' }).closest('tr')!
+  const past = present(within(panel).getByRole('cell', { name: 'Replaced' }).closest('tr'))
   expect(within(past).getByText('Old Owner (9001)')).toBeInTheDocument()
 })
 
@@ -144,9 +144,9 @@ test('Handle tables show Needs reconnect and Revoked badges and filter to the Ha
   render(<HandlesPage canChange={false} />)
 
   const expired = await screen.findByRole('link', { name: '@wnba' })
-  expect(within(expired.closest('td')!).getByText('Needs reconnect')).toBeInTheDocument()
+  expect(within(present(expired.closest('td'))).getByText('Needs reconnect')).toBeInTheDocument()
   const revoked = screen.getByRole('link', { name: '@nbahistory' })
-  expect(within(revoked.closest('td')!).getByText('Revoked')).toBeInTheDocument()
+  expect(within(present(revoked.closest('td'))).getByText('Revoked')).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('checkbox', { name: 'Needs reconnect only' }))
 

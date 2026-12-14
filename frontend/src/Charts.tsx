@@ -6,8 +6,8 @@ const HANDLE_METRICS = [
   ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['saves', 'Saves'],
   ['reach', 'Reach'], ['watchTimeSeconds', 'Watch time (seconds)'],
 ] as const
-const BRAND_METRICS = [['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments']] as const
-type BrandMetric = (typeof BRAND_METRICS)[number][0]
+const BRAND_METRICS = { views: 'Views', likes: 'Likes', comments: 'Comments' } as const
+type BrandMetric = keyof typeof BRAND_METRICS
 const NOT_GIVEN = '—'
 const WIDTH = 600
 const HEIGHT = 200
@@ -54,14 +54,14 @@ function given<T>(value: T | null | undefined): value is T {
 
 const SOURCE_NAMES: Record<string, string> = { PUBLIC: 'Public', PRIVATE: 'Private', MIXED: 'Mixed Public and Private' }
 
-// Where a line's source changes between Public and Private Data: the index of each value whose source differs
-// from the last given one before it. Values not given neither start nor end a source.
-function sourceSwitches(sources: Source[] | undefined): number[] {
-  const switches: number[] = []
+// Where a line's source changes between Public and Private Data: the index and source of each value whose source
+// differs from the last given one before it. Values not given neither start nor end a source.
+function sourceSwitches(sources: Source[] | undefined): { index: number; source: string }[] {
+  const switches: { index: number; source: string }[] = []
   let last: string | null = null
   ;(sources || []).forEach((source, index) => {
     if (!given(source)) return
-    if (last !== null && source !== last) switches.push(index)
+    if (last !== null && source !== last) switches.push({ index, source })
     last = source
   })
   return switches
@@ -72,8 +72,8 @@ function SwitchNotes({ label, sources, xLabels }: { label: string; sources: Sour
   if (switches.length === 0) return null
   return (
     <ul aria-label={`${label} source switches`} className="source-switches">
-      {switches.map((index) => (
-        <li key={index}>{label}: {SOURCE_NAMES[sources![index]!]} Data from {xLabels[index]}</li>
+      {switches.map(({ index, source }) => (
+        <li key={index}>{label}: {SOURCE_NAMES[source]} Data from {xLabels[index]}</li>
       ))}
     </ul>
   )
@@ -83,7 +83,7 @@ function SwitchNotes({ label, sources, xLabels }: { label: string; sources: Sour
 // Private Data when there is some, otherwise Public Data, with a marker where the source switches.
 export function HandleCharts({ handleId }: { handleId: string | number }) {
   const [charts, setCharts] = useState<HandleChartsBody | null>(null)
-  const { error } = useLoad(() => getJson(`/api/handles/${handleId}/charts`)
+  const { error } = useLoad(() => getJson<HandleChartsBody>(`/api/handles/${handleId}/charts`)
     .then((body) => { if (body) setCharts(body) }), [handleId])
 
   if (error) return <p role="alert" className="error">{error}</p>
@@ -112,7 +112,7 @@ export function HandleCharts({ handleId }: { handleId: string | number }) {
 export function BrandCharts({ brandId }: { brandId: string | number }) {
   const [charts, setCharts] = useState<BrandChart[] | null>(null)
   const [metric, setMetric] = useState<BrandMetric>('views')
-  const { error } = useLoad(() => getJson(`/api/brands/${brandId}/charts`)
+  const { error } = useLoad(() => getJson<BrandChart[]>(`/api/brands/${brandId}/charts`)
     .then((body) => { if (body) setCharts(body) }), [brandId])
 
   if (error) return <p role="alert" className="error">{error}</p>
@@ -122,13 +122,13 @@ export function BrandCharts({ brandId }: { brandId: string | number }) {
       <label>
         Metric
         <select value={metric} onChange={(event) => setMetric(event.target.value as BrandMetric)}>
-          {BRAND_METRICS.map(([field, label]) => <option key={field} value={field}>{label}</option>)}
+          {Object.entries(BRAND_METRICS).map(([field, label]) => <option key={field} value={field}>{label}</option>)}
         </select>
       </label>
       {charts.length === 0 && <p>No Handles yet.</p>}
       {charts.map((chart) => (
         <StackedChart key={chart.platformKey}
-          title={`${chart.platformName}: ${BRAND_METRICS.find(([field]) => field === metric)![1]}`}
+          title={`${chart.platformName}: ${BRAND_METRICS[metric]}`}
           days={chart.days}
           series={chart.handles.map((handle) => ({
             name: handle.name, values: handle[metric], sources: handle.sources?.[metric],
@@ -174,7 +174,7 @@ function LineChart({ title, xLabels, xPositions, values, sources }: LineChartPro
             ? <circle key={points[0]} cx={points[0].split(',')[0]} cy={points[0].split(',')[1]} r="3" fill={COLOURS[0]} />
             : <polyline key={points[0]} points={points.join(' ')} fill="none" stroke={COLOURS[0]} strokeWidth="2" />
         ))}
-        {sourceSwitches(sources).map((index) => (
+        {sourceSwitches(sources).map(({ index }) => (
           <SwitchMarker key={index} x={scaleX(xPositions[index])} />
         ))}
       </svg>
@@ -234,7 +234,7 @@ function StackedChart({ title, days, series }: { title: string; days: string[]; 
           <polygon key={series[index].name} points={points} fill={COLOURS[index % COLOURS.length]} fillOpacity="0.6"
             stroke={COLOURS[index % COLOURS.length]} />
         ))}
-        {series.flatMap((handle) => sourceSwitches(handle.sources).map((index) => (
+        {series.flatMap((handle) => sourceSwitches(handle.sources).map(({ index }) => (
           <SwitchMarker key={`${handle.name} ${index}`} x={scaleX(index)} />
         )))}
       </svg>

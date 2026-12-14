@@ -35,8 +35,8 @@ export default function AuthorizationsPage() {
   const [links, setLinks] = useState<BrandConnectLink[]>([])
 
   const { error, change } = useLoad(() => Promise.all([
-    getJson('/api/authorizations').then((body) => { if (body) setAuthorizations(body) }),
-    getJson('/api/connect-links').then((body) => { if (body) setLinks(body) }),
+    getJson<Authorization[]>('/api/authorizations').then((body) => { if (body) setAuthorizations(body) }),
+    getJson<BrandConnectLink[]>('/api/connect-links').then((body) => { if (body) setLinks(body) }),
   ]), [])
 
   return (
@@ -118,8 +118,9 @@ export default function AuthorizationsPage() {
 
 // When it ended, and for an Expired one, when it becomes Revoked (an Expired one always has revokesAt).
 function Ending({ authorization }: { authorization: Authorization }) {
-  if (authorization.state === 'EXPIRED') {
-    return `Expired ${when(authorization.endedAt)}; Revoked ${revokedIn(authorization.revokesAt!)} unless reconnected`
+  const { state, revokesAt } = authorization
+  if (state === 'EXPIRED' && revokesAt) {
+    return `Expired ${when(authorization.endedAt)}; Revoked ${revokedIn(revokesAt)} unless reconnected`
   }
   if (authorization.state === 'REVOKED') {
     return `Revoked ${when(authorization.revokedAt)}`

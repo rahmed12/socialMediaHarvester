@@ -165,7 +165,7 @@
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
 			<plugin>
-				<!-- Builds the TypeScript frontend in frontend/ into target/classes/static and runs its tests -->
+				<!-- Lints the TypeScript frontend in frontend/, builds it into target/classes/static and runs its tests -->
 				<groupId>com.github.eirslett</groupId>
 				<artifactId>frontend-maven-plugin</artifactId>
 				<version>${frontend-maven-plugin.version}</version>
@@ -189,6 +189,16 @@
 						</goals>
 						<configuration>
 							<arguments>ci</arguments>
+						</configuration>
+					</execution>
+					<execution>
+						<id>npm-lint</id>
+						<goals>
+							<goal>npm</goal>
+						</goals>
+						<phase>process-resources</phase>
+						<configuration>
+							<arguments>run lint</arguments>
 						</configuration>
 					</execution>
 					<execution>

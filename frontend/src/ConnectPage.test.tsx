@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConnectPage from './ConnectPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, waitFor } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor } from './ui/testing.ts'
 
 const LINK_TOKEN = 'link-token-1'
 const OFFER = {
@@ -51,7 +51,7 @@ test('Connect starts the Platform Login with the CSRF token and opens the Platfo
   fireEvent.click(await screen.findByRole('button', { name: 'Connect YouTube' }))
 
   await waitFor(() => expect(opened).toEqual(['https://accounts.google.test/o/oauth2/auth?state=s']))
-  const [, request] = vi.mocked(fetch).mock.calls.find(([url]) => url === `/api/connect/${LINK_TOKEN}/youtube`)!
+  const [, request] = present(vi.mocked(fetch).mock.calls.find(([url]) => url === `/api/connect/${LINK_TOKEN}/youtube`))
   expect(request?.method).toBe('POST')
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
 })
