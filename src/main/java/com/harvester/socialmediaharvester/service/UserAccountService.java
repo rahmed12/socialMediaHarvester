@@ -75,6 +75,16 @@ public class UserAccountService {
 		return findById(id).map(account -> account.withRole(role)).flatMap(accounts::save);
 	}
 
+	/**
+	 * Changes only the username, so signing in doesn't change. A username another account has in any capitals fails
+	 * with {@link UsernameAlreadyInUseException}; an unknown id with {@link UserAccountNotFoundException}.
+	 */
+	public Mono<UserAccount> rename(long id, String username) {
+		return findById(id).map(account -> account.withUsername(username))
+				.flatMap(accounts::save)
+				.onErrorMap(DuplicateKeyException.class, duplicate -> alreadyInUse(duplicate, username));
+	}
+
 	/** Replaces the password with a temporary one the Admin hands over. */
 	public Mono<Void> resetPassword(long id, String temporaryPassword) {
 		return findById(id)

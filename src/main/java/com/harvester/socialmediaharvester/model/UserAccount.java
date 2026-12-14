@@ -17,6 +17,10 @@ public record UserAccount(@Id Long id, String email, String username, String pas
 		return new UserAccount(id, email, username, passwordHash, newRole, createdAt, disabled);
 	}
 
+	public UserAccount withUsername(String newUsername) {
+		return new UserAccount(id, email, newUsername, passwordHash, role, createdAt, disabled);
+	}
+
 	public UserAccount withPasswordHash(String newPasswordHash) {
 		return new UserAccount(id, email, username, newPasswordHash, role, createdAt, disabled);
 	}

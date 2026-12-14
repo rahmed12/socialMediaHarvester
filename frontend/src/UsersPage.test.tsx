@@ -42,6 +42,9 @@ function fakeServer(refuse: { status: number; detail: string } | null = null) {
     }
     const id = Number(url.split('/')[3])
     if (url.endsWith('/disable')) users = users.map((u) => (u.id === id ? { ...u, disabled: true } : u))
+    if (url.endsWith('/username')) {
+      users = users.map((u) => (u.id === id ? { ...u, username: JSON.parse(String(options.body)).username } : u))
+    }
     if (url.endsWith('/role')) {
       users = users.map((u) => (u.id === id ? { ...u, role: JSON.parse(String(options.body)).role } : u))
     }
@@ -152,4 +155,48 @@ test('shows why the server refused a taken username', async () => {
   fireEvent.click(within(form).getByRole('button', { name: 'Add user' }))
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The username viewer is already in use')
+})
+
+function rename(from: string, to: string) {
+  const form = screen.getByRole('form', { name: `Rename ${from}` })
+  fireEvent.change(within(form).getByLabelText('New username'), { target: { value: to } })
+  fireEvent.click(within(form).getByRole('button', { name: 'Rename' }))
+}
+
+test('renames a user, sending the CSRF token, and lists them by the new name', async () => {
+  render(<UsersPage />)
+  await screen.findByRole('cell', { name: 'viewer' })
+
+  rename('viewer', 'night.shift')
+
+  expect(await screen.findByRole('cell', { name: 'night.shift' })).toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: 'viewer' })).not.toBeInTheDocument()
+  expect(screen.getByRole('form', { name: 'Rename night.shift' })).toBeInTheDocument()
+  expect(requests).toEqual([{
+    method: 'PUT',
+    url: '/api/users/2/username',
+    headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'csrf-token' }),
+    body: { username: 'night.shift' },
+  }])
+})
+
+test('the New username field follows the username rules', async () => {
+  render(<UsersPage />)
+  await screen.findByRole('cell', { name: 'viewer' })
+  const field = within(screen.getByRole('form', { name: 'Rename viewer' })).getByLabelText('New username')
+
+  expect(field).toBeRequired()
+  expect(field).toHaveAttribute('maxLength', '30')
+  expect(field).toHaveAttribute('pattern', '[A-Za-z0-9._\\-]+')
+})
+
+test('shows why the server refused renaming to a taken username, and keeps the old name', async () => {
+  render(<UsersPage />)
+  await screen.findByRole('cell', { name: 'viewer' })
+  vi.stubGlobal('fetch', fakeServer({ status: 409, detail: 'The username first.admin is already in use' }))
+
+  rename('viewer', 'first.admin')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The username first.admin is already in use')
+  expect(screen.getByRole('cell', { name: 'viewer' })).toBeInTheDocument()
 })

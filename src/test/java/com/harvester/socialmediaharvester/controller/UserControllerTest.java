@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
@@ -105,6 +106,87 @@ class UserControllerTest {
 
 		signIn.submit(EMAIL, TEMPORARY_PASSWORD).expectStatus().isUnauthorized();
 		signIn.as(EMAIL, "another-temporary-2");
+	}
+
+	@Test
+	void anAdminRenamesAUserWhoStillSignsInWithTheirEmailAndPassword() {
+		WebTestClient admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long id = addViewer(admin);
+
+		rename(admin, id, "Renamed_Viewer-2")
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.id").isEqualTo(id)
+				.jsonPath("$.username").isEqualTo("Renamed_Viewer-2")
+				.jsonPath("$.role").isEqualTo("VIEWER")
+				.consumeWith(noEmail(EMAIL));
+
+		signIn.as(EMAIL, TEMPORARY_PASSWORD).get().uri("/api/me").exchange()
+				.expectStatus().isOk()
+				.expectBody().jsonPath("$.username").isEqualTo("Renamed_Viewer-2");
+	}
+
+	@Test
+	void renamingToAUsernameTakenInAnyCapitalsIsAConflictNamingIt() {
+		WebTestClient admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long id = addViewer(admin);
+		String taken = signIn.firstAdminUsername().toUpperCase();
+
+		rename(admin, id, taken)
+				.expectStatus().isEqualTo(409)
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody().jsonPath("$.detail").isEqualTo("The username " + taken + " is already in use");
+
+		signIn.as(EMAIL, TEMPORARY_PASSWORD).get().uri("/api/me").exchange()
+				.expectBody().jsonPath("$.username").isEqualTo(USERNAME);
+	}
+
+	@Test
+	void renamingAUserToTheirOwnNameInOtherCapitalsIsAllowed() {
+		WebTestClient admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long id = addViewer(admin);
+
+		rename(admin, id, USERNAME.toLowerCase())
+				.expectStatus().isOk()
+				.expectBody().jsonPath("$.username").isEqualTo(USERNAME.toLowerCase());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", "new@viewer", "new viewer", "a-username-longer-than-thirty-chars" })
+	void renamingToAnInvalidUsernameIsAValidationProblem(String username) {
+		WebTestClient admin = signIn.asFirstAdmin().mutateWith(csrf());
+		long id = addViewer(admin);
+
+		rename(admin, id, username)
+				.expectStatus().isBadRequest()
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+
+		signIn.as(EMAIL, TEMPORARY_PASSWORD).get().uri("/api/me").exchange()
+				.expectBody().jsonPath("$.username").isEqualTo(USERNAME);
+	}
+
+	@Test
+	void renamingAnUnknownUserIsNotFound() {
+		rename(signIn.asFirstAdmin().mutateWith(csrf()), 999_999, "anyone")
+				.expectStatus().isNotFound()
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+	}
+
+	@Test
+	void renamingWithoutTheCsrfTokenIsRefused() {
+		WebTestClient admin = signIn.asFirstAdmin();
+		long id = addViewer(admin.mutateWith(csrf()));
+
+		rename(admin, id, "no-token").expectStatus().isForbidden();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "VIEWER", "OPERATOR" })
+	void onlyAnAdminRenames(Role role) {
+		long id = addViewer(signIn.asFirstAdmin().mutateWith(csrf()));
+
+		rename(signIn.asA(role).mutateWith(csrf()), id, "taken.over")
+				.expectStatus().isForbidden();
 	}
 
 	@Test
@@ -200,6 +282,12 @@ class UserControllerTest {
 				.expectStatus().isCreated()
 				.expectBody(UserId.class).returnResult().getResponseBody().id();
 		return id.longValue();
+	}
+
+	private static WebTestClient.ResponseSpec rename(WebTestClient admin, long id, String username) {
+		return admin.put().uri("/api/users/{id}/username", id).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("username", username))
+				.exchange();
 	}
 
 	private static Map<String, String> newViewer(String email, String username) {

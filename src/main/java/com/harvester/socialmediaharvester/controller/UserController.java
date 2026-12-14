@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.harvester.socialmediaharvester.dto.ChangeRoleRequest;
 import com.harvester.socialmediaharvester.dto.CreateUserRequest;
+import com.harvester.socialmediaharvester.dto.RenameUserRequest;
 import com.harvester.socialmediaharvester.dto.ResetPasswordRequest;
 import com.harvester.socialmediaharvester.dto.UserResponse;
 import com.harvester.socialmediaharvester.model.UserAccount;
@@ -45,6 +46,11 @@ public class UserController {
 	@PutMapping("/api/users/{id}/role")
 	Mono<UserResponse> changeRole(@PathVariable long id, @Valid @RequestBody ChangeRoleRequest request) {
 		return accounts.changeRole(id, request.role()).map(UserController::toResponse);
+	}
+
+	@PutMapping("/api/users/{id}/username")
+	Mono<UserResponse> rename(@PathVariable long id, @Valid @RequestBody RenameUserRequest request) {
+		return accounts.rename(id, request.username()).map(UserController::toResponse);
 	}
 
 	@PutMapping("/api/users/{id}/password")

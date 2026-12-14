@@ -19,10 +19,18 @@ interface NewUser {
   role: Role
 }
 
+// The username rules (GLOSSARY.md) as the browser checks them; the server checks them again.
+const USERNAME_RULES = {
+  maxLength: 30,
+  pattern: '[A-Za-z0-9._\\-]+',
+  required: true,
+  title: 'Up to 30 letters, digits, ".", "-" or "_"',
+}
+
 // Runs one change to the users; resolves once the list is reloaded or the refusal is shown.
 type Change = (action: () => Promise<unknown>) => Promise<void>
 
-// The Users screen: Admins add users, change roles, reset passwords and disable users.
+// The Users screen: Admins add users, rename them, change roles, reset passwords and disable users.
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([])
 
@@ -70,8 +78,7 @@ function AddUserForm({ onAdd }: { onAdd: (user: NewUser) => Promise<void> }) {
       <label>Email <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
       <label>
         Username
-        <input value={username} maxLength={30} pattern="[A-Za-z0-9._\-]+" required
-          title='Up to 30 letters, digits, ".", "-" or "_"' onChange={(e) => setUsername(e.target.value)} />
+        <input value={username} {...USERNAME_RULES} onChange={(e) => setUsername(e.target.value)} />
       </label>
       <label>
         Temporary password
@@ -102,6 +109,7 @@ function UserRow({ user, change }: { user: User; change: Change }) {
       </td>
       <td>{user.disabled ? 'Disabled' : 'Active'}</td>
       <td>
+        <RenameForm user={user} change={change} />
         {!user.disabled && (
           <>
             <form aria-label={`Reset password of ${user.username}`} onSubmit={resetPassword}>
@@ -119,6 +127,27 @@ function UserRow({ user, change }: { user: User; change: Change }) {
         )}
       </td>
     </tr>
+  )
+}
+
+// Changes only the username: the user still signs in with their email and password.
+function RenameForm({ user, change }: { user: User; change: Change }) {
+  const [newUsername, setNewUsername] = useState('')
+
+  const rename = (event: SubmitEvent) => {
+    event.preventDefault()
+    change(() => send('PUT', `/api/users/${user.id}/username`, { username: newUsername }))
+      .then(() => setNewUsername(''))
+  }
+
+  return (
+    <form aria-label={`Rename ${user.username}`} onSubmit={rename}>
+      <label>
+        New username
+        <input value={newUsername} {...USERNAME_RULES} onChange={(e) => setNewUsername(e.target.value)} />
+      </label>
+      <button type="submit">Rename</button>
+    </form>
   )
 }
 
