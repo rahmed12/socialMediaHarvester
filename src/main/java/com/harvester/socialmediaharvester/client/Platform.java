@@ -38,7 +38,7 @@ public interface Platform {
 	Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit);
 
 	/** The Platform Login owners grant Authorizations through, when the Platform has one. */
-	default Optional<PlatformLogin> login() {
+	default Optional<PlatformLogin> platformLogin() {
 		return Optional.empty();
 	}
 
@@ -59,7 +59,7 @@ public interface Platform {
 	}
 
 	/**
-	 * Every quota bucket the core counts for this Platform: {@link #countedRateLimit()}, the main one, first, then
+	 * Every API's Rate Limit the core counts for this Platform: {@link #countedRateLimit()}, the main one, first, then
 	 * any other the Harvester charges by name through {@link RateLimitCounter#charge(String, int)}.
 	 */
 	default List<CountedRateLimit> countedRateLimits() {

@@ -51,8 +51,7 @@ class UserControllerTest {
 				.expectBody().jsonPath("$.disabled").isEqualTo(true);
 
 		signIn.submit(EMAIL, TEMPORARY_PASSWORD)
-				.expectStatus().isFound()
-				.expectHeader().location("/login?error");
+				.expectStatus().isUnauthorized();
 	}
 
 	@Test
@@ -92,7 +91,7 @@ class UserControllerTest {
 				.exchange()
 				.expectStatus().isNoContent();
 
-		signIn.submit(EMAIL, TEMPORARY_PASSWORD).expectHeader().location("/login?error");
+		signIn.submit(EMAIL, TEMPORARY_PASSWORD).expectStatus().isUnauthorized();
 		signIn.as(EMAIL, "another-temporary-2");
 	}
 

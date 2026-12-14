@@ -8,9 +8,12 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -20,6 +23,7 @@ import com.harvester.socialmediaharvester.platform.facebook.FacebookLoginSetting
 import com.harvester.socialmediaharvester.platform.instagram.InstagramLoginSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLoginSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.OwnerBrowser;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -53,17 +57,69 @@ class ConnectPageStartTest {
 	FacebookLoginSettings facebookLogin;
 
 	@Test
-	void theLinkOffersConnectYouTubeAsAFormCarryingTheCsrfToken() {
+	void theLinksPageIsTheFrontendForAnyoneWithTheLink() {
 		WebTestClient admin = admin();
 		String link = linkPath(admin, addBrand(admin, "NBA"));
 
-		String page = client.get().uri(link).exchange()
-				.expectStatus().isOk()
-				.expectBody(String.class).returnResult().getResponseBody();
+		for (String path : List.of(link, ConnectController.ACCOUNTS_PAGE, ConnectController.PROBLEM_PAGE)) {
+			client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+					.expectStatus().isOk()
+					.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
+					.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
+		}
+	}
 
-		assertThat(page).contains("Connect YouTube")
-				.contains("action=\"" + link + "/youtube\"")
-				.containsPattern("<input type=\"hidden\" name=\"_csrf\" value=\"[^\"<>]+\">");
+	@Test
+	void theLinkOffersConnectYouTubeToAnyoneWithTheLink() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+
+		owner.offer()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.brandName").isEqualTo("NBA")
+				.jsonPath("$.platforms[?(@.key == 'youtube')].name").isEqualTo(List.of("YouTube"));
+	}
+
+	@Test
+	void anUnknownLinkOffersNothingAndSaysWhy() {
+		client.get().uri("/api/connect/{token}", "no-such-link").exchange()
+				.expectStatus().isNotFound()
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody().jsonPath("$.detail").isEqualTo("This Connect Link has expired or was cancelled. "
+						+ "Ask the person who sent it for a new one");
+	}
+
+	@Test
+	void connectingNeedsTheCsrfToken() {
+		WebTestClient admin = admin();
+		String link = linkPath(admin, addBrand(admin, "NBA"));
+
+		client.post().uri("/api" + link + "/youtube").exchange().expectStatus().isForbidden();
+		client.post().uri("/api/connect/accounts").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("accountIds", List.of())).exchange().expectStatus().isForbidden();
+	}
+
+	@Test
+	void anUnknownPlatformCannotBeConnected() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+
+		owner.startRequest("no-such-platform")
+				.expectStatus().isNotFound()
+				.expectBody().jsonPath("$.detail").isEqualTo("This Connect option does not exist.");
+	}
+
+	@Test
+	void theAccountPickWithoutAFinishedPlatformLoginSaysToOpenTheLinkAgain() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+
+		owner.accounts()
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("This sign-in does not belong to a Connect Link opened "
+						+ "in this browser. Open your Connect Link again");
+		owner.pickRequest("any-account").expectStatus().isBadRequest();
 	}
 
 	@Test
@@ -85,14 +141,11 @@ class ConnectPageStartTest {
 	@Test
 	void theLinkOffersConnectInstagramAsItsOwnOption() {
 		WebTestClient admin = admin();
-		String link = linkPath(admin, addBrand(admin, "NBA"));
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
 
-		String page = client.get().uri(link).exchange()
-				.expectStatus().isOk()
-				.expectBody(String.class).returnResult().getResponseBody();
-
-		assertThat(page).contains("Connect Instagram").contains("action=\"" + link + "/instagram\"")
-				.contains("Connect YouTube");
+		owner.offer().expectBody()
+				.jsonPath("$.platforms[?(@.key == 'instagram')].name").isEqualTo(List.of("Instagram"))
+				.jsonPath("$.platforms[?(@.key == 'youtube')].name").isEqualTo(List.of("YouTube"));
 	}
 
 	@Test
@@ -113,14 +166,11 @@ class ConnectPageStartTest {
 	@Test
 	void theLinkOffersConnectFacebookAsItsOwnOption() {
 		WebTestClient admin = admin();
-		String link = linkPath(admin, addBrand(admin, "Harvester"));
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "Harvester")));
 
-		String page = client.get().uri(link).exchange()
-				.expectStatus().isOk()
-				.expectBody(String.class).returnResult().getResponseBody();
-
-		assertThat(page).contains("Connect Facebook").contains("action=\"" + link + "/facebook\"")
-				.contains("Connect Instagram").contains("Connect YouTube");
+		owner.offer().expectBody()
+				.jsonPath("$.platforms[?(@.key == 'facebook')].name").isEqualTo(List.of("Facebook"))
+				.jsonPath("$.platforms.length()").isEqualTo(3);
 	}
 
 	@Test

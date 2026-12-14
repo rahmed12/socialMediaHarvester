@@ -49,7 +49,7 @@ public class RetentionRepository {
 
 	/**
 	 * Rows read with the token of an Authorization a Data Deletion Request covers, given the row's alias: Private
-	 * and Public alike. What the System Credential fetched (no {@code authorization_id}) stays (ADR 0005).
+	 * and Public alike. What the System Credential fetched (no {@code authorization_id}) stays (ADR 0009).
 	 */
 	private static final String UNDER_DELETION_REQUEST = """
 			EXISTS (SELECT 1 FROM data_deletion_request_authorization d

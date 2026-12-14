@@ -26,9 +26,8 @@ runs:
         key: node-npm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'pom.xml', 'frontend/package-lock.json', 'smoke/package-lock.json') }}
         restore-keys: node-npm-${{ runner.os }}-${{ github.job }}-
 
-    # ThrowawayPostgres runs initdb, pg_ctl and postgres from /usr/lib/postgresql/17/bin (its DEFAULT_BIN). The
-    # runner's user is not root, so it runs them as that user and needs no postgres user or runuser. No cluster
-    # or service: each test JVM makes its own server, on a free port.
+    # ThrowawayPostgres runs initdb, pg_ctl and postgres from /usr/lib/postgresql/17/bin as the runner's user;
+    # no cluster or service, since each test JVM starts its own server on a free port.
     - name: Install the PostgreSQL 17 server binaries
       shell: bash
       run: |
@@ -47,9 +46,8 @@ runs:
         done
         /usr/lib/postgresql/17/bin/postgres --version
 
-    # The test profile signs in with DB_*_HARVEST_TEST, and the throwaway server is made with that login, so any
-    # value works: a fresh random password per run, masked in the log. ProfileDatabaseTest also resolves the dev
-    # and prod profiles' variables without connecting, so they get stand-ins. No secret is involved.
+    # The throwaway server is made with the test login, so any password works; ProfileDatabaseTest only resolves
+    # the dev and prod variables without connecting, so they get stand-ins too. No secret is involved.
     - name: Make throwaway database logins
       shell: bash
       run: |

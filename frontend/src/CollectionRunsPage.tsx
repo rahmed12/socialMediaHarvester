@@ -1,0 +1,101 @@
+import { getJson } from './api.ts'
+import { WholePlatformManualRun } from './ManualRunForm.tsx'
+import { shown } from './posts.ts'
+import { RUN_KIND_LABELS, windowOf } from './runs.ts'
+import StateChip from './StateChip.tsx'
+import { useLoad, useState } from './ui/index.ts'
+import { Link } from './ui/router.tsx'
+import { brandPath, handlePath } from './paths.ts'
+
+interface Run {
+  id: number
+  handleId: number
+  handleName: string
+  brandId: number
+  brandName: string
+  platformName: string
+  kind: string
+  status: string
+  trackingWindowDays: number
+  overrideDays: number | null
+  cost: number | null
+  postsCollected: number | null
+  dueAt: string | null
+  startedAt: string | null
+  endedAt: string | null
+}
+
+interface Runs {
+  queued: Run[]
+  recent: Run[]
+}
+
+// The Collection Runs screen (Operators and Admins): the queue in the order runs will start, Manual Runs first, and
+// the latest runs that started. Operators start a Manual Run on a whole Platform here too.
+export default function CollectionRunsPage() {
+  const [runs, setRuns] = useState<Runs | null>(null)
+  const { error, reload } = useLoad(() => getJson<Runs>('/api/collection-runs')
+    .then((body) => { if (body) setRuns(body) }), [])
+
+  return (
+    <section aria-labelledby="collection-runs-heading">
+      <h1 id="collection-runs-heading">Collection Runs</h1>
+      {error && <p role="alert" className="error">{error}</p>}
+      <WholePlatformManualRun onStarted={reload} />
+      <button type="button" onClick={reload}>Refresh</button>
+      {runs && (
+        <>
+          <h2 id="queue-heading">Queue</h2>
+          {runs.queued.length === 0
+            ? <p>No runs waiting.</p>
+            : <RunsTable labelledBy="queue-heading" runs={runs.queued} queued />}
+          <h2 id="recent-heading">Recent runs</h2>
+          {runs.recent.length === 0
+            ? <p>No runs yet.</p>
+            : <RunsTable labelledBy="recent-heading" runs={runs.recent} />}
+        </>
+      )}
+    </section>
+  )
+}
+
+function RunsTable({ labelledBy, runs, queued = false }: { labelledBy: string; runs: Run[]; queued?: boolean }) {
+  return (
+    <table aria-labelledby={labelledBy}>
+      <thead>
+        <tr>
+          <th>Handle</th>
+          <th>Brand</th>
+          <th>Platform</th>
+          <th>Kind</th>
+          <th>Status</th>
+          <th>Window</th>
+          <th>{queued ? 'Due' : 'Started'}</th>
+          {!queued && <th>Ended</th>}
+          {!queued && <th>Cost</th>}
+          {!queued && <th>Posts</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {runs.map((run) => (
+          <tr key={run.id}>
+            <td><Link to={handlePath(run.handleId)}>{run.handleName}</Link></td>
+            <td><Link to={brandPath(run.brandId)}>{run.brandName}</Link></td>
+            <td>{run.platformName}</td>
+            <td>{RUN_KIND_LABELS[run.kind] ?? run.kind}</td>
+            <td><StateChip kind="run" state={run.status} /></td>
+            <td>{windowOf(run)}</td>
+            <td>{when(queued ? run.dueAt : run.startedAt)}</td>
+            {!queued && <td>{when(run.endedAt)}</td>}
+            {!queued && <td>{shown(run.cost)}</td>}
+            {!queued && <td>{shown(run.postsCollected)}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function when(instant: string | null): string {
+  return instant ? new Date(instant).toLocaleString() : '—'
+}

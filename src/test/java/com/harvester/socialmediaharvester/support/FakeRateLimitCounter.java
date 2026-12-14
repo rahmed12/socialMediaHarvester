@@ -19,7 +19,7 @@ public final class FakeRateLimitCounter implements RateLimitCounter {
 	private final List<Integer> charged = new CopyOnWriteArrayList<>();
 	private final List<ReportedUsage> reportedUsages = new CopyOnWriteArrayList<>();
 	private final AtomicInteger limitReachedReports = new AtomicInteger();
-	private final List<String> chargedToOtherBuckets = new CopyOnWriteArrayList<>();
+	private final List<String> chargedToOtherApis = new CopyOnWriteArrayList<>();
 
 	private FakeRateLimitCounter(int callsAllowed) {
 		this.callsAllowed = callsAllowed;
@@ -45,15 +45,15 @@ public final class FakeRateLimitCounter implements RateLimitCounter {
 	}
 
 	@Override
-	public Mono<Boolean> charge(String bucket, int units) {
+	public Mono<Boolean> charge(String api, int units) {
 		return charge(units).doOnNext(allowed -> {
 			if (allowed) {
-				chargedToOtherBuckets.add(bucket + ":" + units);
+				chargedToOtherApis.add(api + ":" + units);
 			}
 		});
 	}
 
-	/** The units of every charge that was allowed, in order, whatever its bucket. */
+	/** The units of every charge that was allowed, in order, whatever its API. */
 	public List<Integer> charged() {
 		return List.copyOf(charged);
 	}
@@ -78,8 +78,8 @@ public final class FakeRateLimitCounter implements RateLimitCounter {
 		return limitReachedReports.get();
 	}
 
-	/** The allowed charges to a bucket other than the main one, in order, as {@code "<bucket>:<units>"}. */
-	public List<String> chargedToOtherBuckets() {
-		return List.copyOf(chargedToOtherBuckets);
+	/** The allowed charges to an API other than the main one, in order, as {@code "<api>:<units>"}. */
+	public List<String> chargedToOtherApis() {
+		return List.copyOf(chargedToOtherApis);
 	}
 }

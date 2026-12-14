@@ -1,7 +1,8 @@
 package com.harvester.socialmediaharvester.exception;
 
 /** A Platform's API could not be reached or answered with an error. */
-public class PlatformCallFailedException extends RuntimeException {
+public non-sealed class PlatformCallFailedException extends RuntimeException
+		implements RetryablePlatformLoginFailure {
 
 	private final String platformName;
 

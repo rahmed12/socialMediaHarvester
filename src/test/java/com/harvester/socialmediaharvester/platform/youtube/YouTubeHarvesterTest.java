@@ -113,7 +113,7 @@ class YouTubeHarvesterTest {
 	}
 
 	@Test
-	void privateDataIsEachVideosLifetimeToDateAnalyticsReportChargedToTheAnalyticsBucket()
+	void privateDataIsEachVideosLifetimeToDateAnalyticsReportChargedToTheAnalyticsApi()
 			throws InterruptedException {
 		queueTheNbaHarvest();
 		youTubeApi.enqueueRecorded("youtube/analytics-video-report.json");
@@ -135,7 +135,7 @@ class YouTubeHarvesterTest {
 		assertThat(report.getUrl().queryParameter("filters")).isEqualTo("video==Xq8VlTnD2aA,Lw3pQmZ7cFo,Rt5nYb0kJeU");
 		assertThat(report.getUrl().queryParameter("metrics")).contains("estimatedMinutesWatched",
 				"averageViewDuration");
-		assertThat(rateLimit.chargedToOtherBuckets()).containsExactly("analytics-api:1");
+		assertThat(rateLimit.chargedToOtherApis()).containsExactly("analytics-api:1");
 		HarvestedPayload topPlays = harvest.posts().stream()
 				.filter(payload -> payload.label() == DataLabel.PRIVATE)
 				.filter(payload -> payload.platformPostId().equals("Xq8VlTnD2aA"))

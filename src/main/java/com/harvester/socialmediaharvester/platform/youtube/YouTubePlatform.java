@@ -38,7 +38,7 @@ public class YouTubePlatform implements Platform {
 
 	private static final Logger log = LoggerFactory.getLogger(YouTubePlatform.class);
 	private static final String WATCH_URL = "https://www.youtube.com/watch?v=";
-	private static final String QUOTA_BUCKET = "data-api";
+	private static final String DATA_API = "data-api";
 	private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
 	private static final String WATCH_TIME_MINUTES = "estimatedMinutesWatched";
 	private static final BigDecimal SECONDS_PER_MINUTE = BigDecimal.valueOf(60);
@@ -47,12 +47,12 @@ public class YouTubePlatform implements Platform {
 	private final YouTubeAnalyticsSettings analyticsSettings;
 	private final YouTubeDataApi dataApi;
 	private final YouTubeHarvester harvester;
-	private final YouTubeLogin login;
+	private final YouTubeLogin platformLogin;
 	private final PlatformScheduling scheduling;
 	private final YouTubeRetentionSettings retention;
 
 	public YouTubePlatform(YouTubeSettings settings, YouTubeAnalyticsSettings analyticsSettings,
-			YouTubeWebClients webClients, Clock clock, YouTubeLogin login, YouTubeSchedulingSettings scheduling,
+			YouTubeWebClients webClients, Clock clock, YouTubeLogin platformLogin, YouTubeSchedulingSettings scheduling,
 			YouTubeRetentionSettings retention) {
 		this.settings = settings;
 		this.analyticsSettings = analyticsSettings;
@@ -61,7 +61,7 @@ public class YouTubePlatform implements Platform {
 		this.dataApi = new YouTubeDataApi(settings, webClients.dataApi());
 		YouTubeAnalyticsApi analyticsApi = new YouTubeAnalyticsApi(settings.calls(), webClients.analyticsApi());
 		this.harvester = new YouTubeHarvester(dataApi, analyticsApi, analyticsSettings.videosPerReport(), clock);
-		this.login = login;
+		this.platformLogin = platformLogin;
 	}
 
 	@Override
@@ -81,8 +81,8 @@ public class YouTubePlatform implements Platform {
 
 	/** Connect YouTube. */
 	@Override
-	public Optional<PlatformLogin> login() {
-		return Optional.of(login);
+	public Optional<PlatformLogin> platformLogin() {
+		return Optional.of(platformLogin);
 	}
 
 	/** {@code channels.list?forHandle}, 1 unit; YouTube accepts the name with or without its {@code @}. */
@@ -93,18 +93,18 @@ public class YouTubePlatform implements Platform {
 				.flatMap(response -> Mono.justOrEmpty(response.firstChannelId()));
 	}
 
-	/** The Data API's units, one quota bucket per Google Cloud project, which YouTube resets at midnight Pacific. */
+	/** The Data API's units, one quota per Google Cloud project, which YouTube resets at midnight Pacific. */
 	@Override
 	public Optional<CountedRateLimit> countedRateLimit() {
-		return Optional.of(new CountedRateLimit(QUOTA_BUCKET, settings.rateLimit().dailyCap(),
+		return Optional.of(new CountedRateLimit(DATA_API, settings.rateLimit().dailyCap(),
 				settings.rateLimit().reservePercent(), PACIFIC));
 	}
 
-	/** The Data API's bucket, then the Analytics API's own, where an Authorized Handle's Private Data is charged. */
+	/** The Data API's Rate Limit, then the Analytics API's, where an Authorized Handle's Private Data is charged. */
 	@Override
 	public List<CountedRateLimit> countedRateLimits() {
 		YouTubeSettings.RateLimit analytics = analyticsSettings.rateLimit();
-		return List.of(countedRateLimit().orElseThrow(), new CountedRateLimit(YouTubeAnalyticsApi.QUOTA_BUCKET,
+		return List.of(countedRateLimit().orElseThrow(), new CountedRateLimit(YouTubeAnalyticsApi.API,
 				analytics.dailyCap(), analytics.reservePercent(), PACIFIC));
 	}
 

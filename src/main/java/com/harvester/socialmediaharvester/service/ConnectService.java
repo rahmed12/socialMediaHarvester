@@ -6,6 +6,8 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.config.ConnectProperties;
+import com.harvester.socialmediaharvester.exception.ConnectOptionNotFoundException;
+import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.Brand;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.ConnectOffer;
@@ -16,7 +18,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * An account owner's way through a Connect Link: pick a Platform, run its Platform Login, pick the accounts to connect.
- * Each step fails with {@code ConnectLinkNotUsableException} once the link is no longer usable.
+ * Steps fail with {@code ConnectLinkNotUsableException}, or {@link ConnectOptionNotFoundException} for no Platform.
  */
 @Service
 public class ConnectService {
@@ -45,13 +47,14 @@ public class ConnectService {
 		return links.findUsable(linkToken)
 				.flatMap(link -> brands.find(link.brandId()))
 				.map(Brand::name)
-				.map(brandName -> new ConnectOffer(brandName, platforms.withLogin()));
+				.map(brandName -> new ConnectOffer(brandName, platforms.withPlatformLogin()));
 	}
 
 	/** The Platform's consent page; the owner comes back to the callback with {@code state} unchanged. */
 	public Mono<URI> startPlatformLogin(String linkToken, String platformKey, String state) {
 		return links.findUsable(linkToken)
-				.map(link -> platforms.loginFor(platformKey).consentPage(returnAddress(platformKey), state));
+				.map(link -> platforms.platformLoginFor(platformKey).consentPage(returnAddress(platformKey), state))
+				.onErrorMap(UnknownPlatformException.class, unknown -> new ConnectOptionNotFoundException());
 	}
 
 	/**
@@ -60,8 +63,9 @@ public class ConnectService {
 	 */
 	public Mono<PlatformGrant> finishPlatformLogin(String linkToken, String platformKey, String code) {
 		return links.findUsable(linkToken)
-				.flatMap(link -> platforms.loginFor(platformKey).finish(code, returnAddress(platformKey),
-						rateLimits.counterFor(platforms.switchedOn(platformKey), CollectionRunKind.MANUAL)));
+				.flatMap(link -> platforms.platformLoginFor(platformKey).finish(code, returnAddress(platformKey),
+						rateLimits.counterFor(platforms.switchedOn(platformKey), CollectionRunKind.MANUAL)))
+				.onErrorMap(UnknownPlatformException.class, unknown -> new ConnectOptionNotFoundException());
 	}
 
 	/** Makes each picked account of the grant an Authorized Handle; see {@link AuthorizationService#grant}. */

@@ -87,7 +87,7 @@ class RetentionRefreshTest {
 			assertThat(refresh.status()).isEqualTo(CollectionRunStatus.COMPLETED);
 			assertThat(refresh.postsCollected()).isEqualTo(3);
 			// channels.list, one playlistItems.list page and one videos.list; the Analytics report is charged to
-			// its own bucket, not the run's cost.
+			// its own API, not the run's cost.
 			assertThat(refresh.cost()).isEqualTo(3);
 		});
 		// One more Public and one more Private Metric Snapshot per Post.

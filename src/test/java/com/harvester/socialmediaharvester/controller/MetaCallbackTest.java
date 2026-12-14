@@ -21,6 +21,7 @@ import com.harvester.socialmediaharvester.service.PurgeService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
 import com.harvester.socialmediaharvester.support.CollectedRows;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.MetaSignedRequests;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
@@ -148,7 +149,9 @@ class MetaCallbackTest {
 		StepVerifier.create(tokensWiped(nba))
 				.assertNext(wiped -> assertThat(wiped).isTrue())
 				.verifyComplete();
-		assertThat(statusPage(code)).contains(code).contains("Waiting for the next daily purge");
+		status(code).jsonPath("$.confirmationCode").isEqualTo(code)
+				.jsonPath("$.requestedAt").isEqualTo("2026-01-01T00:00:00Z")
+				.jsonPath("$.completedAt").isEmpty();
 	}
 
 	@Test
@@ -185,7 +188,7 @@ class MetaCallbackTest {
 				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].handleSnapshots").isEqualTo(List.of(1, 0))
 				.jsonPath("$[?(@.reason == 'DATA_DELETION_REQUEST')].requestedAt")
 				.isEqualTo(List.of("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"));
-		assertThat(statusPage(code)).contains("Completed");
+		status(code).jsonPath("$.completedAt").isNotEmpty();
 	}
 
 	@Test
@@ -245,10 +248,18 @@ class MetaCallbackTest {
 	}
 
 	@Test
-	void anUnknownConfirmationCodeHasNoStatusPage() {
-		client.get().uri("/data-deletion/{code}", "no-such-code").exchange()
+	void anUnknownConfirmationCodeHasNoStatus() {
+		client.get().uri("/api/data-deletion/{code}", "no-such-code").exchange()
 				.expectStatus().isNotFound()
-				.expectBody(String.class).value(page -> assertThat(page).contains("No deletion request"));
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody().jsonPath("$.detail").isEqualTo("No deletion request has this confirmation code");
+	}
+
+	@Test
+	void theStatusPageIsTheFrontendForAnyoneWithTheCode() {
+		client.get().uri("/data-deletion/{code}", "any-code").accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	private WebTestClient.ResponseSpec post(String path, String signedRequest) {
@@ -262,10 +273,11 @@ class MetaCallbackTest {
 		return MetaSignedRequests.aboutUser(metaUser, instagram.appSecret().reveal());
 	}
 
-	private String statusPage(String code) {
-		return client.get().uri("/data-deletion/{code}", code).exchange()
+	/** Public, as Meta's status page URL is: no one signs in to read it. */
+	private WebTestClient.BodyContentSpec status(String code) {
+		return client.get().uri("/api/data-deletion/{code}", code).exchange()
 				.expectStatus().isOk()
-				.expectBody(String.class).returnResult().getResponseBody();
+				.expectBody();
 	}
 
 	private Mono<String> stateOf(long handle) {

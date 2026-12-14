@@ -83,10 +83,10 @@ public class PlatformRegistry {
 	}
 
 	/** The switched-on Platforms an owner can grant Authorizations on: one Connect option each, by name. */
-	public List<PlatformDescription> withLogin() {
+	public List<PlatformDescription> withPlatformLogin() {
 		return describeAll().stream()
 				.filter(PlatformDescription::enabled)
-				.filter(platform -> platformsByKey.get(platform.key()).login().isPresent())
+				.filter(platform -> platformsByKey.get(platform.key()).platformLogin().isPresent())
 				.toList();
 	}
 
@@ -111,8 +111,8 @@ public class PlatformRegistry {
 	 * The Platform Login of a switched-on Platform. Fails like {@link #switchedOn}, and with
 	 * {@link UnknownPlatformException} when the Platform has no Platform Login.
 	 */
-	public PlatformLogin loginFor(String key) {
-		return switchedOn(key).login().orElseThrow(UnknownPlatformException::new);
+	public PlatformLogin platformLoginFor(String key) {
+		return switchedOn(key).platformLogin().orElseThrow(UnknownPlatformException::new);
 	}
 
 	/** Every Platform's default Tracking Window in days, by key. */

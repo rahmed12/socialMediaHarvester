@@ -110,14 +110,14 @@ class RateLimitServiceTest {
 				.assertNext(usage -> {
 					assertThat(usage.platformKey()).isEqualTo("youtube");
 					assertThat(usage.platformName()).isEqualTo("YouTube");
-					assertThat(usage.bucket()).isEqualTo("data-api");
+					assertThat(usage.api()).isEqualTo("data-api");
 					assertThat(usage.used()).isEqualTo(42);
 					assertThat(usage.cap()).isEqualTo(cap());
 					assertThat(usage.reserve()).isEqualTo(reserve());
 					assertThat(usage.resetsAt()).isEqualTo(NEXT_PACIFIC_MIDNIGHT);
 				})
 				.assertNext(usage -> {
-					assertThat(usage.bucket()).as("the Analytics API's own quota").isEqualTo("analytics-api");
+					assertThat(usage.api()).as("the Analytics API's own quota").isEqualTo("analytics-api");
 					assertThat(usage.used()).as("a Data API charge is not an Analytics one").isZero();
 					assertThat(usage.resetsAt()).isEqualTo(NEXT_PACIFIC_MIDNIGHT);
 				})
@@ -188,7 +188,7 @@ class RateLimitServiceTest {
 	}
 
 	@Test
-	void aReportedPauseAlsoStopsChargesToAnotherQuotaBucketWhichGoThroughToTheLedgerOtherwise() {
+	void aReportedPauseAlsoStopsChargesToAnotherApiWhichGoThroughToTheLedgerOtherwise() {
 		Platform countedAndReported = new CountedAndReported(platforms.switchedOn("youtube"),
 				instagramSettings.rateLimit());
 		RateLimitCounter scheduled = rateLimits.counterFor(countedAndReported, CollectionRunKind.SCHEDULED);
@@ -199,7 +199,7 @@ class RateLimitServiceTest {
 		StepVerifier.create(rateLimits.counterFor(countedAndReported, CollectionRunKind.MANUAL)
 				.charge("analytics-api", 3)).expectNext(true).verifyComplete();
 
-		StepVerifier.create(rateLimits.usageOfAll().filter(usage -> usage.bucket().equals("analytics-api")))
+		StepVerifier.create(rateLimits.usageOfAll().filter(usage -> usage.api().equals("analytics-api")))
 				.assertNext(usage -> assertThat(usage.used()).as("only the Manual charge reached the ledger")
 						.isEqualTo(3))
 				.verifyComplete();
@@ -232,7 +232,7 @@ class RateLimitServiceTest {
 		return cap() * youTubeSettings.rateLimit().reservePercent() / 100;
 	}
 
-	/** YouTube with its counted quota buckets, which also reports its usage the way Instagram does. */
+	/** YouTube with its counted Rate Limits, one per API, which also reports its usage the way Instagram does. */
 	private record CountedAndReported(Platform youTube, ReportedRateLimit reported) implements Platform {
 
 		@Override

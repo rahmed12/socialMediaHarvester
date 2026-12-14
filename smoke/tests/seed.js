@@ -7,7 +7,7 @@ if (!text) {
 
 export const seed = JSON.parse(text)
 
-// Signs in through the real sign-in form and waits for the React app.
+// Signs in through the frontend's sign-in page and waits for the app to load.
 export async function signIn(page, role) {
   const account = seed.accounts[role]
   await page.goto('/login')

@@ -16,5 +16,13 @@
       "Bash(*PLATFORM_SEC_*)",
       "Bash(*/proc/*/environ*)"
     ]
+  },
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/app-handoff-check" }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/app-handoff-check" }] }
+    ]
   }
 }

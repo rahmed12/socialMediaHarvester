@@ -70,9 +70,11 @@ class ConnectPageYouTubeTest {
 
 		String pick = owner.comeBackFromGoogle();
 		assertThat(pick).contains("@nba").contains("@nbahistory").contains("Jane Owner");
-		String done = owner.pick(NBA_CHANNEL);
 
-		assertThat(done).contains("YouTube accounts connected").contains("@nba").doesNotContain("@nbahistory");
+		owner.pick(NBA_CHANNEL)
+				.jsonPath("$.platformName").isEqualTo("YouTube")
+				.jsonPath("$.connected").isEqualTo(List.of("@nba"))
+				.jsonPath("$.linkToken").doesNotExist();
 		admin.get().uri("/api/handles").exchange()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(1)
@@ -210,13 +212,40 @@ class ConnectPageYouTubeTest {
 	}
 
 	@Test
+	void aReloadAfterThePickSaysToOpenTheLinkAgainAndConnectsNothingMore() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+		owner.startYouTube();
+		owner.comeBackFromGoogle();
+		owner.pick(NBA_CHANNEL);
+
+		owner.accounts()
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail").isEqualTo("This sign-in does not belong to a Connect Link opened "
+						+ "in this browser. Open your Connect Link again");
+		owner.pickRequest(NBA_CHANNEL).expectStatus().isBadRequest();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(1);
+	}
+
+	@Test
+	void aPickWithoutItsListOfAccountsIsRefused() {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+		owner.startYouTube();
+		owner.comeBackFromGoogle();
+
+		owner.pickRequestWith(Map.of()).expectStatus().isBadRequest();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
+	}
+
+	@Test
 	void pickingNothingStoresNothing() {
 		WebTestClient admin = admin();
 		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
 		owner.startYouTube();
 		owner.comeBackFromGoogle();
 
-		assertThat(owner.pick()).contains("Nothing was connected");
+		owner.pick().jsonPath("$.connected").isEmpty();
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 

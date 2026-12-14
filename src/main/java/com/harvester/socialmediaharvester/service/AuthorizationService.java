@@ -108,9 +108,9 @@ public class AuthorizationService {
 	 * Each run is the health check: a refused refresh token makes it Expired, and then the run reads Public Data only.
 	 */
 	public Mono<OwnerAccess> accessForRun(Handle handle, Platform platform) {
-		return Mono.justOrEmpty(platform.login())
-				.flatMap(login -> authorizations.findActive(handle.id())
-						.flatMap(authorization -> needsRefresh(authorization) ? refresh(authorization, login)
+		return Mono.justOrEmpty(platform.platformLogin())
+				.flatMap(platformLogin -> authorizations.findActive(handle.id())
+						.flatMap(authorization -> needsRefresh(authorization) ? refresh(authorization, platformLogin)
 								: Mono.fromCallable(() -> new OwnerAccess(authorization.id(),
 										encryptor.decrypt(authorization.accessToken())))));
 	}
@@ -139,9 +139,9 @@ public class AuthorizationService {
 				|| !expiresAt.isAfter(clock.instant().plus(settings.refreshMargin())));
 	}
 
-	private Mono<OwnerAccess> refresh(Authorization authorization, PlatformLogin login) {
+	private Mono<OwnerAccess> refresh(Authorization authorization, PlatformLogin platformLogin) {
 		return Mono.fromCallable(() -> encryptor.decrypt(authorization.refreshToken()))
-				.flatMap(login::refresh)
+				.flatMap(platformLogin::refresh)
 				.flatMap(tokens -> Mono.fromCallable(() -> authorization.refreshedAt(clock.instant(),
 						encryptor.encrypt(tokens.accessToken()), tokens.accessTokenExpiresAt()))
 						.flatMap(authorizations::save)
@@ -215,12 +215,12 @@ public class AuthorizationService {
 								() -> new AuthorizationNotTurnedBackOnException(id, Reason.NEWER_AUTHORIZATION)))
 						.then(handles.findOne(revoked.handleId()))
 						.flatMap(handle -> Mono.fromCallable(() -> platforms.switchedOn(handle.platformKey())))
-						.flatMap(platform -> Mono.justOrEmpty(platform.login())
+						.flatMap(platform -> Mono.justOrEmpty(platform.platformLogin())
 								.filter(PlatformLogin::keepsTokenOnDisconnect)
 								.switchIfEmpty(Mono.error(
 										() -> new AuthorizationNotTurnedBackOnException(id, Reason.NO_KEPT_TOKEN)))
-								.flatMap(login -> Mono.fromCallable(() -> encryptor.decrypt(revoked.accessToken()))
-										.flatMap(token -> login.stillAccepts(token,
+								.flatMap(kept -> Mono.fromCallable(() -> encryptor.decrypt(revoked.accessToken()))
+										.flatMap(token -> kept.stillAccepts(token,
 												rateLimits.counterFor(platform, CollectionRunKind.MANUAL)))))
 						.filter(accepted -> accepted)
 						.switchIfEmpty(Mono.error(

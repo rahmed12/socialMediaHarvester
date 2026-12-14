@@ -36,11 +36,11 @@ public record Harvest(HarvestedPayload account, List<HarvestedPayload> posts, Li
 	}
 
 	/**
-	 * The Harvest's cost against the Platform's main quota bucket, which scheduling and Manual Run estimates
-	 * compare with; calls charged to another bucket, such as YouTube Analytics, are counted in that bucket only.
+	 * The Harvest's cost against the Platform's main API, which scheduling and Manual Run estimates
+	 * compare with; calls charged to another API, such as YouTube Analytics, are counted against that API only.
 	 */
 	public int cost() {
-		return calls.stream().filter(CallCost::chargedToMainBucket).mapToInt(CallCost::units).sum();
+		return calls.stream().filter(CallCost::chargedToMainApi).mapToInt(CallCost::units).sum();
 	}
 
 	/** Whether any payload was read with the owner's token, so the Authorization was used and worked. */

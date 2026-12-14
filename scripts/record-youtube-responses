@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Records the real YouTube answers the tests replay (src/test/resources/platform-responses/youtube). Run it
-# yourself, not through an agent: it sends the API key from your environment. The key goes in a header, never in
-# the URL, and YouTube's answers don't echo it, so the files hold no secret. Costs 2 units of the daily Rate Limit.
+# Records the YouTube answers the tests replay. Run it yourself, not through an agent: it sends your API key,
+# in a header, which YouTube's answers don't echo, so the files hold no secret. Costs 2 Rate Limit units.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

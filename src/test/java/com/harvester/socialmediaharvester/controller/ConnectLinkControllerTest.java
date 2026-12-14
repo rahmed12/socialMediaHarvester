@@ -74,9 +74,9 @@ class ConnectLinkControllerTest {
 		WebTestClient admin = admin();
 		String path = (String) createLinkBody(admin, addBrand(admin, "NBA")).get("path");
 
-		client.get().uri(path).exchange().expectStatus().isOk();
+		client.get().uri("/api" + path).exchange().expectStatus().isOk();
 		clock.advance(Duration.ofMinutes(59));
-		client.get().uri(path).exchange().expectStatus().isOk();
+		client.get().uri("/api" + path).exchange().expectStatus().isOk();
 	}
 
 	@Test
@@ -85,10 +85,10 @@ class ConnectLinkControllerTest {
 		Map<?, ?> link = createLinkBody(admin, addBrand(admin, "NBA"));
 		admin.delete().uri("/api/connect-links/{id}", link.get("id")).exchange().expectStatus().isNoContent();
 
-		client.get().uri((String) link.get("path")).exchange()
+		client.get().uri("/api" + link.get("path")).exchange()
 				.expectStatus().isNotFound()
-				.expectBody(String.class)
-				.value(page -> assertThat(page).contains("This Connect Link has expired or was cancelled"));
+				.expectBody().jsonPath("$.detail").value(detail -> assertThat((String) detail)
+						.contains("This Connect Link has expired or was cancelled"));
 	}
 
 	@Test
@@ -97,7 +97,7 @@ class ConnectLinkControllerTest {
 		Map<?, ?> link = createLinkBody(admin, addBrand(admin, "NBA"));
 		clock.advance(Duration.ofMinutes(60));
 
-		client.get().uri((String) link.get("path")).exchange().expectStatus().isNotFound();
+		client.get().uri("/api" + link.get("path")).exchange().expectStatus().isNotFound();
 	}
 
 	@Test

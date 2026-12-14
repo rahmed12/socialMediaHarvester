@@ -1,5 +1,5 @@
 # The hard stop for pull requests to main and pushes to main (#84): the full build, the browser smoke tests when
-# a change can be seen in a browser, and a guard against editing a migration that is already on main.
+# a change can affect what a browser sees, and a guard against editing a migration that is already on main.
 name: CI
 
 on:
@@ -54,7 +54,7 @@ jobs:
           echo "No migration on main was modified or removed ($range)."
 
   changes:
-    name: Detect browser-visible changes
+    name: Detect changes the smoke tests cover
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -64,7 +64,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Does the change touch frontend/, templates/ or smoke/?
+      # The smoke tests drive the whole app, so a package list would miss the next one a screen depends on;
+      # only a change confined to unit tests or docs skips them.
+      - name: Does the change touch src/main/, frontend/, smoke/ or pom.xml?
         id: paths
         shell: bash
         env:
@@ -80,13 +82,13 @@ jobs:
             echo "smoke=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          touched=$(git diff --name-only "$range" -- frontend smoke src/main/resources/templates)
+          touched=$(git diff --name-only "$range" -- src/main frontend smoke pom.xml)
           if [ -n "$touched" ]; then
             smoke=true
           else
             smoke=false
           fi
-          echo "Browser-visible change in $range: $smoke"
+          echo "Change the smoke tests cover in $range: $smoke"
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
 
   build:
@@ -147,9 +149,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('smoke/package-lock.json') }}
 
-      # The build installs Playwright and Chromium in smoke/ itself (pom.xml, smoke profile); Chromium also needs
-      # system libraries, which go in first, through the same Playwright version run by the runner's own Node
-      # (Playwright calls sudo for apt-get itself).
+      # The build installs Playwright and Chromium itself (smoke profile); their system libraries need
+      # Playwright's install-deps, at smoke/'s version, run before it (Playwright calls sudo itself).
       - name: Install Chromium's system libraries
         shell: bash
         run: |

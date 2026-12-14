@@ -12,7 +12,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.SignIn;
 
-/** The React app sends the session's CSRF token with every change it asks for. */
+/** The frontend sends the session's CSRF token with every change it asks for. */
 @AppTest
 class CsrfControllerTest {
 
@@ -20,7 +20,7 @@ class CsrfControllerTest {
 	SignIn signIn;
 
 	@Test
-	void theTokenFromTheApiLetsTheReactAppMakeAChange() {
+	void theTokenFromTheApiLetsTheFrontendMakeAChange() {
 		WebTestClient admin = signIn.asFirstAdmin();
 		EntityExchangeResult<CsrfToken> answer = admin.get().uri("/api/csrf").exchange()
 				.expectStatus().isOk()

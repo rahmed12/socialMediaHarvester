@@ -5,7 +5,7 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
-import com.harvester.socialmediaharvester.client.MetaLogin;
+import com.harvester.socialmediaharvester.client.MetaOAuth;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
@@ -32,9 +32,9 @@ public class InstagramPlatform implements Platform {
 	private final InstagramHarvester harvester;
 	private final PlatformScheduling scheduling;
 	private final InstagramRetentionSettings retention;
-	private final InstagramLogin login;
+	private final InstagramLogin platformLogin;
 
-	public InstagramPlatform(InstagramSettings settings, InstagramLoginSettings loginSettings,
+	public InstagramPlatform(InstagramSettings settings, InstagramLoginSettings platformLoginSettings,
 			InstagramWebClient webClient, Clock clock, InstagramSchedulingSettings scheduling,
 			InstagramRetentionSettings retention) {
 		this.settings = settings;
@@ -42,8 +42,9 @@ public class InstagramPlatform implements Platform {
 		this.scheduling = scheduling.toScheduling();
 		this.graphApi = new InstagramGraphApi(settings, webClient);
 		this.harvester = new InstagramHarvester(graphApi, settings.mediaPageSize(), clock);
-		this.login = new InstagramLogin(new MetaLogin(graphApi.graph(), InstagramGraphApi.DISPLAY_NAME,
-				loginSettings.appId(), settings.appSecret(), loginSettings.consentPageUrl(), loginSettings.configId()));
+		this.platformLogin = new InstagramLogin(new MetaOAuth(graphApi.graph(), InstagramGraphApi.DISPLAY_NAME,
+				platformLoginSettings.appId(), settings.appSecret(), platformLoginSettings.consentPageUrl(),
+				platformLoginSettings.configId()));
 	}
 
 	@Override
@@ -93,8 +94,8 @@ public class InstagramPlatform implements Platform {
 
 	/** Connect Instagram: Facebook Login for Business, then the owner's Instagram accounts linked to their Pages. */
 	@Override
-	public Optional<PlatformLogin> login() {
-		return Optional.of(login);
+	public Optional<PlatformLogin> platformLogin() {
+		return Optional.of(platformLogin);
 	}
 
 	/** Meta's app-wide hourly usage, read from {@code X-App-Usage} after every call. */

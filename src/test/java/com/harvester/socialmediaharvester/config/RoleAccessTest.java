@@ -3,6 +3,7 @@ package com.harvester.socialmediaharvester.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -13,10 +14,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.model.UserAccount;
 import com.harvester.socialmediaharvester.service.UserAccountService;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.FrontendPage;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 /** Role checks happen on the server, whatever the UI shows. */
@@ -56,29 +59,39 @@ class RoleAccessTest {
 				.expectBody().jsonPath("$.role").isEqualTo(role.name());
 	}
 
-	@ParameterizedTest
-	@EnumSource(value = Role.class, names = { "VIEWER", "OPERATOR" })
-	void aPageTheRoleCannotOpenSaysSo(Role role) {
-		signedInAs(role).get().uri("/users").accept(MediaType.TEXT_HTML).exchange()
-				.expectStatus().isForbidden()
-				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
-				.expectBody(String.class).value(page -> assertThat(page)
-						.contains("Not available to your role"));
+	@Test
+	void eachRoleIsToldItsPermissions() {
+		List<String> viewer = List.of("READ_DATA");
+		List<String> operator = List.of("READ_DATA", "WORK_ALERTS", "SEE_RATE_LIMITS", "SEE_COLLECTION_RUNS",
+				"START_RUNS");
+		List<String> admin = List.of("READ_DATA", "WORK_ALERTS", "SEE_RATE_LIMITS", "SEE_COLLECTION_RUNS",
+				"START_RUNS", "MANAGE_BRANDS_AND_HANDLES", "MANAGE_AUTHORIZATIONS", "MANAGE_PURGES", "MANAGE_USERS",
+				"SEE_RAW_PAYLOADS", "USE_ACTUATOR");
+
+		signedInAs(Role.VIEWER).get().uri("/api/me").exchange()
+				.expectBody().jsonPath("$.permissions").isEqualTo(viewer);
+		signedInAs(Role.OPERATOR).get().uri("/api/me").exchange()
+				.expectBody().jsonPath("$.permissions").isEqualTo(operator);
+		signIn.asFirstAdmin().get().uri("/api/me").exchange()
+				.expectBody().jsonPath("$.permissions").isEqualTo(admin);
 	}
 
-	@Test
-	void anAdminOpensTheUsersPage() {
-		signIn.asFirstAdmin().get().uri("/users").accept(MediaType.TEXT_HTML).exchange()
+	@ParameterizedTest
+	@EnumSource(Role.class)
+	void everyRoleGetsTheUsersPageWhichAsksTheApiWhatToShow(Role role) {
+		signedInAs(role).get().uri("/users").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
+				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
 				.expectBody(String.class).value(page -> assertThat(page)
-						.contains("<div id=\"root\"></div>"));
+						.contains(FrontendPage.ROOT));
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = { "/actuator", "/actuator/env", "/actuator/configprops", "/actuator/info" })
 	void actuatorBeyondHealthIsAdminOnly(String path) {
 		signedInAs(Role.OPERATOR).get().uri(path).exchange()
-				.expectStatus().isForbidden();
+				.expectStatus().isForbidden()
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.NOT_AVAILABLE_TO_YOUR_ROLE);
 		signIn.asFirstAdmin().get().uri(path).exchange()
 				.expectStatus().isOk();
 	}
@@ -125,7 +138,7 @@ class RoleAccessTest {
 
 		leaving.get().uri("/api/users").exchange()
 				.expectStatus().isUnauthorized()
-				.expectBody().jsonPath("$.detail").isEqualTo("Sign in");
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.SIGN_IN);
 	}
 
 	private WebTestClient signedInAs(Role role) {

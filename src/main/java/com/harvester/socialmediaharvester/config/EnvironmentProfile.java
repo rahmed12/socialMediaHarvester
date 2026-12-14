@@ -29,7 +29,7 @@ enum EnvironmentProfile {
 	LOCAL("local", Optional.empty()), DEV("dev", Optional.empty()), PROD("prod", Optional.empty()),
 	TEST("test", Optional.of("harvester_test"));
 
-	private static final List<String> LOGIN_KEYS =
+	private static final List<String> CREDENTIAL_KEYS =
 			List.of(DatabaseProperties.PREFIX + ".username", DatabaseProperties.PREFIX + ".password");
 	private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}:]+)}");
 
@@ -73,7 +73,7 @@ enum EnvironmentProfile {
 		EnvironmentProfile profile = exactlyOneKnown(environment.getActiveProfiles());
 		profile.checkConfigFileExists(resourceLoader);
 		profile.checkDatabaseSettings(environment);
-		profile.checkLoginVariables(environment);
+		profile.checkCredentialVariables(environment);
 		return profile;
 	}
 
@@ -127,8 +127,8 @@ enum EnvironmentProfile {
 	 * Without its variable Spring signs in as the literal "${...}" and fails with a misleading authentication error.
 	 * Logins are read as raw text, not via {@link DatabaseProperties}: only that shows which variable is behind them.
 	 */
-	private void checkLoginVariables(ConfigurableEnvironment environment) {
-		for (String key : LOGIN_KEYS) {
+	private void checkCredentialVariables(ConfigurableEnvironment environment) {
+		for (String key : CREDENTIAL_KEYS) {
 			Object written = writtenValue(environment, key);
 			if (written == null) {
 				throw new IllegalStateException(configFile() + " does not set " + key

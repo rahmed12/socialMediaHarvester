@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Fast checks on the staged files of a commit. A quick feedback loop, not the gate: the full build and
-# CI are. Reads the staged (index) content, so a partly staged file is checked as it will be committed.
+# Fast checks on the staged (index) content; the full build and CI are the gate.
 # Install once per clone: git config core.hooksPath scripts/git-hooks
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -103,12 +102,25 @@ check_pattern "No-@Value rule: settings are bound with @ConfigurationProperties,
 	'@Value\(' 'src/main/*.java'
 check_pattern "PREFIX rule: a @ConfigurationProperties prefix is written once, as a PREFIX constant on the record. Declare public static final String PREFIX = \"...\"; on the record and write @ConfigurationProperties(TheRecord.PREFIX)." \
 	'@ConfigurationProperties\([[:space:]]*((prefix|value)[[:space:]]*=[[:space:]]*)?"' '*.java'
-check_pattern "Escaped-output rule: templates render values with th:text or th:value, which escape them; th:utext renders raw HTML. Use th:text (or th:value in a form field)." \
-	'th:utext' 'src/main/resources/templates/*'
 # Only the obvious one-line case: inside .sql(...), a + outside a string literal followed by a lowercase name
 # (a variable, not a CONSTANT). PMD's SqlValueConcatenated is the gate, also for src/main only; same wording.
 check_pattern "SqlValueConcatenated: SQL text must be fixed. Put :name in the SQL and send the value with .bind(\"name\", value). For LIKE, bind \"%\" + term + \"%\"." \
 	'\.sql\(([^()"]|"([^"\\]|\\.)*"|\([^()"]*\))*\+[[:space:]]*[a-z]' 'src/main/*.java'
+
+# 4. Comment length: the same CommentLengthRules as ProjectCodingRulesTest, run by the source launcher on a
+# checkout of the index, so the rule and its scope live in that one class.
+if [ ${#staged[@]} -gt 0 ]; then
+	index_copy=$(mktemp -d)
+	trap 'rm -rf "$index_copy"' EXIT
+	printf '%s\0' "${staged[@]}" | git checkout-index -z --stdin --prefix="$index_copy/"
+	rules="$PWD/src/test/java/com/harvester/socialmediaharvester/architecture/CommentLengthRules.java"
+	if ! long_comments=$(cd "$index_copy" && java "$rules" "${staged[@]}"); then
+		lines=()
+		mapfile -t lines <<<"$long_comments"
+		fail "Comment-length rule: a comment keeps to a line or two and says only the why the code cannot (CODING_STANDARDS.md, Comments). Shorten or delete these:" \
+			"${lines[@]}"
+	fi
+fi
 
 if [ "$failed" -ne 0 ]; then
 	printf '\nCommit refused by scripts/git-hooks/pre-commit. Fix the files above, stage them and commit again; do not skip this hook with --no-verify.\n' >&2

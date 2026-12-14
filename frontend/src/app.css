@@ -1,26 +1,136 @@
-body { margin: 0; font-family: system-ui, sans-serif; }
-.shell { display: grid; grid-template-columns: 14rem 1fr; grid-template-rows: auto 1fr; min-height: 100vh; }
-.topbar { grid-column: 1 / -1; display: flex; justify-content: space-between; padding: 0.75rem 1rem; border-bottom: 1px solid #ddd; }
-.sidebar { padding: 1rem; border-right: 1px solid #ddd; }
-.sidebar h2 { font-size: 0.8rem; text-transform: uppercase; color: #555; margin: 1rem 0 0.25rem; }
+/* The app's look, ported from the screen prototype chosen in #25 (layout A). */
+
+/* ---- Page ---- */
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #222; background: #f4f4f4; }
+a { color: #1a55c4; text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1 { font-size: 20px; margin: 0 0 12px; }
+h2 { font-size: 16px; margin: 20px 0 8px; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+code { font-size: 12px; }
+
+/* ---- Shell: the dark sidebar column with the app's name on top, the content to its right ---- */
+.shell {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+  background: linear-gradient(to right, #2b2f36 200px, transparent 200px);
+}
+.topbar { display: contents; }
+.topbar .title { grid-column: 1; grid-row: 1; padding: 12px 16px; color: #fff; font-weight: 700; }
+.topbar .who, .topbar .error { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; margin: 8px 24px 0; }
+.topbar .who { font-size: 12px; color: #666; }
+.topbar .who button.link { margin-left: 12px; font-size: 12px; }
+.content { grid-column: 2; grid-row: 2; padding: 8px 24px 80px; min-width: 0; }
+
+/* ---- Sign-in page: one card in the middle ---- */
+.sign-in { max-width: 320px; margin: 80px auto; }
+.sign-in label { display: block; margin: 0 0 10px; }
+.sign-in input { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; }
+
+/* ---- Pages for people who are not users of the app (Connect, data deletion status): one card in the middle ---- */
+.public { max-width: 560px; margin: 60px auto; }
+.public label { display: block; margin: 0 0 6px; }
+.public dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.public dt { font-weight: 600; }
+.public dd { margin: 0; }
+
+/* ---- Sidebar ---- */
+.sidebar { grid-column: 1; grid-row: 2; color: #ccc; padding-bottom: 12px; }
+.sidebar h2 { font-size: 11px; font-weight: 400; text-transform: uppercase; color: #888; margin: 0; padding: 12px 16px 4px; }
 .sidebar ul { list-style: none; margin: 0; padding: 0; }
-.content { padding: 1rem; }
+.sidebar a { display: block; color: #ddd; padding: 5px 16px; }
+.sidebar a[aria-current="page"] { background: #444b55; color: #fff; }
+.sidebar .chip { margin-left: 6px; }
+
+/* ---- Cards and tables ---- */
+.card, .content section > form, .filters, .manual-run form {
+  background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 12px; margin-bottom: 12px;
+}
+table { border-collapse: collapse; width: 100%; background: #fff; border: 1px solid #ccc; margin-bottom: 12px; }
+th, td { border-bottom: 1px solid #e3e3e3; padding: 5px 8px; text-align: left; vertical-align: top; }
+th { background: #eee; font-weight: 600; font-size: 12px; }
+td form { display: inline-block; margin: 0 4px 2px 0; }
 .platform-counts { list-style: none; margin: 0; padding: 0; }
-.chip { margin-left: 0.5rem; padding: 0 0.4rem; border-radius: 0.6rem; font-size: 0.8rem; }
-.chip.problem { background: #fde2e1; color: #8a1c13; }
-.chip.authorized { background: #e1f5e4; color: #1b5e20; }
-.notice { background: #fff4d6; padding: 0.5rem; }
-.filters { display: flex; flex-wrap: wrap; gap: 0.75rem; border: 1px solid #ddd; margin-bottom: 0.75rem; }
-.filters label { display: flex; flex-direction: column; font-size: 0.85rem; }
-button.link { background: none; border: none; padding: 0; color: #0645ad; text-decoration: underline; cursor: pointer; text-align: left; }
-.side-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(36rem, 100%); overflow-y: auto; background: #fff; border-left: 1px solid #ccc; box-shadow: -4px 0 12px rgba(0, 0, 0, 0.1); padding: 1rem; }
+
+/* ---- Forms and buttons ---- */
+input, select, textarea { font: inherit; padding: 2px 4px; }
+label { margin-right: 8px; }
+button {
+  font: inherit; padding: 3px 10px; border: 1px solid #888; background: #fafafa; color: #222; border-radius: 3px;
+  cursor: pointer; margin: 0 4px 2px 0;
+}
+button:hover { background: #eee; }
+/* The main action on a screen. */
+button.primary { background: #333; color: #fff; border-color: #333; }
+button.primary:hover { background: #111; }
+button:disabled { opacity: .35; cursor: not-allowed; }
+button.link { background: none; border: none; padding: 0; margin: 0; color: #1a55c4; cursor: pointer; text-align: left; }
+button.link:hover { text-decoration: underline; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.filters label { display: flex; flex-direction: column; font-size: 12px; color: #555; }
+.pages { display: flex; gap: 6px; margin-top: 8px; }
+
+/* ---- Tabs on the Brand and Handle pages ---- */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid #aaa; margin: 12px 0; }
+.tabs [role="tab"] {
+  background: none; border: 1px solid transparent; border-bottom: 0; border-radius: 4px 4px 0 0;
+  padding: 6px 12px; margin: 0; color: #1a55c4;
+}
+.tabs [role="tab"][aria-selected="true"] { border-color: #aaa; background: #fff; margin-bottom: -1px; color: #000; font-weight: 600; }
+
+/* ---- Status chips, coloured by what the state means ---- */
+.chip {
+  display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 11px; border: 1px solid #999;
+  background: #fff; white-space: nowrap; margin-left: 4px; font-weight: 400;
+}
+td > .chip:first-child { margin-left: 0; }
+.chip.ok { border-color: #3a3; color: #262; }
+.chip.warn { border-color: #c80; color: #960; background: #fff8e8; }
+.chip.bad { border-color: #c33; color: #a22; background: #fdeeee; }
+.chip.muted { color: #888; }
+
+/* ---- Messages ---- */
+.error { display: block; padding: 8px 12px; border: 1px solid #c33; border-radius: 4px; background: #fdeeee; color: #a22; margin: 0 0 12px; }
+.topbar .error { display: inline-block; }
+.notice { display: block; padding: 8px 12px; border: 1px solid #c80; border-radius: 4px; background: #fff8e8; margin: 0 0 12px; }
+span.notice { display: inline-block; margin: 4px 0; }
+
+/* ---- Rate Limit gauges: green until scheduled runs reach the reserve, amber after ---- */
+meter.gauge { display: block; width: 100%; min-width: 120px; height: 10px; margin-top: 4px; }
+meter.gauge::-webkit-meter-bar { background: #e5e5e5; border: 0; border-radius: 5px; height: 10px; }
+meter.gauge::-webkit-meter-optimum-value { background: #4a7; border-radius: 5px; }
+meter.gauge::-webkit-meter-suboptimum-value { background: #d90; border-radius: 5px; }
+meter.gauge::-webkit-meter-even-less-good-value { background: #d90; border-radius: 5px; }
+meter.gauge::-moz-meter-bar { background: #4a7; border-radius: 5px; }
+meter.gauge:-moz-meter-sub-optimum::-moz-meter-bar { background: #d90; }
+
+/* ---- Post side panel ---- */
+.side-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100%); overflow-y: auto;
+  background: #fff; border-left: 3px solid #1d3557; box-shadow: -4px 0 12px rgba(0, 0, 0, .1); padding: 12px;
+}
 .side-panel .close { float: right; }
-.side-panel dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; }
+.side-panel dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
 .side-panel dd { margin: 0; }
-.metric-chart svg { border: 1px solid #eee; }
+.side-panel table { font-size: 12px; }
+.raw-payload { background: #f8f8f8; padding: 6px; overflow-x: auto; font-size: 11px; }
+
+/* ---- Charts ---- */
+.metric-chart { margin: 0 0 12px; }
+.metric-chart svg { background: #fff; border: 1px solid #ddd; }
 .metric-chart polyline { stroke-width: 2; }
 .metric-chart .public { stroke: #1565c0; fill: #1565c0; }
 .metric-chart polyline.public, .metric-chart polyline.private { fill: none; }
 .metric-chart .private { stroke: #2e7d32; fill: #2e7d32; }
-.raw-payload { background: #f6f6f6; padding: 0.5rem; overflow-x: auto; font-size: 0.8rem; }
-.pages { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+/* A Brand chart's Handles, one colour each in the order the chart draws them (COLOURS in Charts.tsx). */
+.series-0 { color: #2563eb; }
+.series-1 { color: #dc2626; }
+.series-2 { color: #16a34a; }
+.series-3 { color: #d97706; }
+.series-4 { color: #7c3aed; }
+.series-5 { color: #0891b2; }
+.series-6 { color: #db2777; }
+.series-7 { color: #4b5563; }

@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Positive;
  * The YouTube Analytics API, where an Authorized Handle's Private Data comes from, in {@code platforms/youtube.yml}.
  *
  * @param baseUrl the YouTube Analytics API v2 base URL; tests point it at the stub server
- * @param rateLimit the Analytics API's own daily queries, counted in their own quota bucket
+ * @param rateLimit the Analytics API's own daily queries, counted as their own Rate Limit
  * @param videosPerReport how many videos one report asks about
  */
 @ConfigurationProperties(YouTubeAnalyticsSettings.PREFIX)

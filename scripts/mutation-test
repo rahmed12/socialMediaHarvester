@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Mutation-tests with PIT (skill mutation-testing) and prints the mutants no test killed, then the counts and score.
-#   scripts/mutation-test [--tests '<glob>,…']                 classes changed since main; changed lines only
-#   scripts/mutation-test [--tests '<glob>,…'] <file.java>…    whole classes
+# Usage: scripts/mutation-test [--tests '<glob>,…'] [<file.java>…] (skill mutation-testing). Without files it
+# mutates the classes changed since main, changed lines only; it prints the surviving mutants, then the score.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 

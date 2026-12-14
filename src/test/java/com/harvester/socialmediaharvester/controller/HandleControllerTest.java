@@ -89,7 +89,7 @@ class HandleControllerTest {
 		admin.get().uri("/api/rate-limits").exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$[0].bucket").isEqualTo("data-api")
+				.jsonPath("$[0].api").isEqualTo("data-api")
 				.jsonPath("$[0].used").isEqualTo(1);
 	}
 

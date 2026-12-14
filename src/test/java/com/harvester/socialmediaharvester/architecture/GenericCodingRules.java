@@ -106,7 +106,7 @@ public final class GenericCodingRules {
 	public static final ArchRule settingsNameTheirUnit = classes()
 			.that().areAnnotatedWith(ConfigurationProperties.class)
 			.should(haveNoUnitTypedComponents())
-			.because("a number with a unit carries the unit in its name (CODING_STANDARDS.md, Configuration)");
+			.because("a number with a unit carries the unit in its name (BACKEND_CODING_STANDARDS.md, Configuration)");
 
 	// Spring traps that compile but silently do nothing.
 

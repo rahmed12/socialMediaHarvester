@@ -13,7 +13,7 @@ spring:
       read-timeout: 30s
 
   # Host, port, name and login come from the profile (harvester.db.*), each profile its own login (ADR 0014).
-  # The password is no spring.* property: it is read from harvester.db.password as a Secret (config.DatabaseLoginConfig).
+  # The password is no spring.* property: it is read from harvester.db.password as a Secret (config.DatabasePasswordConfig).
   r2dbc:
     url: r2dbc:postgresql://${harvester.db.host}:${harvester.db.port}/${harvester.db.name}
     username: ${harvester.db.username}
