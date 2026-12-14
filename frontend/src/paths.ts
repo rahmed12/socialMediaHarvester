@@ -13,7 +13,7 @@ export function isId(text: string): boolean {
 
 // The sign-in page, carrying the page that was asked for (path and query) as ?next= so sign-in can return to it.
 export function signInPath(askedFor: string): string {
-  return askedFor === '/' ? '/login' : `/login?${new URLSearchParams({ next: askedFor })}`
+  return askedFor === '/' ? SIGN_IN_PATH : `${SIGN_IN_PATH}?${new URLSearchParams({ next: askedFor })}`
 }
 
 // Where sign-in goes: the ?next= of `search` when it is a path in this app, else the start page. Anything else, such
@@ -34,7 +34,11 @@ export const ALERTS_PATH = '/alerts'
 export const SIGN_IN_PATH = '/login'
 
 // The sign-in page saying the user has been signed out.
-export const SIGNED_OUT_PATH = '/login?logout'
+export const SIGNED_OUT_PATH = `${SIGN_IN_PATH}?logout`
+
+// The pages the server sends an account owner back to from the Platform: the accounts to choose, or why none were.
+export const CONNECT_ACCOUNTS_PATH = '/connect/accounts'
+export const CONNECT_PROBLEM_PATH = '/connect/problem'
 
 // The page a Connect Link opens for an account owner.
 export function connectLinkPath(linkToken: string): string {

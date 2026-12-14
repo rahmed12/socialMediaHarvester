@@ -1,11 +1,14 @@
 // Calls to the app's own API, and signing in and out. Every change carries the session's CSRF token.
 import { navigate } from './ui/router.tsx'
-import { signInPath } from './paths.ts'
+import { SIGN_IN_PATH, signInPath } from './paths.ts'
 
 interface CsrfToken {
   headerName: string
   token: string
 }
+
+// Spring Security's sign-out endpoint; its sign-in endpoint takes the form at the sign-in page's own path.
+const SIGN_OUT_URL = '/logout'
 
 let csrf: CsrfToken | null = null
 
@@ -93,7 +96,7 @@ export function wordingOf(failure: unknown, otherwise: string): string {
 // signed-in session gets its own CSRF token, so the next change asks for it again.
 export async function signIn(email: string, password: string): Promise<void> {
   const form = new URLSearchParams({ username: email, password })
-  const response = await sendWithCsrfToken('POST', '/login',
+  const response = await sendWithCsrfToken('POST', SIGN_IN_PATH,
     { contentType: 'application/x-www-form-urlencoded', content: form.toString() })
   if (!response.ok) throw await failureOf(response)
   forgetCsrfToken()
@@ -101,7 +104,7 @@ export async function signIn(email: string, password: string): Promise<void> {
 
 // The CSRF token belongs to the session, so it is forgotten whether or not sign-out ended the session.
 export async function signOut(): Promise<void> {
-  const response = await sendWithCsrfToken('POST', '/logout')
+  const response = await sendWithCsrfToken('POST', SIGN_OUT_URL)
   forgetCsrfToken()
   if (!response.ok) throw await failureOf(response)
 }
