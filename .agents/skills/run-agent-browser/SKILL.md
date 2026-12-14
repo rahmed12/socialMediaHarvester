@@ -1,6 +1,6 @@
 ---
 name: run-agent-browser
-description: "Drive the running app in a real browser with agent-browser: click through a screen and read the DOM back. Use to verify a UI or sign-in change that the tests can't see, or to answer a question about a page yourself."
+description: "Drive the running app in a real browser with agent-browser: click through a screen and read the DOM back. Use to verify a UI or sign-in change that the tests can't see, to answer a question about a page yourself, or to set up and clean up data in the app instead of asking the person."
 ---
 
 # Driving the app in a browser
@@ -45,6 +45,16 @@ agent-browser console
 ```
 
 The commands worth knowing are `open`, `click`, `fill`, `find <role|text|label|placeholder> …`, `wait`, `get text|html|attr|count|url`, `is visible|enabled|checked`, `eval`, `snapshot` (the accessibility tree, with refs), `screenshot`, `console`, `errors` and `close`. `agent-browser --help` covers the rest.
+
+## Act in the app yourself
+
+Whatever a person could do by clicking, you do. When a check needs data, such as a user of another role, a Connect Link or a Brand, create it through the screens as the first Admin. Give it an `agent-check` name (`agent-check-viewer@harvester.test`) so you can find it again. Examples:
+- To see what a Viewer sees, add an `agent-check` Viewer on Users, sign out, and sign in as them.
+- To see how a screen handles an answer the backend won't give on demand, fake it with `agent-browser network route '<url glob>' --body '<json>'`, then `network unroute`.
+
+Act on one row at a time: find the row, confirm from its name or creation time that you made it, then act on that row. If an action is blocked, narrow it to your own `agent-check` data and try again. Ask the person only when the narrowed action is refused too.
+
+You're done when every `agent-check` item you created is removed, disabled or cancelled, through the same screens. Your report names anything that is left, and why.
 
 ## Two things that will bite you
 
