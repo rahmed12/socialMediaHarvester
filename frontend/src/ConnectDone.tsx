@@ -3,13 +3,13 @@ import { connectLinkPath } from './paths.ts'
 import { Link } from './ui/router.tsx'
 
 // What the owner's pick connected, as the answer to the pick says; nothing keeps it for a reload.
-export interface ConnectedAccounts {
+export interface AuthorizedHandles {
   platformName: string
   connected: string[]
 }
 
 // What the owner's pick connected, and the way back to the Connect Link this tab opened.
-export function ConnectDone({ done }: { done: ConnectedAccounts }) {
+export function ConnectDone({ done }: { done: AuthorizedHandles }) {
   const linkToken = rememberedConnectLink()
 
   return (

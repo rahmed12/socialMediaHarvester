@@ -12,18 +12,19 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 
+import com.harvester.socialmediaharvester.dto.AuthorizedHandlesResponse;
 import com.harvester.socialmediaharvester.dto.ConnectAccountsRequest;
 import com.harvester.socialmediaharvester.dto.ConnectOfferResponse;
 import com.harvester.socialmediaharvester.dto.ConnectOfferResponse.ConnectOptionResponse;
-import com.harvester.socialmediaharvester.dto.ConnectedAccountsResponse;
 import com.harvester.socialmediaharvester.dto.ConsentPageResponse;
 import com.harvester.socialmediaharvester.dto.GrantableAccountsResponse;
 import com.harvester.socialmediaharvester.dto.GrantableAccountsResponse.GrantableAccountResponse;
+import com.harvester.socialmediaharvester.model.AuthorizedHandles;
 import com.harvester.socialmediaharvester.model.ConnectLink;
 import com.harvester.socialmediaharvester.model.ConnectOffer;
-import com.harvester.socialmediaharvester.model.ConnectedAccounts;
 import com.harvester.socialmediaharvester.model.GrantAwaitingPick;
 import com.harvester.socialmediaharvester.service.ConnectService;
+import com.harvester.socialmediaharvester.service.ConnectSession;
 import com.harvester.socialmediaharvester.service.ConnectSessionService;
 import com.harvester.socialmediaharvester.service.ConnectSessionService.Outcome;
 
@@ -38,8 +39,8 @@ import reactor.core.publisher.Mono;
 public class ConnectController {
 
 	/** The frontend's pages the callback redirects to; each asks the API at {@code /api} plus its path. */
-	private static final String ACCOUNTS_PAGE = "/connect/accounts";
-	private static final String PROBLEM_PAGE = "/connect/problem";
+	public static final String ACCOUNTS_PAGE = "/connect/accounts";
+	public static final String PROBLEM_PAGE = "/connect/problem";
 
 	private final ConnectService connect;
 	private final ConnectSessionService sessions;
@@ -62,7 +63,7 @@ public class ConnectController {
 	@PostMapping("/api/connect/{linkToken}/{platformKey}")
 	Mono<ConsentPageResponse> startPlatformLogin(@PathVariable String linkToken, @PathVariable String platformKey,
 			ServerWebExchange exchange) {
-		return exchange.getSession()
+		return connectSession(exchange)
 				.flatMap(session -> sessions.startPlatformLogin(session, linkToken, platformKey))
 				.map(consentPage -> new ConsentPageResponse(consentPage.toString()));
 	}
@@ -75,7 +76,7 @@ public class ConnectController {
 	Mono<ResponseEntity<Void>> finishPlatformLogin(@PathVariable String platformKey,
 			@RequestParam(required = false) String code, @RequestParam(required = false) String state,
 			@RequestParam(required = false) String error, ServerWebExchange exchange) {
-		return exchange.getSession()
+		return connectSession(exchange)
 				.flatMap(session -> sessions.finishPlatformLogin(session, platformKey, code, state, error))
 				.map(outcome -> redirectTo(outcome == Outcome.PICK_ACCOUNTS ? ACCOUNTS_PAGE : PROBLEM_PAGE));
 	}
@@ -83,13 +84,13 @@ public class ConnectController {
 	/** What went wrong when the Platform sent the owner back: always a problem. */
 	@GetMapping("/api" + PROBLEM_PAGE)
 	Mono<Void> problem(ServerWebExchange exchange) {
-		return exchange.getSession().flatMap(sessions::problem);
+		return connectSession(exchange).flatMap(sessions::problem);
 	}
 
 	/** The accounts of the finished Platform Login, for the owner to pick from. */
 	@GetMapping("/api" + ACCOUNTS_PAGE)
 	Mono<GrantableAccountsResponse> grantableAccounts(ServerWebExchange exchange) {
-		return exchange.getSession().flatMap(sessions::grantAwaitingPick).map(ConnectController::toResponse);
+		return connectSession(exchange).flatMap(sessions::grantAwaitingPick).map(ConnectController::toResponse);
 	}
 
 	/**
@@ -97,11 +98,15 @@ public class ConnectController {
 	 * frontend shows of what was connected; nothing keeps it for a reload.
 	 */
 	@PostMapping("/api" + ACCOUNTS_PAGE)
-	Mono<ConnectedAccountsResponse> connectAccounts(@Valid @RequestBody ConnectAccountsRequest picked,
+	Mono<AuthorizedHandlesResponse> connectAccounts(@Valid @RequestBody ConnectAccountsRequest picked,
 			ServerWebExchange exchange) {
-		return exchange.getSession()
+		return connectSession(exchange)
 				.flatMap(session -> sessions.connect(session, picked.accountIds()))
 				.map(ConnectController::toResponse);
+	}
+
+	private static Mono<ConnectSession> connectSession(ServerWebExchange exchange) {
+		return exchange.getSession().map(session -> new ConnectSession(session.getAttributes()));
 	}
 
 	private static ConnectOfferResponse toResponse(ConnectOffer offer) {
@@ -117,8 +122,8 @@ public class ConnectController {
 						.toList());
 	}
 
-	private static ConnectedAccountsResponse toResponse(ConnectedAccounts connected) {
-		return new ConnectedAccountsResponse(connected.platformName(), connected.accountNames());
+	private static AuthorizedHandlesResponse toResponse(AuthorizedHandles authorized) {
+		return new AuthorizedHandlesResponse(authorized.platformName(), authorized.accountNames());
 	}
 
 	private static ResponseEntity<Void> redirectTo(String page) {

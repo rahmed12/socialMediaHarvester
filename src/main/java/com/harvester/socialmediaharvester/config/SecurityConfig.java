@@ -16,7 +16,6 @@ import java.util.List;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
@@ -39,7 +38,6 @@ import com.harvester.socialmediaharvester.exception.ApiProblems;
 import com.harvester.socialmediaharvester.model.Permission;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.security.CsrfRefusedHandler;
-import com.harvester.socialmediaharvester.security.NotAvailableToYourRoleHandler;
 import com.harvester.socialmediaharvester.security.ProblemDetailAuthenticationEntryPoint;
 import com.harvester.socialmediaharvester.security.SignInRedirectEntryPoint;
 import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
@@ -47,7 +45,8 @@ import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 /**
  * Form sign-in on {@link ServerHttpSecurity} (ADR 0010) and every check of a {@link Permission}'s role (ADR 0016).
  * Signed out, pages redirect to the frontend's /login; the API and refused sign-in or sign-out answer a problem.
- */@Configuration(proxyBeanMethods = false)
+ */
+@Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
@@ -65,7 +64,7 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems,
-			ReactiveUserDetailsService users, Resource frontendIndex) {
+			ReactiveUserDetailsService users) {
 		ProblemDetailAuthenticationEntryPoint signInRequired = new ProblemDetailAuthenticationEntryPoint(problems);
 		DelegateEntry apiRefused = new DelegateEntry(problems.apiRequests(), signInRequired);
 		DelegatingServerAuthenticationEntryPoint entryPoint =
@@ -120,14 +119,14 @@ public class SecurityConfig {
 						.authenticationSuccessHandler(NO_CONTENT)
 						.authenticationFailureHandler((filterExchange, refused) ->
 								problems.writeWrongEmailOrPassword(filterExchange.getExchange())))
-				.logout(logout -> logout
+				.logout(logout -> logout.logoutUrl(ApiProblems.SIGN_OUT_PATH)
 						.logoutSuccessHandler(new HttpStatusReturningServerLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
 				// The page asked for before signing in rides along to /login as next, so the server remembers nothing.
 				.requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
 				.addFilterBefore(new SignedInAccountRefreshFilter(users), SecurityWebFiltersOrder.AUTHORIZATION)
 				.exceptionHandling(handling -> handling
 						.authenticationEntryPoint(entryPoint)
-						.accessDeniedHandler(new NotAvailableToYourRoleHandler(problems, frontendIndex)))
+						.accessDeniedHandler((exchange, denied) -> problems.writeNotAvailableToYourRole(exchange)))
 				.build();
 	}
 }

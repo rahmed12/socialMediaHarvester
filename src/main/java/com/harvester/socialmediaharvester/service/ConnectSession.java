@@ -4,8 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Map;
 
-import org.springframework.web.server.WebSession;
-
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.Secret;
 
@@ -13,7 +11,7 @@ import com.harvester.socialmediaharvester.model.Secret;
  * What an account owner's browser session holds between Connect steps: at most one Platform Login under way, then
  * the grant awaiting their pick, or what went wrong when they came back from the Platform.
  */
-final class ConnectSession {
+public final class ConnectSession {
 
 	private static final String PENDING_PLATFORM_LOGIN = ConnectSession.class.getName() + ".pendingPlatformLogin";
 	private static final String PENDING_GRANT = ConnectSession.class.getName() + ".pendingGrant";
@@ -21,12 +19,9 @@ final class ConnectSession {
 
 	private final Map<String, Object> attributes;
 
-	private ConnectSession(Map<String, Object> attributes) {
+	/** The session's own attributes, changed in place so each change lasts; the controller hands them over. */
+	public ConnectSession(Map<String, Object> attributes) {
 		this.attributes = attributes;
-	}
-
-	static ConnectSession of(WebSession session) {
-		return new ConnectSession(session.getAttributes());
 	}
 
 	/** A new Platform Login replaces whatever an earlier one left behind. */

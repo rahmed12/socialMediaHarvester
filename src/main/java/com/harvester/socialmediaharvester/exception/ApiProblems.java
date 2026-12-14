@@ -41,6 +41,10 @@ public class ApiProblems {
 
 	public static final String COULD_NOT_SIGN_OUT = "Could not sign out. Try again.";
 
+	/** Where the frontend posts to sign out; {@link #couldNotSignOut} is that path's only refusal. */
+	public static final String SIGN_OUT_SEGMENT = "logout";
+	public static final String SIGN_OUT_PATH = "/" + SIGN_OUT_SEGMENT;
+
 	/** The wording for a 403, shared with the page a role can't open. */
 	public static final String NOT_AVAILABLE_TO_YOUR_ROLE = "Not available to your role";
 

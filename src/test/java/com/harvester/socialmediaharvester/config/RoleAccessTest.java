@@ -90,7 +90,8 @@ class RoleAccessTest {
 	@ValueSource(strings = { "/actuator", "/actuator/env", "/actuator/configprops", "/actuator/info" })
 	void actuatorBeyondHealthIsAdminOnly(String path) {
 		signedInAs(Role.OPERATOR).get().uri(path).exchange()
-				.expectStatus().isForbidden();
+				.expectStatus().isForbidden()
+				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.NOT_AVAILABLE_TO_YOUR_ROLE);
 		signIn.asFirstAdmin().get().uri(path).exchange()
 				.expectStatus().isOk();
 	}

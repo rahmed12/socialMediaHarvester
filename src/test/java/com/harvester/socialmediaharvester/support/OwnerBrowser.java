@@ -1,5 +1,7 @@
 package com.harvester.socialmediaharvester.support;
 
+import static com.harvester.socialmediaharvester.controller.ConnectController.ACCOUNTS_PAGE;
+import static com.harvester.socialmediaharvester.controller.ConnectController.PROBLEM_PAGE;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.net.URI;
@@ -17,10 +19,6 @@ import org.springframework.web.util.UriComponentsBuilder;
  * cookie the app hands out, as a browser would, and follows the server's redirects back from the Platform.
  */
 public final class OwnerBrowser {
-
-	/** Where the server sends the owner back from the Platform: the account pick, or what went wrong. */
-	public static final String ACCOUNTS_PAGE = "/connect/accounts";
-	public static final String PROBLEM_PAGE = "/connect/problem";
 
 	private final WebTestClient client;
 	private final PlatformApiStub platformApi;
