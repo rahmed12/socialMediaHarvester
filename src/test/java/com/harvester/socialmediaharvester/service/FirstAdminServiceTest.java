@@ -80,36 +80,50 @@ class FirstAdminServiceTest {
 	}
 
 	@Test
-	void anEmptyDatabaseWithoutFirstAdminConfigIsReportedClearly() {
-		FirstAdminProperties missing = new FirstAdminProperties(null, "first.admin", null,
-				configured.startupTimeoutMinutes());
+	void anEmptyDatabaseWithoutFirstAdminConfigNamesEveryMissingSetting() {
+		FirstAdminProperties missing = new FirstAdminProperties(null, null, null, configured.startupTimeoutMinutes());
 
 		StepVerifier.create(emptyTheDatabase().then(seeder(missing).seedIfEmpty()))
 				.expectErrorSatisfies(error -> assertThat(error)
 						.isInstanceOf(IllegalStateException.class)
 						.hasMessage("The database has no user accounts, so the first Admin must be created, but "
-								+ FirstAdminProperties.PREFIX + ".email or " + FirstAdminProperties.PREFIX
-								+ ".password is missing. "
-								+ "Set HARVESTER_FIRST_ADMIN_EMAIL and HARVESTER_FIRST_ADMIN_PASSWORD."))
+								+ "these settings are missing: "
+								+ "HARVESTER_FIRST_ADMIN_EMAIL (harvester.first-admin.email), "
+								+ "HARVESTER_FIRST_ADMIN_USERNAME (harvester.first-admin.username), "
+								+ "HARVESTER_FIRST_ADMIN_PASSWORD (harvester.first-admin.password)."))
 				.verify();
+		StepVerifier.create(countAccounts()).expectNext(0L).verifyComplete();
 	}
 
 	@ParameterizedTest
 	@NullAndEmptySource
-	@ValueSource(strings = { "first.admin@harvester.test", "first admin", "a-username-longer-than-thirty-chars" })
-	void anEmptyDatabaseWithoutAValidFirstAdminUsernameIsReportedClearly(String username) {
-		FirstAdminProperties badUsername = new FirstAdminProperties(configured.email(), username,
+	@ValueSource(strings = " ")
+	void anEmptyDatabaseWithoutAFirstAdminUsernameNamesOnlyThatSetting(String username) {
+		FirstAdminProperties noUsername = new FirstAdminProperties(configured.email(), username,
 				configured.password(), configured.startupTimeoutMinutes());
 
-		StepVerifier.create(emptyTheDatabase().then(seeder(badUsername).seedIfEmpty()))
+		StepVerifier.create(emptyTheDatabase().then(seeder(noUsername).seedIfEmpty()))
 				.expectErrorSatisfies(error -> assertThat(error)
 						.isInstanceOf(IllegalStateException.class)
 						.hasMessage("The database has no user accounts, so the first Admin must be created, but "
-								+ FirstAdminProperties.PREFIX + ".username is missing or not a valid username "
-								+ "(1 to 30 letters, digits, \".\", \"-\" or \"_\"). "
-								+ "Set HARVESTER_FIRST_ADMIN_USERNAME."))
+								+ "these settings are missing: "
+								+ "HARVESTER_FIRST_ADMIN_USERNAME (harvester.first-admin.username)."))
 				.verify();
 		StepVerifier.create(countAccounts()).expectNext(0L).verifyComplete();
+	}
+
+	@Test
+	void anEmptyDatabaseWithoutAFirstAdminPasswordNamesOnlyThatSetting() {
+		FirstAdminProperties noPassword = new FirstAdminProperties(configured.email(), configured.username(),
+				new Secret(""), configured.startupTimeoutMinutes());
+
+		StepVerifier.create(emptyTheDatabase().then(seeder(noPassword).seedIfEmpty()))
+				.expectErrorSatisfies(error -> assertThat(error)
+						.isInstanceOf(IllegalStateException.class)
+						.hasMessage("The database has no user accounts, so the first Admin must be created, but "
+								+ "these settings are missing: "
+								+ "HARVESTER_FIRST_ADMIN_PASSWORD (harvester.first-admin.password)."))
+				.verify();
 	}
 
 	private FirstAdminService seeder(FirstAdminProperties properties) {

@@ -1,5 +1,8 @@
 package com.harvester.socialmediaharvester.service;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -9,7 +12,6 @@ import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.exception.EmailAlreadyInUseException;
 import com.harvester.socialmediaharvester.exception.UsernameAlreadyInUseException;
 import com.harvester.socialmediaharvester.model.Role;
-import com.harvester.socialmediaharvester.model.Username;
 
 import reactor.core.publisher.Mono;
 
@@ -37,24 +39,31 @@ public class FirstAdminService {
 		return accounts.hasAnyAccount()
 				.filter(any -> !any)
 				.flatMap(none -> createAdmin())
-				.onErrorResume(alreadySeeded -> alreadySeeded instanceof EmailAlreadyInUseException
-						|| alreadySeeded instanceof UsernameAlreadyInUseException, alreadySeeded -> {
+				.onErrorResume(FirstAdminService::isAlreadySeeded, alreadySeeded -> {
 					log.info("The first Admin was already created by another instance; nothing to seed");
 					return Mono.empty();
 				});
 	}
 
+	private static boolean isAlreadySeeded(Throwable error) {
+		return error instanceof EmailAlreadyInUseException || error instanceof UsernameAlreadyInUseException;
+	}
+
+	/** {@link FirstAdminProperties} has checked the format of what is set; here only presence is checked. */
 	private Mono<Void> createAdmin() {
-		if (!StringUtils.hasText(firstAdmin.email()) || firstAdmin.password() == null
-				|| !StringUtils.hasText(firstAdmin.password().reveal())) {
-			return Mono.error(new IllegalStateException("The database has no user accounts, so the first Admin "
-					+ "must be created, but " + FirstAdminProperties.PREFIX + ".email or " + FirstAdminProperties.PREFIX
-					+ ".password is missing. Set HARVESTER_FIRST_ADMIN_EMAIL and HARVESTER_FIRST_ADMIN_PASSWORD."));
+		List<String> missing = new ArrayList<>();
+		if (!StringUtils.hasText(firstAdmin.email())) {
+			missing.add("HARVESTER_FIRST_ADMIN_EMAIL (" + FirstAdminProperties.PREFIX + ".email)");
 		}
-		if (!Username.isValid(firstAdmin.username())) {
+		if (!StringUtils.hasText(firstAdmin.username())) {
+			missing.add("HARVESTER_FIRST_ADMIN_USERNAME (" + FirstAdminProperties.PREFIX + ".username)");
+		}
+		if (firstAdmin.password() == null || !StringUtils.hasText(firstAdmin.password().reveal())) {
+			missing.add("HARVESTER_FIRST_ADMIN_PASSWORD (" + FirstAdminProperties.PREFIX + ".password)");
+		}
+		if (!missing.isEmpty()) {
 			return Mono.error(new IllegalStateException("The database has no user accounts, so the first Admin "
-					+ "must be created, but " + FirstAdminProperties.PREFIX + ".username is missing or not a valid "
-					+ "username (" + Username.RULES + "). Set HARVESTER_FIRST_ADMIN_USERNAME."));
+					+ "must be created, but these settings are missing: " + String.join(", ", missing) + "."));
 		}
 		return accounts.create(firstAdmin.email(), firstAdmin.username(), firstAdmin.password().reveal(), Role.ADMIN)
 				.then();

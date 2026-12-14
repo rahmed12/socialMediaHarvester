@@ -3,8 +3,9 @@ import { ACTIONS, PAGES, ROLES, canUse } from './roles.js'
 import { seed, signIn } from './seed.js'
 
 const NOT_AVAILABLE = 'Not available to your role'
-// An email address: something before and after an "@", with a dot in the part after. A Handle such as "@NBA" is not.
-const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/
+// An email address: something other than a space right before and right after an "@", as in "admin@localhost".
+// A Handle such as "@NBA" starts the text or follows a space, so it is not one.
+const EMAIL = /[^\s@]+@[^\s@]+/
 const valueOf = (field) => (typeof field === 'function' ? field(seed) : field)
 
 for (const role of ROLES) {
