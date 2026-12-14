@@ -49,7 +49,7 @@ export default function PostsBrowser({ handleId, canSeeRawPayloads = false }: Po
   const listUrl = postsUrl(handleId, filters, page)
   useEffect(() => {
     let cancelled = false
-    getJson(listUrl)
+    getJson<PostRow[]>(listUrl)
       .then((body) => { if (!cancelled && body) setPosts(body) })
       .catch((failure) => { if (!cancelled) setError(failure.message) })
     return () => { cancelled = true }
@@ -121,8 +121,8 @@ function PostFilters({ filters, acrossHandles, onChange }: PostFiltersProps) {
 
   useEffect(() => {
     if (!acrossHandles) return
-    getJson('/api/brands').then((body) => { if (body) setBrands(body) }).catch(() => setBrands([]))
-    getJson('/api/platforms').then((body) => { if (body) setPlatforms(body) }).catch(() => setPlatforms([]))
+    getJson<{ id: number; name: string }[]>('/api/brands').then((body) => { if (body) setBrands(body) }).catch(() => setBrands([]))
+    getJson<{ key: string; name: string }[]>('/api/platforms').then((body) => { if (body) setPlatforms(body) }).catch(() => setPlatforms([]))
   }, [acrossHandles])
 
   const select = (name: FilterName, label: string, options: Option[], anyLabel?: string) => (

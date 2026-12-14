@@ -48,16 +48,16 @@ export default function ManualRunForm({ label, scope, platforms, allPlatforms = 
   useEffect(() => {
     if (!open) return
     setEstimates(null)
-    getJson(`/api/manual-runs/estimate?${query}`)
-      .then((body: Estimate[] | null) => { if (body) setEstimates(body) })
+    getJson<Estimate[]>(`/api/manual-runs/estimate?${query}`)
+      .then((body) => { if (body) setEstimates(body) })
       .catch((failure: Error) => setError(failure.message))
   }, [open, query])
 
   const start = (event: SubmitEvent) => {
     event.preventDefault()
     setError(null)
-    send('POST', '/api/manual-runs', request)
-      .then((runs: unknown[] | null) => {
+    send<unknown[]>('POST', '/api/manual-runs', request)
+      .then((runs) => {
         setMessage(queuedMessage(runs ?? []))
         setOpen(false)
         setOverrideDays('')
@@ -101,8 +101,8 @@ export function WholePlatformManualRun({ onStarted }: { onStarted?: () => void }
   const [platforms, setPlatforms] = useState<PlatformChoice[]>([])
 
   useEffect(() => {
-    getJson('/api/platforms')
-      .then((body: (PlatformChoice & { enabled: boolean })[] | null) =>
+    getJson<(PlatformChoice & { enabled: boolean })[]>('/api/platforms')
+      .then((body) =>
         setPlatforms((body ?? []).filter((platform) => platform.enabled)))
       .catch(() => setPlatforms([]))
   }, [])

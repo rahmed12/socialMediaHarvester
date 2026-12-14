@@ -23,8 +23,8 @@ function statusOf(request: DataDeletionStatus): string {
 // confirmation code alone, and showing only whether the deletion is waiting or done.
 export default function DataDeletionStatusPage({ confirmationCode }: { confirmationCode: string }) {
   const [request, setRequest] = useState<DataDeletionStatus | null>(null)
-  const { error } = useLoad(() => getJson(`/api/data-deletion/${encodeURIComponent(confirmationCode)}`)
-    .then((body: DataDeletionStatus | null) => { if (body) setRequest(body) }), [confirmationCode])
+  const { error } = useLoad(() => getJson<DataDeletionStatus>(`/api/data-deletion/${encodeURIComponent(confirmationCode)}`)
+    .then((body) => { if (body) setRequest(body) }), [confirmationCode])
 
   return (
     <main className="public">

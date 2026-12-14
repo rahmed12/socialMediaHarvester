@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AuthorizationsPage from './AuthorizationsPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const EXPIRED_AUTHORIZATION = {
@@ -76,7 +76,7 @@ test('the Authorizations & Connect Links screen lists every Authorization with D
   render(<AuthorizationsPage />)
 
   const table = await screen.findByRole('table', { name: 'Authorizations' })
-  const row = (await within(table).findByRole('link', { name: '@wnba' })).closest('tr')!
+  const row = present((await within(table).findByRole('link', { name: '@wnba' })).closest('tr'))
   expect(within(row).getByText('NBA')).toBeInTheDocument()
   expect(within(row).getByText('Expired')).toBeInTheDocument()
   expect(within(row).getByText(/Revoked in 20 days/)).toBeInTheDocument()

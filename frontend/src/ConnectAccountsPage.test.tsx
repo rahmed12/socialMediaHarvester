@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConnectAccountsPage from './ConnectAccountsPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen } from './ui/testing.ts'
+import { fireEvent, present, render, screen } from './ui/testing.ts'
 
 const GRANT = {
   platformName: 'YouTube',
@@ -52,7 +52,7 @@ test('connects the ticked accounts with the CSRF token and says what the answer 
   expect(screen.getByRole('listitem')).toHaveTextContent('@nba')
   expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(
     ['/api/connect/accounts', '/api/csrf', '/api/connect/accounts'])
-  const [, request] = vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST')!
+  const [, request] = present(vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST'))
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
   expect(JSON.parse(String(request?.body))).toEqual({ accountIds: ['UC-nba'] })
 })

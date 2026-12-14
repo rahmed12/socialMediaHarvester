@@ -57,8 +57,8 @@ export default function App() {
 function SignedInApp() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
 
-  const { error, setError } = useLoad(() => getJson('/api/me').then(
-    (body: Account | null) => {
+  const { error, setError } = useLoad(() => getJson<Account>('/api/me').then(
+    (body) => {
       if (body) setCurrentUser({ email: body.email, can: (permission) => body.permissions.includes(permission) })
     },
     () => { throw new Error(ACCOUNT_NOT_LOADED) },

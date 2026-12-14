@@ -70,21 +70,21 @@ export default function ScheduleTab({ handleId, canChange }: { handleId: string 
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    getJson(`/api/handles/${handleId}/schedule`)
+    getJson<Schedule>(`/api/handles/${handleId}/schedule`)
       .then((body) => { if (body) setSchedule(body) })
       .catch((failure: Error) => setError(failure.message))
   }, [handleId])
 
   const save = (draft: ScheduleDraft) => {
     setError(null)
-    return send('PUT', `/api/handles/${handleId}/schedule`, draft)
+    return send<Schedule>('PUT', `/api/handles/${handleId}/schedule`, draft)
       .then((body) => { if (body) setSchedule(body) })
       .catch((failure: Error) => setError(failure.message))
   }
 
   const saveTrackingWindow = (days: number) => {
     setError(null)
-    return send('PUT', `/api/handles/${handleId}/tracking-window`, { days })
+    return send<Schedule>('PUT', `/api/handles/${handleId}/tracking-window`, { days })
       .then((body) => { if (body) setSchedule(body) })
       .catch((failure: Error) => setError(failure.message))
   }

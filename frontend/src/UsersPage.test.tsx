@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import UsersPage from './UsersPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, waitFor, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 
@@ -63,7 +63,7 @@ afterEach(() => {
 })
 
 function rowOf(email: string): HTMLElement {
-  return screen.getByRole('cell', { name: email }).closest('tr')!
+  return present(screen.getByRole('cell', { name: email }).closest('tr'))
 }
 
 test('lists every user with role and status, and links to Actuator', async () => {

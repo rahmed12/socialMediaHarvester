@@ -112,21 +112,21 @@ export default function DeletionLogPage() {
 
   // The Platforms only fill the purge form's list, so failing to read them shows no error.
   const { error, setError } = useLoad(() => Promise.all([
-    Promise.all([getJson('/api/purges'), getJson('/api/deletion-log')])
-      .then(([overview, entries]: [Purges | null, DeletionLogEntry[] | null]) => {
+    Promise.all([getJson<Purges>('/api/purges'), getJson<DeletionLogEntry[]>('/api/deletion-log')])
+      .then(([overview, entries]) => {
         if (overview) setPurges(overview)
         if (entries) setLog(entries)
       }),
-    getJson('/api/platforms')
-      .then((body: Platform[] | null) => { if (body) setPlatforms(body) })
+    getJson<Platform[]>('/api/platforms')
+      .then((body) => { if (body) setPlatforms(body) })
       .catch(() => setPlatforms([])),
   ]), [])
 
   const requestPurge = (platformKey: string, confirmation: string): Promise<void> => {
     setError(null)
     return send('POST', `/api/platforms/${platformKey}/purges`, { confirmation })
-      .then(() => getJson('/api/purges'))
-      .then((overview: Purges | null) => { if (overview) setPurges(overview) })
+      .then(() => getJson<Purges>('/api/purges'))
+      .then((overview) => { if (overview) setPurges(overview) })
       .catch((failure: Error) => {
         setError(failure.message)
         throw failure

@@ -1,8 +1,8 @@
 import { DATA_LABELS } from './posts.ts'
 import { useState } from './ui/index.ts'
 
-const CHART_METRICS = [['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares']] as const
-type ChartMetric = (typeof CHART_METRICS)[number][0]
+const CHART_METRICS = { views: 'Views', likes: 'Likes', comments: 'Comments', shares: 'Shares' } as const
+type ChartMetric = keyof typeof CHART_METRICS
 const WIDTH = 320
 const HEIGHT = 140
 const PADDING = 8
@@ -24,8 +24,8 @@ interface Point {
 // One Post's chosen metric over time, one line per Public/Private label, never mixed. Points sit at the time
 // each snapshot was observed, so no fixed interval is assumed; a value not given is left out, not drawn as 0.
 export default function MetricChart({ snapshots }: { snapshots: MetricSnapshot[] }) {
-  const [metric, setMetric] = useState<ChartMetric>(CHART_METRICS[0][0])
-  const metricLabel = CHART_METRICS.find(([field]) => field === metric)![1]
+  const [metric, setMetric] = useState<ChartMetric>('views')
+  const metricLabel = CHART_METRICS[metric]
   const points: Point[] = snapshots
     .filter((snapshot) => snapshot[metric] !== null && snapshot[metric] !== undefined)
     .map((snapshot) => ({ label: snapshot.label, time: Date.parse(snapshot.observedAt), value: Number(snapshot[metric]) }))
@@ -38,7 +38,7 @@ export default function MetricChart({ snapshots }: { snapshots: MetricSnapshot[]
       <label>
         Chart metric
         <select value={metric} onChange={(event) => setMetric(event.target.value as ChartMetric)}>
-          {CHART_METRICS.map(([field, label]) => <option key={field} value={field}>{label}</option>)}
+          {Object.entries(CHART_METRICS).map(([field, label]) => <option key={field} value={field}>{label}</option>)}
         </select>
       </label>
       <svg role="img" aria-label={`${metricLabel} over time`} width={WIDTH} height={HEIGHT}

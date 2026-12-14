@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { forgetCsrfToken } from './api.ts'
 import HandlePage from './HandlePage.tsx'
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const NBA_HANDLE = {
@@ -85,7 +85,7 @@ test('the Runs tab lists each run with its cost and what it collected', async ()
   render(<HandlePage handleId="7" canStartRuns={false} />)
 
   const runsTab = await screen.findByRole('tabpanel', { name: 'Runs' })
-  const row = (await within(runsTab).findByText('Completed')).closest('tr')!
+  const row = present((await within(runsTab).findByText('Completed')).closest('tr'))
   expect(within(row).getByText('Manual')).toBeInTheDocument()
   expect(within(row).getByText('14 days')).toBeInTheDocument()
   expect(within(row).getByText('4')).toBeInTheDocument()
@@ -105,7 +105,7 @@ test('an Operator sees the expected cost, then queues a Manual Run with a Tracki
 
   expect(await screen.findByRole('status')).toHaveTextContent('Queued 1 Collection Run, ahead of scheduled runs.')
   const runsTab = screen.getByRole('tabpanel', { name: 'Runs' })
-  const row = (await within(runsTab).findByText('Queued')).closest('tr')!
+  const row = present((await within(runsTab).findByText('Queued')).closest('tr'))
   expect(within(row).getByText('100 days (Override)')).toBeInTheDocument()
   expect(requests).toContainEqual({ method: 'GET', url: '/api/manual-runs/estimate?handleId=7&overrideDays=100' })
   expect(requests).toContainEqual(
@@ -120,7 +120,7 @@ test('the Posts tab shows each Post with its latest metrics and a dash for a val
 
   const postsTab = await screen.findByRole('tabpanel', { name: 'Posts' })
   const opener = await within(postsTab).findByRole('button', { name: 'NBA Christmas Day Postgame Show' })
-  const row = opener.closest('tr')!
+  const row = present(opener.closest('tr'))
   expect(within(row).getByText('live')).toBeInTheDocument()
   expect(within(row).getByText('88412')).toBeInTheDocument()
   expect(within(row).getAllByText('—').length).toBeGreaterThan(0)

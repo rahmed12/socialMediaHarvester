@@ -32,3 +32,9 @@ export function cleanup(): void {
   }
   mounted.clear()
 }
+
+// What a test expects to be there, such as a row or a request: a missing one fails the test here, by name.
+export function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error(`Expected a value, found ${value}`)
+  return value
+}

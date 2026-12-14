@@ -2,7 +2,8 @@
 
 ## Build and test
 
-- While working: `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes you changed. After deleting or renaming files, use `./mvnw clean test -Dtest=<Class>` (no `-Dskip.npm`: `clean` deletes the built frontend).
+- While working: `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes you changed. After deleting or renaming files, use `./mvnw clean test -Dtest=<Class>` (no `-Dskip.npm`: `clean` deletes the built frontend). In a new worktree, the first build also runs without `-Dskip.npm`, or page tests fail with 500s.
+- Frontend: in `frontend/`, `PATH=$PWD/node:$PATH npm run check` (type check, lint, tests) with the Node that Maven installs.
 - Adding or moving a class: also run `LayerBoundariesTest`.
 - Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it. A merge of subagents' commits is the exception: push it and let the pull request's CI build the combination. Build it yourself only when you changed code while merging, such as resolving a conflict.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.

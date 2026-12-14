@@ -3,7 +3,7 @@ import { ApiError, send } from './api.ts'
 // Starts the Platform Login and sends the owner to its consent page. The page comes from the backend; anything but
 // a web address is refused, so a script never runs and a bad answer says so instead of doing nothing.
 export async function startPlatformLogin(linkToken: string, platformKey: string): Promise<void> {
-  const answer: { consentPage: string } | null = await send('POST',
+  const answer = await send<{ consentPage: string }>('POST',
     `/api/connect/${encodeURIComponent(linkToken)}/${encodeURIComponent(platformKey)}`)
   if (!answer) return
   const consentPage = webAddress(answer.consentPage)

@@ -24,7 +24,7 @@ interface BrandSummary {
 export default function BrandsPage({ canChange }: { canChange: boolean }) {
   const [brands, setBrands] = useState<BrandSummary[]>([])
   const { error, change } = useLoad(
-    () => getJson('/api/brands').then((body) => { if (body) setBrands(body) }),
+    () => getJson<BrandSummary[]>('/api/brands').then((body) => { if (body) setBrands(body) }),
     [],
   )
 

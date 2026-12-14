@@ -55,8 +55,8 @@ function useOpenAlerts(can: Can, currentPath: string) {
   useEffect(() => {
     if (!can('WORK_ALERTS')) return undefined
     let cancelled = false
-    getJson('/api/alerts')
-      .then((alerts: { state: string }[] | null) => {
+    getJson<{ state: string }[]>('/api/alerts')
+      .then((alerts) => {
         if (!cancelled && alerts) setOpenAlerts(alerts.filter((alert) => alert.state === 'OPEN').length)
       })
       // The count is a hint; the Alerts screen itself shows when Alerts cannot be loaded.

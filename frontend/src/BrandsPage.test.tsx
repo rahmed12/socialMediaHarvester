@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import BrandsPage from './BrandsPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 
@@ -65,7 +65,7 @@ test('the Brands list shows Handles per Platform, how many are Authorized, and a
 
   const link = await screen.findByRole('link', { name: 'NBA' })
   expect(link).toHaveAttribute('href', '/brands/1')
-  const row = link.closest('tr')!
+  const row = present(link.closest('tr'))
   expect(within(row).getByText(/YouTube: 2 Handles, 0 Authorized/)).toBeInTheDocument()
   expect(within(row).getByText('1 Stopped')).toBeInTheDocument()
   expect(within(row).queryByText(/reconnect|Revoked/)).not.toBeInTheDocument()
@@ -82,7 +82,7 @@ test('the Brands list shows a chip for Handles whose Authorization needs a recon
   }]
   render(<BrandsPage canChange={false} />)
 
-  const row = (await screen.findByRole('link', { name: 'NBA' })).closest('tr')!
+  const row = present((await screen.findByRole('link', { name: 'NBA' })).closest('tr'))
   expect(within(row).getByText('2 Need reconnect')).toBeInTheDocument()
   expect(within(row).getByText('1 Revoked')).toBeInTheDocument()
   expect(within(row).queryByText(/Stopped/)).not.toBeInTheDocument()

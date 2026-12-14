@@ -18,8 +18,8 @@ export default function ConnectAccountsPage() {
   const [done, setDone] = useState<AuthorizedHandles | null>(null)
   const [failure, setFailure] = useState<ConnectFailure | null>(null)
 
-  useLoad(() => getJson('/api/connect/accounts')
-    .then((body: GrantableAccounts | null) => { if (body) setGrant(body) })
+  useLoad(() => getJson<GrantableAccounts>('/api/connect/accounts')
+    .then((body) => { if (body) setGrant(body) })
     .catch((problem: Error) => setFailure(connectFailureOf(problem))), [])
 
   const toggle = (accountId: string) => setPicked(picked.includes(accountId)
@@ -28,8 +28,8 @@ export default function ConnectAccountsPage() {
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
-    send('POST', '/api/connect/accounts', { accountIds: picked })
-      .then((body: AuthorizedHandles | null) => { if (body) setDone(body) })
+    send<AuthorizedHandles>('POST', '/api/connect/accounts', { accountIds: picked })
+      .then((body) => { if (body) setDone(body) })
       .catch((problem: Error) => setFailure(connectFailureOf(problem)))
   }
 

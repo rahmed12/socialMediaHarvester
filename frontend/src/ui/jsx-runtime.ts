@@ -1,5 +1,5 @@
 // What the compiler calls for JSX in .tsx files (tsconfig.json and vite.config.js point "@ui" here).
-import { Fragment, h, type Child, type Component, type Key, type Props, type VNode } from './runtime.ts'
+import { Fragment, h, type Component, type Key, type Props, type VNode } from './runtime.ts'
 import type { ElementProps } from './elements.ts'
 
 export { Fragment }
@@ -12,9 +12,8 @@ export { jsx as jsxs, jsx as jsxDEV }
 
 export declare namespace JSX {
   type Element = VNode
-  // A component may return text, null or a list, not only an element.
-  // `any`: props are checked against each component's own signature.
-  type ElementType = string | ((props: any) => Child)
+  // A component may return text, null or a list, not only an element. Its props are checked against its own signature.
+  type ElementType = string | Component
   interface ElementChildrenAttribute {
     children: object
   }
