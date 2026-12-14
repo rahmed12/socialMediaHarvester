@@ -88,9 +88,9 @@ class FirstAdminServiceTest {
 						.isInstanceOf(IllegalStateException.class)
 						.hasMessage("The database has no user accounts, so the first Admin must be created, but "
 								+ "these settings are missing: "
-								+ "HARVESTER_FIRST_ADMIN_EMAIL (harvester.first-admin.email), "
-								+ "HARVESTER_FIRST_ADMIN_USERNAME (harvester.first-admin.username), "
-								+ "HARVESTER_FIRST_ADMIN_PASSWORD (harvester.first-admin.password)."))
+								+ "HARVESTER_FIRST_ADMIN_EMAIL (" + FirstAdminProperties.PREFIX + ".email), "
+								+ "HARVESTER_FIRST_ADMIN_USERNAME (" + FirstAdminProperties.PREFIX + ".username), "
+								+ "HARVESTER_FIRST_ADMIN_PASSWORD (" + FirstAdminProperties.PREFIX + ".password)."))
 				.verify();
 		StepVerifier.create(countAccounts()).expectNext(0L).verifyComplete();
 	}
@@ -107,7 +107,7 @@ class FirstAdminServiceTest {
 						.isInstanceOf(IllegalStateException.class)
 						.hasMessage("The database has no user accounts, so the first Admin must be created, but "
 								+ "these settings are missing: "
-								+ "HARVESTER_FIRST_ADMIN_USERNAME (harvester.first-admin.username)."))
+								+ "HARVESTER_FIRST_ADMIN_USERNAME (" + FirstAdminProperties.PREFIX + ".username)."))
 				.verify();
 		StepVerifier.create(countAccounts()).expectNext(0L).verifyComplete();
 	}
@@ -122,7 +122,7 @@ class FirstAdminServiceTest {
 						.isInstanceOf(IllegalStateException.class)
 						.hasMessage("The database has no user accounts, so the first Admin must be created, but "
 								+ "these settings are missing: "
-								+ "HARVESTER_FIRST_ADMIN_PASSWORD (harvester.first-admin.password)."))
+								+ "HARVESTER_FIRST_ADMIN_PASSWORD (" + FirstAdminProperties.PREFIX + ".password)."))
 				.verify();
 	}
 
