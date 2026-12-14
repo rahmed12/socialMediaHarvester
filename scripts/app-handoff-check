@@ -10,6 +10,8 @@ import sys
 NUMBERED_OR_BULLET = r"(?:^|\n)\s*(?:\d+[.)]|[-*•])?\s*(?:\*\*)?\s*"
 ASKING = r"\b(?:you(?:'ll| will)?(?: need to| have to| must| should| can| could)?|please|can you|could you|would you|then|next|first|now|just)\s+"
 
+CLICK_VERBS = (r"(?:click|double-click|right-click|press|tap|hit|choose|select|tick|untick|toggle|check the box|"
+               r"uncheck|fill in|fill out|type|paste|submit|drag|scroll|hover)\b")
 HANDOFFS = {
     "sign in": [
         NUMBERED_OR_BULLET + r"(?:sign|log) ?(?:in|into|on)(?:\s+(?:as|with|to|using|again|first|then|and)\b|[,.:]|\s*$)",
@@ -28,10 +30,8 @@ HANDOFFS = {
         r"\b(?:go|navigate|head)\s+to\s+(?:the\s+)?\S+\s+(?:page|screen|tab|panel)\b",
     ],
     "click": [
-        NUMBERED_OR_BULLET + r"(?:click|double-click|right-click|press|tap|hit|choose|select|tick|untick|toggle|"
-        r"check the box|uncheck|fill in|fill out|type|paste|submit|drag|scroll|hover)\b",
-        ASKING + r"(?:click|double-click|right-click|press|tap|hit|choose|select|tick|untick|toggle|fill in|"
-        r"fill out|type|paste|submit|drag|scroll|hover)\b",
+        NUMBERED_OR_BULLET + CLICK_VERBS,
+        ASKING + CLICK_VERBS,
         r"\b(?:click|press|tap|hit)\s+(?:on\s+)?(?:the\s+)?[\"'“*`]*[\w &/.-]+[\"'”*`]*\s+(?:button|link|tab|icon|"
         r"checkbox|toggle|menu|row)\b",
         r"\b(?:button|link|tab)\s+(?:labelled|labeled|called|named)\b",
@@ -65,7 +65,7 @@ def last_reply(hook_input):
             message = entry.get("message") or {}
             content = message.get("content")
             if entry.get("type") == "user" and not is_tool_result(content):
-                texts = []  # a new prompt starts a new turn
+                texts = []  # only the current turn's reply is checked, not earlier ones
             elif entry.get("type") == "assistant" and isinstance(content, list):
                 texts += [block.get("text", "") for block in content if block.get("type") == "text"]
     return "\n".join(texts)
