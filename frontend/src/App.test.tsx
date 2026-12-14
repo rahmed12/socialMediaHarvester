@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from './ui/testing.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import App from './App.tsx'
+import App, { ACCOUNT_NOT_LOADED, NOT_AVAILABLE_TO_ROLE, SIGN_OUT_FAILED } from './App.tsx'
 import { forgetCsrfToken } from './api.ts'
 import type { Role } from './roles.ts'
 import type { Permission } from './permissions.ts'
@@ -89,7 +89,7 @@ test('a Viewer opening /rate-limits is told it is not available to their role', 
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: NOT_AVAILABLE_TO_ROLE })).toBeInTheDocument()
 })
 
 test('a Viewer opening /alerts is told it is not available to their role', async () => {
@@ -97,7 +97,7 @@ test('a Viewer opening /alerts is told it is not available to their role', async
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: NOT_AVAILABLE_TO_ROLE })).toBeInTheDocument()
 })
 
 test('a direct link to a page the role cannot open says so', async () => {
@@ -105,7 +105,7 @@ test('a direct link to a page the role cannot open says so', async () => {
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: NOT_AVAILABLE_TO_ROLE })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Back to the start page' })).toHaveAttribute('href', '/')
   expect(fetch).not.toHaveBeenCalledWith('/api/users', expect.anything())
 })
@@ -115,7 +115,7 @@ test('an Operator opening /deletion-log is told it is not available to their rol
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Not available to your role' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: NOT_AVAILABLE_TO_ROLE })).toBeInTheDocument()
   expect(fetch).not.toHaveBeenCalledWith('/api/deletion-log', expect.anything())
 })
 
@@ -281,7 +281,7 @@ test('shows an error when the server answers with an error', async () => {
 
   render(<App />)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your account')
+  expect(await screen.findByRole('alert')).toHaveTextContent(ACCOUNT_NOT_LOADED)
   expect(window.location.pathname).toBe('/')
 })
 
@@ -290,7 +290,7 @@ test('shows an error when the server cannot be reached', async () => {
 
   render(<App />)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your account')
+  expect(await screen.findByRole('alert')).toHaveTextContent(ACCOUNT_NOT_LOADED)
 })
 
 function answerSignOutWith(response: () => Response) {
@@ -318,6 +318,6 @@ test('a sign-out failing without a problem body says it could not sign out', asy
 
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not sign out. Try again.')
+  expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_OUT_FAILED)
   expect(screen.queryByText('Access Denied')).not.toBeInTheDocument()
 })

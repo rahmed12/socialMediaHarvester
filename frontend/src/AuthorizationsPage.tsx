@@ -1,6 +1,7 @@
 import { getJson, send } from './api.ts'
 import { grantedBy, revokedIn, when } from './authorizations.ts'
 import StateChip from './StateChip.tsx'
+import ConnectLinkRow, { type ConnectLink } from './ConnectLinkRow.tsx'
 import { useLoad, useState } from './ui/index.ts'
 import { Link } from './ui/router.tsx'
 import { brandPath, handlePath } from './paths.ts'
@@ -22,17 +23,10 @@ interface Authorization {
   canTurnBackOn?: boolean
 }
 
-interface ConnectLink {
-  id: number
+interface BrandConnectLink extends ConnectLink {
   brandId: number
   brandName: string
-  path: string
-  createdAt: string
-  expiresAt: string
-  state: string
 }
-
-const LINK_STATE_LABELS: Record<string, string> = { USABLE: 'Usable', EXPIRED: 'Expired', CANCELLED: 'Cancelled' }
 
 // The Authorizations & Connect Links screen (Admins only): every Authorization, with Disconnect for an Active or
 // Expired one (Revoked: tokens wiped and revoked at the Platform; on Meta, the token is kept), Turn back on for a
@@ -40,7 +34,7 @@ const LINK_STATE_LABELS: Record<string, string> = { USABLE: 'Usable', EXPIRED: '
 // reconnected through a new Connect Link from its Brand's Connect Links tab.
 export default function AuthorizationsPage() {
   const [authorizations, setAuthorizations] = useState<Authorization[]>([])
-  const [links, setLinks] = useState<ConnectLink[]>([])
+  const [links, setLinks] = useState<BrandConnectLink[]>([])
 
   const { error, change } = useLoad(() => Promise.all([
     getJson('/api/authorizations').then((body) => { if (body) setAuthorizations(body) }),
@@ -111,24 +105,12 @@ export default function AuthorizationsPage() {
         </thead>
         <tbody>
           {links.map((link) => (
-            <tr key={link.id}>
-              <td><Link to={brandPath(link.brandId)}>{link.brandName}</Link></td>
-              <td>
-                {link.state === 'USABLE'
-                  ? <input readOnly aria-label={`Connect Link ${link.id}`} value={window.location.origin + link.path} />
-                  : '—'}
-              </td>
-              <td>{when(link.createdAt)}</td>
-              <td>{when(link.expiresAt)}</td>
-              <td>{LINK_STATE_LABELS[link.state] ?? link.state}</td>
-              <td>
-                {link.state === 'USABLE' && (
-                  <button type="button" onClick={() => change(() => send('DELETE', `/api/connect-links/${link.id}`))}>
-                    Cancel link {link.id}
-                  </button>
-                )}
-              </td>
-            </tr>
+            <ConnectLinkRow
+              key={link.id}
+              link={link}
+              brand={<Link to={brandPath(link.brandId)}>{link.brandName}</Link>}
+              change={change}
+            />
           ))}
         </tbody>
       </table>

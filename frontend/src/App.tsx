@@ -1,7 +1,9 @@
-import { useEffect, useState, type Child } from './ui/index.ts'
+import { useLoad, useState, type Child } from './ui/index.ts'
 import { Link, matchRoute, navigate, useLocation, type Params } from './ui/router.tsx'
 import { getJson, signOut, wordingOf } from './api.ts'
-import { isId, SIGN_IN_PATH, SIGNED_OUT_PATH, START_PATH } from './paths.ts'
+import {
+  CONNECT_ACCOUNTS_PATH, CONNECT_PROBLEM_PATH, isId, SIGN_IN_PATH, SIGNED_OUT_PATH, START_PATH,
+} from './paths.ts'
 import SignInPage from './SignInPage.tsx'
 import ConnectPage from './ConnectPage.tsx'
 import ConnectAccountsPage from './ConnectAccountsPage.tsx'
@@ -16,6 +18,10 @@ interface Account {
   email: string
   permissions: Permission[]
 }
+
+export const ACCOUNT_NOT_LOADED = 'Could not load your account. Try reloading the page.'
+export const SIGN_OUT_FAILED = 'Could not sign out. Try again.'
+export const NOT_AVAILABLE_TO_ROLE = 'Not available to your role'
 
 interface CurrentUser {
   email: string
@@ -32,8 +38,8 @@ interface PublicRoute {
 // Meta Data Deletion Request's status page.
 const PUBLIC_PAGES: PublicRoute[] = [
   { path: SIGN_IN_PATH, render: () => <SignInPage /> },
-  { path: '/connect/accounts', render: () => <ConnectAccountsPage /> },
-  { path: '/connect/problem', render: () => <ConnectProblemPage /> },
+  { path: CONNECT_ACCOUNTS_PATH, render: () => <ConnectAccountsPage /> },
+  { path: CONNECT_PROBLEM_PATH, render: () => <ConnectProblemPage /> },
   { path: '/connect/:linkToken', render: ({ linkToken }) => <ConnectPage linkToken={linkToken} /> },
   {
     path: '/data-deletion/:confirmationCode',
@@ -50,24 +56,18 @@ export default function App() {
 
 function SignedInApp() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
 
-  useEffect(() => {
-    let cancelled = false
-    getJson('/api/me')
-      .then((body: Account | null) => {
-        if (!cancelled && body) {
-          setCurrentUser({ email: body.email, can: (permission) => body.permissions.includes(permission) })
-        }
-      })
-      .catch(() => { if (!cancelled) setFailed('Could not load your account. Try reloading the page.') })
-    return () => { cancelled = true }
-  }, [])
+  const { error, setError } = useLoad(() => getJson('/api/me').then(
+    (body: Account | null) => {
+      if (body) setCurrentUser({ email: body.email, can: (permission) => body.permissions.includes(permission) })
+    },
+    () => { throw new Error(ACCOUNT_NOT_LOADED) },
+  ), [])
 
   function signOutAndSaySo() {
     signOut()
       .then(() => navigate(SIGNED_OUT_PATH))
-      .catch((failure) => setFailed(wordingOf(failure, 'Could not sign out. Try again.')))
+      .catch((failure) => setError(wordingOf(failure, SIGN_OUT_FAILED)))
   }
 
   return (
@@ -80,7 +80,7 @@ function SignedInApp() {
             <button type="button" className="link" onClick={signOutAndSaySo}>Sign out</button>
           </span>
         )}
-        {failed && <span role="alert" className="error">{failed}</span>}
+        {error && <span role="alert" className="error">{error}</span>}
       </header>
       {currentUser && <Sidebar can={currentUser.can} />}
       <main className="content">{currentUser && <Page can={currentUser.can} />}</main>
@@ -96,7 +96,7 @@ function Page({ can }: { can: Can }) {
   if (!can(found.route.permission)) {
     return (
       <>
-        <h1>Not available to your role</h1>
+        <h1>{NOT_AVAILABLE_TO_ROLE}</h1>
         <p><Link to={START_PATH}>Back to the start page</Link></p>
       </>
     )
