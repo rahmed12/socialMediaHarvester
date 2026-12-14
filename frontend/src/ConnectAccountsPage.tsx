@@ -1,5 +1,5 @@
 import { getJson, send } from './api.ts'
-import { ConnectDone, type ConnectedAccounts } from './ConnectDone.tsx'
+import { ConnectDone, type AuthorizedHandles } from './ConnectDone.tsx'
 import { connectFailureOf, type ConnectFailure } from './connectFailure.ts'
 import { ConnectProblem } from './ConnectProblem.tsx'
 import { useLoad, useState } from './ui/index.ts'
@@ -15,7 +15,7 @@ interface GrantableAccounts {
 export default function ConnectAccountsPage() {
   const [grant, setGrant] = useState<GrantableAccounts | null>(null)
   const [picked, setPicked] = useState<string[]>([])
-  const [done, setDone] = useState<ConnectedAccounts | null>(null)
+  const [done, setDone] = useState<AuthorizedHandles | null>(null)
   const [failure, setFailure] = useState<ConnectFailure | null>(null)
 
   useLoad(() => getJson('/api/connect/accounts')
@@ -29,7 +29,7 @@ export default function ConnectAccountsPage() {
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
     send('POST', '/api/connect/accounts', { accountIds: picked })
-      .then((body: ConnectedAccounts | null) => { if (body) setDone(body) })
+      .then((body: AuthorizedHandles | null) => { if (body) setDone(body) })
       .catch((problem: Error) => setFailure(connectFailureOf(problem)))
   }
 

@@ -6,7 +6,8 @@ import java.util.List;
 /**
  * What a screen or button needs, and the lowest {@link Role} allowed it: the API checks that role, and {@code /api/me}
  * names the permissions a user has, so the frontend shows only what they may use (ADR 0016).
- */public enum Permission {
+ */
+public enum Permission {
 	/** Look at Brands, Handles, Posts, their charts and Authorizations. */
 	READ_DATA(Role.VIEWER),
 	/** See and acknowledge Alerts; Viewers don't (#43). */

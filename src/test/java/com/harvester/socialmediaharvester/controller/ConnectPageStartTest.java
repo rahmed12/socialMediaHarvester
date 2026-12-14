@@ -61,7 +61,7 @@ class ConnectPageStartTest {
 		WebTestClient admin = admin();
 		String link = linkPath(admin, addBrand(admin, "NBA"));
 
-		for (String path : List.of(link, OwnerBrowser.ACCOUNTS_PAGE, OwnerBrowser.PROBLEM_PAGE)) {
+		for (String path : List.of(link, ConnectController.ACCOUNTS_PAGE, ConnectController.PROBLEM_PAGE)) {
 			client.get().uri(path).accept(MediaType.TEXT_HTML).exchange()
 					.expectStatus().isOk()
 					.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
@@ -107,7 +107,7 @@ class ConnectPageStartTest {
 
 		owner.startRequest("no-such-platform")
 				.expectStatus().isNotFound()
-				.expectBody().jsonPath("$.detail").isEqualTo("This Connect option does not exist");
+				.expectBody().jsonPath("$.detail").isEqualTo("This Connect option does not exist.");
 	}
 
 	@Test

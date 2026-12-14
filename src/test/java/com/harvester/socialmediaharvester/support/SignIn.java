@@ -1,5 +1,7 @@
 package com.harvester.socialmediaharvester.support;
 
+import static com.harvester.socialmediaharvester.exception.ApiProblems.SIGN_OUT_PATH;
+import static com.harvester.socialmediaharvester.security.SignInRedirectEntryPoint.SIGN_IN_PAGE;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import org.springframework.http.ResponseCookie;
@@ -60,7 +62,7 @@ public final class SignIn {
 
 	/** Submits the sign-in form with a CSRF token and leaves checking the answer to the test. */
 	public WebTestClient.ResponseSpec submit(String email, String password) {
-		return client.mutateWith(csrf()).post().uri("/login")
+		return client.mutateWith(csrf()).post().uri(SIGN_IN_PAGE)
 				.body(BodyInserters.fromFormData("username", email).with("password", password))
 				.exchange();
 	}
@@ -97,7 +99,7 @@ public final class SignIn {
 
 	/** Posts the email and password inside the visit, with its CSRF token in the header, as the frontend does. */
 	public WebTestClient.ResponseSpec submit(Visit visit, String email, String password) {
-		return client.post().uri("/login").cookie(visit.session().getName(), visit.session().getValue())
+		return client.post().uri(SIGN_IN_PAGE).cookie(visit.session().getName(), visit.session().getValue())
 				.header(visit.csrfHeader(), visit.csrfToken())
 				.body(BodyInserters.fromFormData("username", email).with("password", password))
 				.exchange();
@@ -105,7 +107,7 @@ public final class SignIn {
 
 	/** Signs out of the visit's session with its CSRF token, as the frontend does. */
 	public WebTestClient.ResponseSpec signOut(Visit visit) {
-		return client.post().uri("/logout").cookie(visit.session().getName(), visit.session().getValue())
+		return client.post().uri(SIGN_OUT_PATH).cookie(visit.session().getName(), visit.session().getValue())
 				.header(visit.csrfHeader(), visit.csrfToken())
 				.exchange();
 	}

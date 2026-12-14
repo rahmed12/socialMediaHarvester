@@ -7,10 +7,12 @@ package com.harvester.socialmediaharvester.exception;
 public class PlatformLoginFailedException extends RuntimeException {
 
 	private final String platformKey;
+	private final RetryablePlatformLoginFailure reason;
 
 	public PlatformLoginFailedException(String platformKey, RetryablePlatformLoginFailure reason) {
-		super("Platform Login on " + platformKey + " failed", (Throwable) reason);
+		super("Platform Login on " + platformKey + " failed");
 		this.platformKey = platformKey;
+		this.reason = reason;
 	}
 
 	/** The Platform whose login the owner may start again. */
@@ -19,6 +21,6 @@ public class PlatformLoginFailedException extends RuntimeException {
 	}
 
 	public RetryablePlatformLoginFailure reason() {
-		return (RetryablePlatformLoginFailure) getCause();
+		return reason;
 	}
 }

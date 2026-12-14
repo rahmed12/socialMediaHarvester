@@ -6,6 +6,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
+import com.harvester.socialmediaharvester.exception.ApiProblems;
+
 import reactor.core.publisher.Mono;
 
 /**
@@ -16,7 +18,7 @@ import reactor.core.publisher.Mono;
 public class FrontendController {
 
 	/** First path segments the frontend never answers: API, Actuator, assets and sign-out. */
-	private static final String NOT_FRONTEND = "api|actuator|assets|favicon\\.ico|logout";
+	private static final String NOT_FRONTEND = "api|actuator|assets|favicon\\.ico|" + ApiProblems.SIGN_OUT_SEGMENT;
 
 	private final Resource frontendIndex;
 

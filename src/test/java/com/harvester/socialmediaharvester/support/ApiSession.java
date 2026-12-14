@@ -9,6 +9,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 
+import com.harvester.socialmediaharvester.security.SignInRedirectEntryPoint;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -38,7 +40,7 @@ public final class ApiSession {
 		// As the frontend's sign-in page does: the session's CSRF token first, then the email and password.
 		JsonNode signedOut = csrfToken(client, baseUrl);
 		String form = field("username", email) + "&" + field("password", password);
-		send(client, HttpRequest.newBuilder(URI.create(baseUrl + "/login"))
+		send(client, HttpRequest.newBuilder(URI.create(baseUrl + SignInRedirectEntryPoint.SIGN_IN_PAGE))
 				.header("Content-Type", "application/x-www-form-urlencoded")
 				.header(signedOut.get("headerName").stringValue(), signedOut.get("token").stringValue())
 				.POST(HttpRequest.BodyPublishers.ofString(form)).build(), 204);

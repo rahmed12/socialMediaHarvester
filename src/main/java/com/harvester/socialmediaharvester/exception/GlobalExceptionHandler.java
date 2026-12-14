@@ -104,7 +104,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(ConnectOptionNotFoundException.class)
 	Mono<ResponseEntity<Object>> connectOptionNotFound(ConnectOptionNotFoundException failure,
 			ServerWebExchange exchange) {
-		return withDetail(failure, HttpStatus.NOT_FOUND, "This Connect option does not exist", exchange);
+		return withDetail(failure, HttpStatus.NOT_FOUND, "This Connect option does not exist.", exchange);
 	}
 
 	@ExceptionHandler(PlatformLoginNotMatchedException.class)

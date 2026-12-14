@@ -16,8 +16,6 @@ import reactor.core.publisher.Mono;
  */
 public class CsrfRefusedHandler implements ServerAccessDeniedHandler {
 
-	private static final String SIGN_OUT = "/logout";
-
 	private final ApiProblems problems;
 
 	private final ServerAccessDeniedHandler otherwise = new HttpStatusServerAccessDeniedHandler(HttpStatus.FORBIDDEN);
@@ -28,7 +26,7 @@ public class CsrfRefusedHandler implements ServerAccessDeniedHandler {
 
 	@Override
 	public Mono<Void> handle(ServerWebExchange exchange, AccessDeniedException denied) {
-		if (SIGN_OUT.equals(exchange.getRequest().getPath().pathWithinApplication().value())) {
+		if (ApiProblems.SIGN_OUT_PATH.equals(exchange.getRequest().getPath().pathWithinApplication().value())) {
 			return problems.writeCouldNotSignOut(exchange);
 		}
 		return otherwise.handle(exchange, denied);
