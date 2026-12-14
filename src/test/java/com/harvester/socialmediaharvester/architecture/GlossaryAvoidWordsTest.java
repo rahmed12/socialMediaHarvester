@@ -29,10 +29,10 @@ class GlossaryAvoidWordsTest {
 	private static final Path FRONTEND = Path.of("frontend/src");
 	private static final Path PLATFORMS = JAVA.resolve("com/harvester/socialmediaharvester/platform");
 
-	// Also ordinary words for something else in code (a web page, a token, a WebClient, a quota bucket): review judges.
+	// Also ordinary words for something else in code (a web page, a token, a WebClient): review judges.
 	private static final Set<String> WORDS_WITH_ANOTHER_MEANING = Set.of("page", "token", "link", "client", "window",
 			"owner", "media", "size", "kind", "content", "interval", "format", "channel", "entity", "profile",
-			"connection", "item", "batch", "fetch", "result", "connector", "runner", "support", "provider", "bucket");
+			"connection", "item", "batch", "fetch", "result", "connector", "runner", "support", "provider");
 	// Framework names we call but cannot rename: Spring Security's form sign-in and Spring's content type.
 	private static final Set<String> FRAMEWORK_NAMES = Set.of("formLogin", "loginPage", "MediaType");
 	// Inside a Platform's package these quote its API, which the glossary allows (Rate Limit: Quota).

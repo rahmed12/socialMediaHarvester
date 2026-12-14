@@ -38,7 +38,7 @@ public class RateLimitController {
 	}
 
 	private static RateLimitResponse toResponse(RateLimitUsage usage) {
-		return new RateLimitResponse(usage.platformKey(), usage.platformName(), usage.bucket(), usage.used(),
+		return new RateLimitResponse(usage.platformKey(), usage.platformName(), usage.api(), usage.used(),
 				usage.cap(), usage.reserve(), usage.resetsAt());
 	}
 

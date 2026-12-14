@@ -5,15 +5,15 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 /**
- * A Platform's Rate Limit that the app counts itself in its ledger: a daily cap of units in one quota bucket, a day
+ * A Platform's Rate Limit that the app counts itself in its ledger: a daily cap of units for one API, a day
  * that starts at midnight in the Platform's own time zone, and a reserve held back for Manual Runs.
  *
- * @param bucket the pool the units come from, named as the Platform's docs name it
+ * @param api the API whose units these are, such as YouTube's {@code data-api}
  * @param dailyCap how many units one day allows
  * @param reservePercent the share of the cap only Manual Runs may use
  * @param dayZone the time zone whose midnight starts a new day
  */
-public record CountedRateLimit(String bucket, int dailyCap, int reservePercent, ZoneId dayZone) {
+public record CountedRateLimit(String api, int dailyCap, int reservePercent, ZoneId dayZone) {
 
 	/** The units held back for Manual Runs. */
 	public int reserve() {

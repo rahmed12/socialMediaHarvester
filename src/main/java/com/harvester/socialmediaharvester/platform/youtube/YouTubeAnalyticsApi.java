@@ -22,7 +22,7 @@ import tools.jackson.databind.JsonNode;
 class YouTubeAnalyticsApi {
 
 	static final String VERSION = "v2";
-	static final String QUOTA_BUCKET = "analytics-api";
+	static final String API = "analytics-api";
 	static final int REPORT_COST = 1;
 	/**
 	 * The metrics each report asks for, in this column order after the {@code video} column; the YAML mapping

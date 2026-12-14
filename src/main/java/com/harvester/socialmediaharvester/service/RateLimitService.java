@@ -46,7 +46,7 @@ public class RateLimitService {
 	}
 
 	/**
-	 * The counter a run of this kind on this Platform charges, each quota bucket on its own; it allows every call
+	 * The counter a run of this kind on this Platform charges, each API's Rate Limit on its own; it allows every call
 	 * if the Platform's Rate Limit is neither counted nor reported.
 	 */
 	public RateLimitCounter counterFor(Platform platform, CollectionRunKind kind) {
@@ -58,41 +58,41 @@ public class RateLimitService {
 	}
 
 	private RateLimitCounter countedCounterFor(Platform platform, CollectionRunKind kind) {
-		List<CountedRateLimit> buckets = platform.countedRateLimits();
-		if (buckets.isEmpty()) {
+		List<CountedRateLimit> rateLimits = platform.countedRateLimits();
+		if (rateLimits.isEmpty()) {
 			return NOT_COUNTED;
 		}
 		return new RateLimitCounter() {
 
 			@Override
 			public Mono<Boolean> charge(int units) {
-				return charge(buckets.getFirst(), units);
+				return charge(rateLimits.getFirst(), units);
 			}
 
 			@Override
-			public Mono<Boolean> charge(String bucket, int units) {
-				return charge(buckets.stream()
-						.filter(rateLimit -> rateLimit.bucket().equals(bucket))
+			public Mono<Boolean> charge(String api, int units) {
+				return charge(rateLimits.stream()
+						.filter(rateLimit -> rateLimit.api().equals(api))
 						.findFirst()
 						.orElseThrow(() -> new IllegalArgumentException(
-								platform.key() + " counts no quota bucket " + bucket)),
+								platform.key() + " counts no Rate Limit for API " + api)),
 						units);
 			}
 
 			private Mono<Boolean> charge(CountedRateLimit rateLimit, int units) {
-				return Mono.defer(() -> ledger.charge(platform.key(), rateLimit.bucket(),
+				return Mono.defer(() -> ledger.charge(platform.key(), rateLimit.api(),
 						rateLimit.dayOf(clock.instant()), units, rateLimit.limitFor(kind)));
 			}
 		};
 	}
 
 	/**
-	 * Whether a run of this kind could charge now: units left under its main bucket's limit, or limits uncounted;
+	 * Whether a run of this kind could charge now: units left under its main API's limit, or limits uncounted;
 	 * and the Platform isn't paused, nor its latest reported usage at the kind's threshold.
 	 */
 	public Mono<Boolean> hasRoom(Platform platform, CollectionRunKind kind) {
 		Mono<Boolean> countedRoom = platform.countedRateLimit()
-				.map(rateLimit -> Mono.defer(() -> ledger.used(platform.key(), rateLimit.bucket(),
+				.map(rateLimit -> Mono.defer(() -> ledger.used(platform.key(), rateLimit.api(),
 						rateLimit.dayOf(clock.instant())))
 						.map(used -> used < rateLimit.limitFor(kind)))
 				.orElseGet(() -> Mono.just(true));
@@ -114,7 +114,7 @@ public class RateLimitService {
 				.orElse(moment);
 	}
 
-	/** Used, cap and reserve of the current day for every quota bucket of every Platform the app counts. */
+	/** Used, cap and reserve of the current day for every API of every Platform the app counts. */
 	public Flux<RateLimitUsage> usageOfAll() {
 		return Flux.fromIterable(platforms.withCountedRateLimit())
 				.concatMap(platform -> Flux.fromIterable(platform.countedRateLimits())
@@ -129,8 +129,8 @@ public class RateLimitService {
 	private Mono<RateLimitUsage> usage(Platform platform, CountedRateLimit rateLimit) {
 		return Mono.defer(() -> {
 			Instant now = clock.instant();
-			return ledger.used(platform.key(), rateLimit.bucket(), rateLimit.dayOf(now))
-					.map(used -> new RateLimitUsage(platform.key(), platform.displayName(), rateLimit.bucket(), used,
+			return ledger.used(platform.key(), rateLimit.api(), rateLimit.dayOf(now))
+					.map(used -> new RateLimitUsage(platform.key(), platform.displayName(), rateLimit.api(), used,
 							rateLimit.dailyCap(), rateLimit.reserve(), rateLimit.nextResetAfter(now)));
 		});
 	}
@@ -160,8 +160,8 @@ public class RateLimitService {
 		}
 
 		@Override
-		public Mono<Boolean> charge(String bucket, int units) {
-			return whenAllowed(() -> counted.charge(bucket, units));
+		public Mono<Boolean> charge(String api, int units) {
+			return whenAllowed(() -> counted.charge(api, units));
 		}
 
 		/** Charges the wrapped counter only while the Rate Limit isn't paused nor at the run kind's threshold. */

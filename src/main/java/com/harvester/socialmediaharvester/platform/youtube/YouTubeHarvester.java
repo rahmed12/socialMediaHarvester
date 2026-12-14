@@ -33,7 +33,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * YouTube's Harvester: the channel, its uploads in the Tracking Window, those videos 50 per one-unit {@code list} call;
- * when Authorized, also Analytics Private Data, charged to that API's own quota bucket.
+ * when Authorized, also Analytics Private Data, charged to that API's own Rate Limit.
  */
 class YouTubeHarvester implements PlatformHarvester {
 
@@ -239,8 +239,8 @@ class YouTubeHarvester implements PlatformHarvester {
 		}
 
 		Mono<JsonNode> analyticsCall(Supplier<Mono<JsonNode>> request) {
-			return call(REPORTS, YouTubeAnalyticsApi.QUOTA_BUCKET,
-					() -> rateLimit.charge(YouTubeAnalyticsApi.QUOTA_BUCKET, YouTubeAnalyticsApi.REPORT_COST),
+			return call(REPORTS, YouTubeAnalyticsApi.API,
+					() -> rateLimit.charge(YouTubeAnalyticsApi.API, YouTubeAnalyticsApi.REPORT_COST),
 					YouTubeAnalyticsApi.REPORT_COST, request);
 		}
 
@@ -248,14 +248,14 @@ class YouTubeHarvester implements PlatformHarvester {
 		 * Makes the call if the Rate Limit allows it; once refused, by the counter or by YouTube itself, makes no
 		 * call at all and stays empty.
 		 */
-		private <T> Mono<T> call(String endpoint, String bucket, Supplier<Mono<Boolean>> charge, int units,
+		private <T> Mono<T> call(String endpoint, String api, Supplier<Mono<Boolean>> charge, int units,
 				Supplier<Mono<T>> request) {
 			return Mono.defer(() -> stoppedAtRateLimit ? Mono.<Boolean>empty() : charge.get()).flatMap(allowed -> {
 				if (!allowed) {
 					stoppedAtRateLimit = true;
 					return Mono.empty();
 				}
-				calls.add(new CallCost(endpoint, bucket, units));
+				calls.add(new CallCost(endpoint, api, units));
 				return request.get().onErrorResume(PlatformRateLimitReachedException.class, refused -> {
 					stoppedAtRateLimit = true;
 					return Mono.empty();

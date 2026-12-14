@@ -61,7 +61,7 @@ harvester:
         handle:
           followers: /statistics/subscriberCount
           post-count: /statistics/videoCount
-      # Private Data of Authorized Handles (lifetime-to-date per video); its queries have their own quota bucket.
+      # Private Data of Authorized Handles (lifetime-to-date per video); its queries have their own Rate Limit.
       analytics:
         base-url: https://youtubeanalytics.googleapis.com/v2
         rate-limit:

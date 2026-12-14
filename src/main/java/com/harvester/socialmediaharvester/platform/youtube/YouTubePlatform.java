@@ -38,7 +38,7 @@ public class YouTubePlatform implements Platform {
 
 	private static final Logger log = LoggerFactory.getLogger(YouTubePlatform.class);
 	private static final String WATCH_URL = "https://www.youtube.com/watch?v=";
-	private static final String QUOTA_BUCKET = "data-api";
+	private static final String DATA_API = "data-api";
 	private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
 	private static final String WATCH_TIME_MINUTES = "estimatedMinutesWatched";
 	private static final BigDecimal SECONDS_PER_MINUTE = BigDecimal.valueOf(60);
@@ -93,18 +93,18 @@ public class YouTubePlatform implements Platform {
 				.flatMap(response -> Mono.justOrEmpty(response.firstChannelId()));
 	}
 
-	/** The Data API's units, one quota bucket per Google Cloud project, which YouTube resets at midnight Pacific. */
+	/** The Data API's units, one quota per Google Cloud project, which YouTube resets at midnight Pacific. */
 	@Override
 	public Optional<CountedRateLimit> countedRateLimit() {
-		return Optional.of(new CountedRateLimit(QUOTA_BUCKET, settings.rateLimit().dailyCap(),
+		return Optional.of(new CountedRateLimit(DATA_API, settings.rateLimit().dailyCap(),
 				settings.rateLimit().reservePercent(), PACIFIC));
 	}
 
-	/** The Data API's bucket, then the Analytics API's own, where an Authorized Handle's Private Data is charged. */
+	/** The Data API's Rate Limit, then the Analytics API's, where an Authorized Handle's Private Data is charged. */
 	@Override
 	public List<CountedRateLimit> countedRateLimits() {
 		YouTubeSettings.RateLimit analytics = analyticsSettings.rateLimit();
-		return List.of(countedRateLimit().orElseThrow(), new CountedRateLimit(YouTubeAnalyticsApi.QUOTA_BUCKET,
+		return List.of(countedRateLimit().orElseThrow(), new CountedRateLimit(YouTubeAnalyticsApi.API,
 				analytics.dailyCap(), analytics.reservePercent(), PACIFIC));
 	}
 

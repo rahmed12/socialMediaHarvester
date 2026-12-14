@@ -2,11 +2,13 @@ import { getJson } from './api.ts'
 import { useLoad, useState } from './ui/index.ts'
 
 const number = new Intl.NumberFormat('en-US')
+// The backend names an API by its key; one it adds later shows as that key until it is named here.
+const apiNames: Record<string, string> = { 'data-api': 'Data API', 'analytics-api': 'Analytics API' }
 
 interface RateLimit {
   platform: string
   platformName: string
-  bucket: string
+  api: string
   used: number
   cap: number
   reserve: number
@@ -22,7 +24,7 @@ interface PlatformFlag {
 }
 
 // Scheduled runs stop at the daily cap minus the reserve held back for Manual Runs, so a bar turns amber once
-// they reach the reserve. YouTube has two Rate Limits, which it calls quota buckets.
+// they reach the reserve. YouTube has two Rate Limits, one per API.
 export default function RateLimitsPage() {
   const [rateLimits, setRateLimits] = useState<RateLimit[]>([])
   const [flags, setFlags] = useState<PlatformFlag[]>([])
@@ -35,11 +37,11 @@ export default function RateLimitsPage() {
     <section aria-labelledby="rate-limits-heading">
       <h1 id="rate-limits-heading">Rate Limits</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      <table aria-label="Quota buckets">
+      <table aria-label="Rate Limits per API">
         <thead>
           <tr>
             <th>Platform</th>
-            <th>Quota bucket</th>
+            <th>API</th>
             <th>Used</th>
             <th>Cap</th>
             <th>Reserve</th>
@@ -48,9 +50,9 @@ export default function RateLimitsPage() {
         </thead>
         <tbody>
           {rateLimits.map((rateLimit) => (
-            <tr key={`${rateLimit.platform} ${rateLimit.bucket}`}>
+            <tr key={`${rateLimit.platform} ${rateLimit.api}`}>
               <td>{rateLimit.platformName}</td>
-              <td>{rateLimit.bucket}</td>
+              <td>{apiName(rateLimit)}</td>
               <td>
                 {number.format(rateLimit.used)}
                 <meter
@@ -95,5 +97,9 @@ export default function RateLimitsPage() {
 }
 
 function usage(rateLimit: RateLimit) {
-  return `${rateLimit.platformName} ${rateLimit.bucket}: ${number.format(rateLimit.used)} of ${number.format(rateLimit.cap)} used`
+  return `${rateLimit.platformName} ${apiName(rateLimit)}: ${number.format(rateLimit.used)} of ${number.format(rateLimit.cap)} used`
+}
+
+function apiName(rateLimit: RateLimit) {
+  return apiNames[rateLimit.api] ?? rateLimit.api
 }
