@@ -57,9 +57,8 @@ interface HandlePageProps {
   canChangeSchedule?: boolean
 }
 
-// One Handle, with its Runs, Posts, Charts, Schedule and Authorization tabs. Operators and Admins (canStartRuns)
-// start a Manual Run, which waits in the queue, and restart the Handle when it is a Stopped Handle; Admins (canSeeRawPayloads) see a Post's
-// latest Raw Payload, and (canChangeSchedule) edit the Collection Schedule.
+// One Handle with its Runs, Posts, Charts, Schedule and Authorization tabs. What each role may do comes from the
+// flags; the server decides and checks them (ADR 0016).
 export default function HandlePage(
   { handleId, canStartRuns, canSeeRawPayloads = false, canChangeSchedule = false }: HandlePageProps,
 ) {

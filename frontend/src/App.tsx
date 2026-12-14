@@ -33,9 +33,8 @@ interface PublicRoute {
   render(params: Params): Child
 }
 
-// The pages for people who are not signed in: the sign-in page, the Connect pages an account owner opens through a
-// Connect Link (the fixed pages the server sends them back to from the Platform come before the link's own), and a
-// Meta Data Deletion Request's status page.
+// The pages for people who are not signed in. The fixed Connect pages the Platform sends account owners back to
+// come before /connect/:linkToken, which would match them too.
 const PUBLIC_PAGES: PublicRoute[] = [
   { path: SIGN_IN_PATH, render: () => <SignInPage /> },
   { path: CONNECT_ACCOUNTS_PATH, render: () => <ConnectAccountsPage /> },

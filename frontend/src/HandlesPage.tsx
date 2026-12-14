@@ -8,9 +8,8 @@ interface HandlesPageProps {
   canRestart?: boolean
 }
 
-// The Handles screen: every Handle with its Brand and Platform. Every role sees it; Operators and Admins
-// (canRestart) restart Stopped Handles and start Manual Runs on one Handle or a whole Platform; Admins also change
-// Handles.
+// Every role sees the Handles screen; the flags only decide which actions it offers, as the server decides and
+// checks them (ADR 0016).
 export default function HandlesPage({ canChange, canRestart }: HandlesPageProps) {
   const [handles, setHandles] = useState<HandleRow[]>([])
 

@@ -30,10 +30,8 @@ interface BrandPageProps {
   canSendConnectLinks?: boolean
 }
 
-// One Brand, with its Handles and Charts tabs. Admins (canChange) rename or remove the Brand and add, fix or remove
-// its Handles, and (canSendConnectLinks) have a Connect Links tab for sending account owners a Connect Link.
-// Operators and Admins (canRestart) restart its Stopped Handles and start a Manual Run on the Brand, on one Platform
-// or all of them.
+// One Brand with its Handles, Charts and (canSendConnectLinks) Connect Links tabs. What each role may do comes
+// from the flags; the server decides and checks them (ADR 0016).
 export default function BrandPage({ brandId, canChange, canRestart, canSendConnectLinks }: BrandPageProps) {
   const [brand, setBrand] = useState<Brand | null>(null)
   const [handles, setHandles] = useState<HandleRow[]>([])

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Prints pass/fail counts from the last build's test reports, so the build itself can run
-# without -q (which hides the Vitest results). Run after ./mvnw clean verify: without
-# clean, reports from earlier runs stay in target/ and are counted too.
-set -euo pipefail
+# Pass/fail counts from the last build's reports, so the build can run without -q (which hides Vitest's).
+# Run after ./mvnw clean verify: without clean, earlier runs' reports in target/ are counted too.
 cd "$(dirname "$0")/.."
 
 attribute() { grep -o "$1=\"[0-9]*\"" "$2" | head -1 | grep -o '[0-9]*' || echo 0; }

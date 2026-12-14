@@ -21,11 +21,8 @@ interface PlatformFlag {
   on: boolean
 }
 
-// The Rate Limits screen (Operators and Admins): how many units each Platform's runs used today of each of its Rate
-// Limits (YouTube counts two, which it calls quota buckets), the daily cap, and the reserve held back for Manual Runs.
-// Scheduled runs stop at the cap minus the reserve. Each Rate Limit's use is drawn as a bar, amber once scheduled runs
-// reach the reserve.
-// Below them, the Platform switches that decide what may be collected, such as Facebook's public-pages flag.
+// Scheduled runs stop at the daily cap minus the reserve held back for Manual Runs, so a bar turns amber once
+// they reach the reserve. YouTube has two Rate Limits, which it calls quota buckets.
 export default function RateLimitsPage() {
   const [rateLimits, setRateLimits] = useState<RateLimit[]>([])
   const [flags, setFlags] = useState<PlatformFlag[]>([])

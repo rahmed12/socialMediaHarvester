@@ -28,10 +28,8 @@ interface BrandConnectLink extends ConnectLink {
   brandName: string
 }
 
-// The Authorizations & Connect Links screen (Admins only): every Authorization, with Disconnect for an Active or
-// Expired one (Revoked: tokens wiped and revoked at the Platform; on Meta, the token is kept), Turn back on for a
-// Revoked one that kept its token, and every Brand's Connect Links. A Handle whose Authorization is Expired is
-// reconnected through a new Connect Link from its Brand's Connect Links tab.
+// Admins only. Disconnect revokes the tokens at the Platform, except on Meta, where the token is kept so Turn back
+// on can use it; an Expired Authorization is reconnected through a new Connect Link from its Brand's tab.
 export default function AuthorizationsPage() {
   const [authorizations, setAuthorizations] = useState<Authorization[]>([])
   const [links, setLinks] = useState<BrandConnectLink[]>([])

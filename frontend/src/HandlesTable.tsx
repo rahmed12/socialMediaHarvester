@@ -30,10 +30,8 @@ interface HandlesTableProps {
   change: Change
 }
 
-// A table of Handles. Admins (canChange) fix a Handle's name or remove it; Operators and Admins (canRestart) restart
-// a Stopped Handle and, where the table offers it (canStartRuns), start a Manual Run on an active one. `change` runs
-// the call and reloads. Each Handle shows its Authorization badge; "Needs reconnect only" keeps the Handles whose
-// Authorization is Expired.
+// `change` runs the call and reloads. "Needs reconnect only" keeps the Handles whose Authorization is Expired,
+// the ones a new Connect Link fixes.
 export default function HandlesTable(
   { handles, showBrand, canChange, canRestart, canStartRuns = false, change }: HandlesTableProps,
 ) {

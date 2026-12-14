@@ -64,11 +64,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The smoke tests drive the whole running app: sign-in and role checks (security, config), the API behind
-      # each screen (controller, service, repository, migrations), a collection through the stubbed Platform
-      # clients, and the frontend the jar serves. Listing packages would miss the next one a screen comes to
-      # depend on, so any change to the app's main code, the frontend, the smoke tests or the build runs them;
-      # a change only to unit tests or docs does not.
+      # The smoke tests drive the whole app, so a package list would miss the next one a screen depends on;
+      # only a change confined to unit tests or docs skips them.
       - name: Does the change touch src/main/, frontend/, smoke/ or pom.xml?
         id: paths
         shell: bash
@@ -152,9 +149,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('smoke/package-lock.json') }}
 
-      # The build installs Playwright and Chromium in smoke/ itself (pom.xml, smoke profile); Chromium also needs
-      # system libraries, which go in first, through the same Playwright version run by the runner's own Node
-      # (Playwright calls sudo for apt-get itself).
+      # The build installs Playwright and Chromium itself (smoke profile); their system libraries need
+      # Playwright's install-deps, at smoke/'s version, run before it (Playwright calls sudo itself).
       - name: Install Chromium's system libraries
         shell: bash
         run: |

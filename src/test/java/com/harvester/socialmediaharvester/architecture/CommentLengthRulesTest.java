@@ -94,7 +94,7 @@ class CommentLengthRulesTest {
 	}
 
 	@Test
-	void threeConsecutiveYamlCommentLinesAreOverTheLimit() {
+	void threeConsecutiveHashCommentLinesAreOverTheLimit() {
 		List<String> sample = List.of(
 				"# One.",
 				"# Two.",
@@ -104,7 +104,7 @@ class CommentLengthRulesTest {
 				"  # Three.",
 				"other: value");
 
-		assertThat(CommentLengthRules.yamlViolations("a.yml", sample)).containsExactly(
+		assertThat(CommentLengthRules.hashViolations("a.yml", sample)).containsExactly(
 				"a.yml:4: 3 consecutive # comment lines, limit 2; " + ADVICE);
 	}
 
@@ -113,7 +113,49 @@ class CommentLengthRulesTest {
 		List<String> sample = List.of("// One.", "// Two.", "", "// Three.");
 
 		assertThat(CommentLengthRules.javaViolations("A.java", sample)).isEmpty();
-		assertThat(CommentLengthRules.yamlViolations("a.yml", List.of("# One.", "# Two.", "", "# Three.")))
+		assertThat(CommentLengthRules.hashViolations("a.yml", List.of("# One.", "# Two.", "", "# Three.")))
 				.isEmpty();
+	}
+
+	@Test
+	void typeScriptCountsLineAndBlockCommentsButNotTemplateLiterals() {
+		List<String> sample = List.of(
+				"const css = `",
+				"// one",
+				"// two",
+				"// three",
+				"`",
+				"/* One.",
+				" * Two.",
+				" * Three. */",
+				"// One.",
+				"// Two.",
+				"// Three.");
+
+		assertThat(CommentLengthRules.typeScriptViolations("a.ts", sample)).containsExactly(
+				"a.ts:6: comment has 3 description lines, limit 2; " + ADVICE,
+				"a.ts:9: 3 consecutive // comment lines, limit 2; " + ADVICE);
+	}
+
+	@Test
+	void aShebangIsNotPartOfAHashCommentRun() {
+		List<String> sample = List.of("#!/usr/bin/env bash", "# One.", "# Two.", "set -e");
+
+		assertThat(CommentLengthRules.hashViolations("script", sample)).isEmpty();
+	}
+
+	@Test
+	void thePathDecidesTheCommentSyntaxAndWhetherTheFileIsChecked() {
+		List<String> hashRun = List.of("# One.", "# Two.", "# Three.");
+		List<String> slashRun = List.of("// One.", "// Two.", "// Three.");
+
+		assertThat(CommentLengthRules.violations(".github/workflows/ci.yml", hashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations("scripts/git-hooks/pre-commit", hashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations("src/main/java/A.java", slashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations("frontend/src/ui/A.tsx", slashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations("frontend/vite.config.js", slashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations("scripts/wizards/meta-setup.sh", hashRun)).isEmpty();
+		assertThat(CommentLengthRules.violations("frontend/node_modules/x/index.ts", slashRun)).isEmpty();
+		assertThat(CommentLengthRules.violations("docs/notes.yml", hashRun)).isEmpty();
 	}
 }

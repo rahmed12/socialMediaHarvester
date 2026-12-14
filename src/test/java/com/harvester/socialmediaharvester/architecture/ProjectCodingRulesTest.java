@@ -90,16 +90,10 @@ class ProjectCodingRulesTest {
 			.because("retention is one daily purge, service.PurgeService");
 
 	// Comments keep to a line or two (CODING_STANDARDS.md, Comments); read from source, which bytecode drops.
+	// The pre-commit hook runs the same CommentLengthRules on staged files.
 
 	@Test
-	void noJavaCommentIsOverTheLimit() {
-		assertThat(CommentLengthRules.javaViolationsUnder(Path.of("src/main/java"), Path.of("src/test/java")))
-				.as("Java comments over the limit").isEmpty();
-	}
-
-	@Test
-	void noYamlCommentIsOverTheLimit() {
-		assertThat(CommentLengthRules.yamlViolationsUnder(Path.of("src/main/resources"), Path.of("src/test/resources")))
-				.as("YAML comments over the limit").isEmpty();
+	void noCommentIsOverTheLimit() {
+		assertThat(CommentLengthRules.violationsUnder(Path.of(""))).as("comments over the limit").isEmpty();
 	}
 }

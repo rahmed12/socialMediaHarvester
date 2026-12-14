@@ -1,6 +1,5 @@
-// The app's own UI runtime: JSX builds descriptions of DOM (VNodes); a root turns them into real DOM and, on each
-// re-render, patches the DOM it made instead of replacing it, so a focused input keeps its focus and cursor.
-// Strings always become text nodes; nothing here writes HTML.
+// The app's own UI runtime. A re-render patches the DOM it made instead of replacing it, so a focused input keeps
+// its focus and cursor; strings always become text nodes, never HTML.
 
 export type Key = string | number
 export type Props = Record<string, unknown>
@@ -60,9 +59,8 @@ function slotsOf(children: unknown): readonly Child[] {
   return Array.isArray(children) ? children : [children as Child]
 }
 
-// Matches each new child to the old one with the same key (or, without a key, the same position) and type; the rest
-// are mounted new, and old ones left over are unmounted. Children sharing a key are matched in order, and reported in
-// development, since a key is meant to name one child.
+// Children are matched by key, or by position without one; children sharing a key are matched in order and
+// reported in development, since a key is meant to name one child.
 function reconcile(parent: Instance, old: Instance[], slots: readonly Child[]): Instance[] {
   const byKey = new Map<string, Instance[]>()
   for (const instance of old) {

@@ -4,9 +4,8 @@ import { SIDEBAR_GROUPS, sidebarPages, type Can } from './pages.tsx'
 import { useEffect, useState } from './ui/index.ts'
 import { Link, useLocation } from './ui/router.tsx'
 
-// Shows only the groups and items the signed-in user has the permission for, marks the page being shown (a Brand's or
-// Handle's own page counts as its list), following in-page navigation, and, for those who work Alerts, how many are
-// open.
+// Shows only what the user has the permission for. A Brand's or Handle's own page marks its list as the page
+// being shown; those who work Alerts also see how many are open.
 export default function Sidebar({ can }: { can: Can }) {
   const currentPath = useLocation()
   const openAlerts = useOpenAlerts(can, currentPath)

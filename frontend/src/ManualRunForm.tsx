@@ -28,9 +28,8 @@ interface ManualRunFormProps {
   onStarted?: () => void
 }
 
-// Starting a Manual Run on one scope (`scope`: { handleId }, { brandId } or {}). `platforms` lets the Operator pick
-// one Platform ({ key, name } each); with `allPlatforms` they may also pick all of them. The button opens a form
-// with an optional Tracking Window Override, the expected cost and the reserve left; queuing it calls `onStarted`.
+// `scope` is { handleId }, { brandId } or {} for all. The form shows the expected cost and the reserve left before
+// queuing, since a Manual Run spends the Rate Limit held back for it.
 export default function ManualRunForm({ label, scope, platforms, allPlatforms = false, onStarted = () => {} }: ManualRunFormProps) {
   const [open, setOpen] = useState(false)
   const [platform, setPlatform] = useState('')

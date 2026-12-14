@@ -91,9 +91,8 @@ export function wordingOf(failure: unknown, otherwise: string): string {
   return problem?.detail ?? problem?.title ?? otherwise
 }
 
-// Spring Security's form sign-in reads a form, not JSON. Its 401 is a refused email or password, not an ended
-// session, so it is thrown as the problem rather than sending the user to the sign-in page they are on. The
-// signed-in session gets its own CSRF token, so the next change asks for it again.
+// Spring Security's form sign-in reads a form, not JSON, and its 401 is a refused password, not an ended session.
+// The signed-in session gets its own CSRF token, so the next change asks for it again.
 export async function signIn(email: string, password: string): Promise<void> {
   const form = new URLSearchParams({ username: email, password })
   const response = await sendWithCsrfToken('POST', SIGN_IN_PATH,

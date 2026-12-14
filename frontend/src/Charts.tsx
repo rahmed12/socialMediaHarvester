@@ -79,9 +79,8 @@ function SwitchNotes({ label, sources, xLabels }: { label: string; sources: Sour
   )
 }
 
-// A Handle's Charts tab: one chart per metric its Platform gives, summed over its Posts per day, and the
-// follower or subscriber counts from its Handle Snapshots. Each Post's value is Private Data when there is some,
-// otherwise Public Data, with a marker where the source switches.
+// A Handle's Charts tab: each metric summed over its Posts per day, plus its follower counts. A Post's value is
+// Private Data when there is some, otherwise Public Data, with a marker where the source switches.
 export function HandleCharts({ handleId }: { handleId: string | number }) {
   const [charts, setCharts] = useState<HandleChartsBody | null>(null)
   const { error } = useLoad(() => getJson(`/api/handles/${handleId}/charts`)
@@ -147,9 +146,8 @@ interface LineChartProps {
   sources?: Source[]
 }
 
-// One line over x positions (days, or the instants of snapshots, however far apart). A value not given leaves a gap.
-// With sources, a dashed marker stands where the line switches between Public and Private Data, and the values
-// table names each value's source.
+// x positions are days or snapshot instants, however far apart; a missing value leaves a gap. With sources, a
+// dashed marker shows where the line switches between Public and Private Data.
 function LineChart({ title, xLabels, xPositions, values, sources }: LineChartProps) {
   const numbers = values.filter(given).map(Number)
   const scaleX = scale(Math.min(...xPositions), Math.max(...xPositions), PAD, WIDTH - PAD)

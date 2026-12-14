@@ -40,9 +40,8 @@ interface PostSidePanelProps {
   onClose: () => void
 }
 
-// One Post beside the list it was opened from: Post Type with the Platform's own label, state, link to the
-// Platform, a chart of its metrics and every Metric Snapshot. Admins (canSeeRawPayload) also see its latest
-// Raw Payload; the server refuses it to other roles.
+// One Post beside the list it was opened from. canSeeRawPayload only hides the Raw Payload button; the server
+// refuses the payload to every role but Admin.
 export default function PostSidePanel({ postId, canSeeRawPayload, onClose }: PostSidePanelProps) {
   const [post, setPost] = useState<PostDetail | null>(null)
   const [rawPayload, setRawPayload] = useState<RawPayloadBody | null>(null)

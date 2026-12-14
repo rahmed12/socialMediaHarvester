@@ -62,9 +62,8 @@ function gapWarning(schedule: Schedule): string {
     + `(${schedule.trackingWindowDays} days): Posts published early in the gap will be missed.`
 }
 
-// A Handle's Collection Schedule: the UTC times slot staggering assigned (ADR 0008), day rule, Tracking Window and
-// next run. Admins (canChange) edit the schedule and the Handle's Tracking Window; a time entered moves to the first
-// slot with room, and can't be pinned.
+// The UTC times come from slot staggering (ADR 0008), so a time an Admin enters moves to the first slot with
+// room and can't be pinned.
 export default function ScheduleTab({ handleId, canChange }: { handleId: string | number; canChange: boolean }) {
   const [schedule, setSchedule] = useState<Schedule | null>(null)
   const [error, setError] = useState<string | null>(null)

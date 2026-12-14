@@ -13,7 +13,7 @@ import java.util.stream.Stream;
 
 /**
  * CODING_STANDARDS.md's comment limit, read from source: a comment or Javadoc keeps to 2 description lines,
- * a block tag to one line, and a run of {@code //} or YAML {@code #} lines to 2.
+ * a block tag to one line, and a run of {@code //} or {@code #} lines to 2.
  */
 public final class CommentLengthRules {
 
@@ -21,49 +21,74 @@ public final class CommentLengthRules {
 	private static final String ADVICE = "say the why in a line or two, or point to an ADR in docs/adr/";
 	private static final Pattern BLOCK_TAG = Pattern.compile("^@(\\w+)");
 	private static final String TEXT_BLOCK_QUOTES = "\"\"\"";
+	private static final String TEMPLATE_QUOTE = "`";
+	private static final List<String> WALKED_ROOTS = List.of("src/main", "src/test", ".github", "scripts",
+			"frontend/src");
+	private static final List<Language> LANGUAGES = List.of(
+			new Language("src/(main|test)/java/.*\\.java", CommentLengthRules::javaViolations),
+			new Language("(src/(main|test)/resources|\\.github)/.*\\.ya?ml", CommentLengthRules::hashViolations),
+			// scripts/wizards/ holds the /wizard skill's generated library, which stays identical to the skill's.
+			new Language("scripts/(?!wizards/)(.*/)?([^/.]+|[^/]+\\.(sh|py))", CommentLengthRules::hashViolations),
+			new Language("frontend/(src/.*\\.tsx?|[^/]+\\.(ts|js|mjs|cjs))",
+					CommentLengthRules::typeScriptViolations));
 
 	private CommentLengthRules() {
 	}
 
-	/** Every over-limit comment in the {@code .java} files under these roots. */
-	public static List<String> javaViolationsUnder(Path... roots) {
-		return violationsUnder(roots, List.of(".java"), CommentLengthRules::javaViolations);
-	}
-
-	/** Every over-limit run of {@code #} lines in the {@code .yml} and {@code .yaml} files under these roots. */
-	public static List<String> yamlViolationsUnder(Path... roots) {
-		return violationsUnder(roots, List.of(".yml", ".yaml"), CommentLengthRules::yamlViolations);
-	}
-
-	public static List<String> javaViolations(String file, List<String> lines) {
+	/** The pre-commit hook runs this on its staged files: {@code java CommentLengthRules.java <path>...}. */
+	public static void main(String... paths) throws IOException {
 		List<String> violations = new ArrayList<>();
-		boolean inTextBlock = false;
-		int lineCommentRunStart = -1;
-		for (int i = 0; i < lines.size(); i++) {
-			String line = lines.get(i).strip();
-			boolean lineComment = !inTextBlock && line.startsWith("//");
-			if (lineComment && lineCommentRunStart < 0) {
-				lineCommentRunStart = i;
-			}
-			if (!lineComment) {
-				reportRun(violations, file, lineCommentRunStart, i, "//");
-				lineCommentRunStart = -1;
-			}
-			if (!inTextBlock && line.startsWith("/*")) {
-				i = checkBlockComment(violations, file, lines, i);
-			} else if (!lineComment && countOf(line, TEXT_BLOCK_QUOTES) % 2 == 1) {
-				inTextBlock = !inTextBlock;
+		for (String path : paths) {
+			if (Files.isRegularFile(Path.of(path))) {
+				violations.addAll(violations(path, Files.readAllLines(Path.of(path))));
 			}
 		}
-		reportRun(violations, file, lineCommentRunStart, lines.size(), "//");
+		violations.forEach(System.out::println);
+		System.exit(violations.isEmpty() ? 0 : 1);
+	}
+
+	/** Every over-limit comment in the files the rule covers, under the repository root {@code root}. */
+	public static List<String> violationsUnder(Path root) {
+		List<String> violations = new ArrayList<>();
+		List<Stream<Path>> trees = new ArrayList<>();
+		try {
+			for (String walked : WALKED_ROOTS) {
+				trees.add(Files.walk(root.resolve(walked)));
+			}
+			trees.add(Files.list(root.resolve("frontend")));
+			for (Path file : trees.stream().flatMap(tree -> tree).filter(Files::isRegularFile).sorted().toList()) {
+				violations.addAll(violations(root.relativize(file).toString(), Files.readAllLines(file)));
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		} finally {
+			trees.forEach(Stream::close);
+		}
 		return violations;
 	}
 
-	public static List<String> yamlViolations(String file, List<String> lines) {
+	/** The violations in one file, by the comment syntax its repository-relative path implies; none if out of scope. */
+	public static List<String> violations(String path, List<String> lines) {
+		String normalized = path.replace('\\', '/').replaceFirst("^\\./", "");
+		return LANGUAGES.stream().filter(language -> language.files().matcher(normalized).matches()).findFirst()
+				.map(language -> language.check().apply(path, lines)).orElse(List.of());
+	}
+
+	public static List<String> javaViolations(String file, List<String> lines) {
+		return slashViolations(file, lines, TEXT_BLOCK_QUOTES);
+	}
+
+	public static List<String> typeScriptViolations(String file, List<String> lines) {
+		return slashViolations(file, lines, TEMPLATE_QUOTE);
+	}
+
+	/** Runs of {@code #} lines, as in YAML and shell; a shebang on the first line is not a comment. */
+	public static List<String> hashViolations(String file, List<String> lines) {
 		List<String> violations = new ArrayList<>();
 		int runStart = -1;
 		for (int i = 0; i < lines.size(); i++) {
-			boolean comment = lines.get(i).strip().startsWith("#");
+			String line = lines.get(i).strip();
+			boolean comment = line.startsWith("#") && !(i == 0 && line.startsWith("#!"));
 			if (comment && runStart < 0) {
 				runStart = i;
 			}
@@ -73,6 +98,30 @@ public final class CommentLengthRules {
 			}
 		}
 		reportRun(violations, file, runStart, lines.size(), "#");
+		return violations;
+	}
+
+	private static List<String> slashViolations(String file, List<String> lines, String multiLineQuote) {
+		List<String> violations = new ArrayList<>();
+		boolean inMultiLineString = false;
+		int lineCommentRunStart = -1;
+		for (int i = 0; i < lines.size(); i++) {
+			String line = lines.get(i).strip();
+			boolean lineComment = !inMultiLineString && line.startsWith("//");
+			if (lineComment && lineCommentRunStart < 0) {
+				lineCommentRunStart = i;
+			}
+			if (!lineComment) {
+				reportRun(violations, file, lineCommentRunStart, i, "//");
+				lineCommentRunStart = -1;
+			}
+			if (!inMultiLineString && line.startsWith("/*")) {
+				i = checkBlockComment(violations, file, lines, i);
+			} else if (!lineComment && countOf(line, multiLineQuote) % 2 == 1) {
+				inMultiLineString = !inMultiLineString;
+			}
+		}
+		reportRun(violations, file, lineCommentRunStart, lines.size(), "//");
 		return violations;
 	}
 
@@ -144,19 +193,9 @@ public final class CommentLengthRules {
 		return count;
 	}
 
-	private static List<String> violationsUnder(Path[] roots, List<String> extensions,
-			BiFunction<String, List<String>, List<String>> check) {
-		List<String> violations = new ArrayList<>();
-		for (Path root : roots) {
-			try (Stream<Path> files = Files.walk(root)) {
-				for (Path file : files.filter(path -> extensions.stream().anyMatch(path.toString()::endsWith))
-						.sorted().toList()) {
-					violations.addAll(check.apply(file.toString(), Files.readAllLines(file)));
-				}
-			} catch (IOException e) {
-				throw new UncheckedIOException(e);
-			}
+	private record Language(Pattern files, BiFunction<String, List<String>, List<String>> check) {
+		Language(String files, BiFunction<String, List<String>, List<String>> check) {
+			this(Pattern.compile(files), check);
 		}
-		return violations;
 	}
 }

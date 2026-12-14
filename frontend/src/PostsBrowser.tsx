@@ -35,9 +35,8 @@ interface PostsBrowserProps {
   canSeeRawPayloads?: boolean
 }
 
-// Posts with filters and sorting, and no free-text search. Given a handleId it is that Handle's Posts tab;
-// without one it is the Posts screen, which adds Brand and Platform filters. A Post opens in a side panel;
-// Admins (canSeeRawPayloads) also see its latest Raw Payload there.
+// With a handleId it is that Handle's Posts tab; without one it is the Posts screen, which adds Brand and
+// Platform filters; there is no free-text search.
 export default function PostsBrowser({ handleId, canSeeRawPayloads = false }: PostsBrowserProps) {
   const acrossHandles = !handleId
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
