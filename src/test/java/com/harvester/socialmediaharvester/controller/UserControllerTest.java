@@ -1,14 +1,18 @@
 package com.harvester.socialmediaharvester.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -37,7 +41,8 @@ class UserControllerTest {
 				.jsonPath("$.username").isEqualTo(USERNAME)
 				.jsonPath("$.role").isEqualTo("VIEWER")
 				.jsonPath("$.disabled").isEqualTo(false)
-				.jsonPath("$.passwordHash").doesNotExist();
+				.jsonPath("$.passwordHash").doesNotExist()
+				.consumeWith(noEmail(EMAIL));
 
 		signIn.as(EMAIL, TEMPORARY_PASSWORD).get().uri("/api/me").exchange()
 				.expectStatus().isOk()
@@ -53,7 +58,8 @@ class UserControllerTest {
 
 		admin.post().uri("/api/users/{id}/disable", id).exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.disabled").isEqualTo(true);
+				.expectBody().jsonPath("$.disabled").isEqualTo(true)
+				.consumeWith(noEmail(EMAIL));
 
 		signIn.submit(EMAIL, TEMPORARY_PASSWORD)
 				.expectStatus().isUnauthorized();
@@ -80,7 +86,8 @@ class UserControllerTest {
 				.bodyValue(Map.of("role", "OPERATOR"))
 				.exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.role").isEqualTo("OPERATOR");
+				.expectBody().jsonPath("$.role").isEqualTo("OPERATOR")
+				.consumeWith(noEmail(EMAIL));
 
 		signIn.as(EMAIL, TEMPORARY_PASSWORD).get().uri("/api/me").exchange()
 				.expectBody().jsonPath("$.role").isEqualTo("OPERATOR");
@@ -111,7 +118,11 @@ class UserControllerTest {
 				.jsonPath("$.length()").isEqualTo(2)
 				.jsonPath("$[0].username").isEqualTo(signIn.firstAdminUsername())
 				.jsonPath("$[1].username").isEqualTo(USERNAME)
-				.jsonPath("$[1].role").isEqualTo("VIEWER");
+				.jsonPath("$[1].role").isEqualTo("VIEWER")
+				.jsonPath("$[1].id").isNumber()
+				.jsonPath("$[1].disabled").isEqualTo(false)
+				.jsonPath("$[1].createdAt").isNotEmpty()
+				.consumeWith(noEmail(EMAIL, signIn.firstAdminEmail()));
 	}
 
 	@Test
@@ -193,6 +204,17 @@ class UserControllerTest {
 
 	private static Map<String, String> newViewer(String email, String username) {
 		return Map.of("email", email, "username", username, "temporaryPassword", TEMPORARY_PASSWORD, "role", "VIEWER");
+	}
+
+	/** No email reaches the browser: neither the given addresses nor any "@" at all. */
+	private static Consumer<EntityExchangeResult<byte[]>> noEmail(String... emails) {
+		return result -> {
+			String body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
+			assertThat(body).doesNotContain("@");
+			for (String email : emails) {
+				assertThat(body).doesNotContainIgnoringCase(email);
+			}
+		};
 	}
 
 	private record UserId(Long id) {

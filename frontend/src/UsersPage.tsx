@@ -4,9 +4,9 @@ import { useLoad, useState } from './ui/index.ts'
 
 const ROLE_LABELS: Record<Role, string> = { VIEWER: 'Viewer', OPERATOR: 'Operator', ADMIN: 'Admin' }
 
+// The API never sends a user's email; the page names users by username.
 interface User {
   id: number
-  email: string
   username: string
   role: Role
   disabled: boolean
@@ -38,7 +38,7 @@ export default function UsersPage() {
       <AddUserForm onAdd={(user) => change(() => send('POST', '/api/users', user))} />
       <table>
         <thead>
-          <tr><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+          <tr><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr>
         </thead>
         <tbody>
           {users.map((user) => (
@@ -95,16 +95,16 @@ function UserRow({ user, change }: { user: User; change: Change }) {
 
   return (
     <tr>
-      <td>{user.email}</td>
+      <td>{user.username}</td>
       <td>
-        <RoleSelect label={`Role of ${user.email}`} value={user.role} disabled={user.disabled}
+        <RoleSelect label={`Role of ${user.username}`} value={user.role} disabled={user.disabled}
           onChange={(role) => change(() => send('PUT', `/api/users/${user.id}/role`, { role }))} />
       </td>
       <td>{user.disabled ? 'Disabled' : 'Active'}</td>
       <td>
         {!user.disabled && (
           <>
-            <form aria-label={`Reset password of ${user.email}`} onSubmit={resetPassword}>
+            <form aria-label={`Reset password of ${user.username}`} onSubmit={resetPassword}>
               <label>
                 New temporary password
                 <input type="password" value={newPassword} minLength={12} required
@@ -113,7 +113,7 @@ function UserRow({ user, change }: { user: User; change: Change }) {
               <button type="submit">Reset password</button>
             </form>
             <button type="button" onClick={() => change(() => send('POST', `/api/users/${user.id}/disable`))}>
-              Disable {user.email}
+              Disable {user.username}
             </button>
           </>
         )}
