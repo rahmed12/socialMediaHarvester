@@ -2,6 +2,15 @@ import { fireEvent, render, screen, within } from './ui/testing.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { navigate } from './ui/router.tsx'
 import Sidebar from './Sidebar.tsx'
+import type { Permission } from './permissions.ts'
+
+function canOnly(...permissions: Permission[]) {
+  return (permission: Permission) => permissions.includes(permission)
+}
+
+const ADMIN = () => true
+const OPERATOR = canOnly('READ_DATA', 'WORK_ALERTS', 'SEE_RATE_LIMITS', 'SEE_COLLECTION_RUNS', 'START_RUNS')
+const VIEWER = canOnly('READ_DATA')
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -23,7 +32,7 @@ afterEach(() => {
 
 test('marks the page being shown as the current one', () => {
   navigate('/collection-runs')
-  render(<Sidebar role="ADMIN" />)
+  render(<Sidebar can={ADMIN} />)
 
   expect(screen.getByRole('link', { name: 'Collection Runs' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('link', { name: 'Brands' })).not.toHaveAttribute('aria-current')
@@ -31,7 +40,7 @@ test('marks the page being shown as the current one', () => {
 
 test('the current page follows navigation within the page', () => {
   navigate('/brands')
-  render(<Sidebar role="ADMIN" />)
+  render(<Sidebar can={ADMIN} />)
 
   fireEvent.click(screen.getByRole('link', { name: 'Users' }))
 
@@ -42,7 +51,7 @@ test('the current page follows navigation within the page', () => {
 
 test('a Brand\'s own page counts as being on Brands', () => {
   navigate('/brands/7')
-  render(<Sidebar role="VIEWER" />)
+  render(<Sidebar can={VIEWER} />)
 
   expect(screen.getByRole('link', { name: 'Brands' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('link', { name: 'Handles' })).not.toHaveAttribute('aria-current')
@@ -52,7 +61,7 @@ test('shows how many Alerts are open next to Alerts', async () => {
   alertsInStates('OPEN', 'ACKNOWLEDGED', 'OPEN', 'CLOSED')
 
   navigate('/brands')
-  render(<Sidebar role="OPERATOR" />)
+  render(<Sidebar can={OPERATOR} />)
 
   const alerts = await screen.findByRole('link', { name: 'Alerts, 2 open' })
   expect(within(alerts).getByText('2')).toHaveClass('chip', 'bad')
@@ -62,7 +71,7 @@ test('shows no count when no Alert is open', async () => {
   alertsInStates('ACKNOWLEDGED', 'CLOSED')
 
   navigate('/brands')
-  render(<Sidebar role="OPERATOR" />)
+  render(<Sidebar can={OPERATOR} />)
 
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/alerts', expect.anything()))
   expect(screen.getByRole('link', { name: 'Alerts' })).toBeInTheDocument()
@@ -70,7 +79,7 @@ test('shows no count when no Alert is open', async () => {
 
 test('a Viewer\'s sidebar does not ask for Alerts', () => {
   navigate('/brands')
-  render(<Sidebar role="VIEWER" />)
+  render(<Sidebar can={VIEWER} />)
 
   expect(fetch).not.toHaveBeenCalled()
 })

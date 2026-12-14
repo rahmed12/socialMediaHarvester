@@ -118,5 +118,5 @@ Introduce an abstraction (an interface, a base class, a factory) only when it so
 - A Platform's `platforms/<key>.yml` is the same in every environment; profiles override only environment differences.
 - Every 401 is `exception.ApiProblems`' `signInRequired` problem.
 - Secrets are held as `model.Secret`, whose text and JSON form is `****`; actuator masks them through `security.SecretSanitizingFunction`, and its `loggers` endpoint stays off HTTP.
-- A role rule in `config.SecurityConfig` names the lowest role that may pass, since a role includes the ones before it.
+- What a role may do is written once, in `model.Permission`: each permission names the lowest role allowed it, since a role includes the ones before it. An `/api` rule in `config.SecurityConfig` passes the role of the permission it guards, and an endpoint no rule names stays Admin-only. Page paths have no role rule: every signed-in page gets the frontend, which asks `/api/me` for the user's permissions (ADR 0016).
 - App tests write no cleanup of their own (`support.HarnessReset` resets before each test) and sign in through `support.SignIn`.

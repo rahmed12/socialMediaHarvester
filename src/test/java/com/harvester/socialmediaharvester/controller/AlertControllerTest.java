@@ -193,9 +193,8 @@ class AlertControllerTest {
 
 		viewer.get().uri("/api/alerts").exchange().expectStatus().isForbidden();
 		viewer.post().uri("/api/alerts/{id}/acknowledgement", 1).exchange().expectStatus().isForbidden();
-		viewer.get().uri("/alerts").accept(MediaType.TEXT_HTML).exchange().expectStatus().isForbidden();
-		signedInAs(Role.OPERATOR).get().uri("/alerts").accept(MediaType.TEXT_HTML).exchange()
-				.expectStatus().isOk();
+		// The page itself is the frontend for everyone; it tells a Viewer the page is not available to their role.
+		viewer.get().uri("/alerts").accept(MediaType.TEXT_HTML).exchange().expectStatus().isOk();
 	}
 
 	private static long idOfFirstAlert(WebTestClient client) {

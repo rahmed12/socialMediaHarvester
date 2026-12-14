@@ -1,16 +1,16 @@
 import { getJson } from './api.ts'
 import { ALERTS_PATH } from './paths.ts'
-import { SIDEBAR_GROUPS, sidebarPages } from './pages.tsx'
-import { canUse, type Role } from './roles.ts'
+import { SIDEBAR_GROUPS, sidebarPages, type Can } from './pages.tsx'
 import { useEffect, useState } from './ui/index.ts'
 import { Link, useLocation } from './ui/router.tsx'
 
-// Shows only the groups and items the signed-in role can use, marks the page being shown (a Brand's or Handle's own
-// page counts as its list), following in-page navigation, and, for Operators and Admins, how many Alerts are open.
-export default function Sidebar({ role }: { role: Role }) {
+// Shows only the groups and items the signed-in user has the permission for, marks the page being shown (a Brand's or
+// Handle's own page counts as its list), following in-page navigation, and, for those who work Alerts, how many are
+// open.
+export default function Sidebar({ can }: { can: Can }) {
   const currentPath = useLocation()
-  const openAlerts = useOpenAlerts(role, currentPath)
-  const pages = sidebarPages(role)
+  const openAlerts = useOpenAlerts(can, currentPath)
+  const pages = sidebarPages(can)
   const groups = SIDEBAR_GROUPS.filter((group) => pages.some((page) => page.sidebar.group === group))
   return (
     <nav aria-label="Sidebar" className="sidebar">
@@ -50,10 +50,10 @@ function isCurrent(href: string, currentPath: string) {
 }
 
 // Read again on each page change, so acknowledging an Alert shows in the count once the user moves on.
-function useOpenAlerts(role: Role, currentPath: string) {
+function useOpenAlerts(can: Can, currentPath: string) {
   const [openAlerts, setOpenAlerts] = useState(0)
   useEffect(() => {
-    if (!canUse(role, 'OPERATOR')) return undefined
+    if (!can('WORK_ALERTS')) return undefined
     let cancelled = false
     getJson('/api/alerts')
       .then((alerts: { state: string }[] | null) => {
@@ -62,6 +62,6 @@ function useOpenAlerts(role: Role, currentPath: string) {
       // The count is a hint; the Alerts screen itself shows when Alerts cannot be loaded.
       .catch(() => {})
     return () => { cancelled = true }
-  }, [role, currentPath])
+  }, [can, currentPath])
   return openAlerts
 }

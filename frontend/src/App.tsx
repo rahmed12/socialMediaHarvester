@@ -8,12 +8,18 @@ import ConnectAccountsPage from './ConnectAccountsPage.tsx'
 import ConnectProblemPage from './ConnectProblemPage.tsx'
 import DataDeletionStatusPage from './DataDeletionStatusPage.tsx'
 import Sidebar from './Sidebar.tsx'
-import { PAGES } from './pages.tsx'
-import { canUse, type Role } from './roles.ts'
+import { PAGES, type Can } from './pages.tsx'
+import type { Permission } from './permissions.ts'
+
+// /api/me's answer: who is signed in and the permissions their role has.
+interface Account {
+  email: string
+  permissions: Permission[]
+}
 
 interface CurrentUser {
   email: string
-  role: Role
+  can: Can
 }
 
 interface PublicRoute {
@@ -49,7 +55,11 @@ function SignedInApp() {
   useEffect(() => {
     let cancelled = false
     getJson('/api/me')
-      .then((body: CurrentUser | null) => { if (!cancelled && body) setCurrentUser(body) })
+      .then((body: Account | null) => {
+        if (!cancelled && body) {
+          setCurrentUser({ email: body.email, can: (permission) => body.permissions.includes(permission) })
+        }
+      })
       .catch(() => { if (!cancelled) setFailed('Could not load your account. Try reloading the page.') })
     return () => { cancelled = true }
   }, [])
@@ -72,18 +82,18 @@ function SignedInApp() {
         )}
         {failed && <span role="alert" className="error">{failed}</span>}
       </header>
-      {currentUser && <Sidebar role={currentUser.role} />}
-      <main className="content">{currentUser && <Page role={currentUser.role} />}</main>
+      {currentUser && <Sidebar can={currentUser.can} />}
+      <main className="content">{currentUser && <Page can={currentUser.can} />}</main>
     </div>
   )
 }
 
-function Page({ role }: { role: Role }) {
+function Page({ can }: { can: Can }) {
   const found = matchRoute(PAGES, useLocation())
   if (!found || found.route.ids?.some((name) => !isId(found.params[name]))) {
     return <h1>Page not found</h1>
   }
-  if (!canUse(role, found.route.role)) {
+  if (!can(found.route.permission)) {
     return (
       <>
         <h1>Not available to your role</h1>
@@ -91,5 +101,5 @@ function Page({ role }: { role: Role }) {
       </>
     )
   }
-  return found.route.render({ role, params: found.params })
+  return found.route.render({ can, params: found.params })
 }

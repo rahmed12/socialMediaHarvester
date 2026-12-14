@@ -1,5 +1,17 @@
 package com.harvester.socialmediaharvester.config;
 
+import static com.harvester.socialmediaharvester.model.Permission.MANAGE_AUTHORIZATIONS;
+import static com.harvester.socialmediaharvester.model.Permission.MANAGE_BRANDS_AND_HANDLES;
+import static com.harvester.socialmediaharvester.model.Permission.MANAGE_PURGES;
+import static com.harvester.socialmediaharvester.model.Permission.MANAGE_USERS;
+import static com.harvester.socialmediaharvester.model.Permission.READ_DATA;
+import static com.harvester.socialmediaharvester.model.Permission.SEE_COLLECTION_RUNS;
+import static com.harvester.socialmediaharvester.model.Permission.SEE_RATE_LIMITS;
+import static com.harvester.socialmediaharvester.model.Permission.SEE_RAW_PAYLOADS;
+import static com.harvester.socialmediaharvester.model.Permission.START_RUNS;
+import static com.harvester.socialmediaharvester.model.Permission.USE_ACTUATOR;
+import static com.harvester.socialmediaharvester.model.Permission.WORK_ALERTS;
+
 import java.util.List;
 
 import org.springframework.context.annotation.Bean;
@@ -24,6 +36,7 @@ import org.springframework.security.web.server.util.matcher.ServerWebExchangeMat
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 
 import com.harvester.socialmediaharvester.exception.ApiProblems;
+import com.harvester.socialmediaharvester.model.Permission;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.security.CsrfRefusedHandler;
 import com.harvester.socialmediaharvester.security.NotAvailableToYourRoleHandler;
@@ -32,22 +45,23 @@ import com.harvester.socialmediaharvester.security.SignInRedirectEntryPoint;
 import com.harvester.socialmediaharvester.security.SignedInAccountRefreshFilter;
 
 /**
- * Form sign-in on {@link ServerHttpSecurity} (ADR 0010) and every role check, enforced here whatever the UI shows.
+ * Form sign-in on {@link ServerHttpSecurity} (ADR 0010) and every check of a {@link Permission}'s role (ADR 0016).
  * Signed out, pages redirect to the frontend's /login; the API and refused sign-in or sign-out answer a problem.
- */
-@Configuration(proxyBeanMethods = false)
+ */@Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
 	private static final String ADMIN = Role.ADMIN.name();
-	private static final String OPERATOR = Role.OPERATOR.name();
-	private static final String VIEWER = Role.VIEWER.name();
 	private static final String META_CALLBACKS = "/api/meta/*";
 
 	private static final ServerAuthenticationSuccessHandler NO_CONTENT = (filterExchange, authentication) -> {
 		filterExchange.getExchange().getResponse().setStatusCode(HttpStatus.NO_CONTENT);
 		return filterExchange.getExchange().getResponse().setComplete();
 	};
+
+	private static String roleOf(Permission permission) {
+		return permission.role().name();
+	}
 
 	@Bean
 	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ApiProblems problems,
@@ -74,20 +88,27 @@ public class SecurityConfig {
 						// page is found by its confirmation code.
 						.pathMatchers(HttpMethod.POST, META_CALLBACKS).permitAll()
 						.pathMatchers(HttpMethod.GET, "/data-deletion/*", "/api/data-deletion/*").permitAll()
-						.pathMatchers("/actuator", "/actuator/**").hasRole(ADMIN)
+						.pathMatchers("/actuator", "/actuator/**").hasRole(roleOf(USE_ACTUATOR))
 						.pathMatchers(HttpMethod.GET, "/api/me").authenticated()
-						.pathMatchers("/api/brands/*/connect-links").hasRole(ADMIN)
-						// Raw Payload content is for Admins only (#33).
-						.pathMatchers("/api/posts/*/raw-payload").hasRole(ADMIN)
+						.pathMatchers("/api/brands/*/connect-links").hasRole(roleOf(MANAGE_AUTHORIZATIONS))
+						.pathMatchers("/api/posts/*/raw-payload").hasRole(roleOf(SEE_RAW_PAYLOADS))
 						.pathMatchers(HttpMethod.GET, "/api/brands", "/api/brands/**", "/api/handles",
-								"/api/handles/**", "/api/posts", "/api/posts/*", "/api/platforms").hasRole(VIEWER)
-						.pathMatchers(HttpMethod.POST, "/api/manual-runs", "/api/handles/*/restart").hasRole(OPERATOR)
-						.pathMatchers(HttpMethod.GET, "/api/rate-limits", "/api/rate-limits/flags",
-								"/api/manual-runs/estimate", "/api/collection-runs").hasRole(OPERATOR)
-						// Viewers don't see alerts (#43).
-						.pathMatchers("/api/alerts", "/api/alerts/**", "/alerts").hasRole(OPERATOR)
-						.pathMatchers("/api/users", "/api/users/**", "/users", "/deletion-log", "/authorizations")
-								.hasRole(ADMIN)
+								"/api/handles/**", "/api/posts", "/api/posts/*", "/api/platforms")
+								.hasRole(roleOf(READ_DATA))
+						.pathMatchers(HttpMethod.POST, "/api/manual-runs", "/api/handles/*/restart")
+								.hasRole(roleOf(START_RUNS))
+						.pathMatchers(HttpMethod.GET, "/api/manual-runs/estimate").hasRole(roleOf(START_RUNS))
+						.pathMatchers(HttpMethod.GET, "/api/rate-limits", "/api/rate-limits/flags")
+								.hasRole(roleOf(SEE_RATE_LIMITS))
+						.pathMatchers(HttpMethod.GET, "/api/collection-runs").hasRole(roleOf(SEE_COLLECTION_RUNS))
+						.pathMatchers("/api/alerts", "/api/alerts/**").hasRole(roleOf(WORK_ALERTS))
+						.pathMatchers("/api/users", "/api/users/**").hasRole(roleOf(MANAGE_USERS))
+						.pathMatchers("/api/authorizations", "/api/authorizations/**", "/api/connect-links",
+								"/api/connect-links/**").hasRole(roleOf(MANAGE_AUTHORIZATIONS))
+						.pathMatchers("/api/deletion-log", "/api/purges", "/api/platforms/*/purges")
+								.hasRole(roleOf(MANAGE_PURGES))
+						// Reading them is READ_DATA, above; everything else on a Brand or Handle changes it.
+						.pathMatchers("/api/brands/**", "/api/handles/**").hasRole(roleOf(MANAGE_BRANDS_AND_HANDLES))
 						// An API endpoint without a rule above is Admin-only until it is given one.
 						.pathMatchers("/api/**").hasRole(ADMIN)
 						.anyExchange().authenticated())

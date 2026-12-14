@@ -6,12 +6,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.harvester.socialmediaharvester.dto.CurrentUserResponse;
+import com.harvester.socialmediaharvester.model.Permission;
 import com.harvester.socialmediaharvester.model.UserAccount;
 import com.harvester.socialmediaharvester.service.UserAccountService;
 
 import reactor.core.publisher.Mono;
 
-/** {@code /api/me}: the signed-in user's email and Role. */
+/** {@code /api/me}: the signed-in user's email, Role and the permissions that Role has. */
 @RestController
 public class CurrentUserController {
 
@@ -27,6 +28,6 @@ public class CurrentUserController {
 	}
 
 	private static CurrentUserResponse toResponse(UserAccount account) {
-		return new CurrentUserResponse(account.email(), account.role());
+		return new CurrentUserResponse(account.email(), account.role(), Permission.of(account.role()));
 	}
 }

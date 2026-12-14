@@ -167,7 +167,7 @@ test('an Operator starts a Manual Run on the Brand, on all its Platforms or on o
 })
 
 test('an Admin creates a Connect Link on the Brand\'s Connect Links tab and can cancel it', async () => {
-  render(<BrandPage brandId="1" canChange />)
+  render(<BrandPage brandId="1" canChange canSendConnectLinks />)
   await screen.findByRole('heading', { name: 'NBA' })
 
   fireEvent.click(screen.getByRole('tab', { name: 'Connect Links' }))

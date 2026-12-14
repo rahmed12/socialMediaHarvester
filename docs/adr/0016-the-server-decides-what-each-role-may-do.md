@@ -1,0 +1,7 @@
+# The server decides what each role may do; the frontend shows by permission
+
+Who may see and do what used to be written twice: as role rules in `SecurityConfig`, and again in the frontend, which gave each page a lowest role and ranked roles to decide what to show. `SecurityConfig` also had role rules on a few page paths, left over from server-rendered HTML, which only chose the status of the frontend's empty page; other pages had none, so the same refusal answered 403 on one page and 200 on another. Two copies drift, and a frontend copy invites treating what the UI hides as protected.
+
+So the server is the one place that decides. `model.Permission` names each thing a screen or control needs and the lowest role allowed it; `SecurityConfig`'s API rules pass those roles, with every API path not named left Admin-only. `/api/me` sends the signed-in user's permissions, and the frontend checks a permission, never a role, only to decide what to show. Page paths carry no role rule: every signed-in page gets the frontend, and the data behind it is guarded by the API on every request. This follows OWASP's advice to enforce access on the server and deny by default, and keeps the frontend from needing to know how roles rank.
+
+We kept roles rather than giving accounts their own sets of permissions: three roles that each include the one before still describe our team. A permission is one per thing a screen or control needs, not one per endpoint, so the list stays short.
