@@ -382,8 +382,8 @@ class NormalizerRerunControllerTest {
 		}
 
 		@Override
-		public Optional<PlatformLogin> login() {
-			return youTube.login();
+		public Optional<PlatformLogin> platformLogin() {
+			return youTube.platformLogin();
 		}
 
 		@Override

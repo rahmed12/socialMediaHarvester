@@ -38,7 +38,7 @@ public interface Platform {
 	Mono<String> lookUpAccountId(String handleName, RateLimitCounter rateLimit);
 
 	/** The Platform Login owners grant Authorizations through, when the Platform has one. */
-	default Optional<PlatformLogin> login() {
+	default Optional<PlatformLogin> platformLogin() {
 		return Optional.empty();
 	}
 

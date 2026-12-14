@@ -98,16 +98,16 @@ public class SignedCallbackService {
 	 */
 	private Mono<SignedCallback> verified(String signedRequest) {
 		return Mono.defer(() -> {
-			List<Platform> withLogin = platforms.all().stream()
-					.filter(platform -> platform.login().isPresent())
+			List<Platform> withPlatformLogin = platforms.all().stream()
+					.filter(platform -> platform.platformLogin().isPresent())
 					.toList();
-			Optional<String> user = withLogin.stream()
+			Optional<String> user = withPlatformLogin.stream()
 					.flatMap(platform -> userOf(platform, signedRequest).stream())
 					.findFirst();
 			if (user.isEmpty()) {
 				return Mono.error(new InvalidSignedRequestException());
 			}
-			List<String> vouching = withLogin.stream()
+			List<String> vouching = withPlatformLogin.stream()
 					.filter(platform -> userOf(platform, signedRequest).equals(user))
 					.map(Platform::key)
 					.toList();
@@ -116,7 +116,7 @@ public class SignedCallbackService {
 	}
 
 	private static Optional<String> userOf(Platform platform, String signedRequest) {
-		return platform.login().flatMap(login -> login.signedCallbackUser(signedRequest));
+		return platform.platformLogin().flatMap(platformLogin -> platformLogin.signedCallbackUser(signedRequest));
 	}
 
 	private String newConfirmationCode() {

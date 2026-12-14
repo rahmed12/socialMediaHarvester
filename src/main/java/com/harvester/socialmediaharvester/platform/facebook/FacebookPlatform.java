@@ -6,7 +6,7 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
-import com.harvester.socialmediaharvester.client.MetaLogin;
+import com.harvester.socialmediaharvester.client.MetaOAuth;
 import com.harvester.socialmediaharvester.client.Platform;
 import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
@@ -45,9 +45,9 @@ public class FacebookPlatform implements Platform {
 	private final FacebookHarvester harvester;
 	private final PlatformScheduling scheduling;
 	private final FacebookRetentionSettings retention;
-	private final FacebookLogin login;
+	private final FacebookLogin platformLogin;
 
-	public FacebookPlatform(FacebookSettings settings, FacebookLoginSettings loginSettings,
+	public FacebookPlatform(FacebookSettings settings, FacebookLoginSettings platformLoginSettings,
 			FacebookWebClient webClient, Clock clock, FacebookSchedulingSettings scheduling,
 			FacebookRetentionSettings retention) {
 		this.settings = settings;
@@ -55,14 +55,15 @@ public class FacebookPlatform implements Platform {
 		this.retention = retention;
 		this.graphApi = new FacebookGraphApi(settings, webClient);
 		this.harvester = new FacebookHarvester(graphApi, settings.publicPagesEnabled(), clock);
-		this.login = new FacebookLogin(new MetaLogin(graphApi.graph(), FacebookGraphApi.DISPLAY_NAME,
-				loginSettings.appId(), settings.appSecret(), loginSettings.consentPageUrl(), loginSettings.configId()));
+		this.platformLogin = new FacebookLogin(new MetaOAuth(graphApi.graph(), FacebookGraphApi.DISPLAY_NAME,
+				platformLoginSettings.appId(), settings.appSecret(), platformLoginSettings.consentPageUrl(),
+				platformLoginSettings.configId()));
 	}
 
 	/** Connect Facebook: Facebook Login for Business, then the Pages the owner manages. */
 	@Override
-	public Optional<PlatformLogin> login() {
-		return Optional.of(login);
+	public Optional<PlatformLogin> platformLogin() {
+		return Optional.of(platformLogin);
 	}
 
 	@Override

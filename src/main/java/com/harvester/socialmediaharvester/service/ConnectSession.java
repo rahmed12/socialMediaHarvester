@@ -25,10 +25,10 @@ public final class ConnectSession {
 	}
 
 	/** A new Platform Login replaces whatever an earlier one left behind. */
-	void startPlatformLogin(PendingPlatformLogin login) {
+	void startPlatformLogin(PendingPlatformLogin pending) {
 		attributes.remove(PENDING_GRANT);
 		attributes.remove(PROBLEM);
-		attributes.put(PENDING_PLATFORM_LOGIN, login);
+		attributes.put(PENDING_PLATFORM_LOGIN, pending);
 	}
 
 	/** The Platform Login under way, or {@code null}. */

@@ -52,9 +52,9 @@ public class AuthorizationRevoker {
 	 */
 	public Mono<Void> disconnect(Authorization authorization) {
 		return handles.findById(authorization.handleId())
-				.flatMap(handle -> Mono.justOrEmpty(platforms.known(handle.platformKey()).login()))
+				.flatMap(handle -> Mono.justOrEmpty(platforms.known(handle.platformKey()).platformLogin()))
 				.filter(PlatformLogin::keepsTokenOnDisconnect)
-				.flatMap(login -> authorizations.save(authorization.revokedKeepingTokensAt(clock.instant())))
+				.flatMap(platformLogin -> authorizations.save(authorization.revokedKeepingTokensAt(clock.instant())))
 				.doOnNext(revoked -> log.info("Authorization {} of Handle {} is Revoked; its token is kept sealed",
 						revoked.id(), revoked.handleId()))
 				.switchIfEmpty(Mono.defer(() -> revoke(authorization).then(Mono.empty())))
@@ -83,8 +83,8 @@ public class AuthorizationRevoker {
 
 	private Mono<Void> withdrawAtPlatform(Authorization authorization, Secret token) {
 		return handles.findById(authorization.handleId())
-				.flatMap(handle -> Mono.justOrEmpty(platforms.known(handle.platformKey()).login()))
-				.flatMap((PlatformLogin login) -> login.revoke(token))
+				.flatMap(handle -> Mono.justOrEmpty(platforms.known(handle.platformKey()).platformLogin()))
+				.flatMap((PlatformLogin platformLogin) -> platformLogin.revoke(token))
 				.onErrorResume(PlatformCallFailedException.class, failure -> {
 					log.warn("Could not revoke Authorization {} of Handle {} at the Platform; it is Revoked here: {}",
 							authorization.id(), authorization.handleId(), failure.getMessage());

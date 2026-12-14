@@ -50,7 +50,7 @@ class InstagramLoginTest {
 	private final PlatformApiStub meta = new PlatformApiStub();
 	private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 	private final PlatformLogin login =
-			InstagramHarvesterContractTest.platformFor(meta, clock).login().orElseThrow();
+			InstagramHarvesterContractTest.platformFor(meta, clock).platformLogin().orElseThrow();
 
 	@AfterEach
 	void stopStub() {
@@ -77,7 +77,7 @@ class InstagramLoginTest {
 		PlatformLogin businessLogin = new InstagramPlatform(settings,
 				new InstagramLoginSettings(META_APP_ID, "1234567890123456", LOGIN.consentPageUrl()),
 				InstagramHarvesterContractTest.webClientFor(settings), clock, InstagramHarvesterContractTest.SCHEDULING,
-				InstagramHarvesterContractTest.RETENTION).login().orElseThrow();
+				InstagramHarvesterContractTest.RETENTION).platformLogin().orElseThrow();
 
 		UriComponents consent =
 				UriComponentsBuilder.fromUri(businessLogin.consentPage(RETURN_ADDRESS, "state-123")).build();
@@ -210,7 +210,7 @@ class InstagramLoginTest {
 				new InstagramLoginSettings("", null, LOGIN.consentPageUrl()),
 				InstagramHarvesterContractTest.webClientFor(settings), clock,
 				InstagramHarvesterContractTest.SCHEDULING, InstagramHarvesterContractTest.RETENTION)
-				.login().orElseThrow();
+				.platformLogin().orElseThrow();
 
 		assertThatThrownBy(() -> unconfigured.consentPage(RETURN_ADDRESS, "state"))
 				.hasMessageContaining("META_APP_ID");

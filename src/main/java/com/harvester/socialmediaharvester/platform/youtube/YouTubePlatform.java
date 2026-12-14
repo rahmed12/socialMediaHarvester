@@ -47,12 +47,12 @@ public class YouTubePlatform implements Platform {
 	private final YouTubeAnalyticsSettings analyticsSettings;
 	private final YouTubeDataApi dataApi;
 	private final YouTubeHarvester harvester;
-	private final YouTubeLogin login;
+	private final YouTubeLogin platformLogin;
 	private final PlatformScheduling scheduling;
 	private final YouTubeRetentionSettings retention;
 
 	public YouTubePlatform(YouTubeSettings settings, YouTubeAnalyticsSettings analyticsSettings,
-			YouTubeWebClients webClients, Clock clock, YouTubeLogin login, YouTubeSchedulingSettings scheduling,
+			YouTubeWebClients webClients, Clock clock, YouTubeLogin platformLogin, YouTubeSchedulingSettings scheduling,
 			YouTubeRetentionSettings retention) {
 		this.settings = settings;
 		this.analyticsSettings = analyticsSettings;
@@ -61,7 +61,7 @@ public class YouTubePlatform implements Platform {
 		this.dataApi = new YouTubeDataApi(settings, webClients.dataApi());
 		YouTubeAnalyticsApi analyticsApi = new YouTubeAnalyticsApi(settings.calls(), webClients.analyticsApi());
 		this.harvester = new YouTubeHarvester(dataApi, analyticsApi, analyticsSettings.videosPerReport(), clock);
-		this.login = login;
+		this.platformLogin = platformLogin;
 	}
 
 	@Override
@@ -81,8 +81,8 @@ public class YouTubePlatform implements Platform {
 
 	/** Connect YouTube. */
 	@Override
-	public Optional<PlatformLogin> login() {
-		return Optional.of(login);
+	public Optional<PlatformLogin> platformLogin() {
+		return Optional.of(platformLogin);
 	}
 
 	/** {@code channels.list?forHandle}, 1 unit; YouTube accepts the name with or without its {@code @}. */

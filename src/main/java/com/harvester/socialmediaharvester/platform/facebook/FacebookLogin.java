@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import com.harvester.socialmediaharvester.client.MetaLogin;
+import com.harvester.socialmediaharvester.client.MetaOAuth;
 import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
@@ -28,9 +28,9 @@ class FacebookLogin implements PlatformLogin {
 	private static final Map<String, String> REQUIRED_PERMISSIONS = requiredPermissions();
 	private static final String PAGE_FIELDS = "id,name,username,access_token";
 
-	private final MetaLogin meta;
+	private final MetaOAuth meta;
 
-	FacebookLogin(MetaLogin meta) {
+	FacebookLogin(MetaOAuth meta) {
 		this.meta = meta;
 	}
 
