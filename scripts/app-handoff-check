@@ -101,11 +101,13 @@ def main():
     print(json.dumps({
         "decision": "block",
         "reason": (
-            "Your reply hands the person steps in the running app (" + "; ".join(found) + "). "
-            "Do those steps yourself with the run-agent-browser skill, signed in as the first Admin, and report "
-            "what you did and what the page showed. If a step was refused even when narrowed to your own "
-            "agent-check data, or it needs something only the person has, say exactly which step and why. "
-            "If the match is wrong and you are not handing over app steps, finish as you were."
+            "A pattern check thinks your reply may hand the person steps in the running app (" + "; ".join(found)
+            + "). It matches words, so it can be wrong. First decide: are you asking the person to do something "
+            "in the app? If not (you are reporting what you did, describing how a screen works, quoting someone, "
+            "or the steps are for another tool), this is a false alarm: finish with the same reply, unchanged. "
+            "If you are, do those steps yourself with the run-agent-browser skill, signed in as the first Admin, "
+            "and report what you did and what the page showed. If a step was refused even when narrowed to your "
+            "own agent-check data, or it needs something only the person has, say exactly which step and why."
         ),
     }))
 
