@@ -13,9 +13,9 @@ import Sidebar from './Sidebar.tsx'
 import { PAGES, type Can } from './pages.tsx'
 import type { Permission } from './permissions.ts'
 
-// /api/me's answer: who is signed in and the permissions their role has.
+// /api/me's answer: who is signed in, by username, and the permissions their role has.
 interface Account {
-  email: string
+  username: string
   permissions: Permission[]
 }
 
@@ -24,7 +24,7 @@ export const SIGN_OUT_FAILED = 'Could not sign out. Try again.'
 export const NOT_AVAILABLE_TO_ROLE = 'Not available to your role'
 
 interface CurrentUser {
-  email: string
+  username: string
   can: Can
 }
 
@@ -58,7 +58,7 @@ function SignedInApp() {
 
   const { error, setError } = useLoad(() => getJson<Account>('/api/me').then(
     (body) => {
-      if (body) setCurrentUser({ email: body.email, can: (permission) => body.permissions.includes(permission) })
+      if (body) setCurrentUser({ username: body.username, can: (permission) => body.permissions.includes(permission) })
     },
     () => { throw new Error(ACCOUNT_NOT_LOADED) },
   ), [])
@@ -75,7 +75,7 @@ function SignedInApp() {
         <span className="title">Social Media Harvester</span>
         {currentUser && (
           <span className="who">
-            {currentUser.email}
+            {currentUser.username}
             <button type="button" className="link" onClick={signOutAndSaySo}>Sign out</button>
           </span>
         )}

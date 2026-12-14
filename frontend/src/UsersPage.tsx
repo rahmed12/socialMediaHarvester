@@ -7,12 +7,14 @@ const ROLE_LABELS: Record<Role, string> = { VIEWER: 'Viewer', OPERATOR: 'Operato
 interface User {
   id: number
   email: string
+  username: string
   role: Role
   disabled: boolean
 }
 
 interface NewUser {
   email: string
+  username: string
   temporaryPassword: string
   role: Role
 }
@@ -50,13 +52,15 @@ export default function UsersPage() {
 
 function AddUserForm({ onAdd }: { onAdd: (user: NewUser) => Promise<void> }) {
   const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [role, setRole] = useState<Role>('VIEWER')
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
-    onAdd({ email, temporaryPassword, role }).then(() => {
+    onAdd({ email, username, temporaryPassword, role }).then(() => {
       setEmail('')
+      setUsername('')
       setTemporaryPassword('')
     })
   }
@@ -64,6 +68,11 @@ function AddUserForm({ onAdd }: { onAdd: (user: NewUser) => Promise<void> }) {
   return (
     <form aria-label="Add user" onSubmit={submit}>
       <label>Email <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+      <label>
+        Username
+        <input value={username} maxLength={30} pattern="[A-Za-z0-9._\-]+" required
+          title='Up to 30 letters, digits, ".", "-" or "_"' onChange={(e) => setUsername(e.target.value)} />
+      </label>
       <label>
         Temporary password
         <input type="password" value={temporaryPassword} minLength={12} required

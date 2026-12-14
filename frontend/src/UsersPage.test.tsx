@@ -8,6 +8,7 @@ const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 interface User {
   id: number
   email: string
+  username: string
   role: string
   disabled: boolean
 }
@@ -51,8 +52,8 @@ function fakeServer(refuse: { status: number; detail: string } | null = null) {
 beforeEach(() => {
   forgetCsrfToken()
   users = [
-    { id: 1, email: 'first.admin@harvester.test', role: 'ADMIN', disabled: false },
-    { id: 2, email: 'viewer@harvester.test', role: 'VIEWER', disabled: false },
+    { id: 1, email: 'first.admin@harvester.test', username: 'first.admin', role: 'ADMIN', disabled: false },
+    { id: 2, email: 'viewer@harvester.test', username: 'viewer', role: 'VIEWER', disabled: false },
   ]
   requests = []
   vi.stubGlobal('fetch', fakeServer())
@@ -75,11 +76,12 @@ test('lists every user with role and status, and links to Actuator', async () =>
   expect(screen.getByRole('link', { name: 'Actuator' })).toHaveAttribute('href', '/actuator')
 })
 
-test('adds a user with a temporary password and a role, sending the CSRF token', async () => {
+test('adds a user with a username, a temporary password and a role, sending the CSRF token', async () => {
   render(<UsersPage />)
   const form = screen.getByRole('form', { name: 'Add user' })
 
   fireEvent.change(within(form).getByLabelText('Email'), { target: { value: 'new@harvester.test' } })
+  fireEvent.change(within(form).getByLabelText('Username'), { target: { value: 'New.User' } })
   fireEvent.change(within(form).getByLabelText('Temporary password'), { target: { value: 'temporary-pass-1' } })
   fireEvent.change(within(form).getByRole('combobox', { name: 'Role' }), { target: { value: 'OPERATOR' } })
   fireEvent.click(within(form).getByRole('button', { name: 'Add user' }))
@@ -89,7 +91,7 @@ test('adds a user with a temporary password and a role, sending the CSRF token',
     method: 'POST',
     url: '/api/users',
     headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'csrf-token' }),
-    body: { email: 'new@harvester.test', temporaryPassword: 'temporary-pass-1', role: 'OPERATOR' },
+    body: { email: 'new@harvester.test', username: 'New.User', temporaryPassword: 'temporary-pass-1', role: 'OPERATOR' },
   }])
 })
 
@@ -128,14 +130,22 @@ test('disables a user', async () => {
   expect(screen.queryByRole('button', { name: 'Disable viewer@harvester.test' })).not.toBeInTheDocument()
 })
 
-test('shows why the server refused a change', async () => {
-  vi.stubGlobal('fetch', fakeServer({ status: 409, detail: 'That email is already in use' }))
+test('the Username field is required', () => {
   render(<UsersPage />)
   const form = screen.getByRole('form', { name: 'Add user' })
 
-  fireEvent.change(within(form).getByLabelText('Email'), { target: { value: 'viewer@harvester.test' } })
+  expect(within(form).getByLabelText('Username')).toBeRequired()
+})
+
+test('shows why the server refused a taken username', async () => {
+  vi.stubGlobal('fetch', fakeServer({ status: 409, detail: 'The username viewer is already in use' }))
+  render(<UsersPage />)
+  const form = screen.getByRole('form', { name: 'Add user' })
+
+  fireEvent.change(within(form).getByLabelText('Email'), { target: { value: 'someone@harvester.test' } })
+  fireEvent.change(within(form).getByLabelText('Username'), { target: { value: 'viewer' } })
   fireEvent.change(within(form).getByLabelText('Temporary password'), { target: { value: 'temporary-pass-1' } })
   fireEvent.click(within(form).getByRole('button', { name: 'Add user' }))
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('That email is already in use')
+  expect(await screen.findByRole('alert')).toHaveTextContent('The username viewer is already in use')
 })

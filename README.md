@@ -20,7 +20,7 @@ Environment variables:
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | The active profile's login variables (above) | always | Database login for both R2DBC and Flyway; startup names a missing one |
-| `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD` | when the database has no user accounts | The first Admin, created at startup |
+| `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_USERNAME`, `HARVESTER_FIRST_ADMIN_PASSWORD` | when the database has no user accounts | The first Admin, created at startup; the username is 1 to 30 letters, digits, ".", "-" or "_" |
 | `PLATFORM_SEC_YT_API_KEY` | to add or collect YouTube Handles | YouTube Data API key, the System Credential for Public Data; held as a `Secret` and never logged. Until it is set, adding or running a YouTube Handle fails as a System Credential failure naming it |
 | `PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY` | once an owner grants an Authorization | AES-GCM key owner tokens are stored with: 32 random bytes, base64 (`openssl rand -base64 32`). A supplied key of the wrong size stops startup. Losing it means every Authorization must be granted again; keep it in the password manager |
 | `PLATFORM_SEC_YT_CLIENT_SECRET` | to Connect YouTube | Google OAuth client secret for YouTube's Platform Login; held as a `Secret` and never logged |
@@ -51,7 +51,8 @@ The `Dockerfile` builds one image: a JDK stage runs the Maven build (frontend in
 docker build -t social-media-harvester .
 docker run -p 8080:8080 --add-host=host.docker.internal:host-gateway \
   -e SPRING_PROFILES_ACTIVE=prod -e DB_USER_HARVEST_PROD -e DB_PASSWORD_HARVEST_PROD \
-  -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_PASSWORD -e PLATFORM_SEC_YT_API_KEY \
+  -e HARVESTER_FIRST_ADMIN_EMAIL -e HARVESTER_FIRST_ADMIN_USERNAME -e HARVESTER_FIRST_ADMIN_PASSWORD \
+  -e PLATFORM_SEC_YT_API_KEY \
   -e PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY -e PLATFORM_SEC_YT_CLIENT_SECRET \
   -e HARVESTER_PUBLIC_URL -e PLATFORM_SEC_INSTA_SYSTEM_USER_TOKEN \
   -e PLATFORM_SEC_FB_SYSTEM_USER_TOKEN \
@@ -124,7 +125,7 @@ Set in `.env` (names here, values only in the file).
 - [ ] `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV`
 - [ ] `DB_USER_HARVEST_TEST`, `DB_PASSWORD_HARVEST_TEST` (the tests' throwaway server is made with this login)
 - [ ] `DB_USER_HARVEST_PROD`, `DB_PASSWORD_HARVEST_PROD` (once `harvester_prod` exists)
-- [ ] `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_PASSWORD`
+- [ ] `HARVESTER_FIRST_ADMIN_EMAIL`, `HARVESTER_FIRST_ADMIN_USERNAME`, `HARVESTER_FIRST_ADMIN_PASSWORD`
 - [ ] Platform API secrets (`PLATFORM_SEC_*`) in `platform-secrets.env`, as each Platform's tickets need them.
 
 Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v set" || echo "$v MISSING"; done`. After editing an env file, rebuild the container.

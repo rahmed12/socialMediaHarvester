@@ -21,10 +21,11 @@ public final class UserAccountRows {
 	}
 
 	/** Inserts a row as given: the hash is stored unchecked, so it need not be a real one. */
-	public Mono<Void> insert(String email, String passwordHash, Role role, Instant createdAt) {
-		return database.sql("INSERT INTO user_account (email, password_hash, role, created_at) "
-				+ "VALUES (:email, :passwordHash, :role, :createdAt)")
+	public Mono<Void> insert(String email, String username, String passwordHash, Role role, Instant createdAt) {
+		return database.sql("INSERT INTO user_account (email, username, password_hash, role, created_at) "
+				+ "VALUES (:email, :username, :passwordHash, :role, :createdAt)")
 				.bind("email", email)
+				.bind("username", username)
 				.bind("passwordHash", passwordHash)
 				.bind("role", role.name())
 				.bind("createdAt", createdAt)

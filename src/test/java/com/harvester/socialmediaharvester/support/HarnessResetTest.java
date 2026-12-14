@@ -55,7 +55,7 @@ class HarnessResetTest {
 		platformApi.enqueue(new MockResponse.Builder().code(200).body("left in the queue").build());
 		StepVerifier.create(get("/left-unread")).expectNext("consumed").verifyComplete();
 		StepVerifier.create(rows.deleteAll()
-				.then(rows.insert(STRAY_EMAIL, "not-a-hash", Role.VIEWER, clock.instant())))
+				.then(rows.insert(STRAY_EMAIL, "stray", "not-a-hash", Role.VIEWER, clock.instant())))
 				.verifyComplete();
 		StepVerifier.create(insertBrand().then(database.sql("""
 				INSERT INTO handle (brand_id, platform_key, platform_account_id, name, status, created_at)

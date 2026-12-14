@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import com.harvester.socialmediaharvester.exception.EmailAlreadyInUseException;
 import com.harvester.socialmediaharvester.exception.SignedInAccountNotFoundException;
 import com.harvester.socialmediaharvester.exception.UserAccountNotFoundException;
+import com.harvester.socialmediaharvester.exception.UsernameAlreadyInUseException;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.model.UserAccount;
 import com.harvester.socialmediaharvester.repository.UserAccountRepository;
@@ -24,6 +25,9 @@ import reactor.core.scheduler.Schedulers;
 @Service
 public class UserAccountService {
 
+	/** The unique index on the username in any capitals (V24). */
+	private static final String USERNAME_INDEX = "user_account_username_key";
+
 	private final UserAccountRepository accounts;
 	private final PasswordEncoder passwordEncoder;
 	private final Clock clock;
@@ -35,14 +39,23 @@ public class UserAccountService {
 	}
 
 	/**
-	 * Creates an account created now. Fails with {@link EmailAlreadyInUseException} when an account
-	 * has this email in any case; the database's unique index decides, so racing creations are safe.
+	 * Creates an account created now; a taken email or username in any case fails with the matching AlreadyInUse
+	 * exception. The database's unique indexes decide, so racing creations are safe.
 	 */
-	public Mono<UserAccount> create(String email, String password, Role role) {
+	public Mono<UserAccount> create(String email, String username, String password, Role role) {
 		return hash(password)
-				.map(hash -> new UserAccount(null, email.trim(), hash, role, clock.instant(), false))
+				.map(hash -> new UserAccount(null, email.trim(), username, hash, role, clock.instant(), false))
 				.flatMap(accounts::save)
-				.onErrorMap(DuplicateKeyException.class, EmailAlreadyInUseException::new);
+				.onErrorMap(DuplicateKeyException.class, duplicate -> alreadyInUse(duplicate, username));
+	}
+
+	/** Which unique index refused the row: its name is in the database's message. */
+	private static RuntimeException alreadyInUse(DuplicateKeyException duplicate, String username) {
+		String message = duplicate.getMessage();
+		if (message != null && message.contains(USERNAME_INDEX)) {
+			return new UsernameAlreadyInUseException(username, duplicate);
+		}
+		return new EmailAlreadyInUseException(duplicate);
 	}
 
 	/** Every account, oldest first, disabled ones included. */

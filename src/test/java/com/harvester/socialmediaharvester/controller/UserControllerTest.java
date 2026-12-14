@@ -5,6 +5,8 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -17,6 +19,7 @@ import com.harvester.socialmediaharvester.support.SignIn;
 class UserControllerTest {
 
 	private static final String EMAIL = "new.viewer@harvester.test";
+	private static final String USERNAME = "New.Viewer";
 	private static final String TEMPORARY_PASSWORD = "temporary-password-1";
 
 	@Autowired
@@ -27,18 +30,20 @@ class UserControllerTest {
 		WebTestClient admin = signIn.asFirstAdmin().mutateWith(csrf());
 
 		admin.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("email", EMAIL, "temporaryPassword", TEMPORARY_PASSWORD, "role", "VIEWER"))
+				.bodyValue(newViewer(EMAIL, USERNAME))
 				.exchange()
 				.expectStatus().isCreated()
 				.expectBody()
-				.jsonPath("$.email").isEqualTo(EMAIL)
+				.jsonPath("$.username").isEqualTo(USERNAME)
 				.jsonPath("$.role").isEqualTo("VIEWER")
 				.jsonPath("$.disabled").isEqualTo(false)
 				.jsonPath("$.passwordHash").doesNotExist();
 
 		signIn.as(EMAIL, TEMPORARY_PASSWORD).get().uri("/api/me").exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.role").isEqualTo("VIEWER");
+				.expectBody()
+				.jsonPath("$.username").isEqualTo(USERNAME)
+				.jsonPath("$.role").isEqualTo("VIEWER");
 	}
 
 	@Test
@@ -104,8 +109,8 @@ class UserControllerTest {
 				.expectStatus().isOk()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(2)
-				.jsonPath("$[0].email").isEqualTo(signIn.firstAdminEmail())
-				.jsonPath("$[1].email").isEqualTo(EMAIL)
+				.jsonPath("$[0].username").isEqualTo(signIn.firstAdminUsername())
+				.jsonPath("$[1].username").isEqualTo(USERNAME)
 				.jsonPath("$[1].role").isEqualTo("VIEWER");
 	}
 
@@ -115,10 +120,48 @@ class UserControllerTest {
 		addViewer(admin);
 
 		admin.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("email", EMAIL.toUpperCase(), "temporaryPassword", TEMPORARY_PASSWORD,
-						"role", "ADMIN"))
+				.bodyValue(Map.of("email", EMAIL.toUpperCase(), "username", "someone.else",
+						"temporaryPassword", TEMPORARY_PASSWORD, "role", "ADMIN"))
 				.exchange()
 				.expectStatus().isEqualTo(409)
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+	}
+
+	@Test
+	void aUsernameAlreadyInUseInAnyCapitalsIsAConflictNamingIt() {
+		WebTestClient admin = signIn.asFirstAdmin().mutateWith(csrf());
+		addViewer(admin);
+
+		admin.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(newViewer("someone.else@harvester.test", "nEW.vIEWER"))
+				.exchange()
+				.expectStatus().isEqualTo(409)
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+				.expectBody().jsonPath("$.detail").isEqualTo("The username nEW.vIEWER is already in use");
+
+		signIn.submit("someone.else@harvester.test", TEMPORARY_PASSWORD).expectStatus().isUnauthorized();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", "new@viewer", "new viewer", "new+viewer", "a-username-longer-than-thirty-chars" })
+	void anInvalidUsernameIsAValidationProblem(String username) {
+		signIn.asFirstAdmin().mutateWith(csrf())
+				.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(newViewer(EMAIL, username))
+				.exchange()
+				.expectStatus().isBadRequest()
+				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+
+		signIn.submit(EMAIL, TEMPORARY_PASSWORD).expectStatus().isUnauthorized();
+	}
+
+	@Test
+	void aMissingUsernameIsAValidationProblem() {
+		signIn.asFirstAdmin().mutateWith(csrf())
+				.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("email", EMAIL, "temporaryPassword", TEMPORARY_PASSWORD, "role", "VIEWER"))
+				.exchange()
+				.expectStatus().isBadRequest()
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
 	}
 
@@ -134,18 +177,22 @@ class UserControllerTest {
 	void aTooShortTemporaryPasswordIsRefused() {
 		signIn.asFirstAdmin().mutateWith(csrf())
 				.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("email", EMAIL, "temporaryPassword", "short", "role", "VIEWER"))
+				.bodyValue(Map.of("email", EMAIL, "username", USERNAME, "temporaryPassword", "short", "role", "VIEWER"))
 				.exchange()
 				.expectStatus().isBadRequest();
 	}
 
 	private long addViewer(WebTestClient admin) {
 		Number id = admin.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("email", EMAIL, "temporaryPassword", TEMPORARY_PASSWORD, "role", "VIEWER"))
+				.bodyValue(newViewer(EMAIL, USERNAME))
 				.exchange()
 				.expectStatus().isCreated()
 				.expectBody(UserId.class).returnResult().getResponseBody().id();
 		return id.longValue();
+	}
+
+	private static Map<String, String> newViewer(String email, String username) {
+		return Map.of("email", email, "username", username, "temporaryPassword", TEMPORARY_PASSWORD, "role", "VIEWER");
 	}
 
 	private record UserId(Long id) {

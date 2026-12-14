@@ -80,7 +80,7 @@ class TestSchemaTest {
 		DatabaseClient otherRunDatabase = databaseClientFor(otherRun);
 
 		StepVerifier.create(new UserAccountRows(otherRunDatabase)
-				.insert(OTHER_RUN_EMAIL, "not-a-hash", Role.VIEWER, TestClock.START))
+				.insert(OTHER_RUN_EMAIL, "other.run", "not-a-hash", Role.VIEWER, TestClock.START))
 				.verifyComplete();
 
 		StepVerifier.create(emails(database)).expectNext(signIn.firstAdminEmail()).verifyComplete();

@@ -33,7 +33,8 @@ class CsrfControllerTest {
 
 		browser.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
 				.header(csrf.headerName(), csrf.token())
-				.bodyValue(Map.of("email", "csrf.viewer@harvester.test", "temporaryPassword", "temporary-password-1",
+				.bodyValue(Map.of("email", "csrf.viewer@harvester.test", "username", "csrf.viewer",
+						"temporaryPassword", "temporary-password-1",
 						"role", "VIEWER"))
 				.exchange()
 				.expectStatus().isCreated();
@@ -42,7 +43,8 @@ class CsrfControllerTest {
 	@Test
 	void aChangeWithoutTheTokenIsRefused() {
 		signIn.asFirstAdmin().post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("email", "csrf.viewer@harvester.test", "temporaryPassword", "temporary-password-1",
+				.bodyValue(Map.of("email", "csrf.viewer@harvester.test", "username", "csrf.viewer",
+						"temporaryPassword", "temporary-password-1",
 						"role", "VIEWER"))
 				.exchange()
 				.expectStatus().isForbidden();

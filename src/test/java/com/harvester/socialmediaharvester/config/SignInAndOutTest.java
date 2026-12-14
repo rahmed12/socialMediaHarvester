@@ -41,7 +41,7 @@ class SignInAndOutTest {
 		assertThat(session.getValue()).as("a new session id").isNotEqualTo(visit.session().getValue());
 		client.get().uri("/api/me").cookie(session.getName(), session.getValue()).exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.email").isEqualTo(signIn.firstAdminEmail());
+				.expectBody().jsonPath("$.username").isEqualTo(signIn.firstAdminUsername());
 	}
 
 	@Test

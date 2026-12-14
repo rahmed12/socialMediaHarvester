@@ -54,7 +54,7 @@ public class HarnessReset implements TestExecutionListener {
 				.collectList()
 				.flatMap(tables -> truncate(database, tables))
 				.then(context.getBean(UserAccountRows.class)
-						.insert(firstAdmin.email(), passwordHash, Role.ADMIN, TestClock.START))
+						.insert(firstAdmin.email(), firstAdmin.username(), passwordHash, Role.ADMIN, TestClock.START))
 				.block();
 	}
 

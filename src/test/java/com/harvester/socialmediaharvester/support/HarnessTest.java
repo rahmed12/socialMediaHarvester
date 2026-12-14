@@ -96,7 +96,7 @@ class HarnessTest {
 	@Test
 	void theAppHashesPasswordsWithBcryptAtItsLowestStrength() {
 		String email = "low.strength@harvester.test";
-		accounts.create(email, "low-strength-password", Role.VIEWER).block();
+		accounts.create(email, "low.strength", "low-strength-password", Role.VIEWER).block();
 
 		StepVerifier.create(database.sql("SELECT password_hash FROM user_account WHERE email = :email")
 				.bind("email", email)

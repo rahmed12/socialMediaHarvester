@@ -18,7 +18,7 @@ agent-browser install
 
 Start the app as AGENTS.md "Seeing the app run" says. It serves the built frontend at `http://localhost:8080`. Maven builds `frontend/` into the jar, so restart through `./mvnw` after a frontend change. For hot reload, run `npm run dev` in `frontend/` as well, use `http://localhost:5173`, and see "Vite re-optimizes" below.
 
-Almost every screen needs a signed-in user, so sign in first, as the first Admin. The email and password are in the environment variables `HARVESTER_FIRST_ADMIN_EMAIL` and `HARVESTER_FIRST_ADMIN_PASSWORD`. Pass them through the shell as variables, so their values never appear in your output:
+Almost every screen needs a signed-in user, so sign in first, as the first Admin: the account named by `HARVESTER_FIRST_ADMIN_USERNAME`, which the top bar shows once you are signed in. You sign in with its email and password, in the environment variables `HARVESTER_FIRST_ADMIN_EMAIL` and `HARVESTER_FIRST_ADMIN_PASSWORD`. Pass them through the shell as variables, so their values never appear in your output:
 
 ```bash
 agent-browser open http://localhost:8080/login

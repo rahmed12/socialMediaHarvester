@@ -103,7 +103,8 @@ class RoleSmokeIT {
 		accounts.put("ADMIN", account(firstAdmin.email(), firstAdmin.password().reveal()));
 		for (String role : List.of("VIEWER", "OPERATOR")) {
 			String email = role.toLowerCase() + ".smoke@harvester.test";
-			admin.create("/api/users", Map.of("email", email, "temporaryPassword", MEMBER_PASSWORD, "role", role));
+			admin.create("/api/users", Map.of("email", email, "username", role.toLowerCase() + ".smoke",
+					"temporaryPassword", MEMBER_PASSWORD, "role", role));
 			accounts.put(role, account(email, MEMBER_PASSWORD));
 		}
 

@@ -38,7 +38,7 @@ public class UserController {
 	@PostMapping("/api/users")
 	@ResponseStatus(HttpStatus.CREATED)
 	Mono<UserResponse> create(@Valid @RequestBody CreateUserRequest request) {
-		return accounts.create(request.email(), request.temporaryPassword(), request.role())
+		return accounts.create(request.email(), request.username(), request.temporaryPassword(), request.role())
 				.map(UserController::toResponse);
 	}
 
@@ -59,7 +59,7 @@ public class UserController {
 	}
 
 	private static UserResponse toResponse(UserAccount account) {
-		return new UserResponse(account.id(), account.email(), account.role(), account.disabled(),
+		return new UserResponse(account.id(), account.email(), account.username(), account.role(), account.disabled(),
 				account.createdAt());
 	}
 }

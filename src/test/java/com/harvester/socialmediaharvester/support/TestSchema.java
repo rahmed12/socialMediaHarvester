@@ -78,7 +78,7 @@ public final class TestSchema implements AutoCloseable {
 	}
 
 	/** Takes the lease on a new schema, created at {@code createdAt}, and creates it. */
-	static TestSchema open(DataSource dataSource, TestRunSchemaName name, Instant createdAt) {
+	public static TestSchema open(DataSource dataSource, TestRunSchemaName name, Instant createdAt) {
 		try {
 			Connection lease = dataSource.getConnection();
 			try (PreparedStatement nameTheLease = lease.prepareStatement(NAME_THE_CONNECTION);
@@ -98,7 +98,7 @@ public final class TestSchema implements AutoCloseable {
 		}
 	}
 
-	TestRunSchemaName name() {
+	public TestRunSchemaName name() {
 		return name;
 	}
 

@@ -19,8 +19,12 @@ A member of our team who can do everything an Operator can, and also decides wha
 _Avoid_: Staff, superuser, owner (an owner is the account holder who grants an Authorization)
 
 **Sign in**:
-How a Viewer, Operator or Admin starts a session in the harvester, with their email and password on the `/login` page; they sign out to end it.
+How a Viewer, Operator or Admin starts a session in the harvester, with their email and password on the `/login` page; they sign out to end it. The email is used only to sign in and is never shown: the harvester names a user by their Username.
 _Avoid_: log in, logged in, logged out, Login (except in Platform Login and the /login URL)
+
+**Username**:
+The name the harvester shows for a user account, wherever it names a user: 1 to 30 letters, digits, ".", "-" or "_", unique regardless of capitals. It is not used to sign in.
+_Avoid_: nickname, screen name
 
 ### Sources
 

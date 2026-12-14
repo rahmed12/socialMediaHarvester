@@ -12,11 +12,12 @@ import jakarta.validation.constraints.Positive;
 
 /**
  * The Admin created when the database has no user accounts yet; its password is a {@link Secret}.
- * Email and password are required only then, so {@code FirstAdminService} checks they are present.
+ * Email, username and password are required only then, so {@code FirstAdminService} checks them.
  */
 @Validated
 @ConfigurationProperties(FirstAdminProperties.PREFIX)
-public record FirstAdminProperties(@Email String email, Secret password, @Positive int startupTimeoutMinutes) {
+public record FirstAdminProperties(@Email String email, String username, Secret password,
+		@Positive int startupTimeoutMinutes) {
 
 	public static final String PREFIX = "harvester.first-admin";
 
