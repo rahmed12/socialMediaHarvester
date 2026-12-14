@@ -59,7 +59,7 @@ public class UserController {
 	}
 
 	private static UserResponse toResponse(UserAccount account) {
-		return new UserResponse(account.id(), account.email(), account.username(), account.role(), account.disabled(),
+		return new UserResponse(account.id(), account.username(), account.role(), account.disabled(),
 				account.createdAt());
 	}
 }

@@ -7,7 +7,6 @@ const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 
 interface User {
   id: number
-  email: string
   username: string
   role: string
   disabled: boolean
@@ -36,7 +35,8 @@ function fakeServer(refuse: { status: number; detail: string } | null = null) {
     requests.push({ method, url, headers: options.headers, body: options.body && JSON.parse(String(options.body)) })
     if (refuse) return json({ status: refuse.status, detail: refuse.detail }, refuse.status)
     if (method === 'POST' && url === '/api/users') {
-      const added = { id: users.length + 1, ...JSON.parse(String(options.body)), disabled: false }
+      const { username, role } = JSON.parse(String(options.body))
+      const added = { id: users.length + 1, username, role, disabled: false }
       users = [...users, added]
       return json(added, 201)
     }
@@ -52,8 +52,8 @@ function fakeServer(refuse: { status: number; detail: string } | null = null) {
 beforeEach(() => {
   forgetCsrfToken()
   users = [
-    { id: 1, email: 'first.admin@harvester.test', username: 'first.admin', role: 'ADMIN', disabled: false },
-    { id: 2, email: 'viewer@harvester.test', username: 'viewer', role: 'VIEWER', disabled: false },
+    { id: 1, username: 'first.admin', role: 'ADMIN', disabled: false },
+    { id: 2, username: 'viewer', role: 'VIEWER', disabled: false },
   ]
   requests = []
   vi.stubGlobal('fetch', fakeServer())
@@ -63,16 +63,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function rowOf(email: string): HTMLElement {
-  return present(screen.getByRole('cell', { name: email }).closest('tr'))
+function rowOf(username: string): HTMLElement {
+  return present(screen.getByRole('cell', { name: username }).closest('tr'))
 }
 
-test('lists every user with role and status, and links to Actuator', async () => {
+test('lists every user by username with role and status, and links to Actuator', async () => {
   render(<UsersPage />)
 
-  expect(await screen.findByRole('cell', { name: 'viewer@harvester.test' })).toBeInTheDocument()
-  expect(within(rowOf('viewer@harvester.test')).getByRole('combobox')).toHaveValue('VIEWER')
-  expect(within(rowOf('viewer@harvester.test')).getByText('Active')).toBeInTheDocument()
+  expect(await screen.findByRole('cell', { name: 'viewer' })).toBeInTheDocument()
+  expect(screen.getByRole('cell', { name: 'first.admin' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Username' })).toBeInTheDocument()
+  expect(within(rowOf('viewer')).getByRole('combobox', { name: 'Role of viewer' })).toHaveValue('VIEWER')
+  expect(within(rowOf('viewer')).getByText('Active')).toBeInTheDocument()
+  expect(screen.queryByRole('columnheader', { name: 'Email' })).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Actuator' })).toHaveAttribute('href', '/actuator')
 })
 
@@ -86,7 +89,8 @@ test('adds a user with a username, a temporary password and a role, sending the 
   fireEvent.change(within(form).getByRole('combobox', { name: 'Role' }), { target: { value: 'OPERATOR' } })
   fireEvent.click(within(form).getByRole('button', { name: 'Add user' }))
 
-  expect(await screen.findByRole('cell', { name: 'new@harvester.test' })).toBeInTheDocument()
+  expect(await screen.findByRole('cell', { name: 'New.User' })).toBeInTheDocument()
+  expect(screen.getByRole('table')).not.toHaveTextContent('@')
   expect(requests).toEqual([{
     method: 'POST',
     url: '/api/users',
@@ -97,18 +101,18 @@ test('adds a user with a username, a temporary password and a role, sending the 
 
 test('changes a role', async () => {
   render(<UsersPage />)
-  await screen.findByRole('cell', { name: 'viewer@harvester.test' })
+  await screen.findByRole('cell', { name: 'viewer' })
 
-  fireEvent.change(within(rowOf('viewer@harvester.test')).getByRole('combobox'), { target: { value: 'ADMIN' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Role of viewer' }), { target: { value: 'ADMIN' } })
 
-  await waitFor(() => expect(within(rowOf('viewer@harvester.test')).getByRole('combobox')).toHaveValue('ADMIN'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Role of viewer' })).toHaveValue('ADMIN'))
   expect(requests[0]).toMatchObject({ method: 'PUT', url: '/api/users/2/role', body: { role: 'ADMIN' } })
 })
 
 test('resets a password', async () => {
   render(<UsersPage />)
-  await screen.findByRole('cell', { name: 'viewer@harvester.test' })
-  const form = screen.getByRole('form', { name: 'Reset password of viewer@harvester.test' })
+  await screen.findByRole('cell', { name: 'viewer' })
+  const form = screen.getByRole('form', { name: 'Reset password of viewer' })
 
   fireEvent.change(within(form).getByLabelText('New temporary password'), { target: { value: 'another-temp-12' } })
   fireEvent.click(within(form).getByRole('button', { name: 'Reset password' }))
@@ -121,13 +125,13 @@ test('resets a password', async () => {
 
 test('disables a user', async () => {
   render(<UsersPage />)
-  await screen.findByRole('cell', { name: 'viewer@harvester.test' })
+  await screen.findByRole('cell', { name: 'viewer' })
 
-  fireEvent.click(screen.getByRole('button', { name: 'Disable viewer@harvester.test' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Disable viewer' }))
 
-  expect(await within(rowOf('viewer@harvester.test')).findByText('Disabled')).toBeInTheDocument()
+  expect(await within(rowOf('viewer')).findByText('Disabled')).toBeInTheDocument()
   expect(requests[0]).toMatchObject({ method: 'POST', url: '/api/users/2/disable' })
-  expect(screen.queryByRole('button', { name: 'Disable viewer@harvester.test' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Disable viewer' })).not.toBeInTheDocument()
 })
 
 test('the Username field is required', () => {
