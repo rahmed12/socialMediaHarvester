@@ -47,13 +47,13 @@ public class ConnectService {
 		return links.findUsable(linkToken)
 				.flatMap(link -> brands.find(link.brandId()))
 				.map(Brand::name)
-				.map(brandName -> new ConnectOffer(brandName, platforms.withLogin()));
+				.map(brandName -> new ConnectOffer(brandName, platforms.withPlatformLogin()));
 	}
 
 	/** The Platform's consent page; the owner comes back to the callback with {@code state} unchanged. */
 	public Mono<URI> startPlatformLogin(String linkToken, String platformKey, String state) {
 		return links.findUsable(linkToken)
-				.map(link -> platforms.loginFor(platformKey).consentPage(returnAddress(platformKey), state))
+				.map(link -> platforms.platformLoginFor(platformKey).consentPage(returnAddress(platformKey), state))
 				.onErrorMap(UnknownPlatformException.class, unknown -> new ConnectOptionNotFoundException());
 	}
 
@@ -63,7 +63,7 @@ public class ConnectService {
 	 */
 	public Mono<PlatformGrant> finishPlatformLogin(String linkToken, String platformKey, String code) {
 		return links.findUsable(linkToken)
-				.flatMap(link -> platforms.loginFor(platformKey).finish(code, returnAddress(platformKey),
+				.flatMap(link -> platforms.platformLoginFor(platformKey).finish(code, returnAddress(platformKey),
 						rateLimits.counterFor(platforms.switchedOn(platformKey), CollectionRunKind.MANUAL)))
 				.onErrorMap(UnknownPlatformException.class, unknown -> new ConnectOptionNotFoundException());
 	}

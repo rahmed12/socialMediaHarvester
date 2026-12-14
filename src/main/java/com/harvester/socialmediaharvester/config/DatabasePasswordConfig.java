@@ -15,7 +15,7 @@ import io.r2dbc.spi.ConnectionFactoryOptions;
  * Revealed only here, per connection, so the password never sits in a {@code spring.*} property.
  */
 @Configuration(proxyBeanMethods = false)
-public class DatabaseLoginConfig {
+public class DatabasePasswordConfig {
 
 	@Bean
 	ConnectionFactoryOptionsBuilderCustomizer r2dbcPasswordFromSecret(DatabaseProperties database) {

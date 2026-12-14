@@ -25,7 +25,7 @@ import tools.jackson.databind.JsonNode;
  * The Facebook Login for Business each Meta Platform Login runs with its own permissions (ADR 0004): it turns the
  * code into a long-lived user token (app secret in the request body) and lists Pages; only Page tokens are kept.
  */
-public class MetaLogin {
+public class MetaOAuth {
 
 	/** The variable holding the Meta app id, which is not a secret. */
 	public static final String APP_ID_VARIABLE = "META_APP_ID";
@@ -47,7 +47,7 @@ public class MetaLogin {
 	 * @param consentPageUrl Meta's login dialog, such as {@code https://www.facebook.com/v27.0/dialog/oauth}
 	 * @param configId the login configuration that decides the permissions; {@code null} or blank asks for them by name
 	 */
-	public MetaLogin(MetaGraphApi graph, String platformName, String appId, Secret appSecret, String consentPageUrl,
+	public MetaOAuth(MetaGraphApi graph, String platformName, String appId, Secret appSecret, String consentPageUrl,
 			String configId) {
 		this.graph = graph;
 		this.platformName = platformName;
@@ -164,7 +164,7 @@ public class MetaLogin {
 		return graph.requestToken(form)
 				.flatMap(this::body)
 				.map(answer -> answer.path("access_token").asString(null))
-				.filter(MetaLogin::isSet)
+				.filter(MetaOAuth::isSet)
 				.switchIfEmpty(Mono.error(() -> refusal("the token request was answered without a token")))
 				.map(Secret::new);
 	}

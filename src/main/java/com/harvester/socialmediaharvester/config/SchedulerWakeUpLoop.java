@@ -19,15 +19,15 @@ import reactor.core.publisher.Mono;
  */
 @Component
 @ConditionalOnBooleanProperty(name = SchedulerProperties.PREFIX + ".enabled")
-public class CollectionSchedulerJob implements SmartLifecycle {
+public class SchedulerWakeUpLoop implements SmartLifecycle {
 
-	private static final Logger log = LoggerFactory.getLogger(CollectionSchedulerJob.class);
+	private static final Logger log = LoggerFactory.getLogger(SchedulerWakeUpLoop.class);
 
 	private final CollectionScheduler scheduler;
 	private final SchedulerProperties settings;
 	private volatile Disposable wakeUps;
 
-	public CollectionSchedulerJob(CollectionScheduler scheduler, SchedulerProperties settings) {
+	public SchedulerWakeUpLoop(CollectionScheduler scheduler, SchedulerProperties settings) {
 		this.scheduler = scheduler;
 		this.settings = settings;
 	}

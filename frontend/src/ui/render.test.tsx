@@ -270,14 +270,14 @@ test('JSX compiles with this runtime, not React', () => {
 test('useCallback keeps the same function until a dependency changes, so effects depending on it run once', () => {
   const loads: string[] = []
   function Page({ id }: { id: string }) {
-    const [, setTick] = useState(0)
+    const [, setRenders] = useState(0)
     const load = useCallback(() => loads.push(id), [id])
     useEffect(() => { load() }, [load])
-    return <button type="button" onClick={() => setTick((tick) => tick + 1)}>Tick</button>
+    return <button type="button" onClick={() => setRenders((renders) => renders + 1)}>Rerender</button>
   }
   const { rerender } = render(<Page id="1" />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Tick' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Rerender' }))
   rerender(<Page id="2" />)
 
   expect(loads).toEqual(['1', '2'])

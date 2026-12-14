@@ -50,7 +50,7 @@ class FlywayCleanGuardTest {
 		StandardEnvironment testProfile = new StandardEnvironment();
 		ConfigDataEnvironmentPostProcessor.applyTo(testProfile, new DefaultResourceLoader(),
 				new DefaultBootstrapContext(), "test");
-		// Only Flyway's auto-configuration runs here, not DatabaseLoginConfig, so the password goes in directly.
+		// Only Flyway's auto-configuration runs here, not DatabasePasswordConfig, so the password goes in directly.
 		String password = "spring.flyway.password="
 				+ testProfile.getRequiredProperty(DatabaseProperties.PREFIX + ".password");
 		return Stream.concat(

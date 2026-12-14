@@ -139,6 +139,12 @@ class LayerBoundariesTest {
 			.because("business failures are application exceptions; GlobalExceptionHandler picks the HTTP status");
 
 	@ArchTest
+	static final ArchRule businessCodeIsNotWebCode = noClasses()
+			.that().resideInAnyPackage(ROOT + ".service..", ROOT + ".repository..", ROOT + ".model..")
+			.should().dependOnClassesThat().resideInAPackage("org.springframework.web..")
+			.because("a session or exchange is read in controller or security, which pass the service plain values");
+
+	@ArchTest
 	static final ArchRule httpEndpointsLiveInController = classes()
 			.that().areAnnotatedWith(RestController.class).or().areAnnotatedWith(Controller.class)
 			.should().resideInAPackage(ROOT + ".controller..");

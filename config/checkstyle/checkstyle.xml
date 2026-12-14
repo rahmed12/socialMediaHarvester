@@ -20,6 +20,12 @@
 		<property name="max" value="120"/>
 	</module>
 
+	<!-- Code on the line that closes a comment reads as part of the comment and is easy to miss -->
+	<module name="RegexpSingleline">
+		<property name="format" value="^\s*(/\*.*)?\*/\s*\S"/>
+		<property name="message" value="Put the code after a comment''s closing */ on its own line."/>
+	</module>
+
 	<module name="TreeWalker">
 		<!-- Every local variable is declared with its type, so a reader sees the type where it is declared -->
 		<module name="RegexpSinglelineJava">
