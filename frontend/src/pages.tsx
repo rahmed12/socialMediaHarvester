@@ -12,90 +12,107 @@ import DeletionLogPage from './DeletionLogPage.tsx'
 import AlertsPage from './AlertsPage.tsx'
 import AuthorizationsPage from './AuthorizationsPage.tsx'
 import CollectionRunsPage from './CollectionRunsPage.tsx'
-import { canUse, type Role } from './roles.ts'
+import type { Permission } from './permissions.ts'
 
 // The sidebar's groups, in the order it shows them.
 export const SIDEBAR_GROUPS = ['Data', 'Operate', 'Admin'] as const
 
 export type SidebarGroup = (typeof SIDEBAR_GROUPS)[number]
 
+// Whether the signed-in user has a permission.
+export type Can = (permission: Permission) => boolean
+
 export interface PageRoute {
   path: string
-  role: Role
+  permission: Permission
   // Listed in the sidebar under `group` as `title`; pages without it are reached through links.
   sidebar?: { group: SidebarGroup; title: string }
   // The :params that are a Brand's or Handle's id; a page path with anything else there is not found.
   ids?: string[]
-  render(context: { role: Role; params: Params }): Child
+  render(context: { can: Can; params: Params }): Child
 }
 
-// The signed-in app's pages, in sidebar order, and the lowest role each needs (any other path is not found); the
-// server checks the same roles. Only Admins change Brands, Handles and Collection Schedules and see Raw Payloads;
-// Operators and Admins start Manual Runs and restart Stopped Handles.
+// The signed-in app's pages, in sidebar order, and the permission each needs (any other path is not found). /api/me
+// says which permissions the user has; the server checks them again on every request.
 export const PAGES: PageRoute[] = [
-  { path: START_PATH, role: 'VIEWER', render: ({ role }) => <StartPage role={role} /> },
+  { path: START_PATH, permission: 'READ_DATA', render: ({ can }) => <StartPage can={can} /> },
   {
     path: BRANDS_PATH,
-    role: 'VIEWER',
+    permission: 'READ_DATA',
     sidebar: { group: 'Data', title: 'Brands' },
-    render: ({ role }) => <BrandsPage canChange={canUse(role, 'ADMIN')} />,
+    render: ({ can }) => <BrandsPage canChange={can('MANAGE_BRANDS_AND_HANDLES')} />,
   },
   {
     path: `${BRANDS_PATH}/:brandId`,
-    role: 'VIEWER',
+    permission: 'READ_DATA',
     ids: ['brandId'],
-    render: ({ role, params }) => (
-      <BrandPage brandId={params.brandId} canChange={canUse(role, 'ADMIN')} canRestart={canUse(role, 'OPERATOR')} />
+    render: ({ can, params }) => (
+      <BrandPage
+        brandId={params.brandId}
+        canChange={can('MANAGE_BRANDS_AND_HANDLES')}
+        canRestart={can('START_RUNS')}
+        canSendConnectLinks={can('MANAGE_AUTHORIZATIONS')}
+      />
     ),
   },
   {
     path: HANDLES_PATH,
-    role: 'VIEWER',
+    permission: 'READ_DATA',
     sidebar: { group: 'Data', title: 'Handles' },
-    render: ({ role }) => <HandlesPage canChange={canUse(role, 'ADMIN')} canRestart={canUse(role, 'OPERATOR')} />,
+    render: ({ can }) => <HandlesPage canChange={can('MANAGE_BRANDS_AND_HANDLES')} canRestart={can('START_RUNS')} />,
   },
   {
     path: `${HANDLES_PATH}/:handleId`,
-    role: 'VIEWER',
+    permission: 'READ_DATA',
     ids: ['handleId'],
-    render: ({ role, params }) => (
+    render: ({ can, params }) => (
       <HandlePage
         handleId={params.handleId}
-        canStartRuns={canUse(role, 'OPERATOR')}
-        canSeeRawPayloads={canUse(role, 'ADMIN')}
-        canChangeSchedule={canUse(role, 'ADMIN')}
+        canStartRuns={can('START_RUNS')}
+        canSeeRawPayloads={can('SEE_RAW_PAYLOADS')}
+        canChangeSchedule={can('MANAGE_BRANDS_AND_HANDLES')}
       />
     ),
   },
   {
     path: '/posts',
-    role: 'VIEWER',
+    permission: 'READ_DATA',
     sidebar: { group: 'Data', title: 'Posts' },
-    render: ({ role }) => <PostsPage canSeeRawPayloads={canUse(role, 'ADMIN')} />,
+    render: ({ can }) => <PostsPage canSeeRawPayloads={can('SEE_RAW_PAYLOADS')} />,
   },
-  { path: ALERTS_PATH, role: 'OPERATOR', sidebar: { group: 'Operate', title: 'Alerts' }, render: () => <AlertsPage /> },
+  {
+    path: ALERTS_PATH,
+    permission: 'WORK_ALERTS',
+    sidebar: { group: 'Operate', title: 'Alerts' },
+    render: () => <AlertsPage />,
+  },
   {
     path: '/collection-runs',
-    role: 'OPERATOR',
+    permission: 'SEE_COLLECTION_RUNS',
     sidebar: { group: 'Operate', title: 'Collection Runs' },
     render: () => <CollectionRunsPage />,
   },
   {
     path: '/rate-limits',
-    role: 'OPERATOR',
+    permission: 'SEE_RATE_LIMITS',
     sidebar: { group: 'Operate', title: 'Rate Limits' },
     render: () => <RateLimitsPage />,
   },
-  { path: '/users', role: 'ADMIN', sidebar: { group: 'Admin', title: 'Users' }, render: () => <UsersPage /> },
+  {
+    path: '/users',
+    permission: 'MANAGE_USERS',
+    sidebar: { group: 'Admin', title: 'Users' },
+    render: () => <UsersPage />,
+  },
   {
     path: '/deletion-log',
-    role: 'ADMIN',
+    permission: 'MANAGE_PURGES',
     sidebar: { group: 'Admin', title: 'Deletion Log & purge' },
     render: () => <DeletionLogPage />,
   },
   {
     path: '/authorizations',
-    role: 'ADMIN',
+    permission: 'MANAGE_AUTHORIZATIONS',
     sidebar: { group: 'Admin', title: 'Authorizations & Connect Links' },
     render: () => <AuthorizationsPage />,
   },
@@ -103,18 +120,18 @@ export const PAGES: PageRoute[] = [
 
 export type SidebarPage = PageRoute & Required<Pick<PageRoute, 'sidebar'>>
 
-// The pages the role's sidebar lists, in order.
-export function sidebarPages(role: Role): SidebarPage[] {
-  return PAGES.filter((page): page is SidebarPage => page.sidebar !== undefined && canUse(role, page.role))
+// The pages the user's sidebar lists, in order.
+export function sidebarPages(can: Can): SidebarPage[] {
+  return PAGES.filter((page): page is SidebarPage => page.sidebar !== undefined && can(page.permission))
 }
 
-// The start page of the role: the first page its sidebar lists.
-export function startPath(role: Role): string {
-  return sidebarPages(role)[0].path
+// The user's start page: the first page their sidebar lists.
+export function startPath(can: Can): string {
+  return sidebarPages(can)[0].path
 }
 
-// The start page (/) shows the first screen the role's sidebar lists, under its own path.
-function StartPage({ role }: { role: Role }) {
-  useEffect(() => navigate(startPath(role), { replace: true }), [role])
+// The start page (/) shows the first screen the user's sidebar lists, under its own path.
+function StartPage({ can }: { can: Can }) {
+  useEffect(() => navigate(startPath(can), { replace: true }), [can])
   return null
 }

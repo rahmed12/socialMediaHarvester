@@ -3,6 +3,17 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { forgetCsrfToken } from './api.ts'
 import type { Role } from './roles.ts'
+import type { Permission } from './permissions.ts'
+
+// What /api/me answers for each role.
+const OPERATOR_PERMISSIONS: Permission[] =
+  ['READ_DATA', 'WORK_ALERTS', 'SEE_RATE_LIMITS', 'SEE_COLLECTION_RUNS', 'START_RUNS']
+const PERMISSIONS: Record<Role, Permission[]> = {
+  VIEWER: ['READ_DATA'],
+  OPERATOR: OPERATOR_PERMISSIONS,
+  ADMIN: [...OPERATOR_PERMISSIONS, 'MANAGE_BRANDS_AND_HANDLES', 'MANAGE_AUTHORIZATIONS', 'MANAGE_PURGES',
+    'MANAGE_USERS', 'SEE_RAW_PAYLOADS', 'USE_ACTUATOR'],
+}
 
 function answerCurrentUserWith(response: () => Response) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -18,7 +29,7 @@ function json(body: unknown) {
 }
 
 function signedInAs(role: Role, pathname = '/') {
-  answerCurrentUserWith(() => json({ email: `${role.toLowerCase()}@harvester.test`, role }))
+  answerCurrentUserWith(() => json({ email: `${role.toLowerCase()}@harvester.test`, role, permissions: PERMISSIONS[role] }))
   window.history.replaceState(null, '', pathname)
 }
 

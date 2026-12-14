@@ -1,10 +1,6 @@
-// Each role can do everything the one before it can (GLOSSARY.md).
+// The roles an Admin gives a user account, in the order the Users screen offers them (GLOSSARY.md).
 const ROLES = ['VIEWER', 'OPERATOR', 'ADMIN'] as const
 
 export type Role = (typeof ROLES)[number]
-
-export function canUse(role: Role, requiredRole: Role): boolean {
-  return ROLES.indexOf(role) >= ROLES.indexOf(requiredRole)
-}
 
 export { ROLES }

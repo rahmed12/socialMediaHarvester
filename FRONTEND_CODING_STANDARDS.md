@@ -17,6 +17,7 @@ The judgement calls every change to the browser app (`frontend/`) and its smoke 
 - Page text goes through the UI runtime's JSX, which puts strings into the page as text, never as HTML. `innerHTML`, `outerHTML`, `insertAdjacentHTML` and `document.write` are never used with request, URL or database data.
 - URL attributes (`href`, `src`, `action`, `formaction`, `xlink:href`) keep only http, https, mailto and relative URLs; the UI runtime drops any other scheme, such as a stored `javascript:` link, and never writes lowercase `onclick`-style attributes.
 - Every data-changing request goes through `api` `send`, which carries the session's CSRF token from `/api/csrf`. No screen calls `fetch` for a change itself.
+- A page, sidebar item or control is shown by a permission from `/api/me` (`pages.tsx` gives each page its permission), never by a role name or a ranking of roles. The server decides which permissions a role has and checks them on every request; the app's check only decides what to show, and a refused request is still handled as a failure (ADR 0016).
 - An API failure is read as the backend's problem body (RFC 9457) and shown to the user in an element with the `error` class; the app never shows a stack trace or raw response.
 
 ## Styling

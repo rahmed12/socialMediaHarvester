@@ -27,12 +27,14 @@ interface BrandPageProps {
   brandId: string
   canChange?: boolean
   canRestart?: boolean
+  canSendConnectLinks?: boolean
 }
 
-// One Brand, with its Handles and Charts tabs. Admins rename or remove the Brand and add, fix or remove its
-// Handles, and have a Connect Links tab for sending account owners a Connect Link. Operators and Admins
-// (canRestart) restart its Stopped Handles and start a Manual Run on the Brand, on one Platform or all of them.
-export default function BrandPage({ brandId, canChange, canRestart }: BrandPageProps) {
+// One Brand, with its Handles and Charts tabs. Admins (canChange) rename or remove the Brand and add, fix or remove
+// its Handles, and (canSendConnectLinks) have a Connect Links tab for sending account owners a Connect Link.
+// Operators and Admins (canRestart) restart its Stopped Handles and start a Manual Run on the Brand, on one Platform
+// or all of them.
+export default function BrandPage({ brandId, canChange, canRestart, canSendConnectLinks }: BrandPageProps) {
   const [brand, setBrand] = useState<Brand | null>(null)
   const [handles, setHandles] = useState<HandleRow[]>([])
   const [removed, setRemoved] = useState(false)
@@ -81,7 +83,7 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
         <button type="button" role="tab" aria-selected={tab === 'charts'} onClick={() => setTab('charts')}>
           Charts
         </button>
-        {canChange && (
+        {canSendConnectLinks && (
           <button type="button" role="tab" aria-selected={tab === 'links'} onClick={() => setTab('links')}>
             Connect Links
           </button>
@@ -100,7 +102,7 @@ export default function BrandPage({ brandId, canChange, canRestart }: BrandPageP
           <BrandCharts brandId={brandId} />
         </div>
       )}
-      {canChange && tab === 'links' && <ConnectLinksTab brandId={brandId} />}
+      {canSendConnectLinks && tab === 'links' && <ConnectLinksTab brandId={brandId} />}
     </section>
   )
 }

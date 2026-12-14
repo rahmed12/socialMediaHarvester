@@ -62,12 +62,24 @@ class FrontendTest {
 	}
 
 	@Test
-	void onlyAnAdminOpensTheDeletionLogPage() {
-		signIn.asA(Role.ADMIN).get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
+	void anOperatorGetsTheDeletionLogPageButNotItsData() {
+		WebTestClient operator = signIn.asA(Role.OPERATOR);
+		operator.get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
 				.expectStatus().isOk()
 				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
-		signIn.asA(Role.OPERATOR).get().uri("/deletion-log").accept(MediaType.TEXT_HTML).exchange()
+		operator.get().uri("/api/deletion-log").exchange()
 				.expectStatus().isForbidden();
+	}
+
+	// The page decides from /api/me what to show; the data behind it stays guarded by the API's rules.
+	@ParameterizedTest
+	@ValueSource(strings = { "/alerts", "/rate-limits", "/collection-runs", "/users", "/deletion-log",
+			"/authorizations" })
+	void aViewerGetsTheFrontendForEveryPagePath(String path) {
+		signIn.asA(Role.VIEWER).get().uri(path).accept(MediaType.TEXT_HTML).exchange()
+				.expectStatus().isOk()
+				.expectHeader().contentTypeCompatibleWith(MediaType.TEXT_HTML)
+				.expectBody(String.class).value(page -> assertThat(page).contains(FrontendPage.ROOT));
 	}
 
 	@ParameterizedTest
