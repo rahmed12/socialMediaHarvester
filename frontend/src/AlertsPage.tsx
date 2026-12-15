@@ -33,7 +33,6 @@ interface Alert {
   message: string
   raisedAt: string
   acknowledgedAt?: string | null
-  /** The username of whoever acknowledged it, never an email. */
   acknowledgedBy?: string | null
   closedAt?: string | null
 }

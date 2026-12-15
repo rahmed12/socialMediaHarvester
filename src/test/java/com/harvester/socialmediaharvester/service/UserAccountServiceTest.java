@@ -48,6 +48,25 @@ class UserAccountServiceTest {
 	}
 
 	@Test
+	void anEmailAndAUsernameBothTakenIsTheEmailAlreadyInUse() {
+		StepVerifier.create(accounts.create("both@harvester.test", "Both", "viewer-password", Role.VIEWER)
+				.then(accounts.create(" BOTH@harvester.test ", "bOTH", "another-password", Role.VIEWER)))
+				.expectError(EmailAlreadyInUseException.class)
+				.verify();
+	}
+
+	@Test
+	void renamingToAnotherAccountsUsernameInAnyCapitalsIsAlreadyInUse() {
+		StepVerifier.create(accounts.create("first.rename@harvester.test", "Taken.Name", "viewer-password", Role.VIEWER)
+				.then(accounts.create("second.rename@harvester.test", "free.name", "another-password", Role.VIEWER))
+				.flatMap(second -> accounts.rename(second.id(), "taken.NAME")))
+				.expectErrorSatisfies(error -> assertThat(error)
+						.isInstanceOfSatisfying(UsernameAlreadyInUseException.class,
+								taken -> assertThat(taken.username()).isEqualTo("taken.NAME")))
+				.verify();
+	}
+
+	@Test
 	void aNewAccountKeepsItsTypedEmailAndUsernameTheClockTimeAndAHashOfItsPassword() {
 		Instant created = Instant.parse("2026-03-04T05:06:07Z");
 		clock.setInstant(created);

@@ -4,7 +4,6 @@ import { useLoad, useState } from './ui/index.ts'
 
 const ROLE_LABELS: Record<Role, string> = { VIEWER: 'Viewer', OPERATOR: 'Operator', ADMIN: 'Admin' }
 
-// The API never sends a user's email; the page names users by username.
 interface User {
   id: number
   username: string

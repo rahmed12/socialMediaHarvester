@@ -13,7 +13,6 @@ import com.harvester.socialmediaharvester.exception.UsernameAlreadyInUseExceptio
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.model.UserAccount;
 import com.harvester.socialmediaharvester.repository.UserAccountRepository;
-import com.harvester.socialmediaharvester.repository.ViolatedConstraint;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -25,9 +24,6 @@ import reactor.core.scheduler.Schedulers;
  */
 @Service
 public class UserAccountService {
-
-	/** The unique index on the username in any capitals (V24). */
-	private static final String USERNAME_INDEX = "user_account_username_key";
 
 	private final UserAccountRepository accounts;
 	private final PasswordEncoder passwordEncoder;
@@ -44,18 +40,33 @@ public class UserAccountService {
 	 * exception. The database's unique indexes decide, so racing creations are safe.
 	 */
 	public Mono<UserAccount> create(String email, String username, String password, Role role) {
+		String trimmedEmail = email.trim();
 		return hash(password)
-				.map(hash -> new UserAccount(null, email.trim(), username, hash, role, clock.instant(), false))
+				.map(hash -> new UserAccount(null, trimmedEmail, username, hash, role, clock.instant(), false))
 				.flatMap(accounts::save)
-				.onErrorMap(DuplicateKeyException.class, duplicate -> alreadyInUse(duplicate, username));
+				.onErrorResume(DuplicateKeyException.class, duplicate -> emailOrUsernameTaken(trimmedEmail, username,
+						duplicate));
 	}
 
-	/** Which unique index refused the row, as the database names it. */
-	private static RuntimeException alreadyInUse(DuplicateKeyException duplicate, String username) {
-		if (ViolatedConstraint.nameOf(duplicate).filter(USERNAME_INDEX::equals).isPresent()) {
-			return new UsernameAlreadyInUseException(username, duplicate);
-		}
-		return new EmailAlreadyInUseException(duplicate);
+	/** After a unique index refused a new account: the email if it is taken, else the username. */
+	private Mono<UserAccount> emailOrUsernameTaken(String email, String username, DuplicateKeyException duplicate) {
+		return accounts.existsByEmailIgnoringCase(email)
+				.flatMap(emailTaken -> emailTaken
+						? Mono.error(new EmailAlreadyInUseException(duplicate))
+						: usernameTaken(username, null, duplicate));
+	}
+
+	/**
+	 * After a unique index refused a write: {@link UsernameAlreadyInUseException} when an account other than
+	 * {@code ownId} (none on creation) has this username in any capitals, else the refusal itself.
+	 */
+	private Mono<UserAccount> usernameTaken(String username, Long ownId, DuplicateKeyException duplicate) {
+		Mono<Boolean> taken = ownId == null
+				? accounts.existsByUsernameIgnoringCase(username)
+				: accounts.existsByUsernameIgnoringCaseAndIdNot(username, ownId);
+		return taken.flatMap(isTaken -> Mono.error(isTaken
+				? new UsernameAlreadyInUseException(username, duplicate)
+				: duplicate));
 	}
 
 	/** Every account, oldest first, disabled ones included. */
@@ -82,7 +93,7 @@ public class UserAccountService {
 	public Mono<UserAccount> rename(long id, String username) {
 		return findById(id).map(account -> account.withUsername(username))
 				.flatMap(accounts::save)
-				.onErrorMap(DuplicateKeyException.class, duplicate -> alreadyInUse(duplicate, username));
+				.onErrorResume(DuplicateKeyException.class, duplicate -> usernameTaken(username, id, duplicate));
 	}
 
 	/** Replaces the password with a temporary one the Admin hands over. */
