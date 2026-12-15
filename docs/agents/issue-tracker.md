@@ -1,8 +1,3 @@
----
-name: issue-tracker
-description: "How this repo's issue tracker works: GitHub issues through the `gh` CLI. Use when a skill says to publish to, fetch from or update the issue tracker, or to link sub-issues and blocking edges."
----
-
 # Issue tracker: GitHub
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
