@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Usage: scripts/mutation-test [--tests '<glob>,…'] [<file.java>…] (skill mutation-testing). Without files it
-# mutates the classes changed since main, changed lines only; it prints the surviving mutants, then the score.
+# Usage: scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…] (skill mutation-testing).
+# Without files it mutates the classes changed since main, changed lines only; prints surviving mutants, then score.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -8,13 +8,30 @@ tests= files=()
 while [ $# -gt 0 ]; do
 	case $1 in
 	--tests) tests=${2:?--tests needs a glob}; shift 2 ;;
-	-*) echo "usage: scripts/mutation-test [--tests '<glob>,…'] [<file.java>…]" >&2; exit 2 ;;
+	-*) echo "usage: scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…]" >&2; exit 2 ;;
 	*) files+=("${1#./}"); shift ;;
 	esac
 done
 
 mkdir -p target
 lines=target/mutation-test.lines
+# The base is where the branch left main: one diff from it holds the committed, staged and unstaged changes
+base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
+
+if [ "$tests" = changed ]; then
+	mapfile -t test_files < <({ git diff --name-only --diff-filter=d "$base" -- 'src/test/java/*Test.java'
+		git ls-files --others --exclude-standard -- 'src/test/java/*Test.java'; } | sort -u)
+	if [ ${#test_files[@]} -eq 0 ]; then
+		echo "No test classes changed since ${base:0:7}: nothing to run with --tests changed." >&2
+		exit 2
+	fi
+	tests=
+	for file in "${test_files[@]}"; do
+		class=${file#src/test/java/}; class=${class%.java}
+		tests+="${tests:+,}${class//\//.}"
+	done
+fi
+
 if [ ${#files[@]} -gt 0 ]; then
 	for file in "${files[@]}"; do
 		case $file in src/main/java/*.java) ;; *) echo "Not a class under src/main/java: $file" >&2; exit 2 ;; esac
@@ -22,8 +39,6 @@ if [ ${#files[@]} -gt 0 ]; then
 	done
 	printf '%s *\n' "${files[@]}" >"$lines"
 else
-	# The base is where the branch left main: one diff from it holds the committed, staged and unstaged changes
-	base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
 	echo "Diffing against ${base:0:7}."
 	git diff -U0 --no-color "$base" -- 'src/main/java/*.java' | awk '
 		/^\+\+\+ / { path = ($2 == "/dev/null") ? "" : substr($2, 3) }

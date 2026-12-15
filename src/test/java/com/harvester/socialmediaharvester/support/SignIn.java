@@ -41,7 +41,7 @@ public final class SignIn {
 		}
 		String email = role.name().toLowerCase() + ".member@harvester.test";
 		// Setup on the JUnit thread, so blocking is fine.
-		accounts.create(email, MEMBER_PASSWORD, role).block();
+		accounts.create(email, role.name().toLowerCase() + ".member", MEMBER_PASSWORD, role).block();
 		return as(email, MEMBER_PASSWORD);
 	}
 
@@ -119,6 +119,10 @@ public final class SignIn {
 
 	public String firstAdminEmail() {
 		return firstAdmin.email();
+	}
+
+	public String firstAdminUsername() {
+		return firstAdmin.username();
 	}
 
 	public String firstAdminPassword() {

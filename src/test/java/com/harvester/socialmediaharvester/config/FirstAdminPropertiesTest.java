@@ -3,14 +3,20 @@ package com.harvester.socialmediaharvester.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 
-/** Email and password are optional, but a supplied email must be an email; the startup timeout is required. */
+/**
+ * Email, username and password are optional, but a supplied email must be an email and a supplied username a username;
+ * the startup timeout is required.
+ */
 class FirstAdminPropertiesTest {
 
 	private static final String EMAIL = FirstAdminProperties.PREFIX + ".email";
+	private static final String USERNAME = FirstAdminProperties.PREFIX + ".username";
 	private static final String PASSWORD = FirstAdminProperties.PREFIX + ".password";
 	private static final String STARTUP_TIMEOUT = FirstAdminProperties.PREFIX + ".startup-timeout-minutes";
 
@@ -33,6 +39,22 @@ class FirstAdminPropertiesTest {
 	void aMalformedEmailFailsStartup() {
 		context.withPropertyValues(EMAIL + "=not-an-email")
 				.run(started -> assertThat(started).getFailure().hasStackTraceContaining(EMAIL));
+	}
+
+	@Test
+	void aValidUsernameIsAccepted() {
+		context.withPropertyValues(USERNAME + "=first.admin")
+				.run(started -> assertThat(started).hasNotFailed());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "first.admin@harvester.test", "first admin", "a-username-longer-than-thirty-chars" })
+	void anInvalidUsernameFailsStartupNamingItsVariable(String username) {
+		context.withPropertyValues(USERNAME + "=" + username)
+				.run(started -> assertThat(started).getFailure()
+						.hasStackTraceContaining(USERNAME)
+						.hasStackTraceContaining("HARVESTER_FIRST_ADMIN_USERNAME")
+						.hasStackTraceContaining("1 to 30 letters, digits, \".\", \"-\" or \"_\""));
 	}
 
 	@Test

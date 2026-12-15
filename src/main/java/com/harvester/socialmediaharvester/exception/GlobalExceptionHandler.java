@@ -61,6 +61,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return handleExceptionInternal(failure, null, null, HttpStatus.CONFLICT, exchange);
 	}
 
+	@ExceptionHandler(UsernameAlreadyInUseException.class)
+	Mono<ResponseEntity<Object>> usernameAlreadyInUse(UsernameAlreadyInUseException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.CONFLICT,
+				"The username " + failure.username() + " is already in use", exchange);
+	}
+
 	@ExceptionHandler(BrandNotFoundException.class)
 	Mono<ResponseEntity<Object>> brandNotFound(BrandNotFoundException failure, ServerWebExchange exchange) {
 		return handleExceptionInternal(failure, null, null, HttpStatus.NOT_FOUND, exchange);

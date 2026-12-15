@@ -3,6 +3,9 @@ import { ACTIONS, PAGES, ROLES, canUse } from './roles.js'
 import { seed, signIn } from './seed.js'
 
 const NOT_AVAILABLE = 'Not available to your role'
+// An email address: something other than a space right before and right after an "@", as in "admin@localhost".
+// A Handle such as "@NBA" starts the text or follows a space, so it is not one.
+const EMAIL = /[^\s@]+@[^\s@]+/
 const valueOf = (field) => (typeof field === 'function' ? field(seed) : field)
 
 for (const role of ROLES) {
@@ -30,6 +33,7 @@ for (const role of ROLES) {
           await expect(page.getByRole('heading', { level: 1, name: valueOf(heading), exact: true }),
             `${path(seed)} opens`).toBeVisible()
           await expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0)
+          await expectNoEmailShown(page, path(seed))
         } else {
           await expect(page.getByRole('heading', { level: 1, name: NOT_AVAILABLE }),
             `${path(seed)} refused`).toBeVisible()
@@ -56,6 +60,15 @@ for (const role of ROLES) {
       }
     })
 
+    if (canUse(role, 'OPERATOR')) {
+      test('the Alerts screen names who acknowledged an Alert by username, not email', async ({ page }) => {
+        await page.goto('/alerts')
+        const acknowledgedBy = new RegExp(` by ${seed.acknowledgedBy.replaceAll('.', '\\.')}$`)
+        await expect(page.getByRole('cell', { name: acknowledgedBy })).toBeVisible()
+        await expectNoEmailShown(page, '/alerts with an acknowledged Alert')
+      })
+    }
+
     test(`a Post opens in the side panel${role === 'ADMIN' ? ' with' : ' without'} its Raw Payload`,
       async ({ page }) => {
         await page.goto('/posts')
@@ -63,6 +76,7 @@ for (const role of ROLES) {
         const panel = page.getByRole('complementary', { name: seed.post.title })
         await expect(panel).toBeVisible()
         await expect(panel.getByRole('table', { name: 'Metric Snapshots' })).toBeVisible()
+        await expectNoEmailShown(page, `${seed.post.title} side panel`)
         const rawPayload = panel.getByRole('heading', { name: 'Latest Raw Payload' })
         if (role === 'ADMIN') {
           await expect(rawPayload).toBeVisible()
@@ -74,6 +88,13 @@ for (const role of ROLES) {
         }
       })
   })
+}
+
+// Emails never leave the server (issue #106): once a screen has loaded its data, none of its text is an email.
+async function expectNoEmailShown(page, screen) {
+  await page.waitForLoadState('networkidle')
+  const text = await page.locator('body').innerText()
+  expect(text.match(EMAIL)?.[0], `${screen} shows no email`).toBeUndefined()
 }
 
 function headingOf(path) {

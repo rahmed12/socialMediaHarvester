@@ -15,13 +15,13 @@ import io.r2dbc.spi.Readable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/** Alerts with the name of their Handle and the email of whoever acknowledged them, mapped by hand. */
+/** Alerts with the name of their Handle and the username of whoever acknowledged them, mapped by hand. */
 @Repository
 public class AlertRepository {
 
 	private static final String SELECT = """
 			SELECT a.id, a.kind, a.subject, a.handle_id, h.name AS handle_name, a.message, a.state, a.raised_at,
-			       a.acknowledged_at, u.email AS acknowledged_by, a.closed_at, a.emailed_at
+			       a.acknowledged_at, u.username AS acknowledged_by, a.closed_at, a.emailed_at
 			FROM alert a
 			LEFT JOIN handle h ON h.id = a.handle_id
 			LEFT JOIN user_account u ON u.id = a.acknowledged_by

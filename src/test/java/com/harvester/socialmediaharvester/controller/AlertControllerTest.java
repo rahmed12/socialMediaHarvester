@@ -11,6 +11,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
@@ -147,7 +148,7 @@ class AlertControllerTest {
 	}
 
 	@Test
-	void anOperatorAcknowledgesAnOpenAlertWhichStillClosesOnItsOwn() {
+	void anOperatorAcknowledgesAnOpenAlertWhichStillClosesOnItsOwnAndShowsTheirUsername() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
 		handleRows.markStopped(handle).block();
@@ -161,10 +162,10 @@ class AlertControllerTest {
 				.expectBody()
 				.jsonPath("$.state").isEqualTo("ACKNOWLEDGED")
 				.jsonPath("$.acknowledgedAt").isEqualTo("2026-01-01T00:02:00Z")
-				.jsonPath("$.acknowledgedBy").isEqualTo("operator.member@harvester.test");
+				.jsonPath("$.acknowledgedBy").isEqualTo("operator.member");
 		admin.post().uri("/api/alerts/{id}/acknowledgement", alert).exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.acknowledgedBy").isEqualTo("operator.member@harvester.test");
+				.expectBody().jsonPath("$.acknowledgedBy").isEqualTo("operator.member");
 
 		alerts.check().block();
 		operator.get().uri("/api/alerts").exchange()
@@ -177,7 +178,10 @@ class AlertControllerTest {
 		operator.get().uri("/api/alerts").exchange()
 				.expectBody()
 				.jsonPath("$[0].state").isEqualTo("CLOSED")
-				.jsonPath("$[0].acknowledgedBy").isEqualTo("operator.member@harvester.test");
+				.jsonPath("$[0].acknowledgedBy").isEqualTo("operator.member");
+		assertThat(operator.get().uri("/api/alerts").exchange()
+				.expectBody(String.class).returnResult().getResponseBody())
+				.as("no email in the alerts").doesNotContain("@harvester.test");
 
 		operator.post().uri("/api/alerts/{id}/acknowledgement", alert).exchange()
 				.expectStatus().isEqualTo(409)
@@ -188,6 +192,27 @@ class AlertControllerTest {
 	}
 
 	@Test
+	void anAlertShowsTheNewUsernameOfWhoeverAcknowledgedItAfterAnAdminRenamesThem() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
+		handleRows.markStopped(handle).block();
+		alerts.check().block();
+		WebTestClient operator = signedInAs(Role.OPERATOR);
+		long alert = idOfFirstAlert(operator);
+		operator.post().uri("/api/alerts/{id}/acknowledgement", alert).exchange().expectStatus().isOk();
+		long operatorId = idOfUser(admin, "operator.member");
+
+		admin.put().uri("/api/users/{id}/username", operatorId).contentType(MediaType.APPLICATION_JSON)
+				.bodyValue(Map.of("username", "night.shift")).exchange()
+				.expectStatus().isOk();
+
+		admin.get().uri("/api/alerts").exchange()
+				.expectBody()
+				.jsonPath("$[0].id").isEqualTo(alert)
+				.jsonPath("$[0].acknowledgedBy").isEqualTo("night.shift");
+	}
+
+	@Test
 	void viewersDontSeeAlerts() {
 		WebTestClient viewer = signedInAs(Role.VIEWER);
 
@@ -195,6 +220,17 @@ class AlertControllerTest {
 		viewer.post().uri("/api/alerts/{id}/acknowledgement", 1).exchange().expectStatus().isForbidden();
 		// The page itself is the frontend for everyone; it tells a Viewer the page is not available to their role.
 		viewer.get().uri("/alerts").accept(MediaType.TEXT_HTML).exchange().expectStatus().isOk();
+	}
+
+	private static long idOfUser(WebTestClient admin, String username) {
+		List<Map<String, Object>> users = admin.get().uri("/api/users").exchange()
+				.expectBody(new ParameterizedTypeReference<List<Map<String, Object>>>() {
+				}).returnResult().getResponseBody();
+		Object id = users.stream()
+				.filter(user -> username.equals(user.get("username")))
+				.map(user -> user.get("id"))
+				.findFirst().orElseThrow();
+		return ((Number) id).longValue();
 	}
 
 	private static long idOfFirstAlert(WebTestClient client) {

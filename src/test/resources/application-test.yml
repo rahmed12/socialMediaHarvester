@@ -10,6 +10,7 @@ harvester:
     password: ${DB_PASSWORD_HARVEST_TEST}
   first-admin:
     email: first.admin@harvester.test
+    username: first.admin
     password: first-admin-test-password
   # A fixed key for tests only; it encrypts nothing outside harvester_test.
   token-encryption:

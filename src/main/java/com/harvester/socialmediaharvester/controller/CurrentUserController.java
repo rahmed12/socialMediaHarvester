@@ -12,7 +12,7 @@ import com.harvester.socialmediaharvester.service.UserAccountService;
 
 import reactor.core.publisher.Mono;
 
-/** {@code /api/me}: the signed-in user's email, Role and the permissions that Role has. */
+/** {@code /api/me}: the signed-in user's username, Role and the permissions that Role has. */
 @RestController
 public class CurrentUserController {
 
@@ -28,6 +28,6 @@ public class CurrentUserController {
 	}
 
 	private static CurrentUserResponse toResponse(UserAccount account) {
-		return new CurrentUserResponse(account.email(), account.role(), Permission.of(account.role()));
+		return new CurrentUserResponse(account.username(), account.role(), Permission.of(account.role()));
 	}
 }

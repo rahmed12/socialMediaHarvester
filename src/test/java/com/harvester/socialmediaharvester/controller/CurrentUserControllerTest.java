@@ -1,5 +1,9 @@
 package com.harvester.socialmediaharvester.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -14,7 +18,7 @@ import com.harvester.socialmediaharvester.support.UserAccountRows;
 
 import reactor.test.StepVerifier;
 
-/** {@code /api/me} for a signed-in person whose user account no longer exists. */
+/** {@code /api/me}: who is signed in, by username, and a signed-in person whose user account no longer exists. */
 @AppTest
 class CurrentUserControllerTest {
 
@@ -31,8 +35,23 @@ class CurrentUserControllerTest {
 	UserAccountRows rows;
 
 	@Test
+	void theSignedInUserIsNamedByUsernameAndTheirEmailIsNeverSent() {
+		StepVerifier.create(accounts.create(EMAIL, "Leaving_Viewer", PASSWORD, Role.VIEWER))
+				.expectNextCount(1).verifyComplete();
+
+		signIn.as(EMAIL, PASSWORD).get().uri("/api/me").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$.username").isEqualTo("Leaving_Viewer")
+				.jsonPath("$.role").isEqualTo("VIEWER")
+				.consumeWith(body -> assertThat(new String(body.getResponseBodyContent(), StandardCharsets.UTF_8))
+						.doesNotContain("@").doesNotContainIgnoringCase(EMAIL));
+	}
+
+	@Test
 	void aSignedInAccountThatNoLongerExistsMustSignInAgain() {
-		StepVerifier.create(accounts.create(EMAIL, PASSWORD, Role.VIEWER)).expectNextCount(1).verifyComplete();
+		StepVerifier.create(accounts.create(EMAIL, "leaving.viewer", PASSWORD, Role.VIEWER))
+				.expectNextCount(1).verifyComplete();
 		WebTestClient signedIn = signIn.as(EMAIL, PASSWORD);
 		StepVerifier.create(rows.delete(EMAIL)).expectNext(1L).verifyComplete();
 
@@ -42,7 +61,8 @@ class CurrentUserControllerTest {
 				.expectBody().jsonPath("$.detail").isEqualTo(ApiProblems.SIGN_IN);
 
 		// With an account of that email back, only an ended session can still answer 401.
-		StepVerifier.create(accounts.create(EMAIL, PASSWORD, Role.VIEWER)).expectNextCount(1).verifyComplete();
+		StepVerifier.create(accounts.create(EMAIL, "leaving.viewer", PASSWORD, Role.VIEWER))
+				.expectNextCount(1).verifyComplete();
 		signedIn.get().uri("/api/me").exchange()
 				.expectStatus().isUnauthorized();
 	}

@@ -27,8 +27,9 @@ class AdminSignInTest {
 				.get().uri("/api/me").exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$.email").isEqualTo(signIn.firstAdminEmail())
-				.jsonPath("$.role").isEqualTo("ADMIN");
+				.jsonPath("$.username").isEqualTo(signIn.firstAdminUsername())
+				.jsonPath("$.role").isEqualTo("ADMIN")
+				.jsonPath("$.email").doesNotExist();
 	}
 
 	@Test
@@ -50,7 +51,7 @@ class AdminSignInTest {
 		signIn.as(signIn.firstAdminEmail().toUpperCase(), signIn.firstAdminPassword())
 				.get().uri("/api/me").exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.email").isEqualTo(signIn.firstAdminEmail());
+				.expectBody().jsonPath("$.username").isEqualTo(signIn.firstAdminUsername());
 	}
 
 	@Test
@@ -58,7 +59,7 @@ class AdminSignInTest {
 		signIn.as("  " + signIn.firstAdminEmail().toUpperCase() + " ", signIn.firstAdminPassword())
 				.get().uri("/api/me").exchange()
 				.expectStatus().isOk()
-				.expectBody().jsonPath("$.email").isEqualTo(signIn.firstAdminEmail());
+				.expectBody().jsonPath("$.username").isEqualTo(signIn.firstAdminUsername());
 	}
 
 	@Test

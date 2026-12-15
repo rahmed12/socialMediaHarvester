@@ -72,10 +72,11 @@ class PurgeAlertsTest {
 
 	@Test
 	void aFailedPurgeIsAnAlertEmailedOnceToEveryAdminAndClosesWhenAPurgeSucceeds() {
-		accounts.create("second.admin@harvester.test", "second-admin-password", Role.ADMIN).block();
-		UserAccount gone = accounts.create("gone.admin@harvester.test", "gone-admin-password", Role.ADMIN).block();
+		accounts.create("second.admin@harvester.test", "second.admin", "second-admin-password", Role.ADMIN).block();
+		UserAccount gone = accounts.create("gone.admin@harvester.test", "gone.admin", "gone-admin-password", Role.ADMIN)
+				.block();
 		accounts.disable(gone.id()).block();
-		accounts.create("operator@harvester.test", "operator-password", Role.OPERATOR).block();
+		accounts.create("operator@harvester.test", "operator", "operator-password", Role.OPERATOR).block();
 		failedPurge(YESTERDAY_DUE);
 
 		StepVerifier.create(alerts.check()).verifyComplete();

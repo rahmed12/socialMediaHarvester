@@ -44,7 +44,8 @@ class RoleAccessTest {
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
 				.expectBody().jsonPath("$.detail").isEqualTo("Not available to your role");
 		member.post().uri("/api/users").contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(Map.of("email", "sneaky@harvester.test", "temporaryPassword", PASSWORD, "role", "ADMIN"))
+				.bodyValue(Map.of("email", "sneaky@harvester.test", "username", "sneaky", "temporaryPassword", PASSWORD,
+						"role", "ADMIN"))
 				.exchange()
 				.expectStatus().isForbidden();
 		member.post().uri("/api/users/{id}/disable", 1).exchange()
@@ -152,6 +153,6 @@ class RoleAccessTest {
 
 	/** Setup: an account with {@link #PASSWORD}, made through the user-account module. */
 	private UserAccount create(String email, Role role) {
-		return accounts.create(email, PASSWORD, role).block();
+		return accounts.create(email, email.substring(0, email.indexOf('@')), PASSWORD, role).block();
 	}
 }

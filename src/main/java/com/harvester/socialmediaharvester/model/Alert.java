@@ -7,7 +7,7 @@ import java.time.Instant;
  *
  * @param handleId the Handle it is about, or {@code null} (a purge)
  * @param handleName that Handle's name, or {@code null}
- * @param acknowledgedBy the email of the member who acknowledged it, or {@code null}
+ * @param acknowledgedBy the username of the member who acknowledged it, or {@code null}
  * @param emailedAt when the Admins were emailed about it, or {@code null}
  */
 public record Alert(Long id, AlertKind kind, String subject, Long handleId, String handleName, String message,

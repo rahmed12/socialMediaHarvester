@@ -29,7 +29,7 @@ function json(body: unknown) {
 }
 
 function signedInAs(role: Role, pathname = '/') {
-  answerCurrentUserWith(() => json({ email: `${role.toLowerCase()}@harvester.test`, role, permissions: PERMISSIONS[role] }))
+  answerCurrentUserWith(() => json({ username: `${role.toLowerCase()}.one`, role, permissions: PERMISSIONS[role] }))
   window.history.replaceState(null, '', pathname)
 }
 
@@ -148,11 +148,22 @@ test('a sidebar link shows its screen without loading a page', async () => {
   expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
 })
 
-test('shows who is signed in', async () => {
+test('the top bar shows the signed-in user\'s username', async () => {
   render(<App />)
 
-  expect(await screen.findByText('admin@harvester.test')).toBeInTheDocument()
+  const banner = await screen.findByRole('banner')
+  expect(await within(banner).findByText('admin.one')).toBeInTheDocument()
+  expect(banner).not.toHaveTextContent('@')
   expect(fetch).toHaveBeenCalledWith('/api/me', expect.anything())
+})
+
+test('the top bar inserts the username as text', async () => {
+  answerCurrentUserWith(() => json({ username: '<b>bold</b>', role: 'VIEWER', permissions: PERMISSIONS.VIEWER }))
+  render(<App />)
+
+  const banner = await screen.findByRole('banner')
+  expect(await within(banner).findByText('<b>bold</b>')).toBeInTheDocument()
+  expect(banner.querySelector('b')).toBeNull()
 })
 
 test('sends a signed-out user to the sign-in page', async () => {
@@ -203,7 +214,7 @@ test('signing in opens the app as the signed-in user', async () => {
 
   expect(await screen.findByRole('navigation', { name: 'Sidebar' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/brands')
-  expect(screen.getByText('admin@harvester.test')).toBeInTheDocument()
+  expect(screen.getByText('admin.one')).toBeInTheDocument()
 })
 
 test('signing in returns to the page that was asked for', async () => {
@@ -270,7 +281,7 @@ test('signing out shows the sign-in page saying so', async () => {
 
   expect(await screen.findByRole('status')).toHaveTextContent('You have been signed out.')
   expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
-  expect(screen.queryByText('admin@harvester.test')).not.toBeInTheDocument()
+  expect(screen.queryByText('admin.one')).not.toBeInTheDocument()
   const [, request] = present(vi.mocked(fetch).mock.calls.find(([url]) => url === '/logout'))
   expect(request?.method).toBe('POST')
   expect(new Headers(request?.headers).get('X-XSRF-TOKEN')).toBe('token-1')
@@ -308,7 +319,7 @@ test('a refused sign-out shows the server\'s problem in an alert and stays signe
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The server says sign-out failed.')
-  expect(screen.getByText('admin@harvester.test')).toBeInTheDocument()
+  expect(screen.getByText('admin.one')).toBeInTheDocument()
   expect(window.location.pathname).not.toBe('/login')
 })
 

@@ -82,7 +82,7 @@ class RoleSmokeIT {
 		throw new IllegalStateException("The seeded Manual Run did not end within 60 seconds");
 	}
 
-	/** One Brand with one collected YouTube Handle, and an account for each role. */
+	/** One Brand with one collected YouTube Handle, an account for each role, and an acknowledged Alert. */
 	private Map<String, Object> seedData() throws InterruptedException {
 		FirstAdminProperties firstAdmin = app.firstAdmin();
 		ApiSession admin = ApiSession.signIn(app.baseUrl(), firstAdmin.email(), firstAdmin.password().reveal());
@@ -103,15 +103,38 @@ class RoleSmokeIT {
 		accounts.put("ADMIN", account(firstAdmin.email(), firstAdmin.password().reveal()));
 		for (String role : List.of("VIEWER", "OPERATOR")) {
 			String email = role.toLowerCase() + ".smoke@harvester.test";
-			admin.create("/api/users", Map.of("email", email, "temporaryPassword", MEMBER_PASSWORD, "role", role));
+			admin.create("/api/users", Map.of("email", email, "username", role.toLowerCase() + ".smoke",
+					"temporaryPassword", MEMBER_PASSWORD, "role", role));
 			accounts.put(role, account(email, MEMBER_PASSWORD));
 		}
+
+		// A second Manual Run gets no answer from the Platform API stub and Fails; the Operator acknowledges its Alert.
+		admin.post("/api/manual-runs", Map.of("handleId", handle.get("id").asLong()), 202);
+		awaitRunsEnded(admin, handle.get("id").asLong());
+		ApiSession operator = ApiSession.signIn(app.baseUrl(), "operator.smoke@harvester.test", MEMBER_PASSWORD);
+		operator.post("/api/alerts/" + awaitFailedRunAlert(admin) + "/acknowledgement",
+				Map.of(), 200);
 
 		return Map.of("baseUrl", app.baseUrl(), "accounts", accounts,
 				"brand", Map.of("id", brand.get("id").asLong(), "name", brand.get("name").stringValue()),
 				"handle", Map.of("id", handle.get("id").asLong(), "name", handle.get("name").stringValue()),
 				"post", Map.of("id", post.get("id").asLong(), "title", post.get("title").stringValue(),
-						"platformPostId", TOP_PLAYS));
+						"platformPostId", TOP_PLAYS),
+				"acknowledgedBy", "operator.smoke");
+	}
+
+	/** Waits until the alert timer has raised the Failed Run's Alert, and gives its id. */
+	private static long awaitFailedRunAlert(ApiSession admin) throws InterruptedException {
+		Instant giveUp = Instant.now().plus(Duration.ofSeconds(60));
+		while (Instant.now().isBefore(giveUp)) {
+			for (JsonNode alert : admin.get("/api/alerts")) {
+				if ("FAILED_RUN".equals(alert.get("kind").stringValue())) {
+					return alert.get("id").asLong();
+				}
+			}
+			Thread.sleep(500);
+		}
+		throw new IllegalStateException("No Failed Run Alert was raised within 60 seconds");
 	}
 
 	/**

@@ -14,13 +14,14 @@ import org.springframework.util.StringUtils;
 import com.harvester.socialmediaharvester.model.Secret;
 
 /**
- * Masks Actuator {@code env}/{@code configprops} keys with secret, token, password or key, {@code PLATFORM_SEC_*},
- * {@code DB_PASSWORD_HARVEST*}, and any value equal to one of those variables' (a property reading {@code ${...}}).
+ * Masks Actuator {@code env}/{@code configprops} keys with secret, token, password, key or email (no response shows an
+ * email), {@code PLATFORM_SEC_*}, {@code DB_PASSWORD_HARVEST*}, and any value read from one of those variables.
  */
 public class SecretSanitizingFunction implements SanitizingFunction {
 
 	private static final List<String> SECRET_VARIABLE_PREFIXES = List.of("PLATFORM_SEC_", "DB_PASSWORD_HARVEST");
-	private static final List<String> SECRET_KEY_WORDS = List.of("secret", "token", "password", "key");
+	private static final List<String> SECRET_KEY_WORDS = List.of("secret", "token", "password", "key",
+			"email");
 
 	private final List<String> secretValues;
 

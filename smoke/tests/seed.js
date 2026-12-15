@@ -1,5 +1,5 @@
-// The app and data the Java side (smoke.RoleSmokeIT) started and seeded: base URL, one account per role, and the
-// Brand, Handle and Post it collected. Passed as JSON in HARVESTER_SMOKE_SEED.
+// The app and data the Java side (smoke.RoleSmokeIT) started and seeded: base URL, one account per role, the Brand,
+// Handle and Post it collected, and the username that acknowledged an Alert. Passed as JSON in HARVESTER_SMOKE_SEED.
 const text = process.env.HARVESTER_SMOKE_SEED
 if (!text) {
   throw new Error('HARVESTER_SMOKE_SEED is not set. Run the smoke tests with ./mvnw verify -Psmoke (README).')

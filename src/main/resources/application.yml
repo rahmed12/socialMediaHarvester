@@ -24,7 +24,8 @@ spring:
     user: ${harvester.db.username}
     clean-disabled: true
 
-# The first Admin comes from HARVESTER_FIRST_ADMIN_EMAIL and _PASSWORD, no defaults, needed only on an empty database.
+# The first Admin comes from HARVESTER_FIRST_ADMIN_EMAIL, _USERNAME and _PASSWORD, no defaults, needed only on an
+# empty database.
 harvester:
   first-admin:
     startup-timeout-minutes: 1
