@@ -161,6 +161,13 @@ Concrete evidence that the change works. Show a before and after.
 
 Screenshots are S-tier - when the environment is set up for it and the change is visual.
 
+Take them with agent-browser (the `run-agent-browser` skill).
+
+`gh` uploads them with `--attach`: alt text goes after `#`, repeat the flag for each file. A reference in the body such as `![Before](./before.png)` is rewritten to point at the uploaded copy. Paths are relative to the body file's directory. Run `gh` from inside the repository, or pass `-R <owner>/<repo>`; elsewhere it fails with "not a git repository".
+
+- New PR: `gh pr create --title "<title>" --body-file body.md --attach './before.png#Before' --attach './after.png#After'`
+- Existing PR: `gh pr edit <n> --body-file body.md --attach './before.png#Before' --attach './after.png#After'`. Without `--body-file`, the images are added to the end of the current body.
+
 Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
 
 ### Merge Danger
