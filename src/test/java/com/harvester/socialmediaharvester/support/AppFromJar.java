@@ -25,6 +25,7 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
+import com.harvester.socialmediaharvester.config.AlertProperties;
 import com.harvester.socialmediaharvester.config.DatabaseProperties;
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.config.SchedulerProperties;
@@ -133,7 +134,10 @@ public final class AppFromJar implements AutoCloseable {
 				"server.port", String.valueOf(port),
 				// Manual Runs wait in the queue for the scheduler, which the test profile switches off.
 				SchedulerProperties.PREFIX + ".enabled", "true",
-				SchedulerProperties.PREFIX + ".wake-up-interval-seconds", "1")
+				SchedulerProperties.PREFIX + ".wake-up-interval-seconds", "1",
+				// Alerts are raised by their timer, which the test profile also switches off.
+				AlertProperties.PREFIX + ".timer-enabled", "true",
+				AlertProperties.PREFIX + ".check-interval-millis", "1000")
 				.forEach((key, value) -> command.add("--" + key + "=" + value));
 		return command;
 	}

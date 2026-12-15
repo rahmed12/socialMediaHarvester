@@ -60,6 +60,15 @@ for (const role of ROLES) {
       }
     })
 
+    if (canUse(role, 'OPERATOR')) {
+      test('the Alerts screen names who acknowledged an Alert by username, not email', async ({ page }) => {
+        await page.goto('/alerts')
+        const acknowledgedBy = new RegExp(` by ${seed.acknowledgedBy.replaceAll('.', '\\.')}$`)
+        await expect(page.getByRole('cell', { name: acknowledgedBy })).toBeVisible()
+        await expectNoEmailShown(page, '/alerts with an acknowledged Alert')
+      })
+    }
+
     test(`a Post opens in the side panel${role === 'ADMIN' ? ' with' : ' without'} its Raw Payload`,
       async ({ page }) => {
         await page.goto('/posts')
