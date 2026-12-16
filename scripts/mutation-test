@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-tests= files=()
+tests='' files=()
 while [ $# -gt 0 ]; do
 	case $1 in
 	--tests) tests=${2:?--tests needs a glob}; shift 2 ;;
@@ -55,7 +55,7 @@ else
 	fi
 fi
 
-classes= class_tests=
+classes='' class_tests=''
 for file in "${files[@]}"; do
 	class=${file#src/main/java/}; class=${class%.java}; class=${class//\//.}
 	classes+="${classes:+,}$class,$class\$*"

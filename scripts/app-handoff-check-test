@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+# Tests for scripts/app-handoff-check: pipes it Stop hook JSON with synthetic transcripts. Run: scripts/app-handoff-check-test
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app-handoff-check")
+HANDOFF = "Done. Now click the **Save** button on the Channels screen and check the list."
+CLEAN = "Done: the Channels screen now saves the handle, and all tests pass."
+FALSE_ALARM = "Pin each action by SHA. When you choose to move to a newer version, update the SHA and the comment."
+
+
+def human(text="please change it"):
+    return {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": text}}
+
+
+def say(text):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
+
+
+def use(name, **tool_input):
+    block = {"type": "tool_use", "id": "t1", "name": name, "input": tool_input}
+    result = {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}
+    return [{"type": "assistant", "message": {"role": "assistant", "content": [block]}},
+            {"type": "user", "message": {"role": "user", "content": [result]}}]
+
+
+HOOK_FEEDBACK = {"type": "user", "isMeta": True, "message": {"role": "user", "content": "Stop hook feedback:\nA pattern"}}
+TRIGGERS = {
+    "Edit frontend, absolute": use("Edit", file_path="/fastbuild/socialMediaHarvester/wt/frontend/src/ui/Button.tsx"),
+    "Write frontend, relative": use("Write", file_path="frontend/index.html"),
+    "agent-browser": use("Bash", command="agent-browser open http://localhost:8080/channels"),
+    "npx -y agent-browser": use("Bash", command="npx -y agent-browser snapshot -i"),
+    "spring-boot:run": use("Bash", command="SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run", run_in_background=True),
+    "curl localhost": use("Bash", command="curl -s localhost:8080/actuator/health"),
+    "curl 127.0.0.1": use("Bash", command="curl -sf http://127.0.0.1:8080/api/channels | jq ."),
+}
+NOT_TRIGGERS = {
+    "git and gh": use("Bash", command="git log --oneline -5 && gh run list -L 3"),
+    "grep agent-browser": use("Bash", command="grep -rn agent-browser AGENTS.md"),
+    "Edit docs/frontend-notes.md": use("Edit", file_path="docs/frontend-notes.md"),
+    "Edit FRONTEND_CODING_STANDARDS.md": use("Edit", file_path="FRONTEND_CODING_STANDARDS.md"),
+    "Write frontend/node_modules": use("Write", file_path="frontend/node_modules/x/index.js"),
+    "Read frontend": use("Read", file_path="frontend/src/main.ts"),
+    "curl api.github.com": use("Bash", command="curl -s https://api.github.com/repos/o/r/actions/runs"),
+}
+
+
+class AppHandoffCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def transcript(self, entries, name="session.jsonl"):
+        path = os.path.join(self.dir.name, name)
+        with open(path, "w", encoding="utf-8") as out:
+            out.writelines(json.dumps(entry) + "\n" for entry in entries)
+        return path
+
+    def run_hook(self, hook_input):
+        stdin = hook_input if isinstance(hook_input, str) else json.dumps(hook_input)
+        done = subprocess.run([HOOK], input=stdin, capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return json.loads(done.stdout)["reason"] if done.stdout.strip() else None
+
+    def stop(self, entries, **extra):
+        return self.run_hook({"hook_event_name": "Stop", "transcript_path": self.transcript(entries), **extra})
+
+    def test_todays_false_alarm_in_a_git_only_turn_passes(self):
+        turn = [human(), *NOT_TRIGGERS["git and gh"], say(FALSE_ALARM)]
+        self.assertIsNone(self.stop(turn))
+        self.assertIsNone(self.stop(turn, last_assistant_message=FALSE_ALARM))
+
+    def test_each_trigger_blocks_a_handoff_and_passes_a_clean_reply(self):
+        for name, activity in TRIGGERS.items():
+            with self.subTest(name):
+                self.assertIn("run-agent-browser", self.stop([human(), *activity, say(HANDOFF)]))
+                self.assertIsNone(self.stop([human(), *activity, say(CLEAN)]))
+
+    def test_mentions_and_other_files_do_not_trigger(self):
+        for name, activity in NOT_TRIGGERS.items():
+            with self.subTest(name):
+                self.assertIsNone(self.stop([human(), *activity, say(HANDOFF)]))
+
+    def test_a_trigger_in_an_earlier_turn_does_not_count(self):
+        earlier = [human(), *TRIGGERS["agent-browser"], say("Checked it.")]
+        self.assertIsNone(self.stop([*earlier, human("explain SHA pinning"), say(FALSE_ALARM)]))
+
+    def test_hook_feedback_mid_turn_does_not_start_a_new_turn(self):
+        self.assertIsNotNone(self.stop([human(), *TRIGGERS["curl localhost"], say(HANDOFF), HOOK_FEEDBACK,
+                                        say(HANDOFF)]))
+
+    def test_second_stop_in_the_turn_passes(self):
+        self.assertIsNone(self.stop([human(), *TRIGGERS["agent-browser"], say(HANDOFF)], stop_hook_active=True))
+
+    def test_subagent_stop_reads_the_subagent_transcript(self):
+        prompt = {"type": "user", "message": {"role": "user", "content": "Implement the Channels screen"}}
+        main = self.transcript([human(), *TRIGGERS["agent-browser"]], "main.jsonl")
+        for activity, blocks in ((TRIGGERS["Write frontend, relative"], True), (NOT_TRIGGERS["git and gh"], False)):
+            agent = self.transcript([prompt, *activity, say(HANDOFF)], "agent.jsonl")
+            reason = self.run_hook({"hook_event_name": "SubagentStop", "transcript_path": main,
+                                    "agent_transcript_path": agent})
+            self.assertEqual(reason is not None, blocks)
+
+    def test_unreadable_transcript_falls_back_to_checking(self):
+        broken = self.transcript([])
+        with open(broken, "w", encoding="utf-8") as out:
+            out.write('{"type": "user", "mess\n')
+        for path in (None, os.path.join(self.dir.name, "missing.jsonl"), self.transcript([]), broken):
+            with self.subTest(path):
+                self.assertIsNotNone(self.run_hook({"transcript_path": path, "last_assistant_message": HANDOFF}))
+
+    def test_bad_input_passes_without_crashing(self):
+        for stdin in ("", "not json", "[1, 2]", '{"transcript_path": "/missing.jsonl"}'):
+            with self.subTest(stdin):
+                self.assertIsNone(self.run_hook(stdin))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
