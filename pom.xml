@@ -327,6 +327,43 @@
 
 	<profiles>
 		<!--
+			Points Git at scripts/git-hooks, so the first build of a clone turns the pre-commit hook on. Only in a checkout
+			(.git: a directory in a clone, a file in a worktree); with no git installed it logs the error and builds on.
+		-->
+		<profile>
+			<id>git-hooks</id>
+			<activation>
+				<file>
+					<exists>${basedir}/.git</exists>
+				</file>
+			</activation>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-antrun-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>git-hooks-path</id>
+								<phase>initialize</phase>
+								<goals>
+									<goal>run</goal>
+								</goals>
+								<configuration>
+									<target>
+										<exec executable="git" dir="${basedir}" failonerror="false"
+											failifexecutionfails="false">
+											<arg line="config core.hooksPath scripts/git-hooks"/>
+										</exec>
+									</target>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<!--
 			Browser smoke tests per role (README): ./mvnw verify -Psmoke builds the jar, installs Playwright and Chromium
 			in smoke/, and runs smoke.RoleSmokeIT, which starts the jar against harvester_test and runs Playwright.
 			The unit and frontend tests are left to the plain build.
