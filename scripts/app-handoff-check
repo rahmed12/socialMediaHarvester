@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-# Claude Code Stop hook: in a turn that touched the app (frontend edit, agent-browser, app start or call), a reply
-# handing the person app steps is sent back once. The turn's second stop passes, so a refused agent can say why.
+# Claude Code Stop hook: in a turn that edited frontend/ or ran the app, a reply handing the person app steps is
+# sent back once, since the agent can click through it itself. The turn's second stop passes, so it can say why.
 import json
-import os
 import re
-import shlex
 import sys
 
 NUMBERED_OR_BULLET = r"(?:^|\n)\s*(?:\d+[.)]|[-*•])?\s*(?:\*\*)?\s*"
@@ -47,6 +45,11 @@ HANDOFFS = {
     ],
 }
 COMPILED = {kind: [re.compile(p, re.IGNORECASE) for p in patterns] for kind, patterns in HANDOFFS.items()}
+FRONTEND_FILE = re.compile(r"(?:^|/)frontend/(?!(?:node_modules|node)/)")
+APP_COMMAND = re.compile(r"^\s*(?:\w+=\S*\s+)*(?:npx\s+(?:-y\s+)?)?agent-browser\b|spring-boot:run|"
+                         r"\bcurl\b[^\n|;&]*\b(?:localhost|127\.0\.0\.1)\b")
+NOT_A_PERSON = ("<command-name>", "<local-command", "[Request interrupted", "<task-notification>", "Stop hook feedback",
+                "<system-reminder>")
 
 
 def last_reply(hook_input):
@@ -91,226 +94,32 @@ def handoffs_in(text):
     return found
 
 
-FRONTEND_PATH = re.compile(r"(?<![\w.-])(?:frontend/(?!(?:node_modules|node)\b)|src/main/resources/(?:static|templates)/)")
-LOCAL_APP_URL = r"(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(?:8080|5173|4173)(?![\d])"
-HTTP_CLIENTS = {"curl", "wget", "http", "https", "xh", "xhs", "httpie"}
-FILE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
-WRAPPERS = {"sudo", "nohup", "setsid", "exec", "command", "builtin", "time", "env", "do", "then", "else", "elif", "if",
-            "while", "until", "!", "{", "}", "npx", "bunx", "pnpx", "xargs", "timeout", "watch", "stdbuf"}
-WRITERS = {"mv", "rm", "rmdir", "touch", "mkdir", "truncate", "patch", "unzip", "tar"}
-COPIERS = {"cp", "rsync", "install", "ln"}
-GIT_WRITES = {"apply", "am", "checkout", "restore", "mv", "rm", "stash", "reset", "cherry-pick", "revert", "merge"}
-NOT_A_PERSON = ("<command-name>", "<local-command", "[Request interrupted", "<task-notification>", "Stop hook feedback",
-                "<system-reminder>", "Base directory for this skill", "[SYSTEM NOTIFICATION")
-SKILL_LOADED = re.compile(r"Base directory for this skill: \S*run-agent-browser\b")
-TASK_ID = re.compile(r"<task-id>([\w-]+)</task-id>")
-AGENT_ID = re.compile(r"\bagentId: ([\w-]+)")
-HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?\n\s*\1\s*(?=\n|$)", re.DOTALL)
-FILE_WRITE_CALL = re.compile(r"\.write_(?:text|bytes)\(|writeFile(?:Sync)?\(|open\([^)]*,\s*['\"][wa]")
-FILE_WRITE_TO = re.compile(r"""(?:Path\(\s*r?['"]([^'"]+)['"]\s*\)\.write_(?:text|bytes)|open\(\s*r?['"]([^'"]+)['"]\s*,\s*"""
-                           r"""['"][wa]|writeFile(?:Sync)?\(\s*['"`]([^'"`]+))""")
-APP_JAR = re.compile(r"(?:^|/)target/[^/]*\.jar$|harvester[^/]*\.jar$")
-
-
-def read_entries(path):
-    entries = []
-    with open(path, encoding="utf-8", errors="replace") as transcript:
-        for line in transcript:
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                continue  # real transcripts hold the odd non-JSON line
-            if isinstance(entry, dict):
-                entries.append(entry)
-    return entries
-
-
-def text_of(content):
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(block.get("text", "") for block in content if isinstance(block, dict))
-    return ""
-
-
 def starts_turn(entry):
     content = (entry.get("message") or {}).get("content")
     if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary") or is_tool_result(content):
         return False
     if isinstance(entry.get("origin"), dict):
         return entry["origin"].get("kind") == "human"
-    return not text_of(content).lstrip().startswith(NOT_A_PERSON)
+    text = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content or [])
+    return not text.lstrip().startswith(NOT_A_PERSON)
 
 
-def current_turn(entries):
-    starts = [i for i, entry in enumerate(entries) if starts_turn(entry)]
-    return entries[starts[-1]:] if starts else entries
-
-
-def substitutions_outside_single_quotes(text):
-    out, quote, backtick, i = [], None, False, 0
-    while i < len(text):
-        char = text[i]
-        if char == "\\" and quote != "'":
-            out.append(text[i:i + 2])
-            i += 2
-            continue
-        if char in "'\"" and quote in (None, char):
-            quote = None if quote else char
-        if quote == "'" and text.startswith("$(", i):
-            char = "$ "
-        elif char == "`" and quote != "'":
-            char, backtick = (")" if backtick else "$("), not backtick
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def shell_tokens(command):
-    # A heredoc's body is data, not commands, so it is left out (writes_frontend still sees it).
-    text = substitutions_outside_single_quotes(HEREDOC.sub(lambda match: match.group(0).split("\n")[0], command))
-    try:
-        lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
-        lexer.whitespace, lexer.whitespace_split = " \t\r", True
-        return list(lexer)
-    except ValueError:
-        return [token for token in re.split(r"(&&|\|\||[;|&\n()])|\s+", text) if token]
-
-
-def shell_pieces(command):
-    words = []
-    for token in shell_tokens(command) + [";"]:
-        if not re.fullmatch(r"[;&|()\n]+", token):
-            words.append(token)
-            continue
-        while words and (re.match(r"^\w+=", words[0]) or words[0] in WRAPPERS or re.match(r"^-|^\d+[smhd]?$", words[0])):
-            words.pop(0)
-        if len(words) > 1 and words[0] in ("npm", "pnpm", "yarn") and words[1] in ("exec", "dlx"):
-            words = words[2:]
-        if words:
-            yield os.path.basename(words[0]), words
-        words = []
-
-
-def shell_touches_app(command, depth=0):
-    in_frontend = False
-    for name, words in shell_pieces(command):
-        args = words[1:]
-        nested = [arg.split("$(", 1)[1] for arg in words if "$(" in arg]
-        if name in ("bash", "sh", "zsh"):
-            nested += [arg for arg in args if not arg.startswith("-")]
-        if depth < 3 and any(shell_touches_app(inner, depth + 1) for inner in nested):
-            return True
-        if name == "agent-browser":
-            return True
-        if name in ("mvnw", "mvn") and any(re.search(r"spring-boot:(?:run|start)\b", arg) for arg in args):
-            return True
-        if name == "java" and "-jar" in args and any(APP_JAR.search(arg) for arg in args):
-            return True
-        if name in HTTP_CLIENTS and any(re.match(LOCAL_APP_URL, arg) or "$" in arg and re.search(LOCAL_APP_URL, command)
-                                        for arg in args):
-            return True
-        if name in ("npm", "pnpm", "yarn") and "dev" in args or name == "vite" and not {"build", "test"} & set(args):
-            return True  # the Vite dev server
-        if name == "cd" and args:
-            in_frontend = bool(FRONTEND_PATH.search(args[0] + "/"))
-        elif writes_frontend(name, args, command, in_frontend):
-            return True
-    return False
-
-
-def writes_frontend(name, args, command, in_frontend):
-    def frontend(arg):
-        in_tooling = re.match(r"(?:\./)?(?:node_modules|node)(?:/|$)", arg)
-        return bool(FRONTEND_PATH.search(arg.rstrip("/") + "/")) or in_frontend and not arg.startswith(("-", "/")) \
-            and not in_tooling
-    targets = [arg for arg in args if not arg.startswith("-")]
-    redirects = [target for arrow, target in zip(args, args[1:]) if arrow in (">", ">>", ">|", "&>", "&>>")]
-    if any(frontend(target) for target in redirects if target != "/dev/null"):
-        return True
-    if name in WRITERS or name == "tee":
-        return any(frontend(arg) for arg in targets)
-    if name in COPIERS:
-        return bool(targets) and frontend(targets[-1])
-    if name in ("sed", "perl", "ruby") and any(re.match(r"^-\w*i|^--in-place", arg) for arg in args):
-        return any(frontend(arg) for arg in targets)
-    while name == "git" and args and args[0].startswith("-"):
-        args = args[2:] if args[0] in ("-C", "-c") else args[1:]
-    if name == "git" and args and args[0] in GIT_WRITES:
-        patch_on_stdin = args[0] in ("apply", "am") and FRONTEND_PATH.search(command)
-        return bool(patch_on_stdin) or in_frontend or any(frontend(arg) for arg in args[1:])
-    if any(arg in ("--write", "--fix") for arg in args):
-        return any(frontend(arg) for arg in targets) or in_frontend
-    if in_frontend and FILE_WRITE_CALL.search(command):
-        return True
-    return any(FRONTEND_PATH.search(path) for match in FILE_WRITE_TO.finditer(command) for path in match.groups() if path)
-
-
-def tool_touches_app(block):
+def touches_app(block):
     tool_input = block.get("input") or {}
-    if block.get("name") in FILE_TOOLS:
-        path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-        return bool(FRONTEND_PATH.search(path))
-    if block.get("name") == "Skill":
-        return bool(re.search(r"(?:^|:)run-agent-browser$", str(tool_input.get("skill", ""))))
-    command = tool_input.get("command")
-    return isinstance(command, str) and shell_touches_app(command)
-
-
-def subagent_transcript(transcript_path, agent_id):
-    base, _ = os.path.splitext(transcript_path)
-    for candidate in (os.path.join(base, "subagents", f"agent-{agent_id}.jsonl"),
-                      os.path.join(os.path.dirname(transcript_path), f"agent-{agent_id}.jsonl")):
-        if os.path.isfile(candidate):
-            return candidate
-    return None
-
-
-def entries_touch_app(entries, transcript_path, depth):
-    agent_calls, agent_ids, notified_ids = set(), set(), set()
-    for entry in entries:
-        content = (entry.get("message") or {}).get("content")
-        for block in content if isinstance(content, list) else []:
-            if not isinstance(block, dict):
-                continue
-            if block.get("type") == "tool_use" and block.get("name") in ("Agent", "Task"):
-                agent_calls.add(block.get("id"))
-            elif block.get("type") == "tool_use" and tool_touches_app(block):
-                return True
-            elif block.get("type") == "tool_result" and block.get("tool_use_id") in agent_calls:
-                agent_calls.discard(block.get("tool_use_id"))
-                launched = entry.get("toolUseResult") if isinstance(entry.get("toolUseResult"), dict) else {}
-                agent_id = launched.get("agentId") or AGENT_ID.search(text_of(block.get("content")))
-                if not agent_id and not block.get("is_error"):
-                    return True  # a delegated agent we can't follow may have changed the frontend
-                if agent_id:
-                    agent_ids.add(agent_id if isinstance(agent_id, str) else agent_id.group(1))
-        if entry.get("type") == "user":
-            text = text_of(content)
-            if SKILL_LOADED.search(text):
-                return True
-            notified_ids.update(TASK_ID.findall(text))
-    if agent_calls:
-        return True
-    for agent_id in agent_ids | notified_ids:
-        path = subagent_transcript(transcript_path, agent_id)
-        if not path:
-            if agent_id in agent_ids:
-                return True  # a delegated agent we can't follow may have changed the frontend
-            continue  # a notified task with no transcript is a background shell, not an agent
-        if depth >= 3 or entries_touch_app(read_entries(path), path, depth + 1):
-            return True
-    return False
+    if block.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        return bool(FRONTEND_FILE.search(tool_input.get("file_path") or tool_input.get("notebook_path") or ""))
+    return block.get("name") == "Bash" and bool(APP_COMMAND.search(tool_input.get("command") or ""))
 
 
 def turn_touches_app(hook_input):
-    # When the transcript can't be read, check as before rather than let a hand-off through.
-    path = hook_input.get("agent_transcript_path") or hook_input.get("transcript_path")
+    # A transcript that can't be read is checked as before, rather than letting a hand-off through.
     try:
-        entries = read_entries(path)
-        if not any(entry.get("type") in ("user", "assistant") for entry in entries):
-            return True
-        return entries_touch_app(current_turn(entries), path, 0)
+        with open(hook_input.get("agent_transcript_path") or hook_input["transcript_path"], encoding="utf-8") as lines:
+            entries = [json.loads(line) for line in lines if line.strip().startswith("{")]
+        turn = entries[max((i for i, entry in enumerate(entries) if starts_turn(entry)), default=0):]
+        blocks = [block for entry in turn if isinstance((entry.get("message") or {}).get("content"), list)
+                  for block in entry["message"]["content"] if block.get("type") == "tool_use"]
+        return not entries or any(touches_app(block) for block in blocks)
     except Exception:
         return True
 
@@ -323,10 +132,9 @@ def main():
     if not isinstance(hook_input, dict) or hook_input.get("stop_hook_active") or not turn_touches_app(hook_input):
         return
     try:
-        reply = last_reply(hook_input)
+        found = handoffs_in(without_code(last_reply(hook_input)))
     except Exception:
-        reply = ""
-    found = handoffs_in(without_code(reply))
+        return
     if not found:
         return
     print(json.dumps({
