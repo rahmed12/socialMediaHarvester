@@ -53,6 +53,31 @@ jobs:
           fi
           echo "No migration on main was modified or removed ($range)."
 
+  workflow-lint:
+    name: Workflow lint (actionlint + shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # A broken workflow otherwise shows only when it runs, and the agent workflows run only from main.
+      # shellcheck comes with the runner image; actionlint uses it to check every run: block.
+      - name: Install actionlint (pinned, checksum-verified)
+        shell: bash
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$tarball"
+          curl -fsSL "$base/actionlint_${ACTIONLINT_VERSION}_checksums.txt" | grep " ${tarball}\$" | sha256sum -c -
+          tar -xzf "$tarball" actionlint
+          shellcheck --version
+
+      - name: actionlint
+        run: $RUNNER_TEMP/actionlint -color
+
   changes:
     name: Detect changes the smoke tests cover
     runs-on: ubuntu-24.04
