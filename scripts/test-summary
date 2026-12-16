@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Pass/fail counts from the last build's reports, so the build can run without -q (which hides Vitest's).
 # Run after ./mvnw clean verify: without clean, earlier runs' reports in target/ are counted too.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit
 
 attribute() { grep -o "$1=\"[0-9]*\"" "$2" | head -1 | grep -o '[0-9]*' || echo 0; }
 
 summarize() {
 	local label=$1 pattern=$2 tests=0 failures=0 errors=0 skipped=0 failed_files=()
 	shopt -s nullglob
+	# shellcheck disable=SC2206 # $pattern is a glob on purpose; nullglob drops it when nothing matches
 	local reports=($pattern)
 	if [ ${#reports[@]} -eq 0 ]; then
 		echo "$label: no reports found ($pattern)"
