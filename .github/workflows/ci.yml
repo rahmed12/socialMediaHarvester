@@ -78,7 +78,7 @@ jobs:
       # Each finding as an ::error annotation, so it shows on the pull request's changed line.
       - name: actionlint
         run: |
-          "$RUNNER_TEMP/actionlint" -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}{{"\n"}}{{end}}'
+          "$RUNNER_TEMP/actionlint" -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}\n{{end}}'
 
   changes:
     name: Detect changes the smoke tests cover
