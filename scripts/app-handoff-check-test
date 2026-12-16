@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+# Runs the tests of scripts/app-handoff-check, in scripts/app-handoff-check-tests/.
+import os
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+tests = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app-handoff-check-tests")
+result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover(tests, top_level_dir=tests))
+sys.exit(0 if result.wasSuccessful() else 1)
