@@ -149,7 +149,7 @@ class CommentLengthRulesTest {
 		List<String> hashRun = List.of("# One.", "# Two.", "# Three.");
 		List<String> slashRun = List.of("// One.", "// Two.", "// Three.");
 
-		assertThat(CommentLengthRules.violations(".github/workflows/ci.yml", hashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations("src/main/resources/application.yml", hashRun)).hasSize(1);
 		assertThat(CommentLengthRules.violations("scripts/git-hooks/pre-commit", hashRun)).hasSize(1);
 		assertThat(CommentLengthRules.violations("src/main/java/A.java", slashRun)).hasSize(1);
 		assertThat(CommentLengthRules.violations("frontend/src/ui/A.tsx", slashRun)).hasSize(1);
@@ -157,5 +157,14 @@ class CommentLengthRulesTest {
 		assertThat(CommentLengthRules.violations("scripts/wizards/meta-setup.sh", hashRun)).isEmpty();
 		assertThat(CommentLengthRules.violations("frontend/node_modules/x/index.ts", slashRun)).isEmpty();
 		assertThat(CommentLengthRules.violations("docs/notes.yml", hashRun)).isEmpty();
+	}
+
+	@Test
+	void gitHubYamlIsNotChecked() {
+		List<String> hashRun = List.of("# One.", "# Two.", "# Three.");
+
+		assertThat(CommentLengthRules.violations(".github/workflows/agent-implement-spec.yml", hashRun)).isEmpty();
+		assertThat(CommentLengthRules.violations(".github/workflows/ci.yml", hashRun)).isEmpty();
+		assertThat(CommentLengthRules.violations(".github/actions/prepare-build/action.yml", hashRun)).isEmpty();
 	}
 }
