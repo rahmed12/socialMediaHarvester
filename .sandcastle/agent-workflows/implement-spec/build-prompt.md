@@ -27,6 +27,12 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
 - Leave `.github/` and `.sandcastle/` untouched.
 
 Write your summary to /tmp/pr-body.md in the voice of the `pr` skill: what the
-ticket asked for, what you built, what you deliberately left out. If you save
-screenshots as PNGs in /tmp/evidence/, reference each by its absolute path,
-e.g. `![after](/tmp/evidence/after.png)`. The workflow uploads them.
+ticket asked for, what you built, what you deliberately left out. Its Evidence
+section shows a before and an after:
+
+- Always, as a test run: the new test failing before your change, and passing
+  after it, from your own `./mvnw test` output.
+- When the change shows in the UI and you can take screenshots, a before and
+  an after screenshot as PNGs in /tmp/evidence/. Reference each by its
+  absolute path, e.g. `![before](/tmp/evidence/before.png)` and
+  `![after](/tmp/evidence/after.png)`. The workflow uploads them.

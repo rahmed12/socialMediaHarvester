@@ -34,4 +34,6 @@ some of it is already done. Then:
 - Leave `.github/` and `.sandcastle/` untouched.
 
 You will be asked for your replies, any new inline comments and a summary as
-structured output.
+structured output. For each change you make, the summary shows a before and an
+after: the test that failed before your fix and passes after it, from your own
+`./mvnw test` output.
