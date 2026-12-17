@@ -443,6 +443,10 @@
 		-->
 		<profile>
 			<id>mutation</id>
+			<properties>
+				<!-- About 2x faster than PIT's default of 1; on a small machine: MAVEN_ARGS=-Dpit.threads=1 scripts/mutation-test -->
+				<pit.threads>4</pit.threads>
+			</properties>
 			<build>
 				<plugins>
 					<plugin>
@@ -472,6 +476,8 @@
 							<timestampedReports>false</timestampedReports>
 							<!-- An interface or record without logic has no mutants: report that, not fail -->
 							<failWhenNoMutations>false</failWhenNoMutations>
+							<!-- Each thread is a test JVM with its own throwaway PostgreSQL, so they don't share data -->
+							<threads>${pit.threads}</threads>
 						</configuration>
 					</plugin>
 				</plugins>
