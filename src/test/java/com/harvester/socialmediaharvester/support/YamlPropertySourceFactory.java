@@ -11,6 +11,9 @@ import org.springframework.core.io.support.PropertySourceFactory;
 /** Lets {@code @TestPropertySource} read a YAML file: Spring's default factory reads only properties and XML. */
 class YamlPropertySourceFactory implements PropertySourceFactory {
 
+	/** The test profile's settings, which every app test reads through this factory. */
+	static final String TEST_CONFIG = "application-test.yml";
+
 	@Override
 	public PropertySource<?> createPropertySource(String name, EncodedResource resource) throws IOException {
 		String sourceName = name != null ? name : resource.getResource().getFilename();

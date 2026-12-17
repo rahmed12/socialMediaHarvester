@@ -21,11 +21,11 @@ import org.springframework.test.context.TestPropertySource;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest
-// A cold first request (sign-in hashing) can outlast the 5s default on a busy machine.
-@AutoConfigureWebTestClient(timeout = "30s")
+@AutoConfigureWebTestClient
 @ActiveProfiles("test")
 // Ranks the test settings above the shell's environment variables, which Spring ranks over profile files (#126).
-@TestPropertySource(locations = "classpath:application-test.yml", factory = YamlPropertySourceFactory.class)
+@TestPropertySource(locations = "classpath:" + YamlPropertySourceFactory.TEST_CONFIG,
+		factory = YamlPropertySourceFactory.class)
 @ContextConfiguration(initializers = { TestSchemaInitializer.class, PlatformApiStubInitializer.class })
 @Import(TestHarnessConfig.class)
 @TestExecutionListeners(listeners = HarnessReset.class, mergeMode = MergeMode.MERGE_WITH_DEFAULTS)

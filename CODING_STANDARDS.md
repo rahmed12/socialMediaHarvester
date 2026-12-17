@@ -13,7 +13,7 @@ Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of i
 
 ## Frameworks
 
-Use the framework's documented mechanism before writing your own. A custom one carries a comment naming the documented one and why it doesn't fit.
+Use the documented mechanism of the framework or library before writing your own. A custom one carries a comment naming the documented one and why it doesn't fit.
 
 ## Comments
 

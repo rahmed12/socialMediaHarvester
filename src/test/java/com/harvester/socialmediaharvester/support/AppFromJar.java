@@ -1,5 +1,7 @@
 package com.harvester.socialmediaharvester.support;
 
+import static com.harvester.socialmediaharvester.support.YamlPropertySourceFactory.TEST_CONFIG;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
@@ -36,7 +38,6 @@ import com.harvester.socialmediaharvester.config.TestRunSchemaName;
  */
 public final class AppFromJar implements AutoCloseable {
 
-	private static final String TEST_CONFIG = "application-test.yml";
 	private static final String LAUNCHER = "org.springframework.boot.loader.launch.PropertiesLauncher";
 	private static final Duration STARTUP_LIMIT = Duration.ofMinutes(2);
 	/** Variables that would win over application-test.yml in the app's process. */
