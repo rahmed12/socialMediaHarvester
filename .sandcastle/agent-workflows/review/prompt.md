@@ -30,6 +30,10 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
     Anything you wanted to fail the change for that no standard covers.
     The retro reads this list.
 
-If you save screenshots as PNGs in /tmp/evidence/, reference each in the
-verdict by its absolute path, e.g. `![after](/tmp/evidence/after.png)`. The
-workflow uploads them.
+The verdict shows a before and an after for each fix you commit: the test that
+failed before your fix and passes after it, from your own `./mvnw test`
+output. When the change shows in the UI and you can take screenshots, also
+save a before (the base) and an after (the branch) as PNGs in /tmp/evidence/,
+and reference each in the verdict by its absolute path, e.g.
+`![before](/tmp/evidence/before.png)` and `![after](/tmp/evidence/after.png)`.
+The workflow uploads them.
