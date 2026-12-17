@@ -23,7 +23,8 @@ import org.springframework.test.context.TestExecutionListeners.MergeMode;
 // A cold first request (sign-in hashing) can outlast the 5s default on a busy machine.
 @AutoConfigureWebTestClient(timeout = "30s")
 @ActiveProfiles("test")
-@ContextConfiguration(initializers = { TestSchemaInitializer.class, PlatformApiStubInitializer.class })
+@ContextConfiguration(initializers = { TestSettingsInitializer.class, TestSchemaInitializer.class,
+		PlatformApiStubInitializer.class })
 @Import(TestHarnessConfig.class)
 @TestExecutionListeners(listeners = HarnessReset.class, mergeMode = MergeMode.MERGE_WITH_DEFAULTS)
 public @interface AppTest {

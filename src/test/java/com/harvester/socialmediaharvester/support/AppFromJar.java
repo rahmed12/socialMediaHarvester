@@ -20,8 +20,6 @@ import java.util.concurrent.TimeUnit;
 
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
@@ -37,7 +35,7 @@ import com.harvester.socialmediaharvester.config.TestRunSchemaName;
  */
 public final class AppFromJar implements AutoCloseable {
 
-	private static final String TEST_CONFIG = "application-test.yml";
+	private static final String TEST_CONFIG = TestSettingsInitializer.TEST_CONFIG;
 	private static final String LAUNCHER = "org.springframework.boot.loader.launch.PropertiesLauncher";
 	private static final Duration STARTUP_LIMIT = Duration.ofMinutes(2);
 	/** Variables that would win over application-test.yml in the app's process. */
@@ -185,15 +183,7 @@ public final class AppFromJar implements AutoCloseable {
 	 */
 	private static StandardEnvironment testSettings() {
 		StandardEnvironment environment = new StandardEnvironment();
-		try {
-			for (PropertySource<?> source : new YamlPropertySourceLoader().load(TEST_CONFIG,
-					new ClassPathResource(TEST_CONFIG))) {
-				environment.getPropertySources().addFirst(source);
-			}
-		}
-		catch (IOException failure) {
-			throw new UncheckedIOException("Could not read " + TEST_CONFIG, failure);
-		}
+		environment.getPropertySources().addFirst(TestSettingsInitializer.testSettings());
 		return environment;
 	}
 
