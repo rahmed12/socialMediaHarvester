@@ -11,6 +11,10 @@ The judgement calls every change follows, checked in review. Read this file, the
 
 Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of its _Avoid_ words.
 
+## Frameworks
+
+Use the framework's documented mechanism before writing your own. A custom one carries a comment naming the documented one and why it doesn't fit.
+
 ## Comments
 
 Make the code say what it does. When a comment explains *what* or *how*, rename and extract (a well-named variable, method or constant) until the comment is unnecessary, then delete it. This is the Comments smell in Fowler's _Refactoring_, ch. 3: a comment that compensates for unclear code.
