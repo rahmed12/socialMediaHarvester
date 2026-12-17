@@ -1,0 +1,16 @@
+{
+  "name": "social-media-harvester-factory",
+  "private": true,
+  "description": "The software factory's agent scripts, run by .github/workflows/agent-*.yml",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@ai-hero/sandcastle": "0.19.0",
+    "@types/node": "^22",
+    "tsx": "^4.23.13",
+    "typescript": "^5.9.3",
+    "zod": "^3.25.76"
+  }
+}

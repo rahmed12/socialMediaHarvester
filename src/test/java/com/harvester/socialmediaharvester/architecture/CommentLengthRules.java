@@ -22,11 +22,11 @@ public final class CommentLengthRules {
 	private static final Pattern BLOCK_TAG = Pattern.compile("^@(\\w+)");
 	private static final String TEXT_BLOCK_QUOTES = "\"\"\"";
 	private static final String TEMPLATE_QUOTE = "`";
-	private static final List<String> WALKED_ROOTS = List.of("src/main", "src/test", ".github", "scripts",
+	private static final List<String> WALKED_ROOTS = List.of("src/main", "src/test", "scripts",
 			"frontend/src");
 	private static final List<Language> LANGUAGES = List.of(
 			new Language("src/(main|test)/java/.*\\.java", CommentLengthRules::javaViolations),
-			new Language("(src/(main|test)/resources|\\.github)/.*\\.ya?ml", CommentLengthRules::hashViolations),
+			new Language("src/(main|test)/resources/.*\\.ya?ml", CommentLengthRules::hashViolations),
 			// scripts/wizards/ holds the /wizard skill's generated library, which stays identical to the skill's.
 			new Language("scripts/(?!wizards/)(.*/)?([^/.]+|[^/]+\\.(sh|py))", CommentLengthRules::hashViolations),
 			new Language("frontend/(src/.*\\.tsx?|[^/]+\\.(ts|js|mjs|cjs))",

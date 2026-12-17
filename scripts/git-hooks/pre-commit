@@ -20,7 +20,8 @@ staged=()
 while IFS= read -r -d '' path; do staged+=("$path"); done \
 	< <(git diff --cached --name-only --no-renames --diff-filter=ACMT -z)
 
-# 1. File size: about bytes / 4 tokens. Generated and recorded files are skipped, and so is binary content.
+# 1. File size: about bytes / 4 tokens. Generated and recorded files are skipped, and so are workflow files (GitHub
+# reads each as one file, so they cannot be split) and binary content.
 too_big=()
 if [ ${#staged[@]} -gt 0 ]; then
 	declare -A binary=()
@@ -32,7 +33,7 @@ if [ ${#staged[@]} -gt 0 ]; then
 	for i in "${!staged[@]}"; do
 		path=${staged[$i]}
 		case "$path" in
-			package-lock.json | */package-lock.json | src/test/resources/platform-responses/* | */db/migration/*) continue ;;
+			package-lock.json | */package-lock.json | src/test/resources/platform-responses/* | */db/migration/* | .github/workflows/*.yml) continue ;;
 		esac
 		if [ -n "${binary[$path]:-}" ]; then continue; fi
 		read -r type size <<<"${sizes[$i]}"

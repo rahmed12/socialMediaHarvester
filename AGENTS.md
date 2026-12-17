@@ -6,6 +6,7 @@
 - Frontend: in `frontend/`, `PATH=$PWD/node:$PATH npm run check` (type check, lint, tests) with the Node that Maven installs.
 - Adding or moving a class: also run `LayerBoundariesTest`.
 - Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it. To commit to an existing PR branch, `git fetch` and then `git worktree add /fastbuild/socialMediaHarvester/<name> -B <branch> origin/<branch>`, so a stale local branch can't hide newer commits; `-B` resets the local branch, so first check it has no unpushed commits. A merge of subagents' commits is the exception: push it and let the pull request's CI build the combination. Build it yourself only when you changed code while merging, such as resolving a conflict.
+- When you changed code under `src/main/java`, also run `scripts/mutation-test` before you report the task done, and deal with every `SURVIVED` and `NO_COVERAGE` mutant it prints: tighten a test, or say why the mutant is accepted (skill `mutation-testing`). If every mutant is `NO_COVERAGE`, rerun with `--tests changed`.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
 - Start subagents that build or run tests with `isolation: "worktree"`. Once you've merged their commit, remove their worktree and branch in one line, so neither is left behind: `git worktree remove --force <path> && git branch -D <branch>`.
 - Merge a pull request with `gh pr merge <n> --squash --delete-branch`: it deletes the branch locally and on GitHub. Remove any worktree on that branch first, or its local branch stays.
@@ -38,6 +39,10 @@ GitHub issues, through `gh`. See `docs/agents/issue-tracker.md`.
 ### Triage labels
 
 The five default triage labels, each named after its role. See `docs/agents/triage-labels.md`.
+
+### Software factory
+
+Label-driven agent workflows (`agent:implement` on an issue or a PR, `agent:review`, `agent:update-branch`, `agent:implement-spec`) in `.github/workflows/agent-*.yml`, with their agents in `.sandcastle/`. See `docs/agents/software-factory.md`.
 
 ### Domain docs
 
