@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Usage: scripts/verify-branch [<commit-ish>] (default HEAD): the main session's done gate (AGENTS.md). Builds
+# the commit in a throwaway worktree (clean verify, test-summary, mutation-test); keeps reports outside it.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit
+
+ref=${1:-HEAD}
+commit=$(git rev-parse --verify --quiet "$ref^{commit}") || { echo "Not a commit: $ref" >&2; exit 2; }
+if [ "$commit" = "$(git rev-parse HEAD)" ]; then
+	# The worktree gets the commit only: uncommitted work would pass unbuilt
+	dirty=$({ git diff --name-only HEAD; git ls-files --others --exclude-standard -- src frontend pom.xml; } | sort -u)
+	if [ -n "$dirty" ]; then
+		printf 'Uncommitted changes, which the build would not see; commit them first:\n%s\n' "$dirty" >&2
+		exit 2
+	fi
+fi
+
+name=$(git rev-parse --abbrev-ref "$ref" 2>/dev/null)
+[ -z "$name" ] || [ "$name" = HEAD ] && name=${commit:0:7}
+name=${name//\//-}
+wt=/fastbuild/socialMediaHarvester/verify-$name
+reports=/fastbuild/socialMediaHarvester/verify-reports/$name
+
+rm -rf "$reports" && mkdir -p "$reports" || exit
+git worktree remove --force "$wt" 2>/dev/null # left over from an interrupted run
+git worktree add --detach --quiet "$wt" "$commit" || exit
+
+# shellcheck disable=SC2317 # called by the EXIT trap
+finish() {
+	for item in surefire-reports failsafe-reports vitest-reports pit-reports mutation-test.log; do
+		[ -e "$wt/target/$item" ] && cp -r "$wt/target/$item" "$reports/"
+	done
+	git worktree remove --force "$wt"
+	echo "Reports: $reports"
+}
+trap finish EXIT
+cd "$wt" || exit
+
+echo "Building ${commit:0:7} ($name)."
+status=0
+if ./mvnw clean verify >"$reports/verify.log" 2>&1; then
+	echo "./mvnw clean verify: passed"
+else
+	status=1
+	echo "./mvnw clean verify: FAILED (full log: $reports/verify.log)"
+	errors=$(grep '^\[ERROR\]' "$reports/verify.log" | head -n 40)
+	if [ -n "$errors" ]; then echo "$errors"; else tail -n 30 "$reports/verify.log"; fi
+fi
+# test-summary names failed reports by their path in the worktree, which finish() moves to $reports
+scripts/test-summary | sed "s#failed: target/#failed: $reports/#"
+
+if [ $status -eq 0 ]; then
+	# Its output names target/ paths too, also moved to $reports
+	scripts/mutation-test 2>&1 | sed "s#target/#$reports/#g" | tee "$reports/mutation.out"
+	mutation=${PIPESTATUS[0]}
+	if [ "$mutation" -eq 0 ] && grep -qE '^Mutants: [0-9]+ NO_COVERAGE;' "$reports/mutation.out"; then
+		echo "Every mutant is NO_COVERAGE: rerunning with the changed test classes."
+		scripts/mutation-test --tests changed 2>&1 | sed "s#target/#$reports/#g"
+		mutation=${PIPESTATUS[0]}
+	fi
+	[ "$mutation" -eq 0 ] || status=1
+fi
+exit $status

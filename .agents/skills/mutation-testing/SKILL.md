@@ -1,6 +1,6 @@
 ---
 name: mutation-testing
-description: "Mutation-test Java changes with PIT, then read the report: list the surviving mutants and locate each one in the source. Use before reporting a change to src/main/java done (AGENTS.md), when asked to mutation-test a change or a file, or which mutants survived."
+description: "Mutation-test Java changes with PIT, then read the report: list the surviving mutants and locate each one in the source. Use when scripts/verify-branch prints surviving or uncovered mutants (AGENTS.md), when asked to mutation-test a change or a file, or which mutants survived."
 ---
 
 # Mutation testing with PIT
