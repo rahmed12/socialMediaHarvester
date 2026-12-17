@@ -6,7 +6,7 @@ import type { z } from "zod/v4";
 import { claudeAgent, required, writeJson } from "../shared/common";
 import { extractionPrompt } from "../shared/extraction-prompt";
 import { runWithExtraction } from "../shared/run-with-extraction";
-import { diffLines } from "./diff-lines";
+import { diffLines } from "../shared/diff-lines";
 import { reviewSchema } from "./review-schema";
 
 const BASE_REF = required("BASE_REF");

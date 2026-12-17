@@ -41,7 +41,7 @@ The five default triage labels, each named after its role. See `docs/agents/tria
 
 ### Software factory
 
-Label-driven agent workflows (`agent:explore`, `agent:implement`, `agent:review`, `agent:implement-spec`) in `.github/workflows/agent-*.yml`, with their agents in `.sandcastle/`. See `docs/agents/software-factory.md`.
+Label-driven agent workflows (`agent:explore`, `agent:implement` on an issue or a PR, `agent:review`, `agent:update-branch`, `agent:implement-spec`) in `.github/workflows/agent-*.yml`, with their agents in `.sandcastle/`. See `docs/agents/software-factory.md`.
 
 ### Domain docs
 

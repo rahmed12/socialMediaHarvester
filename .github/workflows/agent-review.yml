@@ -75,12 +75,14 @@ on:
 permissions:
   contents: read # the checkout
 
-# One review per PR, never cancelled: a cancelled review would lose the
-# commits it made. A fresh `agent:review` waits for the one running. Only
-# that label joins the group: every other label gets a throwaway group of its
-# own, so labelling a PR under review `bug` queues nothing.
+# One agent per PR, never cancelled: a cancelled review would lose the
+# commits it made. A fresh `agent:review` waits for the one running, and so
+# do agent-implement-pr.yml and agent-update-branch.yml, which share the
+# group because they push to the same branch. Only those labels join it:
+# every other label gets a throwaway group of its own, so labelling a PR
+# under review `bug` queues nothing.
 concurrency:
-  group: ${{ github.event.label.name == 'agent:review' && format('agent-review-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
+  group: ${{ github.event.label.name == 'agent:review' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:

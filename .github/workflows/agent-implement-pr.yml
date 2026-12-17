@@ -1,0 +1,307 @@
+name: Agent — Work Through A Pull Request's Feedback
+
+# The implementer, sent back to a pull request it (or anyone) opened.
+#
+# WHAT TRIGGERS IT
+#   Someone puts the `agent:implement` label on a pull request. The same
+#   label on an issue starts agent-implement.yml instead: that one listens
+#   to `issues` events, this one to `pull_request` events, and GitHub sends
+#   a label on a pull request only as `pull_request`. So one label, two jobs,
+#   and neither ever sees the other's events.
+#
+# WHAT IT DOES
+#   Reads the PR's feedback from people with write access: the unresolved
+#   review threads, the review summaries and the conversation, including the
+#   review workflow's verdict and inline findings. The agent works through
+#   it on the PR's own branch: it fixes what is right, answers what is not,
+#   and commits through the pre-commit hook. The workflow then pushes the
+#   commits, replies in each thread the agent answered, posts any new inline
+#   comments as one review, and posts the agent's summary.
+#
+#   A typical loop: `agent:review` leaves findings, you add your own
+#   comments, then `agent:implement` on the PR works through all of it.
+#
+#   The agent itself is a Sandcastle script:
+#   .sandcastle/agent-workflows/implement-pr/implement-pr.ts, with its prompt
+#   next to it in prompt.md.
+#
+# A PR WITH MERGE CONFLICTS
+#   GitHub sends no `pull_request` event for a PR it cannot merge, so this
+#   workflow does not start on one. Label it `agent:update-branch` first.
+#
+# THE PUSH IS NEVER FORCED
+#   If someone pushed to the branch during the run, GitHub rejects the push.
+#   The commits then go to a branch of their own, `<pr branch>-<run id>`, the
+#   PR is labelled `agent:blocked`, and the summary says where they are. The
+#   thread replies are still posted; the new inline comments are not, since
+#   their commit is not on the PR.
+#
+# WHAT IT NEEDS
+#   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
+#   secrets.FACTORY_PAT — the factory's one token. Only the steps that call
+#     GitHub get it; the agent's step does not. Pushes made with it start CI
+#     on the PR, which a GITHUB_TOKEN push would not.
+#   secrets.GITHUB_TOKEN — supplied by Actions, used only for the checkout.
+#   The `agent:implement` label, which agent-implement.yml already needs.
+#
+# A CAUTION THAT COMES WITH IT
+#   `pull_request` (not `pull_request_target`), so a fork's PR runs with no
+#   secrets. The job also refuses a fork outright, and a closed PR, before it
+#   starts. Reading a stranger's code with a writable token is the one thing
+#   this workflow must never do.
+
+on:
+  pull_request:
+    types: [labeled]
+
+# A ceiling on the GITHUB_TOKEN, which only checks the code out. Everything
+# that writes goes through FACTORY_PAT.
+permissions:
+  contents: read # the checkout
+
+# One agent per PR at a time, never cancelled: a cancelled run would lose its
+# commits. agent-update-branch.yml and agent-review.yml share the group,
+# since all three push to the PR's branch. Every other label gets a
+# throwaway group of its own.
+concurrency:
+  group: ${{ github.event.label.name == 'agent:implement' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  implement-pr:
+    if: >-
+      github.event.label.name == 'agent:implement' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    # The agent ends with `./mvnw clean verify`, which alone takes a while.
+    timeout-minutes: 90
+
+    env:
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      # Where the commits go if the push to BRANCH is rejected. New every run.
+      FALLBACK_BRANCH: ${{ github.event.pull_request.head.ref }}-${{ github.run_id }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Transition labels
+        # The trigger comes off, so putting it back on is how you retry.
+        # `agent:in-progress` goes on until the run ends, however it ends.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          # A fresh clone of this repository does not have these labels yet.
+          gh label create "agent:in-progress" --color FBCA04 \
+            --description "An agent is working on this right now" || true
+          gh label create "agent:blocked" --color B60205 \
+            --description "An agent run failed here. Its comment says how to retry" || true
+          gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
+          gh pr edit "$PR_NUMBER" --remove-label "agent:blocked" || true
+          gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
+
+      - name: Checkout the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR's head, so the fixes are commits on top of it. Full
+          # history: the agent diffs it against the base.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Collect the feedback
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          # Only people with write access are heard -- the same filter the
+          # issue workflows use. The factory's own status comments carry a
+          # hidden `<!-- factory:status -->` and are dropped. A thread's `id`
+          # is its first comment's id, which is what GitHub replies to.
+          # shellcheck disable=SC2016 # $owner etc. are GraphQL variables
+          gh api graphql -F owner="${GH_REPO%/*}" -F repo="${GH_REPO#*/}" \
+            -F number="$PR_NUMBER" -f query='
+            query($owner: String!, $repo: String!, $number: Int!) {
+              repository(owner: $owner, name: $repo) {
+                pullRequest(number: $number) {
+                  comments(last: 100) { nodes { author { login } authorAssociation createdAt body } }
+                  reviews(last: 100) { nodes { author { login } authorAssociation state body } }
+                  reviewThreads(first: 100) { nodes {
+                    isResolved path line originalLine
+                    comments(first: 50) { nodes { databaseId author { login } authorAssociation body } }
+                  } }
+                }
+              }
+            }' > /tmp/pr-graphql.json
+          # shellcheck disable=SC2016 # $pr is a jq variable
+          jq '
+            def trusted: .authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR");
+            .data.repository.pullRequest as $pr
+            | {
+                threads: [$pr.reviewThreads.nodes[]
+                  | select(.isResolved | not)
+                  | {id: .comments.nodes[0].databaseId, path, line: (.line // .originalLine),
+                     comments: [.comments.nodes[] | select(trusted) | {author: .author.login, body}]}
+                  | select(.comments | length > 0)],
+                reviews: [$pr.reviews.nodes[]
+                  | select(trusted and .body != "")
+                  | {author: .author.login, state, body}],
+                conversation: [$pr.comments.nodes[]
+                  | select(trusted and (.body | contains("<!-- factory:status -->") | not))
+                  | {author: .author.login, createdAt, body}]
+              }' /tmp/pr-graphql.json > /tmp/pr-feedback.json
+          cat /tmp/pr-feedback.json
+
+          # The ticket the PR closes, as agent-review.yml finds it.
+          gh pr view "$PR_NUMBER" --json body --jq .body > /tmp/pr-body.md
+          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /tmp/pr-body.md \
+            | head -n1 | grep -oE '[0-9]+' || true)
+          if [ -n "$issue" ]; then
+            gh issue view "$issue" --json number,title,body \
+              --jq '"# Ticket #" + (.number|tostring) + ": " + .title + "\n\n" + .body' \
+              > /tmp/pr-spec.md
+          else
+            echo "No ticket: this PR does not say which ticket it closes." > /tmp/pr-spec.md
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: .sandcastle/package-lock.json
+
+      - name: Install the factory's agent scripts
+        # Sandcastle, tsx and zod, from .sandcastle/package.json. The app's own
+        # build is Maven, so the factory keeps its Node packages to itself.
+        run: npm ci --prefix .sandcastle
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Prepare the Maven build
+        # Java 25, the Maven and Node caches, PostgreSQL 17 for the tests'
+        # throwaway servers and the throwaway database logins: the same
+        # composite action ci.yml uses, so the agent's `./mvnw clean verify`
+        # runs exactly as CI's does.
+        uses: ./.github/actions/prepare-build
+
+      - name: Open the branch
+        run: |
+          set -euo pipefail
+          git config user.name "agent-factory[bot]"
+          git config user.email "agent-factory[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          # The repo's pre-commit hook, installed the way README.md says. If it
+          # were missing, the agent's commits would skip it without anyone noticing.
+          git config core.hooksPath scripts/git-hooks
+          if [ ! -x scripts/git-hooks/pre-commit ]; then
+            echo "::error::scripts/git-hooks/pre-commit is missing or not executable."
+            exit 1
+          fi
+
+      - name: Work through the feedback
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OUTPUT_DIR: ${{ runner.temp }}
+        run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement-pr/implement-pr.ts
+
+      - name: Push the commits
+        id: push
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::warning::The agent left uncommitted changes. Only its commits are pushed."
+            git status --short
+          fi
+          if [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ]; then
+            echo "The agent made no commits. Nothing to push."
+            exit 0
+          fi
+          git log --oneline "$HEAD_SHA..HEAD"
+          # The token exists for these commands. Hooks are off, so nothing
+          # the PR or the agent wrote runs while it does.
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          push_to() {
+            git -c core.hooksPath=/dev/null \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              push "https://github.com/${GH_REPO}.git" "HEAD:refs/heads/$1"
+          }
+          # Not a force push: if someone pushed to the branch during the run,
+          # this is rejected.
+          if push_to "$BRANCH"; then
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::warning::The push to $BRANCH was rejected. Pushing the commits to $FALLBACK_BRANCH instead."
+          push_to "$FALLBACK_BRANCH"
+          echo "fallback=true" >> "$GITHUB_OUTPUT"
+
+      - name: Reply in the review threads
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          # implement-pr.ts already dropped every reply to a thread it was
+          # not given.
+          jq -c '.[]' "$RUNNER_TEMP/implement-pr-replies.json" | while read -r reply; do
+            gh api --method POST \
+              "repos/$GH_REPO/pulls/$PR_NUMBER/comments/$(jq -r .thread <<< "$reply")/replies" \
+              -f body="$(jq -r .body <<< "$reply")" --silent
+          done
+
+      - name: Post the inline comments
+        # Only when the commits are on the PR: a comment names its commit.
+        # implement-pr.ts already dropped every comment outside the diff,
+        # because GitHub rejects the whole review for one.
+        if: steps.push.outputs.fallback != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          review="$RUNNER_TEMP/implement-pr-review.json"
+          if [ "$(jq '.comments | length' "$review")" -eq 0 ]; then
+            echo "No new inline comments."
+            exit 0
+          fi
+          gh api --method POST "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
+            --input "$review" --silent
+
+      - name: Mark blocked on failure or a rejected push
+        if: failure() || steps.push.outputs.fallback == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: gh pr edit "$PR_NUMBER" --add-label "agent:blocked" || true
+
+      - name: Report back on the pull request
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JOB_STATUS: ${{ job.status }}
+          FALLBACK: ${{ steps.push.outputs.fallback }}
+        run: |
+          summary="$RUNNER_TEMP/implement-pr-summary.json"
+          {
+            [ -s "$summary" ] && jq -r .body "$summary" && echo ""
+            if [ "$FALLBACK" = "true" ]; then
+              echo "The push to \`$BRANCH\` was **rejected**: the branch moved during this run. Nothing was force-pushed."
+              echo "The commits are on \`$FALLBACK_BRANCH\`. Labelled \`agent:blocked\`: merge them in by hand, or re-run."
+              echo ""
+            fi
+            retry=""
+            [ "$JOB_STATUS" = "failure" ] && retry=" Re-add \`agent:implement\` to retry."
+            # Tagged, so the next run on this PR leaves it out of the feedback.
+            echo "Implementer run on this PR **${JOB_STATUS}** — [logs](${RUN_URL}).${retry} <!-- factory:status -->"
+          } > /tmp/pr-report.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
+
+      - name: Always remove in-progress
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
