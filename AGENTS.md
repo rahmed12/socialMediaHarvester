@@ -2,15 +2,11 @@
 
 ## Build and test
 
-- While working: `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes you changed. After deleting or renaming files, use `./mvnw clean test -Dtest=<Class>` (no `-Dskip.npm`: `clean` deletes the built frontend). In a new worktree, the first build also runs without `-Dskip.npm`, or page tests fail with 500s.
-- Frontend: in `frontend/`, `PATH=$PWD/node:$PATH npm run check` (type check, lint, tests) with the Node that Maven installs.
-- Adding or moving a class: also run `LayerBoundariesTest`.
-- Before you report a task done: `./mvnw clean verify`, then `scripts/test-summary`. Subagents too. Outside a subagent's worktree, run it in one on `/fastbuild`: `git worktree add --detach /fastbuild/socialMediaHarvester/<name> <branch>`, then `git worktree remove` it. To commit to an existing PR branch, `git fetch` and then `git worktree add /fastbuild/socialMediaHarvester/<name> -B <branch> origin/<branch>`, so a stale local branch can't hide newer commits; `-B` resets the local branch, so first check it has no unpushed commits. A merge of subagents' commits is the exception: push it and let the pull request's CI build the combination. Build it yourself only when you changed code while merging, such as resolving a conflict.
-- When you changed code under `src/main/java`, also run `scripts/mutation-test` before you report the task done, and deal with every `SURVIVED` and `NO_COVERAGE` mutant it prints: tighten a test, or say why the mutant is accepted (skill `mutation-testing`). If every mutant is `NO_COVERAGE`, rerun with `--tests changed`.
+- While working: `./mvnw test -Dtest='<Class>,architecture.*Test' -Dskip.npm` for the classes you changed; the architecture tests check layer boundaries and the coding rules. Leave out `-Dskip.npm` in a new worktree or after `clean`, or page tests fail with 500s. Frontend: in `frontend/`, `PATH=$PWD/node:$PATH npm run check`.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
-- Start subagents that build or run tests with `isolation: "worktree"`. Once you've merged their commit, remove their worktree and branch in one line, so neither is left behind: `git worktree remove --force <path> && git branch -D <branch>`.
-- Merge a pull request with `gh pr merge <n> --squash --delete-branch`: it deletes the branch locally and on GitHub. Remove any worktree on that branch first, or its local branch stays.
-- Split a list of work (review findings, several fixes or tickets) into independent tasks small enough that each subagent finishes under about 200k tokens; past 250k they lose track. Run them in parallel, each with `isolation: "worktree"`. Parallel builds are safe because each test JVM gets its own throwaway PostgreSQL; only one build may run per worktree.
+- Subagents: start them with `isolation: "worktree"`, in parallel, each small enough to finish under about 200k tokens (past 250k they lose track). One is done when the checks above pass for what it touched and its work is committed. Merge its commit, then `git worktree remove --force <path> && git branch -D <branch>`.
+- Main session: done when `scripts/verify-branch` passes and every mutant it prints is accounted for (skill `mutation-testing`). Hand each failure to a subagent with the output and the reports path, merge, rerun.
+- Existing PR branch: `git fetch`, then `git worktree add /fastbuild/socialMediaHarvester/<name> -B <branch> origin/<branch>`; `-B` resets the local branch, so first check it has no unpushed commits. Merge a PR with `gh pr merge <n> --squash --delete-branch`, after removing any worktree on its branch.
 
 ### Seeing the app run
 
