@@ -7,7 +7,7 @@
     "typecheck": "tsc -p ."
   },
   "devDependencies": {
-    "@ai-hero/sandcastle": "0.14.0",
+    "@ai-hero/sandcastle": "0.19.0",
     "@types/node": "^22",
     "tsx": "^4.23.13",
     "typescript": "^5.9.3",
