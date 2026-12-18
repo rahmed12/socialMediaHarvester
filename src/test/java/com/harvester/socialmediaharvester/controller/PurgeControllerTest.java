@@ -1,6 +1,5 @@
 package com.harvester.socialmediaharvester.controller;
 
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;

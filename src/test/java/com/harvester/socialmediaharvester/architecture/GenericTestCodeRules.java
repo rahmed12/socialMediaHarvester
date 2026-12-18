@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 
 import org.springframework.boot.test.context.SpringBootTest;
 
+import com.tngtech.archunit.core.domain.JavaCall;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -48,12 +49,17 @@ public final class GenericTestCodeRules {
 
 	/** No test calls a method or constructor its library has deprecated for removal. */
 	public static ArchRule testsCallNothingMarkedForRemoval() {
+		// javac's -Xlint:removal with -Werror is the documented check, but -Werror fails on every warning, main code's
+		// included; this rule fails on removal calls from tests only.
 		return noClasses()
 				.should().callCodeUnitWhere(describe("the target is deprecated for removal",
-						call -> call.getTarget().resolveMember().filter(GenericTestCodeRules::isMarkedForRemoval)
-								.isPresent()))
+						GenericTestCodeRules::targetIsMarkedForRemoval))
 				.because("a call to an API marked for removal stops compiling when the library removes it, and "
 						+ "its warning buries the warnings that matter");
+	}
+
+	private static boolean targetIsMarkedForRemoval(JavaCall<?> call) {
+		return call.getTarget().resolveMember().filter(GenericTestCodeRules::isMarkedForRemoval).isPresent();
 	}
 
 	private static boolean isMarkedForRemoval(JavaCodeUnit codeUnit) {
