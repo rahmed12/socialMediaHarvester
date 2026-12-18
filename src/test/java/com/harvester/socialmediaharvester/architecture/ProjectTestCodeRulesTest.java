@@ -44,6 +44,9 @@ class ProjectTestCodeRulesTest {
 	static final ArchRule testPackagesMirrorMain = GenericTestCodeRules.testPackagesMirrorMain(MAIN,
 			ROOT + ".architecture..", ROOT + ".smoke..", ROOT + ".support..");
 
+	@ArchTest
+	static final ArchRule testsCallNothingMarkedForRemoval = GenericTestCodeRules.testsCallNothingMarkedForRemoval();
+
 	/**
 	 * Every Harvester in main has a non-abstract {@link PlatformHarvesterContract} test in its own package, where a
 	 * Platform's contract test lives beside its plug-in.

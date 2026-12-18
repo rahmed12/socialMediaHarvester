@@ -2,7 +2,6 @@ package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
@@ -83,7 +82,7 @@ class UnavailablePostTest {
 				.jsonPath("$[0].platformPostId").isEqualTo(TOP_PLAYS)
 				.jsonPath("$[0].unavailableAt").isEqualTo("2026-01-01T06:00:00Z")
 				.jsonPath("$[0].metricSnapshots").isEqualTo(1)
-				.jsonPath("$[1].unavailableAt").value(nullValue())
+				.jsonPath("$[1].unavailableAt").isEqualTo(null)
 				.jsonPath("$[1].metricSnapshots").isEqualTo(2);
 	}
 
@@ -114,7 +113,7 @@ class UnavailablePostTest {
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].platformPostId").isEqualTo(TOP_PLAYS)
-				.jsonPath("$[0].unavailableAt").value(nullValue())
+				.jsonPath("$[0].unavailableAt").isEqualTo(null)
 				.jsonPath("$[0].metricSnapshots").isEqualTo(2);
 	}
 
@@ -159,7 +158,7 @@ class UnavailablePostTest {
 				.expectBody()
 				.jsonPath("$[1].platformPostId").isEqualTo(POSTGAME_SHOW)
 				.jsonPath("$[1].metricSnapshots").isEqualTo(1)
-				.jsonPath("$[1].unavailableAt").value(nullValue());
+				.jsonPath("$[1].unavailableAt").isEqualTo(null);
 
 		queueAHarvest(UnaryOperator.identity(), UnaryOperator.identity());
 		assertThat(manualRuns.run(admin, handle).postsCollected()).isEqualTo(3);

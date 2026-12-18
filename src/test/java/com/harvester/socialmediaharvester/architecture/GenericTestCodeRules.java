@@ -1,6 +1,8 @@
 package com.harvester.socialmediaharvester.architecture;
 
+import static com.tngtech.archunit.base.DescribedPredicate.describe;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import java.lang.annotation.Annotation;
 import java.util.stream.Stream;
@@ -8,6 +10,7 @@ import java.util.stream.Stream;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchRule;
 
@@ -41,5 +44,19 @@ public final class GenericTestCodeRules {
 						.toArray(String[]::new))
 				.because("a test sits in the package of the class it tests, so it can reach package-private code "
 						+ "and is found next to it");
+	}
+
+	/** No test calls a method or constructor its library has deprecated for removal. */
+	public static ArchRule testsCallNothingMarkedForRemoval() {
+		return noClasses()
+				.should().callCodeUnitWhere(describe("the target is deprecated for removal",
+						call -> call.getTarget().resolveMember().filter(GenericTestCodeRules::isMarkedForRemoval)
+								.isPresent()))
+				.because("a call to an API marked for removal stops compiling when the library removes it, and "
+						+ "its warning buries the warnings that matter");
+	}
+
+	private static boolean isMarkedForRemoval(JavaCodeUnit codeUnit) {
+		return codeUnit.tryGetAnnotationOfType(Deprecated.class).filter(Deprecated::forRemoval).isPresent();
 	}
 }

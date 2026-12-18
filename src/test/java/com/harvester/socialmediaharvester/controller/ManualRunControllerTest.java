@@ -2,7 +2,6 @@ package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Instant;
@@ -315,7 +314,7 @@ class ManualRunControllerTest {
 		admin.get().uri("/api/handles/{id}/runs", handle).exchange()
 				.expectBody()
 				.jsonPath("$[0].status").isEqualTo("QUEUED")
-				.jsonPath("$[0].startedAt").value(nullValue());
+				.jsonPath("$[0].startedAt").isEqualTo(null);
 	}
 
 	private WebTestClient signedInAs(Role role) {

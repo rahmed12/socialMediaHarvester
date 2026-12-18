@@ -2,7 +2,6 @@ package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Instant;
@@ -54,7 +53,7 @@ class CollectionScheduleControllerTest {
 				.jsonPath("$.times").isEqualTo(List.of("01:00", "17:00"))
 				.jsonPath("$.dayRule").isEqualTo("WEEKDAYS")
 				.jsonPath("$.weekdays").isEqualTo(List.of("MONDAY", "FRIDAY"))
-				.jsonPath("$.monthDays").value(nullValue())
+				.jsonPath("$.monthDays").isEqualTo(null)
 				.jsonPath("$.nextRunAt").isEqualTo("2026-01-02T01:00:00Z")
 				.jsonPath("$.gapLongerThanTrackingWindow").isEqualTo(false);
 
@@ -80,7 +79,7 @@ class CollectionScheduleControllerTest {
 				.expectBody()
 				.jsonPath("$.everyDays").isEqualTo(3)
 				.jsonPath("$.startDate").isEqualTo("2026-01-05")
-				.jsonPath("$.monthDays").value(nullValue())
+				.jsonPath("$.monthDays").isEqualTo(null)
 				.jsonPath("$.nextRunAt").isEqualTo("2026-01-05T06:00:00Z");
 	}
 

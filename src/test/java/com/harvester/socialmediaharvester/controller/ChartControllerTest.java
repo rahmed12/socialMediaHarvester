@@ -2,7 +2,6 @@ package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static com.harvester.socialmediaharvester.support.NbaRecordings.BUZZER_BEATERS;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
@@ -77,7 +76,7 @@ class ChartControllerTest {
 				// One video left its like count out: the others are summed, never a 0 for it.
 				.jsonPath("$.metrics[0].likes").isEqualTo(40211 + 15020)
 				.jsonPath("$.metrics[0].comments").isEqualTo(2310 + 512 + 980)
-				.jsonPath("$.metrics[0].shares").value(nullValue())
+				.jsonPath("$.metrics[0].shares").isEqualTo(null)
 				.jsonPath("$.metrics[3].day").isEqualTo("2026-01-04")
 				.jsonPath("$.metrics[3].views").isEqualTo(1523004 + 88412 + 640200)
 				.jsonPath("$.metrics[4].day").isEqualTo("2026-01-05")
@@ -157,7 +156,7 @@ class ChartControllerTest {
 				.jsonPath("$[0].handles[0].likes[1]").isEqualTo(40211 + 15020)
 				.jsonPath("$[0].handles[0].comments[1]").isEqualTo(2310 + 512 + 980)
 				.jsonPath("$[0].handles[1].handleId").isEqualTo(nbaTv)
-				.jsonPath("$[0].handles[1].views[0]").value(nullValue())
+				.jsonPath("$[0].handles[1].views[0]").isEqualTo(null)
 				.jsonPath("$[0].handles[1].views[1]").isEqualTo(1523004 + 88412 + 640200)
 				.jsonPath("$[0].total").doesNotExist();
 	}
@@ -183,8 +182,8 @@ class ChartControllerTest {
 				.jsonPath("$.metrics.length()").isEqualTo(2)
 				.jsonPath("$.metrics[0].views").isEqualTo(1523004 + 88412 + 640200)
 				.jsonPath("$.metrics[0].sources.views").isEqualTo("PUBLIC")
-				.jsonPath("$.metrics[0].watchTimeSeconds").value(nullValue())
-				.jsonPath("$.metrics[0].sources.watchTimeSeconds").value(nullValue())
+				.jsonPath("$.metrics[0].watchTimeSeconds").isEqualTo(null)
+				.jsonPath("$.metrics[0].sources.watchTimeSeconds").isEqualTo(null)
 				.jsonPath("$.metrics[1].views").isEqualTo(1530112 + 88907 + 641876)
 				.jsonPath("$.metrics[1].sources.views").isEqualTo("PRIVATE")
 				.jsonPath("$.metrics[1].likes").isEqualTo(40388 + 2104 + 15102)
@@ -194,8 +193,8 @@ class ChartControllerTest {
 				.jsonPath("$.metrics[1].watchTimeSeconds").isEqualTo((4021337 + 1205871 + 3044210) * 60)
 				.jsonPath("$.metrics[1].sources.watchTimeSeconds").isEqualTo("PRIVATE")
 				// Saves are given by neither: no source.
-				.jsonPath("$.metrics[1].saves").value(nullValue())
-				.jsonPath("$.metrics[1].sources.saves").value(nullValue());
+				.jsonPath("$.metrics[1].saves").isEqualTo(null)
+				.jsonPath("$.metrics[1].sources.saves").isEqualTo(null);
 		viewer.get().uri("/api/brands/{id}/charts", brand).exchange()
 				.expectStatus().isOk()
 				.expectBody()
