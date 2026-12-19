@@ -1,7 +1,6 @@
 package com.harvester.socialmediaharvester.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Instant;
@@ -140,7 +139,7 @@ class CollectionSchedulerTest {
 				.jsonPath("$.length()").isEqualTo(1)
 				.jsonPath("$[0].status").isEqualTo("QUEUED")
 				.jsonPath("$[0].dueAt").isEqualTo("2026-01-01T09:00:00Z")
-				.jsonPath("$[0].startedAt").value(nullValue());
+				.jsonPath("$[0].startedAt").isEqualTo(null);
 
 		clock.setInstant(NEXT_PACIFIC_DAY);
 		queueTheNbaHarvest();
@@ -196,7 +195,7 @@ class CollectionSchedulerTest {
 		admin.get().uri("/api/handles/{id}/schedule", handle).exchange()
 				.expectBody()
 				.jsonPath("$.times").isEqualTo(List.of("09:00"))
-				.jsonPath("$.nextRunAt").value(nullValue());
+				.jsonPath("$.nextRunAt").isEqualTo(null);
 	}
 
 	private WebTestClient signedInAs(Role role) {

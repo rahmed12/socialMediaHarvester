@@ -2,7 +2,6 @@ package com.harvester.socialmediaharvester.controller;
 
 import static com.harvester.socialmediaharvester.support.Brands.addBrand;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
@@ -86,7 +85,7 @@ class CollectionRunControllerTest {
 				.jsonPath("$[0].handleId").isEqualTo(handle)
 				.jsonPath("$[0].kind").isEqualTo("MANUAL")
 				.jsonPath("$[0].trackingWindowDays").isEqualTo(youTubeSettings.defaultTrackingWindowDays())
-				.jsonPath("$[0].overrideDays").value(nullValue())
+				.jsonPath("$[0].overrideDays").isEqualTo(null)
 				.jsonPath("$[0].postsCollected").isEqualTo(3)
 				.jsonPath("$[0].startedAt").isEqualTo("2026-01-01T00:00:00Z")
 				.jsonPath("$[0].endedAt").isEqualTo("2026-01-01T00:00:00Z")
@@ -131,7 +130,7 @@ class CollectionRunControllerTest {
 				.jsonPath("$[0].publishedAt").isEqualTo("2025-12-31T18:00:05Z")
 				.jsonPath("$[0].permalink").isEqualTo("https://www.youtube.com/watch?v=" + TOP_PLAYS)
 				.jsonPath("$[0].thumbnailUrl").isEqualTo("https://i.ytimg.com/vi/" + TOP_PLAYS + "/hqdefault.jpg")
-				.jsonPath("$[0].mediaUrl").value(nullValue())
+				.jsonPath("$[0].mediaUrl").isEqualTo(null)
 				.jsonPath("$[0].postType").isEqualTo("VIDEO")
 				.jsonPath("$[0].nativeType").isEqualTo("youtube#video")
 				.jsonPath("$[0].durationSeconds").isEqualTo(252)
@@ -140,13 +139,13 @@ class CollectionRunControllerTest {
 				.jsonPath("$[0].latestMetrics.views").isEqualTo(1523004)
 				.jsonPath("$[0].latestMetrics.likes").isEqualTo(40211)
 				.jsonPath("$[0].latestMetrics.comments").isEqualTo(2310)
-				.jsonPath("$[0].latestMetrics.shares").value(nullValue())
-				.jsonPath("$[0].latestMetrics.reach").value(nullValue())
+				.jsonPath("$[0].latestMetrics.shares").isEqualTo(null)
+				.jsonPath("$[0].latestMetrics.reach").isEqualTo(null)
 				.jsonPath("$[1].platformPostId").isEqualTo(POSTGAME_SHOW)
 				.jsonPath("$[1].postType").isEqualTo("LIVE")
 				.jsonPath("$[1].durationSeconds").isEqualTo(3723)
 				// YouTube left the like count out: not given, never 0.
-				.jsonPath("$[1].latestMetrics.likes").value(nullValue())
+				.jsonPath("$[1].latestMetrics.likes").isEqualTo(null)
 				.jsonPath("$[1].latestMetrics.views").isEqualTo(88412)
 				.jsonPath("$[2].platformPostId").isEqualTo(BUZZER_BEATERS);
 	}
@@ -196,9 +195,9 @@ class CollectionRunControllerTest {
 
 		admin.get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectBody()
-				.jsonPath("$[0].latestMetrics.views").value(nullValue())
+				.jsonPath("$[0].latestMetrics.views").isEqualTo(null)
 				.jsonPath("$[0].latestMetrics.likes").isEqualTo(40211)
-				.jsonPath("$[0].durationSeconds").value(nullValue());
+				.jsonPath("$[0].durationSeconds").isEqualTo(null);
 		String logs = output.getOut();
 		assertThat(logs.contains("/statistics/viewCount")).as("the unreadable field is logged").isTrue();
 		assertThat(logs.contains("four minutes")).as("the unreadable value is logged").isTrue();

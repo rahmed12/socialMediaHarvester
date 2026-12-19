@@ -3,10 +3,7 @@ package com.harvester.socialmediaharvester.controller;
 import static com.harvester.socialmediaharvester.support.NbaRecordings.BUZZER_BEATERS;
 import static com.harvester.socialmediaharvester.support.NbaRecordings.POSTGAME_SHOW;
 import static com.harvester.socialmediaharvester.support.NbaRecordings.TOP_PLAYS;
-import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.containsInAnyOrder;
-import static org.hamcrest.Matchers.nullValue;
-import static org.hamcrest.Matchers.startsWith;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.time.Duration;
@@ -81,8 +78,8 @@ class PostControllerTest {
 		viewer().get().uri("/api/handles/{id}/posts", handle).exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$[*].platformPostId").value(contains(TOP_PLAYS, POSTGAME_SHOW, BUZZER_BEATERS))
-				.jsonPath("$[*].state").value(contains("TRACKED", "FROZEN", "UNAVAILABLE"))
+				.jsonPath("$[*].platformPostId").isEqualTo(List.of(TOP_PLAYS, POSTGAME_SHOW, BUZZER_BEATERS))
+				.jsonPath("$[*].state").isEqualTo(List.of("TRACKED", "FROZEN", "UNAVAILABLE"))
 				.jsonPath("$[0].handleId").isEqualTo(handle)
 				.jsonPath("$[0].handleName").isEqualTo("@NBA")
 				.jsonPath("$[0].brandName").isEqualTo("NBA")
@@ -103,9 +100,9 @@ class PostControllerTest {
 		// 20 days back from Jan 12 reach Dec 23: the Postgame Show (Dec 28) is Tracked again, the Buzzer Beaters
 		// (Dec 20) are not. The other Handle keeps YouTube's 14 days.
 		viewer().get().uri("/api/handles/{id}/posts", handle).exchange()
-				.expectBody().jsonPath("$[*].state").value(contains("TRACKED", "TRACKED", "FROZEN"));
+				.expectBody().jsonPath("$[*].state").isEqualTo(List.of("TRACKED", "TRACKED", "FROZEN"));
 		viewer().get().uri("/api/handles/{id}/posts", otherHandle).exchange()
-				.expectBody().jsonPath("$[*].state").value(contains("TRACKED", "FROZEN", "FROZEN"));
+				.expectBody().jsonPath("$[*].state").isEqualTo(List.of("TRACKED", "FROZEN", "FROZEN"));
 		viewer().get().uri("/api/posts/{id}", postId(handle, POSTGAME_SHOW)).exchange()
 				.expectBody().jsonPath("$.state").isEqualTo("TRACKED");
 	}
@@ -192,15 +189,16 @@ class PostControllerTest {
 
 	@Test
 	void thePostsScreenListsThePostsOfEveryHandleAndFiltersByBrandAndPlatform() {
-		int nba = (int) harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
-		int wnba = (int) harvestedHandle("WNBA", "@WNBA", AS_THE_WNBA_HANDLE);
+		long nba = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		long wnba = harvestedHandle("WNBA", "@WNBA", AS_THE_WNBA_HANDLE);
 		long wnbaBrand = brandOf(wnba);
 
 		viewer().get().uri("/api/posts").exchange()
 				.expectStatus().isOk()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(6)
-				.jsonPath("$[*].handleId").value(containsInAnyOrder(nba, nba, nba, wnba, wnba, wnba));
+				.jsonPath("$[*].handleId").value(new ParameterizedTypeReference<List<Long>>() {
+				}, handleIds -> assertThat(handleIds).containsExactlyInAnyOrder(nba, nba, nba, wnba, wnba, wnba));
 		assertPostsOf("/api/posts?brandId=" + wnbaBrand, TOP_PLAYS + WNBA_SUFFIX, POSTGAME_SHOW + WNBA_SUFFIX,
 				BUZZER_BEATERS + WNBA_SUFFIX);
 		assertPostsOf("/api/posts?brandId=" + wnbaBrand + "&postType=LIVE", POSTGAME_SHOW + WNBA_SUFFIX);
@@ -218,7 +216,8 @@ class PostControllerTest {
 		assertPostsOf("/api/posts?size=2&page=1", BUZZER_BEATERS);
 		viewer().get().uri("/api/posts?size=0").exchange()
 				.expectStatus().isBadRequest()
-				.expectBody().jsonPath("$.detail").value(startsWith("Page size must be"));
+				.expectBody().jsonPath("$.detail").value(String.class,
+						detail -> assertThat(detail).startsWith("Page size must be"));
 	}
 
 	@Test
@@ -243,7 +242,7 @@ class PostControllerTest {
 				.jsonPath("$.metricSnapshots[0].observedAt").isEqualTo("2026-01-01T00:00:00Z")
 				.jsonPath("$.metricSnapshots[0].label").isEqualTo("PUBLIC")
 				.jsonPath("$.metricSnapshots[0].views").isEqualTo(88412)
-				.jsonPath("$.metricSnapshots[0].likes").value(nullValue())
+				.jsonPath("$.metricSnapshots[0].likes").isEqualTo(null)
 				.jsonPath("$.metricSnapshots[1].observedAt").isEqualTo("2026-01-01T06:00:00Z")
 				.jsonPath("$.metricSnapshots[1].views").isEqualTo(90000)
 				.jsonPath("$.rawPayload").doesNotExist()
@@ -292,7 +291,7 @@ class PostControllerTest {
 		viewer().get().uri(uri).exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$[*].platformPostId").value(contains((Object[]) platformPostIds));
+				.jsonPath("$[*].platformPostId").isEqualTo(List.of(platformPostIds));
 	}
 
 	private static String commentCount(String count) {

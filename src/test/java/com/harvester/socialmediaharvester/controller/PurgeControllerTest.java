@@ -1,7 +1,5 @@
 package com.harvester.socialmediaharvester.controller;
 
-import static org.hamcrest.Matchers.nullValue;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -45,7 +43,7 @@ class PurgeControllerTest {
 		signIn.asA(Role.ADMIN).get().uri("/api/purges").exchange()
 				.expectStatus().isOk()
 				.expectBody()
-				.jsonPath("$.lastPurge").value(nullValue())
+				.jsonPath("$.lastPurge").isEqualTo(null)
 				.jsonPath("$.nextPurgeAt").isEqualTo(at(0, 0).toString())
 				.jsonPath("$.recentRuns").isEmpty();
 	}
@@ -89,7 +87,7 @@ class PurgeControllerTest {
 				.jsonPath("$.lastPurge.scheduledFor").isEqualTo(at(3, 0).toString())
 				.jsonPath("$.recentRuns[*].status").isEqualTo(List.of("SUCCEEDED", "MISSED", "MISSED", "SUCCEEDED"))
 				.jsonPath("$.recentRuns[1].scheduledFor").isEqualTo(at(2, 0).toString())
-				.jsonPath("$.recentRuns[1].startedAt").value(nullValue());
+				.jsonPath("$.recentRuns[1].startedAt").isEqualTo(null);
 	}
 
 	@Test

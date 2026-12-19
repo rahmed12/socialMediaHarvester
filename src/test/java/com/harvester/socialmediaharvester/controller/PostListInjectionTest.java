@@ -1,9 +1,6 @@
 package com.harvester.socialmediaharvester.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.endsWith;
-import static org.hamcrest.Matchers.everyItem;
-import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
 
 import java.util.List;
@@ -16,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -113,6 +111,8 @@ class PostListInjectionTest {
 				.expectStatus().isOk()
 				.expectBody()
 				.jsonPath("$.length()").isEqualTo(LISTED_POSTS)
-				.jsonPath("$[*].platformPostId").value(everyItem(not(endsWith(REMOVED_SUFFIX))));
+				.jsonPath("$[*].platformPostId").value(new ParameterizedTypeReference<List<String>>() {
+				}, platformPostIds -> assertThat(platformPostIds)
+						.allSatisfy(platformPostId -> assertThat(platformPostId).doesNotEndWith(REMOVED_SUFFIX)));
 	}
 }
