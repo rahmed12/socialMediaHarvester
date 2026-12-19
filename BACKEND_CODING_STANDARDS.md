@@ -98,6 +98,7 @@ Introduce an abstraction (an interface, a base class, a factory) only when it so
 ## Tests
 
 - A test helper that more than one test uses goes in `support`, where the other tests find it.
+- Cases that share one test body are a `@ParameterizedTest`, so each passes or fails under its own name.
 - Reactive results through `StepVerifier`. `.block()` is acceptable in test setup and teardown only.
 - Assertions on credentials compare booleans so a failure never prints a value.
 - A BlockHound allow-list entry is a verified, narrowly scoped call (one class and method) in the single allow-list class in `support`, with a comment saying why it is safe.
