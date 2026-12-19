@@ -23,8 +23,15 @@ const RAW_PAYLOAD = {
 
 let requested: string[]
 
+const REVERSED_RANGE_DETAIL = 'publishedFrom (2025-12-31) must be on or before publishedTo (2025-12-01)'
+
 function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+}
+
+function reversedRangeProblem() {
+  return new Response(JSON.stringify({ status: 400, title: 'Bad Request', detail: REVERSED_RANGE_DETAIL }),
+    { status: 400, headers: { 'Content-Type': 'application/problem+json' } })
 }
 
 beforeEach(() => {
@@ -35,6 +42,7 @@ beforeEach(() => {
     if (url === '/api/platforms') return json([{ key: 'youtube', name: 'YouTube', enabled: true }])
     if (url === '/api/posts/11') return json(POSTGAME_SHOW_DETAIL)
     if (url === '/api/posts/11/raw-payload') return json(RAW_PAYLOAD)
+    if (url.includes('publishedFrom=2025-12-31&publishedTo=2025-12-01')) return reversedRangeProblem()
     if (url.startsWith('/api/posts') || url.startsWith('/api/handles/7/posts')) return json([POSTGAME_SHOW])
     return new Response(null, { status: 404 })
   }))
@@ -114,4 +122,39 @@ test('an Admin also sees the latest Raw Payload in the side panel', async () => 
   const raw = await within(panel).findByRole('region', { name: 'Latest Raw Payload' })
   expect(within(raw).getByText(/videos\.list v3/)).toBeInTheDocument()
   expect(within(raw).getByText(/"kind": "youtube#video"/)).toBeInTheDocument()
+})
+
+test.each([
+  ['the Posts screen', undefined],
+  ["a Handle's Posts tab", '7'],
+])('on %s a reversed published range shows the server\'s detail and no Posts, until the range is fixed',
+  async (_, handleId) => {
+    render(<PostsBrowser handleId={handleId} />)
+    await screen.findByRole('button', { name: 'NBA Christmas Day Postgame Show' })
+
+    fireEvent.change(screen.getByLabelText('Published from'), { target: { value: '2025-12-31' } })
+    fireEvent.change(screen.getByLabelText('Published to'), { target: { value: '2025-12-01' } })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(REVERSED_RANGE_DETAIL)
+    expect(screen.queryByRole('button', { name: 'NBA Christmas Day Postgame Show' })).not.toBeInTheDocument()
+    expect(screen.queryByText('No Posts match.')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Published to'), { target: { value: '2025-12-31' } })
+
+    await screen.findByRole('button', { name: 'NBA Christmas Day Postgame Show' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+test('Published to offers no day before Published from, and Published from no day after Published to', () => {
+  render(<PostsBrowser handleId="7" />)
+  const from = screen.getByLabelText('Published from')
+  const to = screen.getByLabelText('Published to')
+  expect(from).not.toHaveAttribute('max')
+  expect(to).not.toHaveAttribute('min')
+
+  fireEvent.change(from, { target: { value: '2025-12-01' } })
+  fireEvent.change(to, { target: { value: '2025-12-31' } })
+
+  expect(to).toHaveAttribute('min', '2025-12-01')
+  expect(from).toHaveAttribute('max', '2025-12-31')
 })

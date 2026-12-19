@@ -15,6 +15,7 @@ import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
@@ -179,6 +180,25 @@ class PostControllerTest {
 				.expectStatus().isBadRequest();
 		viewer().get().uri("/api/posts?publishedFrom=yesterday").exchange()
 				.expectStatus().isBadRequest();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/api/posts", "/api/handles/%d/posts" })
+	void aPublishedRangeThatStartsAfterItEndsIsABadRequest(String list) {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+
+		viewer().get().uri(list.formatted(handle) + "?publishedFrom=2025-12-31&publishedTo=2025-12-01").exchange()
+				.expectStatus().isBadRequest()
+				.expectBody().jsonPath("$.detail")
+				.isEqualTo("publishedFrom (2025-12-31) must be on or before publishedTo (2025-12-01)");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/api/posts", "/api/handles/%d/posts" })
+	void aPublishedRangeOfOneDayListsThatDaysPosts(String list) {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+
+		assertPostsOf(list.formatted(handle) + "?publishedFrom=2025-12-28&publishedTo=2025-12-28", POSTGAME_SHOW);
 	}
 
 	@Test
