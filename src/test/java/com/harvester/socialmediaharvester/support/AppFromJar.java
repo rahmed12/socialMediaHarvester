@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -35,8 +36,13 @@ public final class AppFromJar implements AutoCloseable {
 
 	private static final String LAUNCHER = "org.springframework.boot.loader.launch.PropertiesLauncher";
 	private static final Duration STARTUP_LIMIT = Duration.ofMinutes(2);
-	/** Variables that would win over application-test.yml in the app's process, besides every HARVESTER_ one. */
-	private static final List<String> OVERRIDING_VARIABLES = List.of("SPRING_PROFILES_ACTIVE", "PORT");
+	/**
+	 * Variables, in Spring's relaxed form, that would win over application-test.yml and could point the app at a real
+	 * Platform: settings, Spring Boot's own (JSON, config files, profiles), the loader's, and JVM options.
+	 */
+	private static final List<String> OVERRIDING_PREFIXES = List.of("HARVESTER_", "SPRING_", "LOADER_");
+	private static final List<String> OVERRIDING_VARIABLES = List.of("PORT", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS",
+			"_JAVA_OPTIONS");
 
 	private final PlatformApiStub platformApi;
 	private final Process process;
@@ -98,8 +104,9 @@ public final class AppFromJar implements AutoCloseable {
 	}
 
 	/** Whether this JVM's environment variable would win over application-test.yml in the app's process. */
-	private static boolean overridesTheTestProfile(String variable) {
-		return OVERRIDING_VARIABLES.contains(variable) || variable.startsWith("HARVESTER_");
+	static boolean overridesTheTestProfile(String variable) {
+		String relaxed = variable.toUpperCase(Locale.ROOT).replace('.', '_').replace('-', '_');
+		return OVERRIDING_VARIABLES.contains(relaxed) || OVERRIDING_PREFIXES.stream().anyMatch(relaxed::startsWith);
 	}
 
 	public String baseUrl() {

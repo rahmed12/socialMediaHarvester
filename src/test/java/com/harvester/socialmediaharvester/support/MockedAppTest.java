@@ -3,10 +3,13 @@ package com.harvester.socialmediaharvester.support;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+
+import com.harvester.socialmediaharvester.model.Role;
 
 /** What {@code scripts/start-mocked-app-for-agents} tells its user once the app answers. */
 class MockedAppTest {
@@ -40,14 +43,16 @@ class MockedAppTest {
 	}
 
 	@Test
-	void theSeedsViewerAndOperatorBecomeSignInVariablesNamedLikeTheFirstAdmins() {
-		Map<String, Object> seed = Map.of("baseUrl", "http://localhost:41001", "accounts", Map.of(
-				"ADMIN", Map.of("email", "admin@harvester.test", "password", "admin-password"),
-				"VIEWER", Map.of("email", "viewer@harvester.test", "username", "viewer.name", "password", "pw-v"),
-				"OPERATOR", Map.of("email", "operator@harvester.test", "username", "operator.name",
-						"password", "pw-o")));
+	void eachAccountBecomesSignInVariablesTheFirstAdminsNamedAsTheAppReadsThem() {
+		Map<Role, SmokeSeed.Account> accounts = new LinkedHashMap<>();
+		accounts.put(Role.ADMIN, new SmokeSeed.Account("admin@harvester.test", "admin.name", "pw-a"));
+		accounts.put(Role.VIEWER, new SmokeSeed.Account("viewer@harvester.test", "viewer.name", "pw-v"));
+		accounts.put(Role.OPERATOR, new SmokeSeed.Account("operator@harvester.test", "operator.name", "pw-o"));
 
-		assertThat(MockedApp.seededAccounts(seed)).containsExactly(
+		assertThat(MockedApp.signInVariables(accounts)).containsExactly(
+				Map.entry("HARVESTER_FIRST_ADMIN_EMAIL", "admin@harvester.test"),
+				Map.entry("HARVESTER_FIRST_ADMIN_USERNAME", "admin.name"),
+				Map.entry("HARVESTER_FIRST_ADMIN_PASSWORD", "pw-a"),
 				Map.entry("HARVESTER_VIEWER_EMAIL", "viewer@harvester.test"),
 				Map.entry("HARVESTER_VIEWER_USERNAME", "viewer.name"),
 				Map.entry("HARVESTER_VIEWER_PASSWORD", "pw-v"),

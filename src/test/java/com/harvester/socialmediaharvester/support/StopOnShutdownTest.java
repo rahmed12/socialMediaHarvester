@@ -10,10 +10,10 @@ import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.Test;
 
 /** What {@link MockedApp} started, stopped once, last first, even when the stop comes in the middle of a start. */
-class StopsTest {
+class StopOnShutdownTest {
 
 	private final List<String> stopped = new CopyOnWriteArrayList<>();
-	private final Stops stops = new Stops();
+	private final StopOnShutdown stops = new StopOnShutdown();
 
 	@Test
 	void whatStartedLastStopsFirst() {

@@ -10,7 +10,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import com.harvester.socialmediaharvester.config.FirstAdminProperties;
 import com.harvester.socialmediaharvester.support.AppFromJar;
 import com.harvester.socialmediaharvester.support.SmokeSeed;
 
@@ -39,9 +38,7 @@ class RoleSmokeIT {
 
 	@Test
 	void eachRoleSeesTheRightApp() throws Exception {
-		FirstAdminProperties firstAdmin = app.firstAdmin();
-		String seed = JsonMapper.builder().build().writeValueAsString(SmokeSeed.seed(app.baseUrl(),
-				app.platformApi(), firstAdmin.email(), firstAdmin.password().reveal()));
+		String seed = JsonMapper.builder().build().writeValueAsString(SmokeSeed.seed(app));
 
 		Path smoke = Path.of(System.getProperty("smoke.dir", "smoke"));
 		Path report = app.log().resolveSibling("playwright.log");

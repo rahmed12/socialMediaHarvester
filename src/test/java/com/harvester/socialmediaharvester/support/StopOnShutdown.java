@@ -9,7 +9,7 @@ import java.util.function.Supplier;
  * What {@link MockedApp} started and how to stop each, stopped last first by a shutdown hook. A JVM's shutdown hook
  * runs beside its main thread, so a start the hook interrupts finishes first and is stopped too, and none follows.
  */
-final class Stops {
+final class StopOnShutdown {
 
 	private final Deque<Runnable> stops = new ArrayDeque<>();
 	private boolean stopping;

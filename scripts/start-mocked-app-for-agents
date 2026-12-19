@@ -40,8 +40,9 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# In the background, in a process group of its own, so a signal to this script stops it and all it started at once
-in_background() {
+# Runs a command to its end in a process group of its own, so a signal to this script stops it and all it started
+# at once (bash runs a trap only once a foreground command ends, but at once during wait)
+run_in_own_group() {
 	setsid "$@" &
 	child=$!
 	wait "$child"
@@ -54,7 +55,7 @@ in_background() {
 build() { # <log name> <mvnw> <arguments>...
 	local log=$work/$1
 	shift
-	in_background "$@" -B >"$log" 2>&1 && return 0
+	run_in_own_group "$@" -B >"$log" 2>&1 && return 0
 	echo "Build failed:" >&2
 	grep '^\[ERROR\]' "$log" | head -n 40 >&2 || tail -n 30 "$log" >&2
 	return 1
@@ -65,6 +66,16 @@ newest_jar() { # <target folder>
 	local jars
 	mapfile -t jars < <(ls -t "$1"/*.jar)
 	[ ${#jars[@]} -gt 0 ] && printf '%s' "${jars[0]}"
+}
+
+# Maven builds the launcher, and the working tree, in this checkout's target/, which is then copied: one instance
+# at a time from here to the copy, so another cannot rebuild it mid-copy. Waiting for the lock is a child too.
+build_lock=$root/start-mocked-app-for-agents.lock
+lock_builds() {
+	exec {lock}>>"$build_lock" && run_in_own_group flock "$lock"
+}
+unlock_builds() {
+	exec {lock}>&-
 }
 
 mkdir -p "$work" || exit
@@ -79,18 +90,21 @@ if [ -n "$ref" ]; then
 	git worktree remove --force "$wt" || exit
 	# The launcher is the working tree's, so a commit from before it existed runs too; it needs no frontend
 	echo "Building the launcher from the working tree."
+	lock_builds || exit
 	build launcher-build.log ./mvnw test-compile dependency:build-classpath "${classpath[@]}" -Dskip.npm || exit
 else
 	echo "Building the working tree."
+	lock_builds || exit
 	build app-build.log ./mvnw package -DskipTests dependency:build-classpath "${classpath[@]}" || exit
 	jar=$(newest_jar target) && cp "$jar" "$work/app.jar" \
 		&& cp src/test/resources/application-test.yml "$work/" || exit
 fi
 # Copies, so a later build or clean of target/ cannot change what runs
 mkdir -p "$work/launcher" "$work/run" && cp -r target/classes target/test-classes "$work/launcher/" || exit
+unlock_builds
 
 echo "Starting the app from its jar."
-in_background java -cp "$work/launcher/test-classes:$work/launcher/classes:$(cat "$work/classpath")" \
+run_in_own_group java -cp "$work/launcher/test-classes:$work/launcher/classes:$(cat "$work/classpath")" \
 	com.harvester.socialmediaharvester.support.MockedApp "${seed[@]}" "$work/app.jar" "$work/application-test.yml" \
 	"$work/run"
 status=$?

@@ -1,6 +1,7 @@
 package com.harvester.socialmediaharvester.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -77,5 +78,14 @@ class JarSettingsTest {
 		assertThat(dataSource.getUser()).isEqualTo("local_login");
 		assertThat(dataSource.getPassword()).isEqualTo("local-password");
 		assertThat(dataSource.getDatabaseName()).isEqualTo("harvester_test");
+	}
+
+	@Test
+	void withoutTheDatabaseLoginItSaysWhichVariablesToSet() {
+		JarSettings settings = new JarSettings(config, Map.of(), Map.of());
+
+		assertThatThrownBy(settings::dataSource).isInstanceOf(IllegalStateException.class)
+				.hasMessage("Set DB_USER_HARVEST_TEST and DB_PASSWORD_HARVEST_TEST: application-test.yml reads the"
+						+ " test database login from them.");
 	}
 }

@@ -1,5 +1,7 @@
 package com.harvester.socialmediaharvester.support;
 
+import static com.harvester.socialmediaharvester.support.YamlPropertySourceFactory.TEST_CONFIG;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -17,6 +19,7 @@ import org.springframework.core.io.support.EncodedResource;
 
 import com.harvester.socialmediaharvester.config.DatabaseProperties;
 import com.harvester.socialmediaharvester.config.FirstAdminProperties;
+import com.harvester.socialmediaharvester.support.ThrowawayPostgres.Login;
 
 /**
  * An application-test.yml as the {@link AppFromJar} given these arguments and environment variables reads it: the
@@ -55,8 +58,8 @@ final class JarSettings {
 			user = settings.getRequiredProperty(DatabaseProperties.PREFIX + ".username");
 		}
 		catch (RuntimeException unresolved) {
-			throw new IllegalStateException("Set DB_USER_HARVEST_TEST and DB_PASSWORD_HARVEST_TEST: "
-					+ "application-test.yml reads the test database login from them.");
+			throw new IllegalStateException("Set " + Login.USER_VARIABLE + " and " + Login.PASSWORD_VARIABLE + ": "
+					+ TEST_CONFIG + " reads the test database login from them.");
 		}
 		PGSimpleDataSource dataSource = new PGSimpleDataSource();
 		dataSource.setServerNames(new String[] { database.host() });
