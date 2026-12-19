@@ -36,6 +36,15 @@ class RecordedResponsesConnectorTest {
 	private static final String NBA_UPLOADS = "UUWJ2lWNubArHWmf3FIHbfcQ";
 	private static final String OUR_DISCOVERY_ACCOUNT = "17841400000000001";
 	private static final String TEST_PAGE = "109876543210987";
+	private static final String NBA_INSTAGRAM_ACCOUNT = GRAPH + "/17841401441775531";
+	private static final String NBA_MEDIA_PAGE_1_AFTER =
+			"QVFIUmlfY0h3OGtkS0JZAWE9xbEtLRmVJWXBqbVVnZAG5SV0F0ZAkxPdG1sZAnNn";
+	private static final String NBA_MEDIA_FIELDS = "id,caption,media_type,media_product_type,timestamp,permalink,"
+			+ "thumbnail_url,media_url,like_count,comments_count";
+	private static final String INSTAGRAM_INSIGHTS = "/insights?metric=views,reach,likes,comments,shares,saved"
+			+ "&period=lifetime";
+	private static final String FACEBOOK_INSIGHTS = "/insights?metric=post_media_view,post_total_media_view_unique"
+			+ "&period=lifetime";
 	private static final String NBA_VIDEOS = "Xq8VlTnD2aA,Lw3pQmZ7cFo,Rt5nYb0kJeU";
 	private static final String GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 	private static final String META_TOKEN = GRAPH + "/oauth/access_token";
@@ -83,7 +92,7 @@ class RecordedResponsesConnectorTest {
 					+ "{id,username,name,followers_count,media_count,media.limit(50){id,caption}}",
 					"instagram/business-discovery-page-1.json", 200),
 			new Call(GRAPH + "/" + OUR_DISCOVERY_ACCOUNT + "?fields=business_discovery.username(nba)"
-					+ "{media.after(QVFIUmlfY0h3OGtkS0JZAWE9xbEtLRmVJWXBqbVVnZAG5SV0F0ZAkxPdG1sZAnNn).limit(50){id}}",
+					+ "{media.after(" + NBA_MEDIA_PAGE_1_AFTER + ").limit(50){id}}",
 					"instagram/business-discovery-page-2.json", 200),
 			new Call(GRAPH + "/me/accounts?fields=id,access_token&limit=100", "facebook/me-accounts.json", 200),
 			new Call(GRAPH + "/me/accounts?fields=id,name,username&limit=100", "facebook/me-accounts.json", 200),
@@ -93,7 +102,21 @@ class RecordedResponsesConnectorTest {
 					"facebook/feed-page-1.json", 200),
 			new Call(GRAPH + "/" + TEST_PAGE + "/feed?fields=id,message&limit=25&after=QVFIUjFlZAEJ1N0ZAfYWZAhZA2Vy"
 					+ "&since=1765000000", "facebook/feed-page-2.json", 200),
-			new Call(GRAPH + "/" + TEST_PAGE + "/video_reels?fields=id&limit=25", "facebook/reels-page-1.json", 200));
+			new Call(GRAPH + "/" + TEST_PAGE + "/video_reels?fields=id&limit=25", "facebook/reels-page-1.json", 200),
+			new Call(NBA_INSTAGRAM_ACCOUNT + "?fields=id,username,name,followers_count,media_count",
+					"instagram/owner-account.json", 200),
+			new Call(NBA_INSTAGRAM_ACCOUNT + "/media?fields=" + NBA_MEDIA_FIELDS + "&since=1765000000&limit=50",
+					"instagram/owner-media-page-1.json", 200),
+			new Call(NBA_INSTAGRAM_ACCOUNT + "/media?fields=" + NBA_MEDIA_FIELDS + "&since=1765000000&limit=50"
+					+ "&after=" + NBA_MEDIA_PAGE_1_AFTER, "instagram/owner-media-page-2.json", 200),
+			new Call(GRAPH + "/18047712345678901" + INSTAGRAM_INSIGHTS, "instagram/media-insights.json", 200),
+			new Call(GRAPH + "/18047712345678905" + INSTAGRAM_INSIGHTS, "instagram/media-insights.json", 200),
+			new Call(GRAPH + "/" + TEST_PAGE + "_122100000000000001" + FACEBOOK_INSIGHTS,
+					"facebook/post-insights.json", 200),
+			new Call(GRAPH + "/" + TEST_PAGE + "_122099999999999999" + FACEBOOK_INSIGHTS,
+					"facebook/post-insights.json", 200),
+			new Call(GRAPH + "/" + TEST_PAGE + "_122100000000000010" + FACEBOOK_INSIGHTS,
+					"facebook/post-insights.json", 200));
 
 	record FormCall(String url, MultiValueMap<String, String> form, String recording) {
 
@@ -138,6 +161,18 @@ class RecordedResponsesConnectorTest {
 			GRAPH + "/me/accounts?fields=id,access_token&limit=100&after=MTA5ODc2NTQzMjEwOTg4",
 			GRAPH + "/" + TEST_PAGE + "?fields=id",
 			GRAPH + "/extra/" + TEST_PAGE + "?fields=id,name,username,link,followers_count,fan_count",
+			NBA_INSTAGRAM_ACCOUNT + "?fields=id,username",
+			GRAPH + "/17841401441775532?fields=id,username,name,followers_count,media_count",
+			NBA_INSTAGRAM_ACCOUNT + "/media?fields=" + NBA_MEDIA_FIELDS + "&limit=50&after=QVFIUm5PaVpuOUt0Wm9xcGtCZAG5"
+					+ "aVXhBNUt3S0FmbmR0YlpBRWdSRVFHcjFn",
+			GRAPH + "/18047712345678906" + INSTAGRAM_INSIGHTS,
+			GRAPH + "/18047712345678901/insights?metric=views&period=lifetime",
+			GRAPH + "/18047712345678901/insights?metric=views,reach,likes,comments,shares,saved&period=day",
+			GRAPH + "/" + TEST_PAGE + "_122100000000000004" + FACEBOOK_INSIGHTS,
+			GRAPH + "/" + TEST_PAGE + "_122100000000000001/insights?metric=post_media_view&period=lifetime",
+			GRAPH + "/" + TEST_PAGE + "_122100000000000001/insights?metric=post_media_view,"
+					+ "post_total_media_view_unique&period=day",
+			GRAPH + "/109876543210988_122100000000000001" + FACEBOOK_INSIGHTS,
 			YOUTUBE + "/search?part=snippet&q=nba");
 
 	private final WebClient platform = recordedAt(A_DAY_AFTER_THE_NEWEST_RECORDED_TIME);
