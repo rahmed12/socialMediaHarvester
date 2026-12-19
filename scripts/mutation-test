@@ -69,7 +69,8 @@ rm -rf target/pit-reports
 started=$SECONDS
 if ! ./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
 	"-DtargetClasses=$classes" "-DtargetTests=${tests:-$class_tests}" >"$log" 2>&1; then
-	tail -n 30 "$log" >&2
+	errors=$(grep '^\[ERROR\]' "$log" | head -n 40 || true)
+	if [ -n "$errors" ]; then echo "$errors" >&2; else tail -n 30 "$log" >&2; fi
 	echo "PIT failed; full output in $log" >&2
 	exit 1
 fi
