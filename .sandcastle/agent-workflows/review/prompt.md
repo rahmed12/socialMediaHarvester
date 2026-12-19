@@ -10,9 +10,9 @@ Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 
 Leave the human reviewer as little as possible. Fix every finding you can on
 `{{BRANCH}}`, and commit each fix through the pre-commit hook (no
-`--no-verify`). Before your last commit, `./mvnw clean verify` and
-`scripts/test-summary` must both pass. Run builds in the foreground. The
-workflow pushes your commits.
+`--no-verify`). Before your last commit, `scripts/verify-branch` must pass,
+and every mutant it prints is accounted for (skill `mutation-testing`). Run
+builds in the foreground. The workflow pushes your commits.
 Leave `.github/` and `.sandcastle/` untouched.
 
 Every finding you leave unfixed becomes an inline comment on its file and
@@ -33,8 +33,8 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
 The verdict shows a before and an after for each fix you commit: the test that
 failed before your fix and passes after it, from your own `./mvnw test`
-output. When the change shows in the UI and you can take screenshots, also
-save a before (the base) and an after (the branch) as PNGs in /tmp/evidence/,
-and reference each in the verdict by its absolute path, e.g.
-`![before](/tmp/evidence/before.png)` and `![after](/tmp/evidence/after.png)`.
-The workflow uploads them.
+output.
+
+When the change shows in the UI, save screenshots as PNGs in /tmp/evidence/.
+Reference each in the verdict by its absolute path, e.g.
+`![after](/tmp/evidence/after.png)`. The workflow uploads them.

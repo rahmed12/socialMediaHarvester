@@ -22,8 +22,9 @@ some of it is already done. Then:
 - Skip what is only context, or already answered.
 
 - While working, run `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes
-  you changed, as AGENTS.md says. Before your last commit, `./mvnw clean verify`
-  and `scripts/test-summary` must both pass.
+  you changed, as AGENTS.md says. Before your last commit, `scripts/verify-branch`
+  must pass, and every mutant it prints is accounted for (skill
+  `mutation-testing`). Run builds in the foreground.
 - Commit with `git commit` on the current branch. When the pre-commit hook
   rejects a commit, fix the work and commit again. The hook stays as it is:
   no `--no-verify`, no edits to `scripts/git-hooks/` or `core.hooksPath`.
