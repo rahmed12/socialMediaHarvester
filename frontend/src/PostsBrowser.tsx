@@ -99,7 +99,7 @@ export default function PostsBrowser({ handleId, canSeeRawPayloads = false }: Po
           ))}
         </tbody>
       </table>
-      {posts.length === 0 && <p>No Posts match.</p>}
+      {!error && posts.length === 0 && <p>No Posts match.</p>}
       <nav aria-label="Pages" className="pages">
         <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
         <button type="button" disabled={posts.length < PAGE_SIZE} onClick={() => setPage(page + 1)}>Next page</button>

@@ -137,6 +137,7 @@ test.each([
 
     expect(await screen.findByRole('alert')).toHaveTextContent(REVERSED_RANGE_DETAIL)
     expect(screen.queryByRole('button', { name: 'NBA Christmas Day Postgame Show' })).not.toBeInTheDocument()
+    expect(screen.queryByText('No Posts match.')).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Published to'), { target: { value: '2025-12-31' } })
 
