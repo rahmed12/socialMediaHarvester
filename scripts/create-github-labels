@@ -17,6 +17,7 @@ label() { gh label create "$1" --color "$2" --description "$3" --force "${repo[@
 # per spec, and agent-implement-spec.yml creates them.
 label agent:implement 1D76DB "Hand this issue to the implementer agent"
 label agent:review 0052CC "Ask the review workflow to read this pull request"
+label agent:explore 7057FF "The factory explores this ticket"
 label agent:implement-spec 3E4B9E "Work this spec through the implement-spec queue"
 label agent:update-branch 006B75 "Merge the base into this pull request and resolve conflicts"
 label agent:in-progress FBCA04 "An agent is working on this right now"
