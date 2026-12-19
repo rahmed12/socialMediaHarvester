@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Usage: scripts/create-github-labels [-R <owner/repo>]: creates or updates every label the project uses.
+# Safe to rerun, and never deletes a label. Pass -R: gh doesn't reliably pick origin (docs/agents/issue-tracker.md).
+set -euo pipefail
+
+repo=()
+while [ $# -gt 0 ]; do
+	case $1 in
+	-R) repo=(-R "${2:?-R needs <owner/repo>}"); shift 2 ;;
+	*) echo "usage: scripts/create-github-labels [-R <owner/repo>]" >&2; exit 2 ;;
+	esac
+done
+
+label() { gh label create "$1" --color "$2" --description "$3" --force "${repo[@]}"; }
+
+# Factory: .github/workflows/agent-*.yml. No workflow can create the label that starts it. spec:<n> labels are
+# per spec, and agent-implement-spec.yml creates them.
+label agent:implement 1D76DB "Hand this issue to the implementer agent"
+label agent:review 0052CC "Ask the review workflow to read this pull request"
+label agent:implement-spec 3E4B9E "Work this spec through the implement-spec queue"
+label agent:update-branch 006B75 "Merge the base into this pull request and resolve conflicts"
+label agent:in-progress FBCA04 "An agent is working on this right now"
+label agent:queued FEF2C0 "Waiting for the implement-spec chain"
+label agent:blocked B60205 "An agent run failed here. Its comment says how to retry"
+label needs-a-human FF69B4 "The factory stopped here"
+
+# Triage: docs/agents/triage-labels.md, and the triage skill's two categories
+label needs-triage D93F0B "Maintainer needs to evaluate this issue"
+label needs-info D876E3 "Waiting on reporter for more information"
+label ready-for-agent 0E8A16 "Fully specified; an agent can pick it up"
+label ready-for-human C2E0C6 "Requires human implementation"
+label wontfix FFFFFF "This will not be worked on"
+label bug D73A4A "Something isn't working"
+label enhancement A2EEEF "New feature or request"
+
+# Story points: the to-tickets skill puts one on each ticket
+for points in 1 2 3 5 8 13; do label "points:$points" C5DEF5 "Story points (effort estimate)"; done
+
+# Wayfinder: docs/agents/issue-tracker.md
+label wayfinder:map 5319E7 "A wayfinder map: its child issues are the tickets"
+for type in research prototype grilling task; do label "wayfinder:$type" 5319E7 "A wayfinder $type ticket"; done
