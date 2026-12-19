@@ -160,11 +160,41 @@ class CommentLengthRulesTest {
 	}
 
 	@Test
-	void gitHubYamlIsNotChecked() {
+	void ciAndTheActionsAreCheckedButTheAgentWorkflowsAreNot() {
 		List<String> hashRun = List.of("# One.", "# Two.", "# Three.");
 
+		assertThat(CommentLengthRules.violations(".github/workflows/ci.yml", hashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations(".github/actions/prepare-build/action.yml", hashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations(".github/actions/agent-database/start-database", hashRun))
+				.hasSize(1);
 		assertThat(CommentLengthRules.violations(".github/workflows/agent-implement-spec.yml", hashRun)).isEmpty();
-		assertThat(CommentLengthRules.violations(".github/workflows/ci.yml", hashRun)).isEmpty();
-		assertThat(CommentLengthRules.violations(".github/actions/prepare-build/action.yml", hashRun)).isEmpty();
+	}
+
+	@Test
+	void threeConsecutiveSqlLineCommentsAreOverTheLimit() {
+		List<String> sample = List.of(
+				"-- One.",
+				"-- Two.",
+				"select 1; -- trailing, not part of a run",
+				"  -- One.",
+				"  -- Two.",
+				"  -- Three.",
+				"select 2;");
+
+		assertThat(CommentLengthRules.sqlViolations("a.sql", sample)).containsExactly(
+				"a.sql:4: 3 consecutive -- comment lines, limit 2; " + ADVICE);
+	}
+
+	@Test
+	void seedsAndMigrationsAfterV25AreCheckedButAppliedMigrationsAreNot() {
+		List<String> dashRun = List.of("-- One.", "-- Two.", "-- Three.");
+		String migrations = "src/main/resources/db/migration/";
+
+		assertThat(CommentLengthRules.violations("src/main/resources/db/seed/R__seed.sql", dashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations(migrations + "V26__a.sql", dashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations(migrations + "V30__a.sql", dashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations(migrations + "V100__a.sql", dashRun)).hasSize(1);
+		assertThat(CommentLengthRules.violations(migrations + "V25__a.sql", dashRun)).isEmpty();
+		assertThat(CommentLengthRules.violations(migrations + "V3__a.sql", dashRun)).isEmpty();
 	}
 }

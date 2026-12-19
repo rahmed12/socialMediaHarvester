@@ -85,6 +85,10 @@ _Avoid_: Deleted post, missing post
 A Post's or a Handle's part of the Platform's response from one fetch, with its content unchanged. It is the source of truth: the Post, each Metric Snapshot and each Handle Snapshot are derived from Raw Payloads and can be re-derived from them while they are kept. Older Raw Payloads are deleted after a set time, except the latest one for each Post and Handle.
 _Avoid_: Source JSON, original
 
+**Recording**:
+A Platform's answer to one call, captured from the real Platform; under the `local` profile, the app answers every Platform call from one.
+_Avoid_: mock data, fixture, canned response
+
 **Metric Snapshot**:
 The engagement counts (views, likes, comments, etc.) of a Post as observed at one moment, from a single fetch of either Public Data or Private Data, never both. A count the Platform didn't give is recorded as not given, never as zero. Snapshots accumulate: a new observation always adds a new snapshot and never replaces an earlier one.
 _Avoid_: Stats, current metrics
