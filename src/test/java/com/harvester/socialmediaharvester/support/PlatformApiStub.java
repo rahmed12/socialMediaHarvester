@@ -1,8 +1,6 @@
 package com.harvester.socialmediaharvester.support;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.io.UncheckedIOException;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -11,6 +9,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
+
+import com.harvester.socialmediaharvester.client.recorded.Recordings;
 
 import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
@@ -108,20 +108,11 @@ public final class PlatformApiStub implements AutoCloseable {
 
 	private static MockResponse recorded(String recording, UnaryOperator<String> edit, int status,
 			Map<String, String> headers) {
-		String resource = "platform-responses/" + recording;
-		try (InputStream body = PlatformApiStub.class.getClassLoader().getResourceAsStream(resource)) {
-			if (body == null) {
-				throw new IllegalArgumentException("No recorded response " + resource);
-			}
-			MockResponse.Builder response = new MockResponse.Builder().code(status)
-					.addHeader("Content-Type", "application/json; charset=UTF-8")
-					.body(edit.apply(new String(body.readAllBytes(), StandardCharsets.UTF_8)));
-			headers.forEach(response::addHeader);
-			return response.build();
-		}
-		catch (IOException ex) {
-			throw new UncheckedIOException("Could not read " + resource, ex);
-		}
+		MockResponse.Builder response = new MockResponse.Builder().code(status)
+				.addHeader("Content-Type", "application/json; charset=UTF-8")
+				.body(edit.apply(Recordings.read(recording)));
+		headers.forEach(response::addHeader);
+		return response.build();
 	}
 
 	public RecordedRequest takeRequest() throws InterruptedException {

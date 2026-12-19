@@ -11,16 +11,16 @@ harvester:
   # these placeholders only let the clients make their calls. SPRING_PROFILES_ACTIVE=dev calls the real Platforms.
   platforms:
     youtube:
-      api-key: placeholder-for-recorded-responses
+      api-key: &placeholder placeholder-for-recorded-responses
       login:
-        client-secret: placeholder-for-recorded-responses
+        client-secret: *placeholder
     instagram:
-      system-user-token: placeholder-for-recorded-responses
-      facebook-system-user-token: placeholder-for-recorded-responses
-      app-secret: placeholder-for-recorded-responses
+      system-user-token: *placeholder
+      facebook-system-user-token: *placeholder
+      app-secret: *placeholder
     facebook:
-      system-user-token: placeholder-for-recorded-responses
-      app-secret: placeholder-for-recorded-responses
+      system-user-token: *placeholder
+      app-secret: *placeholder
 
 logging:
   level:

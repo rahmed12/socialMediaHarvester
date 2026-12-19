@@ -1,5 +1,7 @@
 package com.harvester.socialmediaharvester.config;
 
+import java.time.Clock;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,12 +32,12 @@ public class RecordedResponsesConfig {
 	 * {@code PlatformCalls.webClientBuilder} sets; decoding uses the codecs Boot gives the builder.
 	 */
 	@Bean(RECORDED_PLATFORM_RESPONSES)
-	WebClientCustomizer recordedPlatformResponses(ObjectProvider<CodecCustomizer> codecCustomizers) {
+	WebClientCustomizer recordedPlatformResponses(ObjectProvider<CodecCustomizer> codecCustomizers, Clock clock) {
 		ExchangeStrategies codecs = ExchangeStrategies.builder()
 				.codecs(configurer -> codecCustomizers.orderedStream()
 						.forEach(customizer -> customizer.customize(configurer)))
 				.build();
-		RecordedResponsesConnector connector = new RecordedResponsesConnector();
+		RecordedResponsesConnector connector = new RecordedResponsesConnector(clock);
 		log.info("Profile local: Platform calls are answered from recorded responses and none are sent out; "
 				+ "SPRING_PROFILES_ACTIVE=dev calls the real Platforms");
 		return builder -> builder.exchangeFunction(ExchangeFunctions.create(connector, codecs));

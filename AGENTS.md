@@ -11,7 +11,7 @@
 
 ### Seeing the app run
 
-`SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, then `curl localhost:8080/actuator/health`. `local` answers every Platform call from the recordings in `src/main/resources/platform-responses/` and sends none, so it needs no Platform key and spends no quota; the YouTube Handle `@NBA` and the Instagram Handle `@nba` have recordings. The recordings date from December 2025, so a run collects their Posts only with a Tracking Window Override reaching back to 2025-12-20 but not to 2025-12-10. `SPRING_PROFILES_ACTIVE=dev` calls the real Platforms; both use the `harvester_dev` database. Sign in as the first Admin to check a sign-in or UI change yourself instead of asking the person you're working for, with `HARVESTER_FIRST_ADMIN_EMAIL` and `HARVESTER_FIRST_ADMIN_PASSWORD`. The top bar shows its username, `HARVESTER_FIRST_ADMIN_USERNAME`.
+`SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, then `curl localhost:8080/actuator/health`. `local` answers every Platform call from the recordings in `src/main/resources/platform-responses/` and sends none, so it needs no Platform key and spends no quota; the YouTube Handle `@NBA` and the Instagram Handle `@nba` have recordings. `SPRING_PROFILES_ACTIVE=dev` calls the real Platforms; both use the `harvester_dev` database. Sign in as the first Admin to check a sign-in or UI change yourself instead of asking the person you're working for, with `HARVESTER_FIRST_ADMIN_EMAIL` and `HARVESTER_FIRST_ADMIN_PASSWORD`. The top bar shows its username, `HARVESTER_FIRST_ADMIN_USERNAME`.
 
 #### About agent-browser
 
@@ -26,7 +26,7 @@ agent-browser lets you drive a real browser through the app from the terminal: o
 | Flyway "checksum mismatch" at startup | An applied `V*__*.sql` was edited, comments included. Restore it and put the change in a new migration. |
 | Startup: "Environment variable DB_..._HARVEST_<X> is not set", or PostgreSQL "permission denied for database" | Each profile has its own login, and PostgreSQL lets it open only that profile's database. Ask the person you're working for to set the missing variable; another profile's login will not work, and copying it in is the mistake this separation is there to stop. |
 | Frontend change missing from the running app | Maven builds `frontend/` into the jar at `process-resources`; restart through `./mvnw`. |
-| "No recording for GET …" in the log, the call shown as failed | Under `local`, no recording answers that request. Add the recording to `src/main/resources/platform-responses/` and its route to `client.recorded.RecordedResponses`, or use `dev` to call the real Platform. |
+| "No recording for GET …" in the log, the call shown as failed | Under `local`, no recording answers that request. Add the recording to `src/main/resources/platform-responses/` and its route to `client.recorded.RecordedRoutes`, or use `dev` to call the real Platform. |
 
 ## Agent skills
 

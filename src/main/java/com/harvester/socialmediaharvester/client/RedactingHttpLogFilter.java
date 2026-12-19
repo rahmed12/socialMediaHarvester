@@ -44,7 +44,6 @@ public class RedactingHttpLogFilter implements ExchangeFilterFunction {
 				.doOnNext(response -> log.debug("HTTP {} answered {}", call, response.statusCode().value()));
 	}
 
-	/** The address with every credential query parameter masked as {@code ****}. */
 	public static String redact(URI url) {
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(url).build().getQueryParams();
 		if (query.isEmpty()) {
