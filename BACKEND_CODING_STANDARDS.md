@@ -16,7 +16,7 @@ The application is organised layer-first, with one exception: each external prov
 | `dto` | API records the frontend sends and receives, such as `CreateUserRequest` and `UserResponse`. |
 | `mapper` | Conversions between `model` and `dto` that more than one controller uses, or that are too long to sit in one. A one-line mapping stays a private method in its controller. |
 | `exception` | Application exceptions, and the error handlers that turn failures into `ProblemDetail` responses (see [Exception handling](#exception-handling)), and the API problems module those handlers share. |
-| `client` | Calls to external APIs and the external API's own request and response types. `client.recorded` answers them from recordings under the `local` profile; only `config` plugs it in. |
+| `client` | Calls to external APIs and the external API's own request and response types. |
 | `security` | Security infrastructure beyond wiring: a credential encryptor, a custom authentication manager or entry point. `SecurityConfig` stays in `config` and wires them. |
 | `platform` | Plug-ins for external providers, one sub-package each (`platform.youtube`): everything one provider needs, its API calls, its settings record and the `@Configuration` binding it, behind an interface the core owns. The core finds a plug-in through that interface and never imports its package. |
 
