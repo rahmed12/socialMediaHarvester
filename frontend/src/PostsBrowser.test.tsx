@@ -145,7 +145,7 @@ test.each([
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-test('each published date picker offers only dates on the right side of the other', () => {
+test('Published to offers no day before Published from, and Published from no day after Published to', () => {
   render(<PostsBrowser handleId="7" />)
   const from = screen.getByLabelText('Published from')
   const to = screen.getByLabelText('Published to')
@@ -155,6 +155,6 @@ test('each published date picker offers only dates on the right side of the othe
   fireEvent.change(from, { target: { value: '2025-12-01' } })
   fireEvent.change(to, { target: { value: '2025-12-31' } })
 
-  expect(screen.getByLabelText('Published to')).toHaveAttribute('min', '2025-12-01')
-  expect(screen.getByLabelText('Published from')).toHaveAttribute('max', '2025-12-31')
+  expect(to).toHaveAttribute('min', '2025-12-01')
+  expect(from).toHaveAttribute('max', '2025-12-31')
 })
