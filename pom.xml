@@ -163,6 +163,10 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<!-- UTC, as in Surefire's configuration below: PostgreSQL refuses the container's US/Eastern -->
+					<jvmArguments>-Duser.timezone=UTC</jvmArguments>
+				</configuration>
 			</plugin>
 			<plugin>
 				<!-- Lints the TypeScript frontend in frontend/, builds it into target/classes/static and runs its tests -->
