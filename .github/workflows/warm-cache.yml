@@ -1,0 +1,42 @@
+# Saves agent-browser's Chrome to main's cache for the agent workflows. Those start on issue labels, which GitHub
+# lets restore a cache but not save one, so without this run they download Chrome every time.
+name: Warm the agents' cache
+
+on:
+  push:
+    branches: [main]
+    # Where the agent-browser version lives.
+    paths:
+      - .github/workflows/agent-*.yml
+      - .github/workflows/warm-cache.yml
+  # GitHub deletes a cache unused for 7 days; a restore here counts as a use.
+  schedule:
+    - cron: "0 6 * * 1,4"
+  # Actions tab, "Run workflow": refill it by hand.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  agent-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Cache agent-browser's Chrome
+        id: chrome
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.agent-browser/browsers
+          # The same key as the agent workflows' "Cache agent-browser's Chrome", or they never find it.
+          key: agent-browser-0.27.0-${{ runner.os }}
+
+      - name: Install agent-browser
+        if: steps.chrome.outputs.cache-hit != 'true'
+        run: |
+          npm install -g agent-browser@0.27.0
+          agent-browser install

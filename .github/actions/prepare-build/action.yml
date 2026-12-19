@@ -24,7 +24,11 @@ runs:
           frontend/node
         # Per job: the smoke job's npm cache also holds smoke/'s packages.
         key: node-npm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'pom.xml', 'frontend/package-lock.json', 'smoke/package-lock.json') }}
-        restore-keys: node-npm-${{ runner.os }}-${{ github.job }}-
+        # The agent jobs start on issue labels, which GitHub lets restore a cache but not save one, so theirs never
+        # exists: they fall back to the build job's, saved on pushes to main.
+        restore-keys: |
+          node-npm-${{ runner.os }}-${{ github.job }}-
+          node-npm-${{ runner.os }}-build-
 
     # ThrowawayPostgres runs initdb, pg_ctl and postgres from /usr/lib/postgresql/17/bin as the runner's user;
     # no cluster or service, since each test JVM starts its own server on a free port.
