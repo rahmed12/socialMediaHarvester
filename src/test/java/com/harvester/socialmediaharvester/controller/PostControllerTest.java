@@ -146,6 +146,20 @@ class PostControllerTest {
 		assertPostsOf(posts + "?publishedFrom=2025-12-28&publishedTo=2025-12-31", TOP_PLAYS, POSTGAME_SHOW);
 		assertPostsOf(posts + "?publishedTo=2025-12-27", BUZZER_BEATERS);
 		assertPostsOf(posts + "?postType=VIDEO&publishedFrom=2025-12-21", TOP_PLAYS);
+		assertPostsOf(posts + "?publishedFrom=2025-12-28&publishedTo=2025-12-28", POSTGAME_SHOW);
+	}
+
+	@Test
+	void aPublishedRangeThatStartsAfterItEndsIsABadRequestOnBothLists() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		String reversedRange = "?publishedFrom=2025-12-31&publishedTo=2025-12-01";
+
+		for (String list : List.of("/api/posts", "/api/handles/" + handle + "/posts")) {
+			viewer().get().uri(list + reversedRange).exchange()
+					.expectStatus().isBadRequest()
+					.expectBody().jsonPath("$.detail")
+					.isEqualTo("publishedFrom (2025-12-31) must be on or before publishedTo (2025-12-01)");
+		}
 	}
 
 	@Test

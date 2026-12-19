@@ -8,6 +8,7 @@ import com.harvester.socialmediaharvester.config.PostListProperties;
 import com.harvester.socialmediaharvester.exception.HandleNotFoundException;
 import com.harvester.socialmediaharvester.exception.PageSizeOutOfRangeException;
 import com.harvester.socialmediaharvester.exception.PostNotFoundException;
+import com.harvester.socialmediaharvester.exception.PublishedRangeReversedException;
 import com.harvester.socialmediaharvester.model.ListPage;
 import com.harvester.socialmediaharvester.model.PostDetail;
 import com.harvester.socialmediaharvester.model.PostFilter;
@@ -50,8 +51,8 @@ public class PostService {
 	}
 
 	/**
-	 * One page of the Posts the filter lets through. Fails with PageSizeOutOfRange, and with HandleNotFound when the
-	 * filter names a Handle that is missing or removed.
+	 * One page of the Posts the filter lets through. Fails with PageSizeOutOfRange, with PublishedRangeReversed, and
+	 * with HandleNotFound when the filter names a Handle that is missing or removed.
 	 *
 	 * @param pageSize the Posts per page, or {@code null} for the default
 	 */
@@ -59,6 +60,9 @@ public class PostService {
 		int size = pageSize == null ? paging.defaultPageSize() : pageSize;
 		if (pageNumber < 0 || size < 1 || size > paging.maxPageSize()) {
 			return Flux.error(new PageSizeOutOfRangeException(paging.maxPageSize()));
+		}
+		if (filter.publishedRangeReversed()) {
+			return Flux.error(new PublishedRangeReversedException(filter.publishedFrom(), filter.publishedTo()));
 		}
 		Mono<Void> handleExists = filter.handleId() == null
 				? Mono.empty()

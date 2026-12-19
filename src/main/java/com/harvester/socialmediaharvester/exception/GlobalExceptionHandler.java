@@ -89,6 +89,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				"Page size must be between 1 and " + failure.maxPageSize() + ", and the page 0 or more", exchange);
 	}
 
+	@ExceptionHandler(PublishedRangeReversedException.class)
+	Mono<ResponseEntity<Object>> publishedRangeReversed(PublishedRangeReversedException failure,
+			ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST, "publishedFrom (" + failure.publishedFrom()
+				+ ") must be on or before publishedTo (" + failure.publishedTo() + ")", exchange);
+	}
+
 	@ExceptionHandler(ConnectLinkNotFoundException.class)
 	Mono<ResponseEntity<Object>> connectLinkNotFound(ConnectLinkNotFoundException failure,
 			ServerWebExchange exchange) {

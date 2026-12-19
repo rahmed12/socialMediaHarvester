@@ -21,6 +21,11 @@ public record PostFilter(Long handleId, Long brandId, String platformKey, PostTy
 		return publishedTo == null ? null : publishedTo.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 	}
 
+	/** Whether both published ends are given and the first is after the last, so no Post could be in the range. */
+	public boolean publishedRangeReversed() {
+		return publishedFrom != null && publishedTo != null && publishedFrom.isAfter(publishedTo);
+	}
+
 	public PostSort sortOrDefault() {
 		return sort == null ? PostSort.NEWEST : sort;
 	}
