@@ -11,7 +11,7 @@
 
 ### Seeing the app run
 
-`SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, then `curl localhost:8080/actuator/health`. `local` answers every Platform call from the recordings in `src/main/resources/platform-responses/` and sends none, so it needs no Platform key and spends no quota; the YouTube Handle `@NBA` and the Instagram Handle `@nba` have recordings. `SPRING_PROFILES_ACTIVE=dev` calls the real Platforms; both use the `harvester_dev` database. Sign in as the first Admin to check a sign-in or UI change yourself instead of asking the person you're working for, with `HARVESTER_FIRST_ADMIN_EMAIL` and `HARVESTER_FIRST_ADMIN_PASSWORD`. The top bar shows its username, `HARVESTER_FIRST_ADMIN_USERNAME`.
+`SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, then `curl localhost:8080/actuator/health`. `local` answers every Platform call from the recordings in `src/main/resources/platform-responses/` and sends none, so it needs no Platform key and spends no quota; the YouTube Handle `@NBA` and the Instagram Handle `@nba` have recordings. `meta/permissions-granted.json` is hand-made from the captured `permissions-instagram-granted.json` and `permissions-facebook-granted.json`, since one `me/permissions` route answers both Meta Logins. `SPRING_PROFILES_ACTIVE=dev` calls the real Platforms; both use the `harvester_dev` database. Sign in as the first Admin to check a sign-in or UI change yourself instead of asking the person you're working for, with `HARVESTER_FIRST_ADMIN_EMAIL` and `HARVESTER_FIRST_ADMIN_PASSWORD`. The top bar shows its username, `HARVESTER_FIRST_ADMIN_USERNAME`.
 
 #### About agent-browser
 

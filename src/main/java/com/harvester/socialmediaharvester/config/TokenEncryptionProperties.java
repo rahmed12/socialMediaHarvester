@@ -16,4 +16,8 @@ public record TokenEncryptionProperties(Secret key) {
 	public static final String PREFIX = "harvester.token-encryption";
 
 	public static final String KEY_VARIABLE = "PLATFORM_SEC_HARVESTER_TOKEN_ENCRYPTION_KEY";
+
+	public boolean hasKey() {
+		return key != null && key.reveal() != null && !key.reveal().isBlank();
+	}
 }

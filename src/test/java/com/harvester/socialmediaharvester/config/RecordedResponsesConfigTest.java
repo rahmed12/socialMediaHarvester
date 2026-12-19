@@ -9,15 +9,12 @@ import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.http.codec.autoconfigure.CodecsAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.webclient.autoconfigure.WebClientAutoConfiguration;
-import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -37,7 +34,6 @@ import com.harvester.socialmediaharvester.platform.youtube.YouTubeConfig;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeLogin;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeWebClients;
-import com.harvester.socialmediaharvester.security.TokenEncryptor;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
@@ -142,18 +138,16 @@ class RecordedResponsesConfigTest {
 				.verifyComplete());
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = { "", "c2V0LWtleS1vZi10aGUtcGVyc29uLTMyLWJ5dGVzISE=" })
-	void underLocalOwnerTokensAreStoredWithItsOwnKeyWhateverTheKeyVariableHolds(String keyVariable) {
-		app.withPropertyValues("spring.profiles.active=local",
-				TokenEncryptionProperties.KEY_VARIABLE + "=" + keyVariable).run(started -> {
-					TokenEncryptionProperties settings = Binder.get(started.getEnvironment())
-							.bind(TokenEncryptionProperties.PREFIX, TokenEncryptionProperties.class).get();
-					TokenEncryptor encryptor = new TokenEncryptor(settings);
-					assertThat(settings.key().reveal().equals(keyVariable)).isFalse();
-					assertThat(encryptor.decrypt(encryptor.encrypt(new Secret("an-owner-token"))).reveal()
-							.equals("an-owner-token")).isTrue();
-				});
+	@Test
+	void underLocalAFacebookGrantIsFinishedFromTheRecordings() {
+		local().run(started -> StepVerifier.create(platformLogin(started, "facebook")
+						.finish(RecordedConsent.CODE, RETURN_ADDRESS, FakeRateLimitCounter.unlimited()))
+				.assertNext(grant -> {
+					assertThat(grant.grantedBy().name()).isEqualTo("Jane Owner");
+					assertThat(grant.accounts()).extracting(GrantableAccount::name)
+							.containsExactly("@harvestertestpage", "Harvester Second Page");
+				})
+				.verifyComplete());
 	}
 
 	private ApplicationContextRunner local() {

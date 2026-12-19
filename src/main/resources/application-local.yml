@@ -7,9 +7,6 @@ harvester:
     # The login works only on this database.
     username: ${DB_USER_HARVEST_DEV}
     password: ${DB_PASSWORD_HARVEST_DEV}
-  # Not dev's key: shells and runners often set its variable empty, which a ${...:default} would keep.
-  token-encryption:
-    key: bG9jYWwtcHJvZmlsZS1wbGFjZWhvbGRlci1rZXktMzI=
   platforms:
     youtube:
       api-key: &placeholder placeholder-for-recorded-responses

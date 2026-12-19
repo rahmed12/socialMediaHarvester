@@ -69,7 +69,7 @@ class RecordedResponsesConnectorTest {
 					+ NBA_VIDEOS, "youtube/analytics-video-report.json", 200),
 			new Call("https://openidconnect.googleapis.com/v1/userinfo", "youtube/oauth-userinfo.json", 200),
 			new Call(GRAPH + "/me?fields=id,name", "meta/me.json", 200),
-			new Call(GRAPH + "/me/permissions", "meta/permissions-instagram-granted.json", 200),
+			new Call(GRAPH + "/me/permissions", "meta/permissions-granted.json", 200),
 			new Call(GRAPH + "/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}"
 					+ "&limit=100", "instagram/me-accounts-with-instagram.json", 200),
 			new Call(GRAPH + "/me/accounts?fields=name,instagram_business_account&limit=100",

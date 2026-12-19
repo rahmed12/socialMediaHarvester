@@ -53,7 +53,7 @@ final class RecordedRoutes {
 			post(META_TOKEN, "meta/oauth-long-lived-token.json").where("grant_type", "fb_exchange_token")
 					.where("fb_exchange_token", "EAAfixture-owner-short-lived-user-token"),
 			get(GRAPH + "/me", "meta/me.json").where("fields", "id,name"),
-			get(GRAPH + "/me/permissions", "meta/permissions-instagram-granted.json"),
+			get(GRAPH + "/me/permissions", "meta/permissions-granted.json"),
 			get(GRAPH + "/me/accounts", "instagram/me-accounts-with-instagram.json")
 					.where("fields", "id,name,access_token,instagram_business_account{id,username}").without("after"),
 			get(GRAPH + "/me/accounts", "instagram/me-accounts-discovery-ours.json")

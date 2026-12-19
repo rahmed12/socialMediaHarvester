@@ -30,13 +30,10 @@ public class TokenEncryptor {
 
 	/** Fails when a key is supplied but is not 32 bytes in base64; the message names the variable, never the value. */
 	public TokenEncryptor(TokenEncryptionProperties settings) {
-		this.key = keyOf(settings.key());
+		this.key = settings.hasKey() ? keyOf(settings.key()) : null;
 	}
 
 	private static SecretKey keyOf(Secret supplied) {
-		if (supplied == null || supplied.reveal() == null || supplied.reveal().isBlank()) {
-			return null;
-		}
 		byte[] bytes;
 		try {
 			bytes = Base64.getDecoder().decode(supplied.reveal().trim());

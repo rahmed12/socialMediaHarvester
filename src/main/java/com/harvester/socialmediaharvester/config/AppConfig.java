@@ -6,6 +6,7 @@ import org.springframework.boot.actuate.endpoint.SanitizingFunction;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -48,6 +49,7 @@ public class AppConfig {
 
 	/** Owner tokens are stored AES-GCM encrypted; a supplied key that is not 32 bytes stops startup. */
 	@Bean
+	@Profile("!local")
 	TokenEncryptor tokenEncryptor(TokenEncryptionProperties settings) {
 		return new TokenEncryptor(settings);
 	}
