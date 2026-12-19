@@ -33,19 +33,28 @@ public final class PlatformApiStub implements AutoCloseable {
 	private final MockWebServer server = new MockWebServer();
 	private final AtomicInteger requestsReceived = new AtomicInteger();
 
+	/** Told of every request the stub answers, standing answers included, as it answers it. */
+	@FunctionalInterface
+	public interface Listener {
+
+		Listener NONE = (method, target, status) -> {
+		};
+
+		/** {@code target} is the request's path and query as sent. */
+		void answered(String method, String target, int status);
+	}
+
 	public PlatformApiStub() {
+		this(Listener.NONE);
+	}
+
+	public PlatformApiStub(Listener listener) {
 		server.setDispatcher(new Dispatcher() {
 			@Override
 			public MockResponse dispatch(RecordedRequest request) {
-				MockResponse standing = standingAnswers.get(
-						standingKey(request.getUrl().encodedPath(), request.getUrl().queryParameter("fields")));
-				if (standing != null) {
-					return standing;
-				}
-				requests.add(request);
-				requestsReceived.incrementAndGet();
-				MockResponse response = responses.poll();
-				return response != null ? response : new MockResponse.Builder().code(500).body(NOTHING_QUEUED).build();
+				MockResponse response = answer(request);
+				listener.answered(request.getMethod(), request.getTarget(), response.getCode());
+				return response;
 			}
 		});
 		try {
@@ -54,6 +63,18 @@ public final class PlatformApiStub implements AutoCloseable {
 		catch (IOException ex) {
 			throw new UncheckedIOException("Could not start the Platform API stub", ex);
 		}
+	}
+
+	private MockResponse answer(RecordedRequest request) {
+		MockResponse standing = standingAnswers.get(
+				standingKey(request.getUrl().encodedPath(), request.getUrl().queryParameter("fields")));
+		if (standing != null) {
+			return standing;
+		}
+		requests.add(request);
+		requestsReceived.incrementAndGet();
+		MockResponse response = responses.poll();
+		return response != null ? response : new MockResponse.Builder().code(500).body(NOTHING_QUEUED).build();
 	}
 
 	public String baseUrl() {

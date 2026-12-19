@@ -2,10 +2,14 @@ package com.harvester.socialmediaharvester.support;
 
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.slf4j.LoggerFactory;
 
@@ -23,6 +27,8 @@ import ch.qos.logback.classic.Logger;
 public final class MockedApp {
 
 	static final String SIGN_IN_FILE = "sign-in.env";
+	static final String PLATFORM_REQUEST_LOG = "platform-requests.log";
+	private static final String EMAIL = "_EMAIL";
 	private static final String DATABASE_USER = "harvester_mocked";
 	private static final int SECRET_BYTES = 18;
 	private static final SecureRandom RANDOM = new SecureRandom();
@@ -43,15 +49,56 @@ public final class MockedApp {
 				throws InterruptedException;
 	}
 
-	/** Arguments: the app's jar, the application-test.yml to run it with, and a folder of its own to work in. */
+	/**
+	 * The app's jar, the application-test.yml to run it with, and a folder of its own to work in; with {@code seed},
+	 * the smoke tests' data is added once it answers.
+	 */
+	record Arguments(Path jar, Path config, Path work, boolean seed) {
+
+		static final String USAGE = "Usage: MockedApp [--seed] <jar> <application-test.yml> <work folder>";
+
+		/** Empty for anything but {@code [--seed] <jar> <application-test.yml> <work folder>}. */
+		static Optional<Arguments> parse(String[] args) {
+			boolean seed = args.length == 4 && "--seed".equals(args[0]);
+			if (args.length != 3 && !seed) {
+				return Optional.empty();
+			}
+			int first = seed ? 1 : 0;
+			return Optional.of(new Arguments(Path.of(args[first]), Path.of(args[first + 1]), Path.of(args[first + 2]),
+					seed));
+		}
+	}
+
 	public static void main(String[] args) throws InterruptedException {
-		if (args.length != 3) {
-			System.err.println("Usage: MockedApp <jar> <application-test.yml> <work folder>");
+		Optional<Arguments> parsed = Arguments.parse(args);
+		if (parsed.isEmpty()) {
+			System.err.println(Arguments.USAGE);
 			System.exit(2);
 		}
+		Arguments arguments = parsed.get();
 		// The launcher's own steps are not news; their warnings and failures still show.
 		((Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)).setLevel(Level.WARN);
-		System.exit(run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), AfterStart.NOTHING));
+		AfterStart afterStart = arguments.seed()
+				? (baseUrl, platformApi, adminEmail, adminPassword) -> seededAccounts(
+						SmokeSeed.seed(baseUrl, platformApi, adminEmail, adminPassword))
+				: AfterStart.NOTHING;
+		System.exit(run(arguments.jar(), arguments.config(), arguments.work(), afterStart));
+	}
+
+	/**
+	 * The sign-in variables for {@link SmokeSeed}'s Viewer and Operator, named like the first Admin's:
+	 * {@code HARVESTER_VIEWER_EMAIL}, {@code _USERNAME} and {@code _PASSWORD}, then the Operator's.
+	 */
+	static Map<String, String> seededAccounts(Map<String, Object> seed) {
+		Map<?, ?> accounts = (Map<?, ?>) seed.get("accounts");
+		Map<String, String> variables = new LinkedHashMap<>();
+		for (String role : List.of("VIEWER", "OPERATOR")) {
+			Map<?, ?> account = (Map<?, ?>) accounts.get(role);
+			for (String field : List.of("email", "username", "password")) {
+				variables.put("HARVESTER_" + role + "_" + field.toUpperCase(Locale.ROOT), (String) account.get(field));
+			}
+		}
+		return variables;
 	}
 
 	/** Starts everything, then waits; gives the exit code for the app stopping by itself. */
@@ -77,8 +124,9 @@ public final class MockedApp {
 				ThrowawayPostgres::stop);
 		Map<String, String> environment = Map.of(Login.USER_VARIABLE, login.user(),
 				Login.PASSWORD_VARIABLE, login.password(), "HARVESTER_FIRST_ADMIN_PASSWORD", randomSecret());
+		Path requestLog = work.resolve(PLATFORM_REQUEST_LOG).toAbsolutePath();
 		AppFromJar app = stops.start(() -> AppFromJar.launch(jar, work, config, database,
-				RandomTestRunSchemaName.next(), environment), AppFromJar::close);
+				RandomTestRunSchemaName.next(), environment, new PlatformRequestLog(requestLog)), AppFromJar::close);
 		app.awaitHealthy();
 
 		FirstAdminProperties firstAdmin = app.firstAdmin();
@@ -90,7 +138,8 @@ public final class MockedApp {
 				firstAdmin.password().reveal()));
 		Path signInFile = work.resolve(SIGN_IN_FILE).toAbsolutePath();
 		SignInFile.write(signInFile, signIn);
-		startedLines(app.baseUrl(), app.platformApi().baseUrl(), signInFile).forEach(System.out::println);
+		startedLines(app.baseUrl(), app.platformApi().baseUrl(), requestLog, signInFile, signIn.keySet())
+				.forEach(System.out::println);
 
 		int exitCode = app.awaitExit();
 		if (!stops.stopping()) {
@@ -99,11 +148,18 @@ public final class MockedApp {
 		return 1;
 	}
 
-	/** What the user is told once the app answers; never a password. */
-	static List<String> startedLines(String appUrl, String platformApiUrl, Path signInFile) {
+	/**
+	 * What the user is told once the app answers: never a password, only the names of the sign-in file's variables,
+	 * an account's {@code <X>_EMAIL}, {@code _USERNAME} and {@code _PASSWORD} each.
+	 */
+	static List<String> startedLines(String appUrl, String platformApiUrl, Path platformRequestLog, Path signInFile,
+			Collection<String> signInVariables) {
+		String accounts = signInVariables.stream().filter(name -> name.endsWith(EMAIL))
+				.map(name -> name + ", _USERNAME and _PASSWORD").collect(Collectors.joining("; "));
 		return List.of("App: " + appUrl,
 				"Platform APIs: mock at " + platformApiUrl,
-				"Sign-in: source " + signInFile + " (HARVESTER_FIRST_ADMIN_EMAIL, _USERNAME and _PASSWORD)",
+				"Platform API requests: " + platformRequestLog,
+				"Sign-in: source " + signInFile + " (" + accounts + ")",
 				"Running until stopped (Ctrl+C).");
 	}
 

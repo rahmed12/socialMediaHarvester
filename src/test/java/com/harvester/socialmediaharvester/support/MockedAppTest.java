@@ -3,6 +3,8 @@ package com.harvester.socialmediaharvester.support;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -10,13 +12,66 @@ import org.junit.jupiter.api.Test;
 class MockedAppTest {
 
 	@Test
-	void theStartedLinesNameTheAppTheMockAndTheFileToSourceButNoPassword() {
+	void theStartedLinesNameTheAppTheMockItsRequestLogAndTheFileToSourceButNoPassword() {
 		assertThat(MockedApp.startedLines("http://localhost:41001", "http://localhost:41002",
-				Path.of("/tmp/mocked-app/sign-in.env")))
+				Path.of("/tmp/mocked-app/platform-requests.log"), Path.of("/tmp/mocked-app/sign-in.env"),
+				List.of("HARVESTER_FIRST_ADMIN_EMAIL", "HARVESTER_FIRST_ADMIN_USERNAME",
+						"HARVESTER_FIRST_ADMIN_PASSWORD")))
 				.containsExactly("App: http://localhost:41001",
 						"Platform APIs: mock at http://localhost:41002",
+						"Platform API requests: /tmp/mocked-app/platform-requests.log",
 						"Sign-in: source /tmp/mocked-app/sign-in.env"
 								+ " (HARVESTER_FIRST_ADMIN_EMAIL, _USERNAME and _PASSWORD)",
 						"Running until stopped (Ctrl+C).");
+	}
+
+	@Test
+	void withTheSeedTheSignInLineNamesEveryAccountsVariables() {
+		assertThat(MockedApp.startedLines("http://localhost:41001", "http://localhost:41002",
+				Path.of("/tmp/mocked-app/platform-requests.log"), Path.of("/tmp/mocked-app/sign-in.env"),
+				List.of("HARVESTER_FIRST_ADMIN_EMAIL", "HARVESTER_FIRST_ADMIN_USERNAME",
+						"HARVESTER_FIRST_ADMIN_PASSWORD", "HARVESTER_VIEWER_EMAIL", "HARVESTER_VIEWER_USERNAME",
+						"HARVESTER_VIEWER_PASSWORD", "HARVESTER_OPERATOR_EMAIL", "HARVESTER_OPERATOR_USERNAME",
+						"HARVESTER_OPERATOR_PASSWORD")))
+				.contains("Sign-in: source /tmp/mocked-app/sign-in.env"
+						+ " (HARVESTER_FIRST_ADMIN_EMAIL, _USERNAME and _PASSWORD;"
+						+ " HARVESTER_VIEWER_EMAIL, _USERNAME and _PASSWORD;"
+						+ " HARVESTER_OPERATOR_EMAIL, _USERNAME and _PASSWORD)");
+	}
+
+	@Test
+	void theSeedsViewerAndOperatorBecomeSignInVariablesNamedLikeTheFirstAdmins() {
+		Map<String, Object> seed = Map.of("baseUrl", "http://localhost:41001", "accounts", Map.of(
+				"ADMIN", Map.of("email", "admin@harvester.test", "password", "admin-password"),
+				"VIEWER", Map.of("email", "viewer@harvester.test", "username", "viewer.name", "password", "pw-v"),
+				"OPERATOR", Map.of("email", "operator@harvester.test", "username", "operator.name",
+						"password", "pw-o")));
+
+		assertThat(MockedApp.seededAccounts(seed)).containsExactly(
+				Map.entry("HARVESTER_VIEWER_EMAIL", "viewer@harvester.test"),
+				Map.entry("HARVESTER_VIEWER_USERNAME", "viewer.name"),
+				Map.entry("HARVESTER_VIEWER_PASSWORD", "pw-v"),
+				Map.entry("HARVESTER_OPERATOR_EMAIL", "operator@harvester.test"),
+				Map.entry("HARVESTER_OPERATOR_USERNAME", "operator.name"),
+				Map.entry("HARVESTER_OPERATOR_PASSWORD", "pw-o"));
+	}
+
+	@Test
+	void theArgumentsAreTheJarTheConfigAndTheWorkFolderWithSeedOptionallyFirst() {
+		assertThat(MockedApp.Arguments.parse(new String[] {"app.jar", "application-test.yml", "run"}))
+				.contains(new MockedApp.Arguments(Path.of("app.jar"), Path.of("application-test.yml"), Path.of("run"),
+						false));
+		assertThat(MockedApp.Arguments.parse(new String[] {"--seed", "app.jar", "application-test.yml", "run"}))
+				.contains(new MockedApp.Arguments(Path.of("app.jar"), Path.of("application-test.yml"), Path.of("run"),
+						true));
+	}
+
+	@Test
+	void anyOtherArgumentsAreRefused() {
+		assertThat(MockedApp.Arguments.parse(new String[] {"app.jar", "application-test.yml"})).isEmpty();
+		assertThat(MockedApp.Arguments.parse(new String[] {"--seeds", "app.jar", "application-test.yml", "run"}))
+				.isEmpty();
+		assertThat(MockedApp.Arguments.parse(new String[] {"app.jar", "application-test.yml", "run", "--seed"}))
+				.isEmpty();
 	}
 }

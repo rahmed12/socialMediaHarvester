@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Usage: scripts/start-mocked-app-for-agents [<commit-ish>] (default: the working tree): runs that app from its jar
-# on a throwaway PostgreSQL, every Platform API mocked, until stopped; prints its URL and a file to source to sign in.
+# Usage: scripts/start-mocked-app-for-agents [--seed] [<commit-ish>] (default: the working tree): its jar on a throwaway
+# PostgreSQL, Platform APIs mocked, until stopped; --seed adds the smoke tests' data. Prints a sign-in file to source.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit
 
-usage='usage: scripts/start-mocked-app-for-agents [<commit-ish>]'
+usage='usage: scripts/start-mocked-app-for-agents [--seed] [<commit-ish>]'
+seed=()
+[ "${1:-}" = --seed ] && { seed=(--seed); shift; }
 [ $# -le 1 ] || { echo "$usage" >&2; exit 2; }
 ref=${1:-}
 case $ref in -*) echo "$usage" >&2; exit 2 ;; esac
@@ -89,7 +91,8 @@ mkdir -p "$work/launcher" "$work/run" && cp -r target/classes target/test-classe
 
 echo "Starting the app from its jar."
 in_background java -cp "$work/launcher/test-classes:$work/launcher/classes:$(cat "$work/classpath")" \
-	com.harvester.socialmediaharvester.support.MockedApp "$work/app.jar" "$work/application-test.yml" "$work/run"
+	com.harvester.socialmediaharvester.support.MockedApp "${seed[@]}" "$work/app.jar" "$work/application-test.yml" \
+	"$work/run"
 status=$?
 if [ -f "$work/run/app.log" ]; then
 	echo "The app's last output:" >&2

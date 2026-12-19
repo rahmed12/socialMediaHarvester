@@ -14,7 +14,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * The smoke tests' data, set up over HTTP in a running app with its scheduler and alert timer on. Blocking.
- * Shared by {@code RoleSmokeIT} and {@code scripts/start-local-app --seed}, so the smoke tests keep the seed working.
+ * Shared by {@code RoleSmokeIT} and {@code start-mocked-app-for-agents --seed}, so the smoke tests keep it working.
  */
 public final class SmokeSeed {
 
@@ -27,7 +27,7 @@ public final class SmokeSeed {
 
 	/**
 	 * One Brand with one collected YouTube Handle, an account for each role, and an acknowledged Alert, created as the
-	 * first Admin; gives what {@code smoke/tests/seed.js} reads from {@code HARVESTER_SMOKE_SEED}.
+	 * first Admin; gives {@code smoke/tests/seed.js}'s {@code HARVESTER_SMOKE_SEED}, and the members' usernames.
 	 */
 	public static Map<String, Object> seed(String baseUrl, PlatformApiStub platformApi, String adminEmail,
 			String adminPassword) throws InterruptedException {
@@ -49,9 +49,10 @@ public final class SmokeSeed {
 		accounts.put("ADMIN", account(adminEmail, adminPassword));
 		for (String role : List.of("VIEWER", "OPERATOR")) {
 			String email = role.toLowerCase() + ".smoke@harvester.test";
-			admin.create("/api/users", Map.of("email", email, "username", role.toLowerCase() + ".smoke",
+			String username = role.toLowerCase() + ".smoke";
+			admin.create("/api/users", Map.of("email", email, "username", username,
 					"temporaryPassword", MEMBER_PASSWORD, "role", role));
-			accounts.put(role, account(email, MEMBER_PASSWORD));
+			accounts.put(role, Map.of("email", email, "username", username, "password", MEMBER_PASSWORD));
 		}
 
 		// A second Manual Run gets no answer from the Platform API stub and Fails; the Operator acknowledges its Alert.

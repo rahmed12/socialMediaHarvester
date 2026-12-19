@@ -65,18 +65,19 @@ public final class AppFromJar implements AutoCloseable {
 			throw new UncheckedIOException("Could not copy " + TEST_CONFIG + " to " + workDirectory, failure);
 		}
 		TestSchema.openThisRun(new JarSettings(config, Map.of(), Map.of()).dataSource(), Clock.systemUTC());
-		AppFromJar app = launch(jar, workDirectory, config, database, TestSchema.thisRunName(), Map.of());
+		AppFromJar app = launch(jar, workDirectory, config, database, TestSchema.thisRunName(), Map.of(),
+				PlatformApiStub.Listener.NONE);
 		app.awaitHealthy();
 		return app;
 	}
 
 	/**
-	 * Starts the jar with {@code config} as its application-test.yml, on {@code schema} on {@code database}, with
-	 * {@code environment} added to its environment variables, and returns without waiting for it to answer.
+	 * Starts the jar with {@code config} as its application-test.yml, on {@code schema} on {@code database}, plus
+	 * {@code environment}, its stub telling {@code platformRequests}; returns without waiting for it to answer.
 	 */
 	static AppFromJar launch(Path jar, Path workDirectory, Path config, ThrowawayPostgres database,
-			TestRunSchemaName schema, Map<String, String> environment) {
-		PlatformApiStub platformApi = new PlatformApiStub();
+			TestRunSchemaName schema, Map<String, String> environment, PlatformApiStub.Listener platformRequests) {
+		PlatformApiStub platformApi = new PlatformApiStub(platformRequests);
 		try {
 			Path configFolder = Files.createDirectories(workDirectory.resolve("config"));
 			Files.copy(config, configFolder.resolve(TEST_CONFIG), StandardCopyOption.REPLACE_EXISTING);

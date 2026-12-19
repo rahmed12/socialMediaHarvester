@@ -43,6 +43,8 @@ Environment variables:
 SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
 
+The `local` and `dev` profiles use your real database and the real Platform APIs. To check a UI change without either, as the agents do, run `scripts/start-mocked-app-for-agents [--seed] [<commit-ish>]`: it starts the app on a throwaway database, with every Platform API on a mock and a first Admin with a random password, and removes them all when stopped. `--seed` adds the smoke tests' data (a collected YouTube Handle, a Viewer and an Operator); a `<commit-ish>`, such as `origin/main`, runs that commit for a before-and-after. It prints the app's URL, the mock's request log and a file to `source` for the sign-in variables.
+
 ### Docker image
 
 The `Dockerfile` builds one image: a JDK stage runs the Maven build (frontend included), and a JRE stage runs the jar, which serves the frontend and the API. PostgreSQL stays outside the container. The image holds no secret: the profile, the profile's login variables and the first-Admin settings are passed at `docker run`.
