@@ -43,7 +43,7 @@ public final class AppFromJar implements AutoCloseable {
 	/** Variables that would win over application-test.yml in the app's process. */
 	private static final List<String> OVERRIDING_VARIABLES = List.of("SPRING_PROFILES_ACTIVE", "PORT",
 			"HARVESTER_FIRST_ADMIN_EMAIL", "HARVESTER_FIRST_ADMIN_USERNAME", "HARVESTER_FIRST_ADMIN_PASSWORD",
-			"HARVESTER_PUBLIC_URL");
+			"HARVESTER_PUBLIC_URL", "HARVESTER_DB_HOST", "HARVESTER_DB_PORT", "SPRING_FLYWAY_LOCATIONS");
 
 	private final PlatformApiStub platformApi;
 	private final Process process;

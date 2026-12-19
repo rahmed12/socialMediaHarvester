@@ -9,14 +9,12 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.bootstrap.DefaultBootstrapContext;
-import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.DefaultResourceLoader;
 
+import com.harvester.socialmediaharvester.support.ProfileEnvironment;
 import com.harvester.socialmediaharvester.support.RandomTestRunSchemaName;
 
 /**
@@ -47,9 +45,7 @@ class FlywayCleanGuardTest {
 	}
 
 	private static String[] testDatabaseConnection() {
-		StandardEnvironment testProfile = new StandardEnvironment();
-		ConfigDataEnvironmentPostProcessor.applyTo(testProfile, new DefaultResourceLoader(),
-				new DefaultBootstrapContext(), "test");
+		StandardEnvironment testProfile = ProfileEnvironment.of("test");
 		// Only Flyway's auto-configuration runs here, not DatabasePasswordConfig, so the password goes in directly.
 		String password = "spring.flyway.password="
 				+ testProfile.getRequiredProperty(DatabaseProperties.PREFIX + ".password");
