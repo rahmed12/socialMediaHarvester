@@ -4,6 +4,7 @@
 
 - While working: `./mvnw test -Dtest='<Class>,architecture.*Test' -Dskip.npm` for the classes you changed; the architecture tests check layer boundaries and the coding rules. Leave out `-Dskip.npm` in a new worktree or after `clean`, or page tests fail with 500s. Frontend: in `frontend/`, `PATH=$PWD/node:$PATH npm run check`.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
+- To check for deprecations, run `./mvnw` without `-q`, which prints errors only, and read signatures with `javap -v`, since plain `javap` hides `@Deprecated`.
 - Subagents: start them with `isolation: "worktree"`, in parallel, each small enough to finish under about 200k tokens (past 250k they lose track). One is done when the checks above pass for what it touched and its work is committed. Merge its commit, then `git worktree remove --force <path> && git branch -D <branch>`.
 - Main session: done when `scripts/verify-branch` passes and every mutant it prints is accounted for (skill `mutation-testing`). Hand each failure to a subagent with the output and the reports path, merge, rerun.
 - Existing PR branch: `git fetch`, then `git worktree add /fastbuild/socialMediaHarvester/<name> -B <branch> origin/<branch>`; `-B` resets the local branch, so first check it has no unpushed commits. Merge a PR with `gh pr merge <n> --squash --delete-branch`, after removing any worktree on its branch.

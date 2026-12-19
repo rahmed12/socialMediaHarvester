@@ -11,7 +11,7 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
   more passing tests than you started with, and none failing.
 - While working, run `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes
   you changed, as AGENTS.md says. Before your last commit, `./mvnw clean verify`
-  and `scripts/test-summary` must both pass.
+  and `scripts/test-summary` must both pass. Run builds in the foreground.
 - Commit with `git commit` on the current branch. When the pre-commit hook
   rejects a commit, fix the work and commit again. The hook stays as it is:
   no `--no-verify`, no edits to `scripts/git-hooks/` or `core.hooksPath`.
