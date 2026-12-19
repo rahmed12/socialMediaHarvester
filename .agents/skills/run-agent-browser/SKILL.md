@@ -16,7 +16,7 @@ agent-browser install
 
 ## Start the app and sign in
 
-Start the app as AGENTS.md says, `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, and sign in with `HARVESTER_FIRST_ADMIN_*`. On a factory runner the workflow has already started a seeded database and set those variables, and `local` answers Platform calls from recorded responses. Pass the credentials through the shell as variables, so their values never appear in your output:
+Start the app as AGENTS.md says, `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, and sign in with `HARVESTER_FIRST_ADMIN_*`. On a factory runner the workflow has already started a seeded database and set those variables. Pass the credentials through the shell as variables, so their values never appear in your output:
 
 ```bash
 agent-browser open http://localhost:8080/login
@@ -31,10 +31,11 @@ For a "before", start the base from its own worktree on another port, and open `
 ```bash
 git worktree add --detach /tmp/base origin/<base>
 cd /tmp/base
-SPRING_PROFILES_ACTIVE=local PORT=8081 ./mvnw spring-boot:run &
+SPRING_PROFILES_ACTIVE=local PORT=8081 ./mvnw spring-boot:run >/tmp/base.log 2>&1 &
+echo $! >/tmp/base.pid
 ```
 
-Stop a server you started in the background with `kill $!` (SIGTERM): a background job of a non-interactive shell ignores Ctrl+C. Start it as one command, as above, so `$!` is the server and not a subshell that would leave it running.
+Stop a server you started in the background with `kill "$(cat /tmp/base.pid)"` (SIGTERM): a background job of a non-interactive shell ignores Ctrl+C, and a later shell has no `$!`. Start it as one command, as above, so the PID is the server's and not a subshell's that would leave it running.
 
 ## Ask the page a yes-or-no question
 
