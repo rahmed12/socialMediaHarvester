@@ -74,6 +74,10 @@ if ! ./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
 	echo "PIT failed; full output in $log" >&2
 	exit 1
 fi
+if grep -q 'No mutations found' "$log"; then
+	echo "Mutants: none (PIT found nothing to mutate in ${files[*]})"
+	exit 0
+fi
 
 # CSV columns: sourceFile, mutatedClass, mutator, method, lineNumber, status, killingTest
 awk -F, -v elapsed=$((SECONDS - started)) '
