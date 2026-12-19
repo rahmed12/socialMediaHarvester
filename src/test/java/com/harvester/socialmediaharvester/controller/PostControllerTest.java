@@ -193,13 +193,12 @@ class PostControllerTest {
 				.isEqualTo("publishedFrom (2025-12-31) must be on or before publishedTo (2025-12-01)");
 	}
 
-	@Test
-	void aPublishedRangeOfOneDayListsThatDaysPosts() {
+	@ParameterizedTest
+	@ValueSource(strings = { "/api/posts", "/api/handles/%d/posts" })
+	void aPublishedRangeOfOneDayListsThatDaysPosts(String list) {
 		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
 
-		assertPostsOf("/api/posts?publishedFrom=2025-12-28&publishedTo=2025-12-28", POSTGAME_SHOW);
-		assertPostsOf("/api/handles/" + handle + "/posts?publishedFrom=2025-12-31&publishedTo=2025-12-31",
-				TOP_PLAYS);
+		assertPostsOf(list.formatted(handle) + "?publishedFrom=2025-12-28&publishedTo=2025-12-28", POSTGAME_SHOW);
 	}
 
 	@Test
