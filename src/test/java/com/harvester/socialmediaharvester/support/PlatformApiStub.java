@@ -77,10 +77,6 @@ public final class PlatformApiStub implements AutoCloseable {
 		return path + "?fields=" + fields;
 	}
 
-	/**
-	 * Queues a recorded Platform response from {@code src/main/resources/platform-responses}, such as
-	 * {@code youtube/channels-for-handle-known.json}, answered as 200 JSON.
-	 */
 	public void enqueueRecorded(String recording) {
 		enqueueRecorded(recording, UnaryOperator.identity());
 	}

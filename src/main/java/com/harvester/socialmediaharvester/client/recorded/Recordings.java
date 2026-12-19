@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
-/** The recorded Platform responses, on the classpath under {@value #DIRECTORY}, as the Platforms sent them. */
 public final class Recordings {
 
 	public static final String DIRECTORY = "platform-responses/";
@@ -13,7 +12,6 @@ public final class Recordings {
 	private Recordings() {
 	}
 
-	/** @param recording the file under {@value #DIRECTORY}, such as {@code youtube/videos.json} */
 	public static String read(String recording) {
 		String resource = DIRECTORY + recording;
 		try (InputStream body = Recordings.class.getClassLoader().getResourceAsStream(resource)) {

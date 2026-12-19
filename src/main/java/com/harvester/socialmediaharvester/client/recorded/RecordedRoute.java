@@ -13,29 +13,19 @@ import org.springframework.http.HttpMethod;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriTemplate;
 
-/**
- * One row of the routing table: the requests a recording answers, by method, host and path, and the parameters,
- * in the query or a form body, that select it.
- *
- * @param address the host and path, a {@link UriTemplate} such as {@code graph.facebook.com/{version:v[0-9.]+}/me}
- * @param parameters the parameters that must be present, each matching its regular expression whole
- * @param absent the parameters that must be absent, such as the {@code pageToken} of a first page
- * @param recording the file under {@value Recordings#DIRECTORY}
- * @param status the status it is answered with
- */
-record RecordedRoute(HttpMethod method, UriTemplate address, Map<String, Pattern> parameters, Set<String> absent,
-		String recording, int status) {
+record RecordedRoute(HttpMethod method, UriTemplate hostAndPath, Map<String, Pattern> requiredParameters,
+		Set<String> absentParameters, String recording, int status) {
 
-	static RecordedRoute get(String address, String recording) {
-		return answering(HttpMethod.GET, address, recording);
+	static RecordedRoute get(String hostAndPath, String recording) {
+		return answering(HttpMethod.GET, hostAndPath, recording);
 	}
 
-	static RecordedRoute post(String address, String recording) {
-		return answering(HttpMethod.POST, address, recording);
+	static RecordedRoute post(String hostAndPath, String recording) {
+		return answering(HttpMethod.POST, hostAndPath, recording);
 	}
 
-	private static RecordedRoute answering(HttpMethod method, String address, String recording) {
-		return new RecordedRoute(method, new UriTemplate(address), Map.of(), Set.of(), recording, 200);
+	private static RecordedRoute answering(HttpMethod method, String hostAndPath, String recording) {
+		return new RecordedRoute(method, new UriTemplate(hostAndPath), Map.of(), Set.of(), recording, 200);
 	}
 
 	RecordedRoute where(String parameter, String... values) {
@@ -47,28 +37,27 @@ record RecordedRoute(HttpMethod method, UriTemplate address, Map<String, Pattern
 	}
 
 	private RecordedRoute whereMatches(String parameter, String regex) {
-		Map<String, Pattern> narrowed = new LinkedHashMap<>(parameters);
+		Map<String, Pattern> narrowed = new LinkedHashMap<>(requiredParameters);
 		narrowed.put(parameter, Pattern.compile(regex, Pattern.DOTALL));
-		return new RecordedRoute(method, address, Map.copyOf(narrowed), absent, recording, status);
+		return new RecordedRoute(method, hostAndPath, Map.copyOf(narrowed), absentParameters, recording, status);
 	}
 
 	RecordedRoute without(String parameter) {
-		Set<String> narrowed = new LinkedHashSet<>(absent);
+		Set<String> narrowed = new LinkedHashSet<>(absentParameters);
 		narrowed.add(parameter);
-		return new RecordedRoute(method, address, parameters, Set.copyOf(narrowed), recording, status);
+		return new RecordedRoute(method, hostAndPath, requiredParameters, Set.copyOf(narrowed), recording, status);
 	}
 
-	/** Answered with {@code answerStatus}, as a recorded refusal is. */
 	RecordedRoute withStatus(int answerStatus) {
-		return new RecordedRoute(method, address, parameters, absent, recording, answerStatus);
+		return new RecordedRoute(method, hostAndPath, requiredParameters, absentParameters, recording, answerStatus);
 	}
 
-	/** @param requestParameters the request's query parameters and form fields, decoded */
-	boolean answers(HttpMethod requestMethod, URI url, MultiValueMap<String, String> requestParameters) {
+	boolean answers(HttpMethod requestMethod, URI url, MultiValueMap<String, String> decodedQueryAndForm) {
 		return method.equals(requestMethod)
-				&& address.matches(url.getHost() + url.getRawPath())
-				&& absent.stream().noneMatch(requestParameters::containsKey)
-				&& parameters.entrySet().stream().allMatch(constraint -> matches(constraint, requestParameters));
+				&& hostAndPath.matches(url.getHost() + url.getRawPath())
+				&& absentParameters.stream().noneMatch(decodedQueryAndForm::containsKey)
+				&& requiredParameters.entrySet().stream()
+						.allMatch(constraint -> matches(constraint, decodedQueryAndForm));
 	}
 
 	private static boolean matches(Map.Entry<String, Pattern> constraint, MultiValueMap<String, String> parameters) {

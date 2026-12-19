@@ -42,14 +42,9 @@ import com.harvester.socialmediaharvester.exception.NoRecordingException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/**
- * Sends nothing: answers each request from the recording {@link RecordedRoutes} picks, its date-times all moved so
- * the newest is a day old and the default Tracking Window collects them, or fails with {@link NoRecordingException}.
- */
 public class RecordedResponsesConnector implements ClientHttpConnector {
 
 	private static final Logger log = LoggerFactory.getLogger(RecordedResponsesConnector.class);
-	/** Every recorded date-time is UTC, given as {@code 2025-12-31T18:00:05Z} or {@code ...+0000}. */
 	private static final Pattern RECORDED_DATE_TIME =
 			Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?=Z|\\+0000)");
 	private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss");
@@ -60,9 +55,7 @@ public class RecordedResponsesConnector implements ClientHttpConnector {
 	public RecordedResponsesConnector(Clock clock) {
 		Map<String, String> recorded = routes.recordings()
 				.collect(Collectors.toUnmodifiableMap(Function.identity(), Recordings::read));
-		LocalDateTime dayBeforeNow = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).minusDays(1)
-				.truncatedTo(ChronoUnit.SECONDS);
-		Duration offset = Duration.between(newestDateTime(recorded.values()), dayBeforeNow);
+		Duration offset = offsetMakingTheNewestADayOld(recorded.values(), clock);
 		recordings = recorded.entrySet().stream()
 				.collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> shifted(entry.getValue(), offset)));
 	}
@@ -89,6 +82,13 @@ public class RecordedResponsesConnector implements ClientHttpConnector {
 		return new NoRecordingException(call);
 	}
 
+	/** So the default Tracking Window collects the recorded Posts, whatever the day. */
+	private static Duration offsetMakingTheNewestADayOld(Collection<String> bodies, Clock clock) {
+		LocalDateTime dayBeforeNow = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).minusDays(1)
+				.truncatedTo(ChronoUnit.SECONDS);
+		return Duration.between(newestDateTime(bodies), dayBeforeNow);
+	}
+
 	private static LocalDateTime newestDateTime(Collection<String> bodies) {
 		return bodies.stream()
 				.flatMap(RecordedResponsesConnector::dateTimesIn)
@@ -107,7 +107,7 @@ public class RecordedResponsesConnector implements ClientHttpConnector {
 				.getBytes(StandardCharsets.UTF_8);
 	}
 
-	/** The request as the client writes it, kept instead of sent, so a route can read a form body's fields. */
+	/** Spring's MockClientHttpRequest is in spring-test, which main code can't use. */
 	private static final class UnsentRequest extends AbstractClientHttpRequest {
 
 		private final HttpMethod method;
@@ -119,7 +119,6 @@ public class RecordedResponsesConnector implements ClientHttpConnector {
 			this.uri = uri;
 		}
 
-		/** The body if it is a form, whose fields select a recording as query parameters do; otherwise none. */
 		String formBody() {
 			return MediaType.APPLICATION_FORM_URLENCODED.isCompatibleWith(getHeaders().getContentType()) ? body : null;
 		}
@@ -173,7 +172,7 @@ public class RecordedResponsesConnector implements ClientHttpConnector {
 		}
 	}
 
-	/** One recording as a JSON answer. */
+	/** Spring's MockClientHttpResponse is in spring-test, which main code can't use. */
 	private record RecordedResponse(HttpStatusCode getStatusCode, byte[] body) implements ClientHttpResponse {
 
 		@Override

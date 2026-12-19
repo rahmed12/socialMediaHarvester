@@ -15,20 +15,20 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 
-/**
- * Which recording answers each Platform call, each route narrowed to the values its recording was captured for.
- * The first route that answers a request wins, so a narrower route comes before a wider one.
- */
+import com.harvester.socialmediaharvester.model.RecordedConsent;
+
 final class RecordedRoutes {
 
 	private static final String YOUTUBE = "www.googleapis.com/youtube/v3";
 	private static final String GRAPH = "graph.facebook.com/{version:v[0-9.]+}";
 	private static final String NBA_CHANNEL = "UCWJ2lWNubArHWmf3FIHbfcQ";
+	private static final String NBA_UPLOADS = "UUWJ2lWNubArHWmf3FIHbfcQ";
 	private static final String NBA_VIDEOS = "Xq8VlTnD2aA,Lw3pQmZ7cFo,Rt5nYb0kJeU";
-	/** The account the Instagram recordings make Business Discovery calls through. */
 	private static final String OUR_DISCOVERY_ACCOUNT = GRAPH + "/17841400000000001";
 	private static final String NBA_DISCOVERY_FIELDS_PREFIX = "business_discovery.username(nba){";
 	private static final String TEST_PAGE = GRAPH + "/109876543210987";
+	private static final String GOOGLE_TOKEN = "oauth2.googleapis.com/token";
+	private static final String META_TOKEN = GRAPH + "/oauth/access_token";
 
 	private final List<RecordedRoute> routes = List.of(
 			get(YOUTUBE + "/channels", "youtube/channels-for-handle-known.json").where("forHandle", "@NBA"),
@@ -37,16 +37,25 @@ final class RecordedRoutes {
 			get(YOUTUBE + "/channels", "youtube/channels-by-id.json").where("id", NBA_CHANNEL),
 			get(YOUTUBE + "/channels", "youtube/channels-mine.json").where("mine", "true"),
 			get(YOUTUBE + "/playlistItems", "youtube/playlist-items-page-2.json")
-					.where("playlistId", "UUWJ2lWNubArHWmf3FIHbfcQ").where("pageToken", "EAAaBlBUOkNBSQ"),
+					.where("playlistId", NBA_UPLOADS).where("pageToken", "EAAaBlBUOkNBSQ"),
 			get(YOUTUBE + "/playlistItems", "youtube/playlist-items-page-1.json")
-					.where("playlistId", "UUWJ2lWNubArHWmf3FIHbfcQ").without("pageToken"),
+					.where("playlistId", NBA_UPLOADS).without("pageToken"),
 			get(YOUTUBE + "/videos", "youtube/videos.json").where("id", NBA_VIDEOS),
 			get("youtubeanalytics.googleapis.com/v2/reports", "youtube/analytics-video-report.json")
 					.where("ids", "channel==" + NBA_CHANNEL).where("filters", "video==" + NBA_VIDEOS),
-			post("oauth2.googleapis.com/token", "youtube/oauth-token-granted.json")
-					.where("grant_type", "authorization_code"),
+			post(GOOGLE_TOKEN, "youtube/oauth-token-granted.json")
+					.where("grant_type", "authorization_code").where("code", RecordedConsent.CODE),
+			post(GOOGLE_TOKEN, "youtube/oauth-token-refreshed.json")
+					.where("grant_type", "refresh_token").where("refresh_token", "1//fixture-owner-refresh-token"),
 			get("openidconnect.googleapis.com/v1/userinfo", "youtube/oauth-userinfo.json"),
 			post("oauth2.googleapis.com/revoke", "youtube/oauth-revoked.json"),
+			post(META_TOKEN, "meta/oauth-access-token.json").where("code", RecordedConsent.CODE),
+			post(META_TOKEN, "meta/oauth-long-lived-token.json").where("grant_type", "fb_exchange_token")
+					.where("fb_exchange_token", "EAAfixture-owner-short-lived-user-token"),
+			get(GRAPH + "/me", "meta/me.json").where("fields", "id,name"),
+			get(GRAPH + "/me/permissions", "meta/permissions-instagram-granted.json"),
+			get(GRAPH + "/me/accounts", "instagram/me-accounts-with-instagram.json")
+					.where("fields", "id,name,access_token,instagram_business_account{id,username}").without("after"),
 			get(GRAPH + "/me/accounts", "instagram/me-accounts-discovery-ours.json")
 					.where("fields", "name,instagram_business_account").without("after"),
 			get(GRAPH + "/me/accounts", "facebook/me-accounts.json")
@@ -66,7 +75,6 @@ final class RecordedRoutes {
 			get(TEST_PAGE + "/feed", "facebook/feed-page-1.json").without("after"),
 			get(TEST_PAGE + "/video_reels", "facebook/reels-page-1.json").without("after"));
 
-	/** The route whose recording answers this request, if any. */
 	Optional<RecordedRoute> routeFor(HttpMethod method, URI url, String formBody) {
 		MultiValueMap<String, String> parameters = decoded(url.getRawQuery());
 		parameters.addAll(decoded(formBody));
@@ -79,7 +87,6 @@ final class RecordedRoutes {
 		return routes.stream().map(RecordedRoute::recording).distinct();
 	}
 
-	/** @param encoded a query string or a form body, as sent */
 	private static MultiValueMap<String, String> decoded(String encoded) {
 		MultiValueMap<String, String> decoded = new LinkedMultiValueMap<>();
 		UriComponentsBuilder.newInstance().query(encoded).build(true).getQueryParams()
@@ -88,7 +95,6 @@ final class RecordedRoutes {
 		return decoded;
 	}
 
-	/** A parameter given without {@code =} has the value {@code ""}. */
 	private static String decodedText(String text) {
 		return text == null ? "" : UriUtils.decode(text, StandardCharsets.UTF_8);
 	}

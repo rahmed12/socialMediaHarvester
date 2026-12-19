@@ -15,10 +15,6 @@ import org.springframework.web.reactive.function.client.ExchangeStrategies;
 
 import com.harvester.socialmediaharvester.client.recorded.RecordedResponsesConnector;
 
-/**
- * Under {@code local}, every {@code WebClient} built from Spring's builder answers from recorded responses and sends
- * nothing, so a Platform key, real or not, never leaves the process. {@code dev} and {@code prod} call the Platforms.
- */
 @Configuration(proxyBeanMethods = false)
 @Profile("local")
 public class RecordedResponsesConfig {
@@ -27,19 +23,19 @@ public class RecordedResponsesConfig {
 
 	private static final Logger log = LoggerFactory.getLogger(RecordedResponsesConfig.class);
 
-	/**
-	 * Plugs the connector in as the builder's exchange function, the one setting that outranks the connector
-	 * {@code PlatformCalls.webClientBuilder} sets; decoding uses the codecs Boot gives the builder.
-	 */
+	/** An exchange function, not a connector: it outranks the connector PlatformCalls.webClientBuilder sets. */
 	@Bean(RECORDED_PLATFORM_RESPONSES)
 	WebClientCustomizer recordedPlatformResponses(ObjectProvider<CodecCustomizer> codecCustomizers, Clock clock) {
-		ExchangeStrategies codecs = ExchangeStrategies.builder()
-				.codecs(configurer -> codecCustomizers.orderedStream()
-						.forEach(customizer -> customizer.customize(configurer)))
-				.build();
 		RecordedResponsesConnector connector = new RecordedResponsesConnector(clock);
 		log.info("Profile local: Platform calls are answered from recorded responses and none are sent out; "
 				+ "SPRING_PROFILES_ACTIVE=dev calls the real Platforms");
-		return builder -> builder.exchangeFunction(ExchangeFunctions.create(connector, codecs));
+		return builder -> builder.exchangeFunction(ExchangeFunctions.create(connector, bootsCodecs(codecCustomizers)));
+	}
+
+	private static ExchangeStrategies bootsCodecs(ObjectProvider<CodecCustomizer> codecCustomizers) {
+		return ExchangeStrategies.builder()
+				.codecs(configurer -> codecCustomizers.orderedStream()
+						.forEach(customizer -> customizer.customize(configurer)))
+				.build();
 	}
 }

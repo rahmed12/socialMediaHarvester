@@ -15,17 +15,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.ExchangeFunctions;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import com.harvester.socialmediaharvester.exception.NoRecordingException;
+import com.harvester.socialmediaharvester.model.RecordedConsent;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
-/** Each request a Platform client makes in the {@code local} profile is answered from its one recording. */
 class RecordedResponsesConnectorTest {
 
 	private static final String YOUTUBE = "https://www.googleapis.com/youtube/v3";
@@ -35,10 +37,12 @@ class RecordedResponsesConnectorTest {
 	private static final String OUR_DISCOVERY_ACCOUNT = "17841400000000001";
 	private static final String TEST_PAGE = "109876543210987";
 	private static final String NBA_VIDEOS = "Xq8VlTnD2aA,Lw3pQmZ7cFo,Rt5nYb0kJeU";
-	/** A day after the newest recorded date-time, Instagram's 2025-12-31T22:15:00, so nothing moves. */
-	private static final Clock AS_RECORDED = Clock.fixed(Instant.parse("2026-01-01T22:15:00Z"), ZoneOffset.UTC);
+	private static final String GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
+	private static final String META_TOKEN = GRAPH + "/oauth/access_token";
+	private static final String GRANTED_REFRESH_TOKEN = "1//fixture-owner-refresh-token";
+	private static final Clock A_DAY_AFTER_THE_NEWEST_RECORDED_TIME =
+			Clock.fixed(Instant.parse("2026-01-01T22:15:00Z"), ZoneOffset.UTC);
 
-	/** One request, as the app's client sends it, and the recording that answers it with this status. */
 	record Call(String url, String recording, int status) {
 
 		@Override
@@ -64,6 +68,10 @@ class RecordedResponsesConnectorTest {
 					+ "&startDate=2005-02-14&endDate=2026-12-19&metrics=views&dimensions=video&filters=video=="
 					+ NBA_VIDEOS, "youtube/analytics-video-report.json", 200),
 			new Call("https://openidconnect.googleapis.com/v1/userinfo", "youtube/oauth-userinfo.json", 200),
+			new Call(GRAPH + "/me?fields=id,name", "meta/me.json", 200),
+			new Call(GRAPH + "/me/permissions", "meta/permissions-instagram-granted.json", 200),
+			new Call(GRAPH + "/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}"
+					+ "&limit=100", "instagram/me-accounts-with-instagram.json", 200),
 			new Call(GRAPH + "/me/accounts?fields=name,instagram_business_account&limit=100",
 					"instagram/me-accounts-discovery-ours.json", 200),
 			new Call(GRAPH + "/" + OUR_DISCOVERY_ACCOUNT + "?fields=business_discovery.username(nba){id}",
@@ -87,7 +95,31 @@ class RecordedResponsesConnectorTest {
 					+ "&since=1765000000", "facebook/feed-page-2.json", 200),
 			new Call(GRAPH + "/" + TEST_PAGE + "/video_reels?fields=id&limit=25", "facebook/reels-page-1.json", 200));
 
-	/** Requests no route's recording was captured for, each close to one that has a recording. */
+	record FormCall(String url, MultiValueMap<String, String> form, String recording) {
+
+		@Override
+		public String toString() {
+			return url + " " + form + " -> " + recording;
+		}
+	}
+
+	static final List<FormCall> POSTS = List.of(
+			new FormCall(GOOGLE_TOKEN, form("grant_type", "authorization_code", "code", RecordedConsent.CODE),
+					"youtube/oauth-token-granted.json"),
+			new FormCall(GOOGLE_TOKEN, form("grant_type", "refresh_token", "refresh_token", GRANTED_REFRESH_TOKEN),
+					"youtube/oauth-token-refreshed.json"),
+			new FormCall(META_TOKEN, form("client_id", "an-app", "code", RecordedConsent.CODE),
+					"meta/oauth-access-token.json"),
+			new FormCall(META_TOKEN, form("grant_type", "fb_exchange_token", "fb_exchange_token",
+					"EAAfixture-owner-short-lived-user-token"), "meta/oauth-long-lived-token.json"));
+
+	static final List<FormCall> UNRECORDED_FORMS = List.of(
+			new FormCall(GOOGLE_TOKEN, form("grant_type", "authorization_code", "code", "another-code"), null),
+			new FormCall(GOOGLE_TOKEN, form("grant_type", "refresh_token", "refresh_token", "another-token"), null),
+			new FormCall(META_TOKEN, form("client_id", "an-app", "code", "another-code"), null),
+			new FormCall(META_TOKEN, form("grant_type", "fb_exchange_token", "fb_exchange_token", "another-token"),
+					null));
+
 	static final List<String> UNRECORDED = List.of(
 			YOUTUBE + "/channels?part=id&forHandle=@somebody-else",
 			YOUTUBE + "/channels?part=snippet,statistics,contentDetails&id=UCsomeOtherChannel00000",
@@ -102,12 +134,13 @@ class RecordedResponsesConnectorTest {
 					+ "&filters=video==Hg2cWs9aPzM",
 			GRAPH + "/" + OUR_DISCOVERY_ACCOUNT + "?fields=business_discovery.username(somebody){id}",
 			GRAPH + "/me/accounts?fields=id,name&limit=100",
+			GRAPH + "/me?fields=id,name,email",
 			GRAPH + "/me/accounts?fields=id,access_token&limit=100&after=MTA5ODc2NTQzMjEwOTg4",
 			GRAPH + "/" + TEST_PAGE + "?fields=id",
 			GRAPH + "/extra/" + TEST_PAGE + "?fields=id,name,username,link,followers_count,fan_count",
 			YOUTUBE + "/search?part=snippet&q=nba");
 
-	private final WebClient platform = recordedAt(AS_RECORDED);
+	private final WebClient platform = recordedAt(A_DAY_AFTER_THE_NEWEST_RECORDED_TIME);
 
 	@ParameterizedTest
 	@FieldSource("GETS")
@@ -124,12 +157,12 @@ class RecordedResponsesConnectorTest {
 				.verifyComplete();
 	}
 
-	@Test
-	void googlesTokenUrlIsAnsweredWithTheGrantedToken() {
-		StepVerifier.create(platform.post().uri("https://oauth2.googleapis.com/token")
-						.body(BodyInserters.fromFormData("grant_type", "authorization_code").with("code", "a-code"))
+	@ParameterizedTest
+	@FieldSource("POSTS")
+	void aRecordedFormIsAnsweredWithItsRecording(FormCall call) {
+		StepVerifier.create(platform.post().uri(call.url()).body(BodyInserters.fromFormData(call.form()))
 						.retrieve().toEntity(String.class).map(ResponseEntity::getBody))
-				.expectNext(Recordings.read("youtube/oauth-token-granted.json"))
+				.expectNext(Recordings.read(call.recording()))
 				.verifyComplete();
 	}
 
@@ -161,13 +194,12 @@ class RecordedResponsesConnectorTest {
 				.verifyComplete();
 	}
 
-	@Test
-	void googlesTokenUrlHasNoRecordingForARefresh() {
-		StepVerifier.create(platform.post().uri("https://oauth2.googleapis.com/token")
-						.body(BodyInserters.fromFormData("grant_type", "refresh_token").with("client_id", "a-client"))
+	@ParameterizedTest
+	@FieldSource("UNRECORDED_FORMS")
+	void aFormNoRecordingWasCapturedForFailsNamingIt(FormCall call) {
+		StepVerifier.create(platform.post().uri(call.url()).body(BodyInserters.fromFormData(call.form()))
 						.retrieve().bodyToMono(String.class))
-				.expectErrorSatisfies(failure -> assertThat(failure)
-						.hasMessage("No recording for POST https://oauth2.googleapis.com/token"))
+				.expectErrorSatisfies(failure -> assertThat(failure).hasMessage("No recording for POST " + call.url()))
 				.verify(Duration.ofSeconds(5));
 	}
 
@@ -208,10 +240,7 @@ class RecordedResponsesConnectorTest {
 				.verify(Duration.ofSeconds(5));
 	}
 
-	/**
-	 * {@code GET url}, its query values passed as URI variables as the app's clients pass them, so they arrive
-	 * encoded the same way ({@code @NBA} as {@code %40NBA}).
-	 */
+	/** Query values as URI variables, as the app's clients pass them, so they are encoded alike (@NBA as %40NBA). */
 	private WebClient.RequestHeadersSpec<?> get(String url) {
 		return get(platform, url);
 	}
@@ -231,6 +260,14 @@ class RecordedResponsesConnectorTest {
 			values.put(variable, pair.substring(equals + 1));
 		}
 		return platform.get().uri(template.toString(), values);
+	}
+
+	private static MultiValueMap<String, String> form(String... namesAndValues) {
+		MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+		for (int name = 0; name < namesAndValues.length; name += 2) {
+			form.add(namesAndValues[name], namesAndValues[name + 1]);
+		}
+		return form;
 	}
 
 	private static WebClient recordedAt(Clock clock) {

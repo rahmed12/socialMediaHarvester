@@ -7,20 +7,28 @@ harvester:
     # The login works only on this database.
     username: ${DB_USER_HARVEST_DEV}
     password: ${DB_PASSWORD_HARVEST_DEV}
-  # Platform calls are answered from recorded responses (config.RecordedResponsesConfig), so no Platform key is read:
-  # these placeholders only let the clients make their calls. SPRING_PROFILES_ACTIVE=dev calls the real Platforms.
+  # Not dev's key: shells and runners often set its variable empty, which a ${...:default} would keep.
+  token-encryption:
+    key: bG9jYWwtcHJvZmlsZS1wbGFjZWhvbGRlci1rZXktMzI=
   platforms:
     youtube:
       api-key: &placeholder placeholder-for-recorded-responses
       login:
         client-secret: *placeholder
+        consent-page-url: &recorded-consent-page ${harvester.connect.public-url}/connect/recorded-consent
     instagram:
       system-user-token: *placeholder
       facebook-system-user-token: *placeholder
       app-secret: *placeholder
+      login:
+        app-id: *placeholder
+        consent-page-url: *recorded-consent-page
     facebook:
       system-user-token: *placeholder
       app-secret: *placeholder
+      login:
+        app-id: *placeholder
+        consent-page-url: *recorded-consent-page
 
 logging:
   level:
