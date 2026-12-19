@@ -26,7 +26,6 @@ agent-browser lets you drive a real browser through the app from the terminal: o
 | Flyway "checksum mismatch" at startup | An applied `V*__*.sql` was edited, comments included. Restore it and put the change in a new migration. |
 | Startup: "Environment variable DB_..._HARVEST_<X> is not set", or PostgreSQL "permission denied for database" | Each profile has its own login, and PostgreSQL lets it open only that profile's database. Ask the person you're working for to set the missing variable; another profile's login will not work, and copying it in is the mistake this separation is there to stop. |
 | Frontend change missing from the running app | Maven builds `frontend/` into the jar at `process-resources`; restart through `./mvnw`. |
-| The seed test fails | A migration changed a table the seed fills. Update `db/seed/R__seed.sql` in the same change as the migration. |
 
 ## Agent skills
 
