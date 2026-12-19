@@ -23,7 +23,9 @@ Cut the spec into tickets on these lines:
   `depends_on` entries what to run at once, so make them honest.
 
 When a ticket changes something in the UI, save a screenshot of it as it is
-now, as /tmp/evidence/<position>-<name>.png. Reference it in that ticket's body
+now, as /tmp/evidence/<position>-<name>.png: start the app as AGENTS.md's
+"Seeing the app run" says, sign in as the first Admin, and drive it with the
+`run-agent-browser` skill. Reference it in that ticket's body
 by its absolute path, e.g. `![now](/tmp/evidence/3-notes.png)`. The workflow
 uploads them.
 
