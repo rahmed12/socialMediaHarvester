@@ -1,0 +1,10 @@
+# Runs after prepare-build, which installs the PostgreSQL 17 binaries it starts.
+name: Start and seed the agent's database
+description: A fresh PostgreSQL 17 with harvester_dev and its own login, and the local profile's variables in GITHUB_ENV.
+
+runs:
+  using: composite
+  steps:
+    - name: Start PostgreSQL with harvester_dev
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/start-database"'

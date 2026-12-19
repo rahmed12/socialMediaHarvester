@@ -144,6 +144,9 @@ jobs:
         # runs exactly as CI's does.
         uses: ./.github/actions/prepare-build
 
+      - name: Start and seed the database
+        uses: ./.github/actions/agent-database
+
       - name: Open the branch
         id: branch
         run: |

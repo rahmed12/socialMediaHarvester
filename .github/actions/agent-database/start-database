@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Run as a user other than root: initdb refuses root.
+set -euo pipefail
+
+bin=${POSTGRES_BIN:-/usr/lib/postgresql/17/bin}
+data_dir=${RUNNER_TEMP:?RUNNER_TEMP is not set}/agent-database
+github_env=${GITHUB_ENV:?GITHUB_ENV is not set}
+database=harvester_dev
+login=harvester_agent_dev
+host=127.0.0.1
+superuser=$(id -un)
+
+if [ -e "$data_dir" ]; then
+	echo "::error::$data_dir already exists; this action starts one fresh server per job."
+	exit 1
+fi
+
+db_password=$(openssl rand -hex 24)
+admin_password=$(openssl rand -hex 24)
+echo "::add-mask::$db_password"
+echo "::add-mask::$admin_password"
+
+free_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+
+"$bin/initdb" --no-sync --auth-local=peer --auth-host=scram-sha-256 -U "$superuser" -E UTF8 --locale=C.UTF-8 \
+	-D "$data_dir" > /dev/null
+"$bin/pg_ctl" start -w -D "$data_dir" -l "$data_dir.log" \
+	-o "-p $free_port -c listen_addresses=$host -c unix_socket_directories=$data_dir -c fsync=off" > /dev/null
+
+# psql gets the password from its environment: a command line shows in ps to every user on the runner.
+AGENT_DB_LOGIN=$login AGENT_DB_PASSWORD=$db_password AGENT_DB_NAME=$database \
+	"$bin/psql" -X -q -v ON_ERROR_STOP=1 -h "$data_dir" -p "$free_port" -d postgres <<'SQL'
+\getenv login AGENT_DB_LOGIN
+\getenv password AGENT_DB_PASSWORD
+\getenv database AGENT_DB_NAME
+CREATE ROLE :"login" LOGIN PASSWORD :'password';
+CREATE DATABASE :"database" OWNER :"login";
+REVOKE CONNECT ON DATABASE :"database", postgres, template1 FROM PUBLIC;
+SQL
+
+{
+	echo "DB_USER_HARVEST_DEV=$login"
+	echo "DB_PASSWORD_HARVEST_DEV=$db_password"
+	echo "HARVESTER_DB_HOST=$host"
+	echo "HARVESTER_DB_PORT=$free_port"
+	echo "HARVESTER_FIRST_ADMIN_EMAIL=first.admin@agent.harvester.test"
+	echo "HARVESTER_FIRST_ADMIN_USERNAME=agent.admin"
+	echo "HARVESTER_FIRST_ADMIN_PASSWORD=$admin_password"
+	echo "SPRING_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed"
+} >> "$github_env"
+
+echo "PostgreSQL $("$bin/postgres" --version | awk '{print $3}') is serving $database on $host:$free_port" \
+	"(data in $data_dir, server PID $(head -1 "$data_dir/postmaster.pid"))."

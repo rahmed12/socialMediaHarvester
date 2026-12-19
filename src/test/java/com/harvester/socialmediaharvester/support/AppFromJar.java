@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -41,9 +42,10 @@ public final class AppFromJar implements AutoCloseable {
 	private static final String LAUNCHER = "org.springframework.boot.loader.launch.PropertiesLauncher";
 	private static final Duration STARTUP_LIMIT = Duration.ofMinutes(2);
 	/** Variables that would win over application-test.yml in the app's process. */
-	private static final List<String> OVERRIDING_VARIABLES = List.of("SPRING_PROFILES_ACTIVE", "PORT",
-			"HARVESTER_FIRST_ADMIN_EMAIL", "HARVESTER_FIRST_ADMIN_USERNAME", "HARVESTER_FIRST_ADMIN_PASSWORD",
-			"HARVESTER_PUBLIC_URL");
+	private static final List<String> OVERRIDING_VARIABLES = Stream.concat(
+			Stream.of("SPRING_PROFILES_ACTIVE", "PORT", "HARVESTER_FIRST_ADMIN_EMAIL", "HARVESTER_FIRST_ADMIN_USERNAME",
+					"HARVESTER_FIRST_ADMIN_PASSWORD", "HARVESTER_PUBLIC_URL", "SPRING_FLYWAY_LOCATIONS"),
+			ProfileEnvironment.DATABASE_ADDRESS_VARIABLES.stream()).toList();
 
 	private final PlatformApiStub platformApi;
 	private final Process process;

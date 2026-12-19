@@ -409,6 +409,9 @@ jobs:
         # runs exactly as CI's does.
         uses: ./.github/actions/prepare-build
 
+      - name: Start and seed the database
+        uses: ./.github/actions/agent-database
+
       - name: Claim the ticket
         # Moving the label first is what stops a cron tick that lands during a
         # long build from picking the same ticket up again.
