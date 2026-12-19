@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Usage: scripts/start-mocked-app-for-agents [<commit-ish>] (default: the working tree): runs that app from its jar
+# on a throwaway PostgreSQL, every Platform API mocked, until stopped; prints its URL and a file to source to sign in.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit
+
+usage='usage: scripts/start-mocked-app-for-agents [<commit-ish>]'
+[ $# -le 1 ] || { echo "$usage" >&2; exit 2; }
+ref=${1:-}
+case $ref in -*) echo "$usage" >&2; exit 2 ;; esac
+if [ -n "$ref" ]; then
+	commit=$(git rev-parse --verify --quiet "$ref^{commit}") || { echo "Not a commit: $ref" >&2; exit 2; }
+	name=$(git rev-parse --abbrev-ref "$ref" 2>/dev/null)
+	[ -z "$name" ] || [ "$name" = HEAD ] && name=${commit:0:7}
+	name=${name//\//-}
+else
+	name=working-tree
+fi
+# /fastbuild is the devcontainer's fast-disk volume; the Actions runner and other machines use a temp dir
+root=/fastbuild/socialMediaHarvester
+[ -d /fastbuild ] && [ -w /fastbuild ] || root=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/socialMediaHarvester
+# Its own pid in the names, so any number of these run side by side
+work=$root/mocked-app-$name-$$
+wt=$root/mocked-app-worktree-$name-$$
+
+child=
+# shellcheck disable=SC2317 # called by the EXIT trap
+finish() {
+	if [ -n "$child" ]; then
+		# The launcher stops the app, then its database; then anything left in its process group goes too
+		kill -TERM "$child" 2>/dev/null && wait "$child"
+		kill -TERM -- "-$child" 2>/dev/null
+	fi
+	[ -n "$ref" ] && git worktree remove --force "$wt" 2>/dev/null
+	rm -rf "$work"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# In the background, in a process group of its own, so a signal to this script stops it and all it started at once
+in_background() {
+	setsid "$@" &
+	child=$!
+	wait "$child"
+	local status=$?
+	child=
+	return $status
+}
+
+# Runs Maven with its output in a log, and shows its errors if it fails: the log goes with $work
+build() { # <log name> <mvnw> <arguments>...
+	local log=$work/$1
+	shift
+	in_background "$@" -B >"$log" 2>&1 && return 0
+	echo "Build failed:" >&2
+	grep '^\[ERROR\]' "$log" | head -n 40 >&2 || tail -n 30 "$log" >&2
+	return 1
+}
+
+# The jar the build just made, not one an earlier version left in target/
+newest_jar() { # <target folder>
+	local jars
+	mapfile -t jars < <(ls -t "$1"/*.jar)
+	[ ${#jars[@]} -gt 0 ] && printf '%s' "${jars[0]}"
+}
+
+mkdir -p "$work" || exit
+classpath=(-Dmdep.outputFile="$work/classpath" -Dmdep.includeScope=test)
+if [ -n "$ref" ]; then
+	git worktree remove --force "$wt" 2>/dev/null # left over from an interrupted run
+	git worktree add --detach --quiet "$wt" "$commit" || exit
+	echo "Building ${commit:0:7} ($name) in $wt."
+	build app-build.log "$wt/mvnw" -f "$wt/pom.xml" package -Dmaven.test.skip=true || exit
+	jar=$(newest_jar "$wt/target") && cp "$jar" "$work/app.jar" \
+		&& cp "$wt/src/test/resources/application-test.yml" "$work/" || exit
+	git worktree remove --force "$wt" || exit
+	# The launcher is the working tree's, so a commit from before it existed runs too; it needs no frontend
+	echo "Building the launcher from the working tree."
+	build launcher-build.log ./mvnw test-compile dependency:build-classpath "${classpath[@]}" -Dskip.npm || exit
+else
+	echo "Building the working tree."
+	build app-build.log ./mvnw package -DskipTests dependency:build-classpath "${classpath[@]}" || exit
+	jar=$(newest_jar target) && cp "$jar" "$work/app.jar" \
+		&& cp src/test/resources/application-test.yml "$work/" || exit
+fi
+# Copies, so a later build or clean of target/ cannot change what runs
+mkdir -p "$work/launcher" "$work/run" && cp -r target/classes target/test-classes "$work/launcher/" || exit
+
+echo "Starting the app from its jar."
+in_background java -cp "$work/launcher/test-classes:$work/launcher/classes:$(cat "$work/classpath")" \
+	com.harvester.socialmediaharvester.support.MockedApp "$work/app.jar" "$work/application-test.yml" "$work/run"
+status=$?
+if [ -f "$work/run/app.log" ]; then
+	echo "The app's last output:" >&2
+	tail -n 30 "$work/run/app.log" >&2
+fi
+exit $status
