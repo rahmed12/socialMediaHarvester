@@ -72,14 +72,15 @@ public class RecordedResponsesConnector implements ClientHttpConnector {
 	private ClientHttpResponse answer(UnsentRequest request) {
 		String call = request.getMethod().name() + " " + RedactingHttpLogFilter.redact(request.getURI());
 		RecordedRoute route = routes.routeFor(request.getMethod(), request.getURI(), request.formBody())
-				.orElseThrow(() -> noRecording(call));
+				.orElseThrow(() -> loggedNoRecording(call));
 		log.info("Answered {} from recording {}{}; nothing was sent", call, Recordings.DIRECTORY, route.recording());
 		return new RecordedResponse(HttpStatusCode.valueOf(route.status()), recordings.get(route.recording()));
 	}
 
-	private static NoRecordingException noRecording(String call) {
-		log.warn("No recording for {}; nothing was sent. Add one to {}", call, RecordedRoutes.class.getName());
-		return new NoRecordingException(call);
+	private static NoRecordingException loggedNoRecording(String call) {
+		NoRecordingException noRecording = new NoRecordingException(call);
+		log.warn(noRecording.getMessage());
+		return noRecording;
 	}
 
 	/** So the default Tracking Window collects the recorded Posts, whatever the day. */

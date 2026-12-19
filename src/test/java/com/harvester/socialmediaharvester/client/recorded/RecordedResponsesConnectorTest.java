@@ -199,7 +199,8 @@ class RecordedResponsesConnectorTest {
 	void aFormNoRecordingWasCapturedForFailsNamingIt(FormCall call) {
 		StepVerifier.create(platform.post().uri(call.url()).body(BodyInserters.fromFormData(call.form()))
 						.retrieve().bodyToMono(String.class))
-				.expectErrorSatisfies(failure -> assertThat(failure).hasMessage("No recording for POST " + call.url()))
+				.expectErrorSatisfies(failure -> assertThat(failure)
+						.hasMessage("No recording for POST " + call.url() + NoRecordingException.WHAT_TO_DO))
 				.verify(Duration.ofSeconds(5));
 	}
 
@@ -235,7 +236,8 @@ class RecordedResponsesConnectorTest {
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure.getMessage().contains("EAAB-real-token")).isFalse();
 					assertThat(failure)
-							.hasMessage("No recording for GET " + GRAPH + "/12345?fields=id&access_token=****");
+							.hasMessage("No recording for GET " + GRAPH + "/12345?fields=id&access_token=****"
+									+ NoRecordingException.WHAT_TO_DO);
 				})
 				.verify(Duration.ofSeconds(5));
 	}
