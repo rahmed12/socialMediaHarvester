@@ -16,7 +16,7 @@ import org.springframework.core.io.DefaultResourceLoader;
  */
 public final class ProfileEnvironment {
 
-	private static final List<String> AGENT_DATABASE_VARIABLES = List.of("HARVESTER_DB_HOST", "HARVESTER_DB_PORT");
+	static final List<String> AGENT_DATABASE_VARIABLES = List.of("HARVESTER_DB_HOST", "HARVESTER_DB_PORT");
 
 	private ProfileEnvironment() {
 	}
@@ -28,11 +28,11 @@ public final class ProfileEnvironment {
 	/** With {@code variables} set in the shell as well. */
 	public static StandardEnvironment of(String profile, Map<String, String> variables) {
 		StandardEnvironment environment = new StandardEnvironment();
-		Map<String, Object> shell = new HashMap<>(environment.getSystemEnvironment());
-		AGENT_DATABASE_VARIABLES.forEach(shell::remove);
-		shell.putAll(variables);
+		Map<String, Object> systemEnvironment = new HashMap<>(environment.getSystemEnvironment());
+		AGENT_DATABASE_VARIABLES.forEach(systemEnvironment::remove);
+		systemEnvironment.putAll(variables);
 		String name = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
-		environment.getPropertySources().replace(name, new SystemEnvironmentPropertySource(name, shell));
+		environment.getPropertySources().replace(name, new SystemEnvironmentPropertySource(name, systemEnvironment));
 		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
 				new DefaultBootstrapContext(), profile);
 		return environment;

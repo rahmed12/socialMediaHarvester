@@ -145,10 +145,7 @@ jobs:
         uses: ./.github/actions/prepare-build
 
       - name: Start and seed the database
-        # A fresh PostgreSQL with harvester_dev, and the local profile's login,
-        # host, port, first Admin and db/seed in GITHUB_ENV, so the agent can run
-        # `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run` and sign in, as in
-        # the dev container. The app seeds it on its first start (#152).
+        # What the agent gets: .github/actions/agent-database/action.yml.
         uses: ./.github/actions/agent-database
 
       - name: Open the branch
