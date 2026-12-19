@@ -7,6 +7,25 @@ harvester:
     # The login works only on this database.
     username: ${DB_USER_HARVEST_DEV}
     password: ${DB_PASSWORD_HARVEST_DEV}
+  platforms:
+    youtube:
+      api-key: &placeholder placeholder-for-recorded-responses
+      login:
+        client-secret: *placeholder
+        consent-page-url: &recorded-consent-page ${harvester.connect.public-url}/connect/recorded-consent
+    instagram:
+      system-user-token: *placeholder
+      facebook-system-user-token: *placeholder
+      app-secret: *placeholder
+      login:
+        app-id: *placeholder
+        consent-page-url: *recorded-consent-page
+    facebook:
+      system-user-token: *placeholder
+      app-secret: *placeholder
+      login:
+        app-id: *placeholder
+        consent-page-url: *recorded-consent-page
 
 logging:
   level:

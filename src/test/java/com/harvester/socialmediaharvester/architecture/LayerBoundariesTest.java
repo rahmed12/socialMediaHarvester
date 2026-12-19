@@ -41,6 +41,7 @@ class LayerBoundariesTest {
 	private static final String ROOT = "com.harvester.socialmediaharvester";
 	private static final String PLATFORMS = ROOT + ".platform..";
 	private static final String PLATFORMS_BY_KEY = ROOT + ".platform.(*)..";
+	private static final String RECORDED_RESPONSES = ROOT + ".client.recorded..";
 
 	@ArchTest
 	static final ArchRule packagesDependOnlyAsTheTableAllows = layeredArchitecture()
@@ -82,6 +83,13 @@ class LayerBoundariesTest {
 			.matching(PLATFORMS_BY_KEY)
 			.should().notDependOnEachOther()
 			.because("each Platform is a self-contained plug-in (ADR 0004)");
+
+	@ArchTest
+	static final ArchRule onlyConfigPlugsInTheRecordedResponses = noClasses()
+			.that().resideOutsideOfPackages(ROOT + ".config..", RECORDED_RESPONSES)
+			.should().dependOnClassesThat().resideInAPackage(RECORDED_RESPONSES)
+			.because("only the local profile's config answers Platform calls from recordings; "
+					+ "code that used them directly would answer from recordings in prod too");
 
 	@ArchTest
 	static final ArchRule onlyRepositoriesReachTheDatabase = noClasses()

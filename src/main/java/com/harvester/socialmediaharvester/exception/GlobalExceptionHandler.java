@@ -114,6 +114,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return withDetail(failure, HttpStatus.NOT_FOUND, "This Connect option does not exist.", exchange);
 	}
 
+	@ExceptionHandler(NotAReturnAddressException.class)
+	Mono<ResponseEntity<Object>> notAReturnAddress(NotAReturnAddressException failure, ServerWebExchange exchange) {
+		return withDetail(failure, HttpStatus.BAD_REQUEST,
+				"The recorded consent page sends owners back only to this app's Platform callbacks", exchange);
+	}
+
 	@ExceptionHandler(PlatformLoginNotMatchedException.class)
 	Mono<ResponseEntity<Object>> platformLoginNotMatched(PlatformLoginNotMatchedException failure,
 			ServerWebExchange exchange) {

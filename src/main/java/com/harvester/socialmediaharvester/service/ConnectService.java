@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import com.harvester.socialmediaharvester.config.ConnectProperties;
 import com.harvester.socialmediaharvester.exception.ConnectOptionNotFoundException;
+import com.harvester.socialmediaharvester.exception.NotAReturnAddressException;
 import com.harvester.socialmediaharvester.exception.UnknownPlatformException;
 import com.harvester.socialmediaharvester.model.Brand;
 import com.harvester.socialmediaharvester.model.CollectionRunKind;
@@ -73,6 +74,14 @@ public class ConnectService {
 			List<String> pickedAccountIds) {
 		return links.findUsable(linkToken)
 				.flatMap(link -> authorizations.grant(link, platformKey, grant, pickedAccountIds));
+	}
+
+	public URI ownReturnAddress(String address) {
+		return platforms.withPlatformLogin().stream()
+				.map(platform -> returnAddress(platform.key()))
+				.filter(own -> own.toString().equals(address))
+				.findFirst()
+				.orElseThrow(NotAReturnAddressException::new);
 	}
 
 	private URI returnAddress(String platformKey) {

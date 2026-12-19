@@ -8,10 +8,12 @@ Choose a profile with `SPRING_PROFILES_ACTIVE`. There is no default: without one
 
 | Profile | Database | Login variables |
 | --- | --- | --- |
-| `local` | `harvester_dev`, application logging at DEBUG | `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV` |
-| `dev` | `harvester_dev` | `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV` |
+| `local` | `harvester_dev`, application logging at DEBUG; Platform calls answered from recorded responses | `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV` |
+| `dev` | `harvester_dev`; calls the real Platforms | `DB_USER_HARVEST_DEV`, `DB_PASSWORD_HARVEST_DEV` |
 | `prod` | `harvester_prod` | `DB_USER_HARVEST_PROD`, `DB_PASSWORD_HARVEST_PROD` |
 | `test` | `harvester_test` on each test JVM's own throwaway PostgreSQL, used by the tests only (`@ActiveProfiles("test")`) | `DB_USER_HARVEST_TEST`, `DB_PASSWORD_HARVEST_TEST` |
+
+`local` sends no Platform call: each is answered from its recording in `src/main/resources/platform-responses/` (the routing table is `client.recorded.RecordedRoutes`), and one with no recording fails as "No recording for GET …". Every recorded date-time is moved by one offset so the newest is a day old, so "Run now" on the YouTube Handle `@NBA` with the default Tracking Window collects the recorded Posts. It needs no Platform key, since `application-local.yml` gives each one a placeholder. An environment variable still outranks that file, so a real key set as one (such as `HARVESTER_PLATFORMS_YOUTUBE_APIKEY`) is read, but it goes nowhere: nothing is sent. "Connect" on a Connect Link opens the app's own stand-in consent page, which approves at once with a recorded code, so a YouTube or Instagram Platform Login finishes from recordings too. To call the real Platforms on the same `harvester_dev` database, use `SPRING_PROFILES_ACTIVE=dev` with the keys below. `local` and `prod` together refuse to start, like any two profiles.
 
 Each profile file (`application-<profile>.yml`) names its database host, port and name, and the variables holding its login. In PostgreSQL each login may connect only to its own database (`REVOKE CONNECT ... FROM PUBLIC`), so a profile paired with the wrong login or database fails at sign-in.
 

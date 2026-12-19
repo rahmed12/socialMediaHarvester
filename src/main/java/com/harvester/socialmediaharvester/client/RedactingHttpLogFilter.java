@@ -44,7 +44,7 @@ public class RedactingHttpLogFilter implements ExchangeFilterFunction {
 				.doOnNext(response -> log.debug("HTTP {} answered {}", call, response.statusCode().value()));
 	}
 
-	static String redact(URI url) {
+	public static String redact(URI url) {
 		MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(url).build().getQueryParams();
 		if (query.isEmpty()) {
 			return url.toString();

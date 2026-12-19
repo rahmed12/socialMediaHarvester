@@ -68,6 +68,14 @@ class EnvironmentProfileTest {
 						+ "Set SPRING_PROFILES_ACTIVE to one of " + CHOICES + ".");
 	}
 
+	/** local answers Platform calls from recordings: beside prod it would collect recordings into prod's data. */
+	@Test
+	void localBesideProdIsRefusedNamingBoth() {
+		assertThatThrownBy(() -> check(testSetup(), "local", "prod"))
+				.hasMessage("Only one environment profile may be active, but [local, prod] are. "
+						+ "Set SPRING_PROFILES_ACTIVE to one of " + CHOICES + ".");
+	}
+
 	// The packaged app has no application-test.yml: it lives in src/test/resources.
 	@Test
 	void theTestProfileOutsideTheTestsIsRefused() {
