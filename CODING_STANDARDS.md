@@ -21,4 +21,6 @@ Make the code say what it does. When a comment explains *what* or *how*, rename 
 
 A comment earns its place only for a *why* the code cannot express: a constraint from outside the code, such as a framework quirk or a reason a call must stay blocking. When the why is a design decision with alternatives and trade-offs, it belongs in an ADR in `docs/adr/`, and the comment is one line pointing to it (`// Blocks once at startup: ADR 0012.`).
 
-The factory workflows, `.github/workflows/agent-*.yml`, are exempt from the two-line limit (`CommentLengthRules`): they explain their triggers, tokens and trust boundaries in long header comments, and GitHub reads each workflow as one file that cannot point into code.
+**Say it once, where it's needed.** Guidance goes where the reader meets the problem: an error message that names the fix, a failing test, a one-line why beside the code. A doc line is for what none of those can carry, and never repeats a test, a message or another doc; a line that does is a review finding.
+
+The factory workflows, `.github/workflows/agent-*.yml`, are exempt from the two-line limit (`CommentLengthRules`): they explain their triggers, tokens and trust boundaries in long header comments, and GitHub reads each workflow as one file that cannot point into code. Those comments still say why, never what or how.
