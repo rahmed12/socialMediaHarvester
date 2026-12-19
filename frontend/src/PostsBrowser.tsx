@@ -49,8 +49,16 @@ export default function PostsBrowser({ handleId, canSeeRawPayloads = false }: Po
   useEffect(() => {
     let cancelled = false
     getJson<PostRow[]>(listUrl)
-      .then((body) => { if (!cancelled && body) setPosts(body) })
-      .catch((failure) => { if (!cancelled) setError(failure.message) })
+      .then((body) => {
+        if (cancelled) return
+        setError(null)
+        if (body) setPosts(body)
+      })
+      .catch((failure) => {
+        if (cancelled) return
+        setError(failure.message)
+        setPosts([])
+      })
     return () => { cancelled = true }
   }, [listUrl])
 
@@ -144,11 +152,13 @@ function PostFilters({ filters, acrossHandles, onChange }: PostFiltersProps) {
       {select('state', 'State', Object.entries(POST_STATE_LABELS), 'Any state')}
       <label>
         Published from
-        <input type="date" value={filters.publishedFrom} onChange={(event) => onChange('publishedFrom', event.target.value)} />
+        <input type="date" value={filters.publishedFrom} max={filters.publishedTo || undefined}
+          onChange={(event) => onChange('publishedFrom', event.target.value)} />
       </label>
       <label>
         Published to
-        <input type="date" value={filters.publishedTo} onChange={(event) => onChange('publishedTo', event.target.value)} />
+        <input type="date" value={filters.publishedTo} min={filters.publishedFrom || undefined}
+          onChange={(event) => onChange('publishedTo', event.target.value)} />
       </label>
       {select('sort', 'Sort', SORTS)}
     </fieldset>

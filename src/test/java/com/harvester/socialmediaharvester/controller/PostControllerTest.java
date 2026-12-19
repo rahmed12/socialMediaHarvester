@@ -182,6 +182,28 @@ class PostControllerTest {
 	}
 
 	@Test
+	void aPublishedRangeThatStartsAfterItEndsIsABadRequestOnBothLists() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+		String reversed = "?publishedFrom=2025-12-31&publishedTo=2025-12-01";
+
+		for (String list : List.of("/api/posts", "/api/handles/" + handle + "/posts")) {
+			viewer().get().uri(list + reversed).exchange()
+					.expectStatus().isBadRequest()
+					.expectBody().jsonPath("$.detail")
+					.isEqualTo("publishedFrom (2025-12-31) must be on or before publishedTo (2025-12-01)");
+		}
+	}
+
+	@Test
+	void aPublishedRangeOfOneDayListsThatDaysPosts() {
+		long handle = harvestedHandle("NBA", "@NBA", UnaryOperator.identity());
+
+		assertPostsOf("/api/posts?publishedFrom=2025-12-28&publishedTo=2025-12-28", POSTGAME_SHOW);
+		assertPostsOf("/api/handles/" + handle + "/posts?publishedFrom=2025-12-31&publishedTo=2025-12-31",
+				TOP_PLAYS);
+	}
+
+	@Test
 	void thePostsOfAHandleThatDoesNotExistAreNotFound() {
 		viewer().get().uri("/api/handles/{id}/posts", 999).exchange()
 				.expectStatus().isNotFound();
