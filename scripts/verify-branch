@@ -35,6 +35,8 @@ finish() {
 	done
 	git worktree remove --force "$wt"
 	echo "Reports: $reports"
+	# Last, so a tail of the output always holds the verdict
+	[ -z "${verdict:-}" ] || echo "verify-branch: $verdict"
 }
 trap finish EXIT
 cd "$wt" || exit
@@ -52,15 +54,16 @@ fi
 # test-summary names failed reports by their path in the worktree, which finish() moves to $reports
 scripts/test-summary | sed "s#failed: target/#failed: $reports/#"
 
+verdict="FAILED on ${commit:0:7} at ./mvnw clean verify"
 if [ $status -eq 0 ]; then
 	# Its output names target/ paths too, also moved to $reports
 	scripts/mutation-test 2>&1 | sed "s#target/#$reports/#g" | tee "$reports/mutation.out"
 	mutation=${PIPESTATUS[0]}
-	if [ "$mutation" -eq 0 ] && grep -qE '^Mutants: [0-9]+ NO_COVERAGE;' "$reports/mutation.out"; then
-		echo "Every mutant is NO_COVERAGE: rerunning with the changed test classes."
-		scripts/mutation-test --tests changed 2>&1 | sed "s#target/#$reports/#g"
-		mutation=${PIPESTATUS[0]}
+	mutants=$(grep '^Mutants:' "$reports/mutation.out" | sed 's/ (.*//')
+	if [ "$mutation" -eq 0 ]; then
+		verdict="PASSED on ${commit:0:7}${mutants:+ ($mutants)}"
+	else
+		status=1 verdict="FAILED on ${commit:0:7} at scripts/mutation-test"
 	fi
-	[ "$mutation" -eq 0 ] || status=1
 fi
 exit $status

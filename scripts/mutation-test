@@ -18,18 +18,23 @@ lines=target/mutation-test.lines
 # The base is where the branch left main: one diff from it holds the committed, staged and unstaged changes
 base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
 
-if [ "$tests" = changed ]; then
-	mapfile -t test_files < <({ git diff --name-only --diff-filter=d "$base" -- 'src/test/java/*Test.java'
+# The test classes changed since the base, comma-separated; empty when there are none
+changed_tests() {
+	local file class list=''
+	while IFS= read -r file; do
+		class=${file#src/test/java/}; class=${class%.java}
+		list+="${list:+,}${class//\//.}"
+	done < <({ git diff --name-only --diff-filter=d "$base" -- 'src/test/java/*Test.java'
 		git ls-files --others --exclude-standard -- 'src/test/java/*Test.java'; } | sort -u)
-	if [ ${#test_files[@]} -eq 0 ]; then
+	echo "$list"
+}
+
+if [ "$tests" = changed ]; then
+	tests=$(changed_tests)
+	if [ -z "$tests" ]; then
 		echo "No test classes changed since ${base:0:7}: nothing to run with --tests changed." >&2
 		exit 2
 	fi
-	tests=
-	for file in "${test_files[@]}"; do
-		class=${file#src/test/java/}; class=${class%.java}
-		tests+="${tests:+,}${class//\//.}"
-	done
 fi
 
 if [ ${#files[@]} -gt 0 ]; then
@@ -61,14 +66,19 @@ for file in "${files[@]}"; do
 	classes+="${classes:+,}$class,$class\$*"
 	class_tests+="${class_tests:+,}$class*Test"
 done
+# A test named after another class, such as a controller test covering a DTO, runs too when the branch changed it
+if [ -z "$tests" ]; then
+	changed=$(changed_tests)
+	tests=$class_tests${changed:+,$changed}
+fi
 echo "Mutating: ${files[*]}"
-echo "Tests: ${tests:-$class_tests}"
+echo "Tests: $tests"
 
 log=target/mutation-test.log
 rm -rf target/pit-reports
 started=$SECONDS
 if ! ./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
-	"-DtargetClasses=$classes" "-DtargetTests=${tests:-$class_tests}" >"$log" 2>&1; then
+	"-DtargetClasses=$classes" "-DtargetTests=$tests" >"$log" 2>&1; then
 	errors=$(grep '^\[ERROR\]' "$log" | head -n 40 || true)
 	if [ -n "$errors" ]; then echo "$errors" >&2; else tail -n 30 "$log" >&2; fi
 	echo "PIT failed; full output in $log" >&2
