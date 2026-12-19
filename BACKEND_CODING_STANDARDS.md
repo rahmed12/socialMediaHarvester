@@ -72,6 +72,8 @@ Introduce an abstraction (an interface, a base class, a factory) only when it so
 | Conflicting resource | 409 |
 | Unexpected application failure | 500 |
 
+A request answers with the first failure in the order it moves through the server: authentication (401), permission (403), the request itself (400), what it names (404), then its state (409). So an invalid request naming a missing resource answers 400.
+
 ## Web security
 
 - The backend renders no HTML: every page is the frontend's, and the backend answers it with JSON. A redirect, such as the end of a Platform Login, goes to a page of the frontend.
