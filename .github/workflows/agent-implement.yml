@@ -145,7 +145,6 @@ jobs:
         uses: ./.github/actions/prepare-build
 
       - name: Start and seed the database
-        # What the agent gets: .github/actions/agent-database/action.yml.
         uses: ./.github/actions/agent-database
 
       - name: Open the branch

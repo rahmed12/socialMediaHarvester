@@ -82,7 +82,7 @@ spring:
       shutdown-quiet-period: 0s
   flyway:
     clean-disabled: false
-    # Over SPRING_FLYWAY_LOCATIONS, which adds db/seed for the agent workflows' app; tests start empty (SeedTest).
+    # The agent jobs' SPRING_FLYWAY_LOCATIONS adds db/seed; tests start on empty tables.
     locations: classpath:db/migration
     # Flyway migrates, and cleans, only this run's schema; @AppTest supplies its name.
     schemas: ${harvester.test-schema}

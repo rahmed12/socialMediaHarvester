@@ -81,8 +81,7 @@ jobs:
           # shellcheck disable=SC2016 # $err is actionlint's Go template variable, not bash's
           "$RUNNER_TEMP/actionlint" -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}\n{{end}}'
 
-      # actionlint reads workflows only, so this shellchecks the executable scripts under .github/actions; a composite
-      # action's inline run: shell (prepare-build's) stays unchecked.
+      # actionlint shellchecks only the workflows' own run: scripts, not the scripts under .github/actions.
       - name: shellcheck the actions' scripts
         run: git ls-files -s .github/actions | awk '$1 == "100755" { print $4 }' | xargs --no-run-if-empty shellcheck
 

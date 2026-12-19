@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -22,26 +21,22 @@ import com.harvester.socialmediaharvester.model.PostFilter;
 import com.harvester.socialmediaharvester.model.PostInList;
 import com.harvester.socialmediaharvester.model.PostState;
 import com.harvester.socialmediaharvester.model.TrackingWindows;
+import com.harvester.socialmediaharvester.platform.youtube.YouTubePlatform;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
 import com.harvester.socialmediaharvester.support.AppTest;
 
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
-/**
- * db/seed, which only the agent workflows' database gets (.github/actions/agent-database), still fits the migrated
- * tables: applied after the migrations, its Brand, Handle, Posts and Alert read back through the repositories.
- */
 @AppTest
 class SeedTest {
 
-	/**
-	 * The seed keeps its own history: the other test contexts in this JVM share the schema's, and would refuse an
-	 * applied migration they cannot find. HarnessReset empties it with the other tables before each test.
-	 */
+	/** Other test contexts share the schema's history, and Flyway refuses an applied migration it cannot find. */
 	private static final String SEED_HISTORY = "seed_schema_history";
-	/** A second, empty history makes Flyway run the seed again, as it does a changed seed. */
+	/** Flyway applies the seed again on an empty history, as it does a changed seed. */
 	private static final String SECOND_SEED_HISTORY = "second_seed_schema_history";
-	private static final String NBA_PLATFORM_ACCOUNT_ID = "UCWJ2lWNubArHWmf3FIHbfcQ";
+	private static final String NBA_CHANNEL_ID = "UCWJ2lWNubArHWmf3FIHbfcQ";
+	private static final PostFilter NO_FILTER = new PostFilter(null, null, null, null, null, null, null, null);
 
 	@Autowired
 	Flyway flyway;
@@ -61,18 +56,24 @@ class SeedTest {
 	@Autowired
 	DatabaseClient database;
 
+	@Autowired
+	YouTubePlatform youTube;
+
+	@Autowired
+	PlatformRegistry platforms;
+
 	@Test
 	void theSeedFillsTheMigratedTablesTheScreensRead() {
 		applySeed(SEED_HISTORY);
 
-		StepVerifier.create(brands.findAllNotRemoved().map(Brand::name)).expectNext("NBA").verifyComplete();
-		StepVerifier.create(handles.findByPlatformKeyAndPlatformAccountId("youtube", NBA_PLATFORM_ACCOUNT_ID))
+		assertTheOnlyBrandIsNba();
+		StepVerifier.create(handles.findByPlatformKeyAndPlatformAccountId(youTube.key(), NBA_CHANNEL_ID))
 				.assertNext(handle -> {
 					assertThat(handle.name()).isEqualTo("@NBA");
 					assertThat(handle.status()).isEqualTo(HandleStatus.ACTIVE);
 				})
 				.verifyComplete();
-		StepVerifier.create(allPosts())
+		StepVerifier.create(allPostsAsOfDatabaseNow())
 				.assertNext(seeded -> assertThat(seeded)
 						.extracting(post -> post.post().title(), PostInList::state,
 								post -> post.latestMetrics().views(), PostInList::metricSnapshots)
@@ -93,15 +94,20 @@ class SeedTest {
 		applySeed(SEED_HISTORY);
 		applySeed(SECOND_SEED_HISTORY);
 
-		StepVerifier.create(brands.findAllNotRemoved().map(Brand::name)).expectNext("NBA").verifyComplete();
-		StepVerifier.create(allPosts()).assertNext(seeded -> assertThat(seeded).hasSize(3)).verifyComplete();
+		assertTheOnlyBrandIsNba();
+		StepVerifier.create(allPostsAsOfDatabaseNow())
+				.assertNext(seeded -> assertThat(seeded).hasSize(3))
+				.verifyComplete();
 	}
 
-	/** As of the database's now(), which the seed's times follow, not the test clock. */
-	private Mono<List<PostInList>> allPosts() {
+	private void assertTheOnlyBrandIsNba() {
+		StepVerifier.create(brands.findAllNotRemoved().map(Brand::name)).expectNext("NBA").verifyComplete();
+	}
+
+	private Mono<List<PostInList>> allPostsAsOfDatabaseNow() {
 		return databaseNow()
-				.flatMapMany(now -> posts.findAll(new PostFilter(null, null, null, null, null, null, null, null),
-						new TrackingWindows(Map.of("youtube", 14), now), new ListPage(0, 50)))
+				.flatMapMany(now -> posts.findAll(NO_FILTER,
+						new TrackingWindows(platforms.defaultTrackingWindowDays(), now), new ListPage(0, 50)))
 				.collectList();
 	}
 

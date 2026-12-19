@@ -45,7 +45,7 @@ public final class AppFromJar implements AutoCloseable {
 	private static final List<String> OVERRIDING_VARIABLES = Stream.concat(
 			Stream.of("SPRING_PROFILES_ACTIVE", "PORT", "HARVESTER_FIRST_ADMIN_EMAIL", "HARVESTER_FIRST_ADMIN_USERNAME",
 					"HARVESTER_FIRST_ADMIN_PASSWORD", "HARVESTER_PUBLIC_URL", "SPRING_FLYWAY_LOCATIONS"),
-			ProfileEnvironment.AGENT_DATABASE_VARIABLES.stream()).toList();
+			ProfileEnvironment.DATABASE_ADDRESS_VARIABLES.stream()).toList();
 
 	private final PlatformApiStub platformApi;
 	private final Process process;
