@@ -18,16 +18,9 @@ A workflow started by an issue label runs from the default branch, so it does no
 
 1. **`FACTORY_PAT`**: a fine-grained personal access token on this repository only, with Actions, Issues, Pull requests, Contents and Workflows all read/write. Save it as a repository secret under exactly that name. The built-in `GITHUB_TOKEN` cannot do the factory's job: by default it may not open a pull request, and a label it applies starts no workflow, so the chain from implement to review would break.
 2. **`CLAUDE_CODE_OAUTH_TOKEN`**: run `claude setup-token`, copy the token without stray newlines, and save it as a repository secret.
-3. **Labels**: no workflow can create the label that starts it, so create them once:
+3. **Labels**: no workflow can create the label that starts it, so create them once with `scripts/create-github-labels -R <owner/repo>`, which creates or updates every label the project uses and is safe to rerun.
 
-   ```sh
-   gh label create "agent:implement" --color 5319E7 --description "Hand this issue or pull request to the implementer agent"
-   gh label create "agent:review" --color 5319E7 --description "Ask the review workflow to read this pull request"
-   gh label create "agent:implement-spec" --color 5319E7 --description "Work this spec through the implement-spec queue"
-   gh label create "agent:update-branch" --color 5319E7 --description "Merge the base into this pull request and resolve conflicts"
-   ```
-
-   `agent:implement` serves both implement workflows: on an issue it builds the ticket, on a pull request it works through the feedback. The workflows create `agent:in-progress`, `agent:blocked`, `agent:queued` and `spec:<n>` themselves.
+   `agent:implement` serves both implement workflows: on an issue it builds the ticket, on a pull request it works through the feedback. A workflow also creates any label it applies that is missing, and the per-spec `spec:<n>` labels come only from `agent-implement-spec.yml`.
 4. **Who can start it**: only people with triage access or above can label. In the repository settings, limit issue and pull request creation to collaborators, so strangers cannot feed the agents.
 
 Each workflow's header comment explains its triggers, where the tokens go and why. Before it commits, the agent runs `./mvnw clean verify` through `.github/actions/prepare-build`, the same setup `ci.yml` uses, and its commits go through `scripts/git-hooks/pre-commit`.

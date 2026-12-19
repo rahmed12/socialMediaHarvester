@@ -139,7 +139,7 @@ Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v se
 ### GitHub
 
 - [ ] `gh auth status` is logged in with the `repo` and `workflow` scopes. Fix: `gh auth login`.
-- [ ] The labels the skills use exist: `ready-for-agent` and `points:1`, `points:2`, `points:3`, `points:5`, `points:8`, `points:13`. Check: `gh label list`.
+- [ ] The labels exist. Check: `gh label list`. Fix: `scripts/create-github-labels`.
 
 ### Final check
 
