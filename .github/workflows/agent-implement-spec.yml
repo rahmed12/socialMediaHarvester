@@ -420,8 +420,7 @@ jobs:
 
       - name: Install agent-browser
         # The agent drives the app with it for screenshots and checks. Without
-        # it here, each run installs it mid-session. Same version as the
-        # cache key above and agent-explore.yml's.
+        # it here, each run installs it mid-session.
         run: |
           npm install -g agent-browser@0.27.0
           agent-browser install
