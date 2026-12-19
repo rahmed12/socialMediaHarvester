@@ -14,7 +14,7 @@ scripts/mutation-test --tests 'com.harvester.socialmediaharvester.service.RateLi
 scripts/mutation-test --tests changed       # the test classes changed since main
 ```
 
-With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. PIT mutates whole classes, and the script reports only the mutants on changed lines. By default each class is tested by `<Class>*Test`, which misses tests named after something else, such as a controller test covering a DTO. For a branch's changes, use `--tests changed`. When every mutant is `NO_COVERAGE`, its real tests have other names, so pass them with `--tests` (comma-separated globs).
+With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. PIT mutates whole classes, and the script reports only the mutants on changed lines. By default each class is tested by `<Class>*Test` and by the test classes changed since main, such as a controller test covering a DTO. When every mutant is `NO_COVERAGE`, its real tests have other names and didn't change, so pass them with `--tests` (comma-separated globs).
 
 Each run replaces these files below `target/`, and `clean` deletes them:
 

@@ -14,7 +14,7 @@ The judgement calls every change to the browser app (`frontend/`) and its smoke 
 - URL attributes (`href`, `src`, `action`, `formaction`, `xlink:href`) keep only http, https, mailto and relative URLs; the UI runtime drops any other scheme, such as a stored `javascript:` link, and never writes lowercase `onclick`-style attributes.
 - Every data-changing request goes through `api` `send`, which carries the session's CSRF token from `/api/csrf`.
 - A page, sidebar item or control is shown by a permission from `/api/me` (`pages.tsx` gives each page its permission), never by a role name or a ranking of roles. The server decides which permissions a role has and checks them on every request; the app's check only decides what to show, and a refused request is still handled as a failure (ADR 0016).
-- An API failure is read as the backend's problem body (RFC 9457) and shown to the user in an element with the `error` class; the app never shows a stack trace or raw response.
+- An API failure is read as the backend's problem body (RFC 9457) and shown to the user in an element with the `error` class, in place of what failed to load: the previous result and any empty-state line ("No … match.") go away. The app never shows a stack trace or raw response.
 
 ## Styling
 

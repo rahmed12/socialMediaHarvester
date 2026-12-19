@@ -8,11 +8,16 @@ Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 - standards: CODING_STANDARDS.md, BACKEND_CODING_STANDARDS.md,
   FRONTEND_CODING_STANDARDS.md, AGENTS.md and docs/adr/
 
-Leave the human reviewer as little as possible. Fix every finding you can on
-`{{BRANCH}}`, and commit each fix through the pre-commit hook (no
-`--no-verify`). Before your last commit, `scripts/verify-branch` must pass,
-and every mutant it prints is accounted for (skill `mutation-testing`). Run
-builds in the foreground. The workflow pushes your commits.
+Leave the human reviewer only the decisions the spec and the standards don't
+make: a product choice, or a spec line that reads two ways. Fix every other
+finding on `{{BRANCH}}`, judgement calls and mild smells included, at its
+root: the deepest change the diff's code allows (skill `codebase-design`).
+Commit each fix through the pre-commit hook (no `--no-verify`).
+
+After your last fix, `scripts/verify-branch` must pass, and every mutant it
+prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
+the implementer's run and CI already cover this head. Run builds in the
+foreground. The workflow pushes your commits.
 Leave `.github/` and `.sandcastle/` untouched.
 
 Every finding you leave unfixed becomes an inline comment on its file and
@@ -22,7 +27,8 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
     ## Standards: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, worst first: each one fixed
-    (its commit) or left (its file and line), citing the rule by heading.
+    (its commit) or left (its file and line, and the decision it needs),
+    citing the rule by heading.
 
     ## Spec: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, fixed or left.
