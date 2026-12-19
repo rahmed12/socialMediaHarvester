@@ -14,8 +14,9 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
 - The review workflow checks you against the ticket's "Done when". Reread it
   before you stop.
 - While working, run `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes
-  you changed. Before your last commit, `./mvnw clean verify` and
-  `scripts/test-summary` must both pass.
+  you changed. Before your last commit, `scripts/verify-branch` must pass, and
+  every mutant it prints is accounted for (skill `mutation-testing`). Run
+  builds in the foreground.
 - Commit with `git commit` on the current branch. When the pre-commit hook
   rejects a commit, fix the work and commit again. The hook stays as it is:
   no `--no-verify`, no edits to `scripts/git-hooks/` or `core.hooksPath`.
@@ -25,14 +26,12 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
   ticket is parked for a person. The workflow pushes and opens the pull
   request.
 - Leave `.github/` and `.sandcastle/` untouched.
+- When the change shows in the UI, save a before and an after screenshot as
+  PNGs in /tmp/evidence/.
 
 Write your summary to /tmp/pr-body.md in the voice of the `pr` skill: what the
 ticket asked for, what you built, what you deliberately left out. Its Evidence
-section shows a before and an after:
-
-- Always, as a test run: the new test failing before your change, and passing
-  after it, from your own `./mvnw test` output.
-- When the change shows in the UI and you can take screenshots, a before and
-  an after screenshot as PNGs in /tmp/evidence/. Reference each by its
-  absolute path, e.g. `![before](/tmp/evidence/before.png)` and
-  `![after](/tmp/evidence/after.png)`. The workflow uploads them.
+section shows the new test failing before your change, and passing after it,
+from your own `./mvnw test` output. In its Evidence section, reference each
+screenshot by its absolute path, e.g. `![after](/tmp/evidence/after.png)`.
+The workflow uploads them.

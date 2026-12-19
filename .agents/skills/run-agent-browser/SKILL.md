@@ -16,15 +16,25 @@ agent-browser install
 
 ## Start the app and sign in
 
-Start the app as the project's AGENTS.md says, and sign in with the credentials it names. Pass them through the shell as variables, so their values never appear in your output:
+Start the app as AGENTS.md says, `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, and sign in with `HARVESTER_FIRST_ADMIN_*`. On a factory runner the workflow has already started a seeded database and set those variables, and `local` answers Platform calls from recorded responses. Pass the credentials through the shell as variables, so their values never appear in your output:
 
 ```bash
-agent-browser open <app-url>/login
-agent-browser find label "Email" fill "$<EMAIL_VARIABLE>"
-agent-browser find label "Password" fill "$<PASSWORD_VARIABLE>"
+agent-browser open http://localhost:8080/login
+agent-browser find label "Email" fill "$HARVESTER_FIRST_ADMIN_EMAIL"
+agent-browser find label "Password" fill "$HARVESTER_FIRST_ADMIN_PASSWORD"
 agent-browser find role button click --name "Sign in"
 agent-browser wait '<an element only a signed-in page has>'
 ```
+
+For a "before", start the base from its own worktree on another port, and open `http://localhost:8081`:
+
+```bash
+git worktree add --detach /tmp/base origin/<base>
+cd /tmp/base
+SPRING_PROFILES_ACTIVE=local PORT=8081 ./mvnw spring-boot:run &
+```
+
+Stop a server you started in the background with `kill $!` (SIGTERM): a background job of a non-interactive shell ignores Ctrl+C. Start it as one command, as above, so `$!` is the server and not a subshell that would leave it running.
 
 ## Ask the page a yes-or-no question
 

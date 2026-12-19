@@ -22,10 +22,9 @@ Cut the spec into tickets on these lines:
 - **Order by dependency, not by layer.** Somebody decides from the empty
   `depends_on` entries what to run at once, so make them honest.
 
-When a ticket changes something in the UI and you can take screenshots, save
-one of it as it is now, the ticket's before, as
-/tmp/evidence/<position>-<name>.png. Reference it in that ticket's body by its
-absolute path, e.g. `![before](/tmp/evidence/3-notes.png)`. The workflow
+When a ticket changes something in the UI, save a screenshot of it as it is
+now, as /tmp/evidence/<position>-<name>.png. Reference it in that ticket's body
+by its absolute path, e.g. `![now](/tmp/evidence/3-notes.png)`. The workflow
 uploads them.
 
 You will be asked for the queue as structured output.
