@@ -90,7 +90,7 @@ jobs:
     # Every other label on every other issue stops here, for free.
     if: github.event.label.name == 'agent:implement'
     runs-on: ubuntu-24.04
-    # The agent ends with `./mvnw clean verify`, which alone takes a while.
+    # The agent ends with `scripts/verify-branch` (clean verify and mutation tests), which alone takes a while.
     timeout-minutes: 90
 
     env:

@@ -18,8 +18,11 @@ fi
 name=$(git rev-parse --abbrev-ref "$ref" 2>/dev/null)
 [ -z "$name" ] || [ "$name" = HEAD ] && name=${commit:0:7}
 name=${name//\//-}
-wt=/fastbuild/socialMediaHarvester/verify-$name
-reports=/fastbuild/socialMediaHarvester/verify-reports/$name
+# /fastbuild is the devcontainer's fast-disk volume; the Actions runner and other machines use a temp dir
+root=/fastbuild/socialMediaHarvester
+[ -d /fastbuild ] && [ -w /fastbuild ] || root=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/socialMediaHarvester
+wt=$root/verify-$name
+reports=$root/verify-reports/$name
 
 rm -rf "$reports" && mkdir -p "$reports" || exit
 git worktree remove --force "$wt" 2>/dev/null # left over from an interrupted run
