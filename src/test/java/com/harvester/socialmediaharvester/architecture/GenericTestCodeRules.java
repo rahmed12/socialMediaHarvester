@@ -58,6 +58,14 @@ public final class GenericTestCodeRules {
 						+ "its warning buries the warnings that matter");
 	}
 
+	/** Tests assert with AssertJ: no class depends on Hamcrest. */
+	public static ArchRule testsAssertWithAssertJ() {
+		return noClasses()
+				.should().dependOnClassesThat().resideInAPackage("org.hamcrest..")
+				.because("one assertion library keeps tests reading alike; Hamcrest stays on the classpath only "
+						+ "through spring-boot-starter-test");
+	}
+
 	private static boolean targetIsMarkedForRemoval(JavaCall<?> call) {
 		return call.getTarget().resolveMember().filter(GenericTestCodeRules::isMarkedForRemoval).isPresent();
 	}

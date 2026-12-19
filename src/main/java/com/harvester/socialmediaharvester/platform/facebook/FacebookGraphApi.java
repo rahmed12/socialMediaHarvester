@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-
 import com.harvester.socialmediaharvester.client.MetaGraphApi;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Answer;
 import com.harvester.socialmediaharvester.client.MetaGraphApi.Error;

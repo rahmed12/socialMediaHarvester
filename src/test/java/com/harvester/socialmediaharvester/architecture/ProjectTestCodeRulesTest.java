@@ -47,6 +47,9 @@ class ProjectTestCodeRulesTest {
 	@ArchTest
 	static final ArchRule testsCallNothingMarkedForRemoval = GenericTestCodeRules.testsCallNothingMarkedForRemoval();
 
+	@ArchTest
+	static final ArchRule testsAssertWithAssertJ = GenericTestCodeRules.testsAssertWithAssertJ();
+
 	/**
 	 * Every Harvester in main has a non-abstract {@link PlatformHarvesterContract} test in its own package, where a
 	 * Platform's contract test lives beside its plug-in.

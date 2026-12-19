@@ -11,7 +11,8 @@ Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 Leave the human reviewer as little as possible. Fix every finding you can on
 `{{BRANCH}}`, and commit each fix through the pre-commit hook (no
 `--no-verify`). Before your last commit, `./mvnw clean verify` and
-`scripts/test-summary` must both pass. The workflow pushes your commits.
+`scripts/test-summary` must both pass. Run builds in the foreground. The
+workflow pushes your commits.
 Leave `.github/` and `.sandcastle/` untouched.
 
 Every finding you leave unfixed becomes an inline comment on its file and

@@ -26,6 +26,12 @@
 		<property name="message" value="Put the code after a comment''s closing */ on its own line."/>
 	</module>
 
+	<!-- Two blank lines in a row, blank meaning empty or whitespace only, with LF or CRLF line endings -->
+	<module name="RegexpMultiline">
+		<property name="format" value="^[ \t\r]*\n[ \t\r]*\n"/>
+		<property name="message" value="Separate code with at most one blank line."/>
+	</module>
+
 	<module name="TreeWalker">
 		<!-- Every local variable is declared with its type, so a reader sees the type where it is declared -->
 		<module name="RegexpSinglelineJava">
