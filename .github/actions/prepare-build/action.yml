@@ -11,24 +11,23 @@ runs:
       with:
         distribution: temurin
         java-version: "25"
-        cache: maven
 
-    # setup-java caches ~/.m2/repository (which also holds the Node and npm archives frontend-maven-plugin
-    # downloads). This adds the Maven the wrapper downloads, the Node it unpacks and npm's package cache.
-    - name: Cache the Maven wrapper, Node and npm
+    # Per job, since a key saves only once: a shared key went to the smoke job, whose `verify` skips the clean plugin.
+    # ~/.m2/repository also holds the Node and npm archives that frontend-maven-plugin downloads.
+    - name: Cache Maven's repository and wrapper, Node and npm
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
+          ~/.m2/repository
           ~/.m2/wrapper
           ~/.npm
           frontend/node
-        # Per job: the smoke job's npm cache also holds smoke/'s packages.
-        key: node-npm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'pom.xml', 'frontend/package-lock.json', 'smoke/package-lock.json') }}
-        # Label-started agent runs cannot save to main's cache (an issue-label run restores only, a PR's run saves for
-        # that PR alone), so they fall back to the build job's, saved on pushes to main.
+        key: maven-node-${{ runner.os }}-${{ github.job }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'pom.xml', 'frontend/package-lock.json', 'smoke/package-lock.json') }}
+        # After a pom.xml or lockfile change, the job's last cache comes back and only the difference downloads.
+        # Label-started agent runs cannot save to main's cache, so they fall back to the build job's.
         restore-keys: |
-          node-npm-${{ runner.os }}-${{ github.job }}-
-          node-npm-${{ runner.os }}-build-
+          maven-node-${{ runner.os }}-${{ github.job }}-
+          maven-node-${{ runner.os }}-build-
 
     # ThrowawayPostgres runs initdb, pg_ctl and postgres from /usr/lib/postgresql/17/bin as the runner's user;
     # no cluster or service, since each test JVM starts its own server on a free port.
