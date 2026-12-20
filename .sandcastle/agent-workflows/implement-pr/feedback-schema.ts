@@ -1,4 +1,4 @@
-import { z } from "zod/v4";
+import { z } from "zod";
 
 // What the agent says back on the pull request. Its commits are the rest of
 // the answer. The workflow posts the replies in their threads, the comments

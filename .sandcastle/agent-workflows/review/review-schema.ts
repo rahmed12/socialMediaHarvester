@@ -1,4 +1,4 @@
-import { z } from "zod/v4";
+import { z } from "zod";
 
 // The findings the review left unfixed. The workflow posts each one as an
 // inline comment on the pull request, on its file and line.

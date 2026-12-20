@@ -1,4 +1,4 @@
-import { z } from "zod/v4";
+import { z } from "zod";
 
 // The workflow posts the comment on the pull request as it is.
 export const mergeReportSchema = z
