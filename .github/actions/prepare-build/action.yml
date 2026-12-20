@@ -1,5 +1,5 @@
-# What both Maven jobs in ci.yml need before ./mvnw: Java, the caches, PostgreSQL 17 for the tests' throwaway
-# servers (support.ThrowawayPostgres) and the database login variables the test profile reads.
+# What ci.yml's Maven jobs and the agent workflows need before ./mvnw: Java, the caches, PostgreSQL 17 for the tests'
+# throwaway servers (support.ThrowawayPostgres) and the database login variables the test profile reads.
 name: Prepare the Maven build
 description: Java 25, Maven and Node caches, PostgreSQL 17 binaries and throwaway database logins.
 
@@ -12,8 +12,8 @@ runs:
         distribution: temurin
         java-version: "25"
 
-    # Not setup-java's `cache: maven`: its key is shared and saves once, so the smoke job's `verify` (no clean) could
-    # save it without the clean plugin. ~/.m2/repository also holds the archives frontend-maven-plugin downloads.
+    # A key per job, since a key saves once and each job's differs: smoke's `verify` skips the clean plugin, and its
+    # npm cache holds smoke/'s packages. So not setup-java's `cache: maven`, whose one key every job shares.
     - name: Cache Maven's repository and wrapper, Node and npm
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
