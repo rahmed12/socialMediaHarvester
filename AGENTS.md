@@ -37,10 +37,6 @@ GitHub issues, through `gh`. See `docs/agents/issue-tracker.md`.
 
 The five default triage labels, each named after its role. See `docs/agents/triage-labels.md`.
 
-### Software factory
-
-Label-driven agent workflows (`agent:implement` on an issue or a PR, `agent:review`, `agent:update-branch`, `agent:implement-spec`) in `.github/workflows/agent-*.yml`, with their agents in `.sandcastle/`. See `docs/agents/software-factory.md`.
-
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
