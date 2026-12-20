@@ -1,4 +1,4 @@
-import { z } from "zod/v4";
+import { z } from "zod";
 
 // The first loop's answer: one spec turned into an ordered queue of tickets.
 // agent-implement-spec.yml creates one GitHub issue per entry, in `position`
