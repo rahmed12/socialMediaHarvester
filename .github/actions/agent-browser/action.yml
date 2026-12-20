@@ -12,8 +12,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # Saved only by warm-cache.yml: the agent workflows start on issue labels, and GitHub lets those restore a cache
-    # but not save one.
+    # Saved to main's cache by warm-cache.yml, which says why the agent runs cannot.
     - name: Cache agent-browser's Chrome
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

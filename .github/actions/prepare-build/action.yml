@@ -24,8 +24,8 @@ runs:
           frontend/node
         # Per job: the smoke job's npm cache also holds smoke/'s packages.
         key: node-npm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'pom.xml', 'frontend/package-lock.json', 'smoke/package-lock.json') }}
-        # The agent jobs start on issue labels, which GitHub lets restore a cache but not save one, so theirs never
-        # exists: they fall back to the build job's, saved on pushes to main.
+        # Label-started agent runs cannot save to main's cache (an issue-label run restores only, a PR's run saves for
+        # that PR alone), so they fall back to the build job's, saved on pushes to main.
         restore-keys: |
           node-npm-${{ runner.os }}-${{ github.job }}-
           node-npm-${{ runner.os }}-build-

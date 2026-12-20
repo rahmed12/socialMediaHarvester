@@ -1,0 +1,16 @@
+# What every agent job needs to build, run and drive the app, in one place so no job misses a step. The build setup
+# is ci.yml's, so the agent's `./mvnw clean verify` runs as CI's does. Needs npm (actions/setup-node) first.
+name: Prepare the agent's environment
+description: The Maven build, a seeded database and agent-browser.
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare the Maven build
+      uses: ./.github/actions/prepare-build
+
+    - name: Start and seed the database
+      uses: ./.github/actions/agent-database
+
+    - name: Install agent-browser
+      uses: ./.github/actions/agent-browser

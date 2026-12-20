@@ -293,23 +293,16 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Prepare the Maven build
-        # So the agent can start the app (AGENTS.md, "Seeing the app run") and
-        # screenshot what a ticket would change.
-        uses: ./.github/actions/prepare-build
-
-      - name: Start and seed the database
-        uses: ./.github/actions/agent-database
-
-      - name: Install agent-browser
-        uses: ./.github/actions/agent-browser
+      - name: Prepare the agent's environment
+        uses: ./.github/actions/agent-environment
 
       - name: Decompose the spec into a queue
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           OUTPUT_DIR: ${{ runner.temp }}
-        # Reads only. The queue comes back as queue.json, shaped and validated
-        # by .sandcastle/agent-workflows/implement-spec/decomposition-schema.ts.
+        # Writes no code: the step after this one creates the tickets. The queue
+        # comes back as queue.json, shaped and validated by
+        # .sandcastle/agent-workflows/implement-spec/decomposition-schema.ts.
         run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement-spec/decompose.ts
 
       - name: Write the queue as issues
@@ -414,18 +407,8 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Prepare the Maven build
-        # Java 25, the Maven and Node caches, PostgreSQL 17 for the tests'
-        # throwaway servers and the throwaway database logins: the same
-        # composite action ci.yml uses, so the agent's `./mvnw clean verify`
-        # runs exactly as CI's does.
-        uses: ./.github/actions/prepare-build
-
-      - name: Start and seed the database
-        uses: ./.github/actions/agent-database
-
-      - name: Install agent-browser
-        uses: ./.github/actions/agent-browser
+      - name: Prepare the agent's environment
+        uses: ./.github/actions/agent-environment
 
       - name: Claim the ticket
         # Moving the label first is what stops a cron tick that lands during a
