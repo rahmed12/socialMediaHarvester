@@ -147,18 +147,8 @@ jobs:
       - name: Start and seed the database
         uses: ./.github/actions/agent-database
 
-      - name: Cache agent-browser's Chrome
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.agent-browser/browsers
-          key: agent-browser-0.27.0-${{ runner.os }}
-
       - name: Install agent-browser
-        # The agent drives the app with it for screenshots and checks. Without
-        # it here, each run installs it mid-session.
-        run: |
-          npm install -g agent-browser@0.27.0
-          agent-browser install
+        uses: ./.github/actions/agent-browser
 
       - name: Open the branch
         id: branch

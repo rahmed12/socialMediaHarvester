@@ -7,7 +7,7 @@ on:
     branches: [main]
     # Where the agent-browser version lives.
     paths:
-      - .github/workflows/agent-*.yml
+      - .github/actions/agent-browser/**
       - .github/workflows/warm-cache.yml
   # GitHub deletes a cache unused for 7 days; a restore here counts as a use.
   schedule:
@@ -15,28 +15,24 @@ on:
   # Actions tab, "Run workflow": refill it by hand.
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read # the checkout, for the local action
 
 jobs:
   agent-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
-      - name: Cache agent-browser's Chrome
-        id: chrome
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.agent-browser/browsers
-          # The same key as the agent workflows' "Cache agent-browser's Chrome", or they never find it.
-          key: agent-browser-0.27.0-${{ runner.os }}
-
+      # The same action as the agent workflows, so the cache key is theirs.
       - name: Install agent-browser
-        if: steps.chrome.outputs.cache-hit != 'true'
-        run: |
-          npm install -g agent-browser@0.27.0
-          agent-browser install
+        uses: ./.github/actions/agent-browser
