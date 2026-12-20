@@ -12,8 +12,8 @@ runs:
         distribution: temurin
         java-version: "25"
 
-    # Per job, since a key saves only once: a shared key went to the smoke job, whose `verify` skips the clean plugin.
-    # ~/.m2/repository also holds the Node and npm archives that frontend-maven-plugin downloads.
+    # Not setup-java's `cache: maven`: its key is shared and saves once, so the smoke job's `verify` (no clean) could
+    # save it without the clean plugin. ~/.m2/repository also holds the archives frontend-maven-plugin downloads.
     - name: Cache Maven's repository and wrapper, Node and npm
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -23,7 +23,6 @@ runs:
           ~/.npm
           frontend/node
         key: maven-node-${{ runner.os }}-${{ github.job }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'pom.xml', 'frontend/package-lock.json', 'smoke/package-lock.json') }}
-        # After a pom.xml or lockfile change, the job's last cache comes back and only the difference downloads.
         # Label-started agent runs cannot save to main's cache, so they fall back to the build job's.
         restore-keys: |
           maven-node-${{ runner.os }}-${{ github.job }}-
