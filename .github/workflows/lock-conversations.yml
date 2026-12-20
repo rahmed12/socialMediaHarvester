@@ -1,0 +1,54 @@
+# Locks every issue when it opens and every pull request when it closes: ADR 0017.
+# dessant/lock-threads locks only closed threads after a quiet spell, so it can't lock an issue as it opens.
+name: Lock conversations
+
+on:
+  issues:
+    types: [opened]
+  # No checkout and no code from the pull request: the job only calls GitHub's lock API.
+  pull_request_target:
+    types: [closed, reopened]
+  # Catches anything an event missed, such as a run that failed.
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+# Named explicitly, so GitHub adds pipefail: a failed listing then fails the sweep.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Lock the new issue or the closed pull request
+        if: github.event.action == 'opened' || github.event.action == 'closed'
+        env:
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: gh api --method PUT "repos/$GH_REPO/issues/$NUMBER/lock" --silent
+
+      # GitHub refuses a review on a locked pull request, even from the owner.
+      - name: Unlock the reopened pull request
+        if: github.event.action == 'reopened'
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api --method DELETE "repos/$GH_REPO/issues/$NUMBER/lock" --silent
+
+      - name: Lock every issue, and every closed pull request, still unlocked
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          gh api --paginate "repos/$GH_REPO/issues?state=all&per_page=100" \
+            --jq '.[] | select((.locked | not) and (.pull_request == null or .state == "closed")) | .number' |
+            while read -r number; do
+              gh api --method PUT "repos/$GH_REPO/issues/$number/lock" --silent
+              echo "Locked #$number"
+            done
