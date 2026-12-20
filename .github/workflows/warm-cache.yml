@@ -1,0 +1,38 @@
+# Saves agent-browser's Chrome to main's cache for the agent jobs, whose label-started runs cannot: an issue-label run
+# may restore a cache but not save one, and a pull-request run saves for that PR alone.
+name: Warm the agents' cache
+
+on:
+  push:
+    branches: [main]
+    # Where the agent-browser version lives.
+    paths:
+      - .github/actions/agent-browser/**
+      - .github/workflows/warm-cache.yml
+  # GitHub deletes a cache unused for 7 days; a restore here counts as a use.
+  schedule:
+    - cron: "0 6 * * 1,4"
+  # Actions tab, "Run workflow": refill it by hand.
+  workflow_dispatch:
+
+permissions:
+  contents: read # the checkout, for the local action
+
+jobs:
+  agent-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      # The same action as the agent workflows, so the cache key is theirs.
+      - name: Install agent-browser
+        uses: ./.github/actions/agent-browser

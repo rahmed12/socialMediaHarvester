@@ -137,15 +137,8 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Prepare the Maven build
-        # Java 25, the Maven and Node caches, PostgreSQL 17 for the tests'
-        # throwaway servers and the throwaway database logins: the same
-        # composite action ci.yml uses, so the agent's `./mvnw clean verify`
-        # runs exactly as CI's does.
-        uses: ./.github/actions/prepare-build
-
-      - name: Start and seed the database
-        uses: ./.github/actions/agent-database
+      - name: Prepare the agent's environment
+        uses: ./.github/actions/agent-environment
 
       - name: Open the branch
         id: branch

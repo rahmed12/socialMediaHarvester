@@ -162,30 +162,9 @@ jobs:
         if: steps.batch.outputs.numbers != '[]'
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Prepare the Maven build
-        # So the agent can start the app (AGENTS.md, "Seeing the app run") and
-        # screenshot what an issue describes.
+      - name: Prepare the agent's environment
         if: steps.batch.outputs.numbers != '[]'
-        uses: ./.github/actions/prepare-build
-
-      - name: Start and seed the database
-        if: steps.batch.outputs.numbers != '[]'
-        uses: ./.github/actions/agent-database
-
-      - name: Cache agent-browser's Chrome
-        if: steps.batch.outputs.numbers != '[]'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.agent-browser/browsers
-          key: agent-browser-0.27.0-${{ runner.os }}
-
-      - name: Install agent-browser
-        # The agent drives the app with it for screenshots and checks. Without
-        # it here, each run installs it mid-session.
-        if: steps.batch.outputs.numbers != '[]'
-        run: |
-          npm install -g agent-browser@0.27.0
-          agent-browser install
+        uses: ./.github/actions/agent-environment
 
       - name: Explore
         if: steps.batch.outputs.numbers != '[]'

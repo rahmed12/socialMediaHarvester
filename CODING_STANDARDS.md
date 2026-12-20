@@ -13,7 +13,7 @@ Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of i
 
 ## Frameworks
 
-Use the documented mechanism of the framework or library before writing your own. A custom one carries a comment naming the documented one and why it doesn't fit.
+Use the documented mechanism of the framework or library, or the established best practice for the problem, before designing your own; this holds for workflows and tooling as much as for code. A custom one carries a comment naming the standard one and why it doesn't fit.
 
 ## Comments
 

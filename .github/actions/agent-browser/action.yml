@@ -1,0 +1,29 @@
+# The agents drive the running app with agent-browser for screenshots and checks; without this, each run installs it
+# and its Chrome mid-session. Needs npm (actions/setup-node) first.
+name: Install agent-browser
+description: agent-browser and its Chrome, with Chrome cached by version.
+
+inputs:
+  version:
+    # The one place to bump it. Pushing a change here makes warm-cache.yml save the new Chrome.
+    description: agent-browser's npm version.
+    default: "0.45.1"
+
+runs:
+  using: composite
+  steps:
+    # Saved to main's cache by warm-cache.yml, which says why the agent runs cannot.
+    - name: Cache agent-browser's Chrome
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.agent-browser/browsers
+        key: agent-browser-${{ inputs.version }}-${{ runner.os }}
+
+    # `install` downloads Chrome only when the cache did not bring it back.
+    - name: Install agent-browser and Chrome
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        npm install -g "agent-browser@$VERSION"
+        agent-browser install
