@@ -1,0 +1,77 @@
+# PIT diff filter: the ways to build it (#125)
+
+Part of [pit-diff-filter.md](pit-diff-filter.md), which has the answer, the summary tables and the measurements.
+
+### PIT's interceptor API (1.30.2)
+
+- **What to implement.** A `MutationInterceptorFactory`, which extends `ToolClasspathPlugin` and `ProvidesFeature` ([`MutationInterceptorFactory.java` L6-L10](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/build/MutationInterceptorFactory.java#L6-L10)), creates a `MutationInterceptor`. The interceptor implements `type()`, `begin(ClassTree)`, `intercept(Collection<MutationDetails>, Mutater)`, `end()`, and an optional default `initialise(CodeSource)` ([`MutationInterceptor.java` L10-L28](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/build/MutationInterceptor.java#L10-L28)). `intercept` returns the mutants to keep. `MutationDetails` gives `getClassName()`, `getFilename()` and `getLineNumber()` ([`MutationDetails.java`](https://github.com/hcoles/pitest/blob/1.30.2/pitest/src/main/java/org/pitest/mutationtest/engine/MutationDetails.java#L107-L141)).
+- **Which type.** `PRE_SCAN_FILTER` *"Remove mutants from processing, in prescan and main scan"*; `FILTER` runs in the main scan only ([`InterceptorType.java` L3-L23](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/build/InterceptorType.java#L3-L23)). The pre-scan exists so PIT can *"skip coverage generation when no mutants are found, e.g if pitest is being run against diffs"* ([`MutationCoverage.java` L233-L245](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/tooling/MutationCoverage.java#L233-L245), [L134-L138](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/tooling/MutationCoverage.java#L134-L138)). So `PRE_SCAN_FILTER` also skips the ~10 s coverage run when a change has no mutable changed line.
+- **Registration.** PIT has its own `ServiceLoader`, which reads `META-INF/services/<interface name>` ([`ServiceLoader.java` L39](https://github.com/hcoles/pitest/blob/1.30.2/pitest/src/main/java/org/pitest/util/ServiceLoader.java#L39)). The file is `META-INF/services/org.pitest.mutationtest.build.MutationInterceptorFactory`, as for PIT's own interceptors ([PIT's file](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/resources/META-INF/services/org.pitest.mutationtest.build.MutationInterceptorFactory)). See also [pitest.org, advanced](https://pitest.org/quickstart/advanced/).
+- **Where the jar must be.** pitest-maven loads features from its own plugin class loader ([`PitMojo.java` L455-L457](https://github.com/hcoles/pitest/blob/1.30.2/pitest-maven/src/main/java/org/pitest/maven/PitMojo.java#L455-L457)). The jar must therefore be a `<dependency>` of the pitest-maven `<plugin>`, as `pitest-junit5-plugin` is in [`pom.xml` L465-L472](https://github.com/rahmed12/socialMediaHarvester/blob/5e32e04c35b939ca3765f2bc9eea13113ff40e8a/pom.xml#L465-L472). Plugin dependencies *"apply as dependencies of the plugin that they are under"* ([Maven POM reference](https://maven.apache.org/pom.html)). Putting the class in `src/test/java` would not work, because that is the project class path, not the plugin's.
+- **Switching it on, with a parameter.** pitest-maven has `<features>` and `<extraFeatures>`, with user properties `features` and `extraFeatures` ([`PitMojo.java` L153-L165](https://github.com/hcoles/pitest/blob/1.30.2/pitest-maven/src/main/java/org/pitest/maven/PitMojo.java#L153-L165)). The syntax is `+NAME(param[value] other[value])`. Since 1.29.10 the parameters may also be separated by commas ([`FeatureParser.java` L14-L72](https://github.com/hcoles/pitest/blob/1.30.2/pitest/src/main/java/org/pitest/plugin/FeatureParser.java#L14-L72), commit [`2c3a24e9`](https://github.com/hcoles/pitest/commit/2c3a24e9)). The factory reads a value with `params.getString(FeatureParameter.named("file"))` ([`InterceptorParameters.java` L79-L91](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/build/InterceptorParameters.java#L79-L91)). Features are off unless `Feature.withOnByDefault(true)` ([`Feature.java` L28-L38](https://github.com/hcoles/pitest/blob/1.30.2/pitest/src/main/java/org/pitest/plugin/Feature.java#L28-L38), [`FeatureSelector.java` L43](https://github.com/hcoles/pitest/blob/1.30.2/pitest/src/main/java/org/pitest/plugin/FeatureSelector.java#L43)).
+- **What a missing jar does.** If `features` names a feature no jar provides, PIT stops with *"Unknown feature NAME"* ([`SettingsFactory.java` L208-L221](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/config/SettingsFactory.java#L208-L221), called from [`EntryPoint.java` L92](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/tooling/EntryPoint.java#L92)). If the pom names a plugin dependency that cannot be resolved, Maven fails too. So the dependency and the feature must both be conditional, kept together in one Maven profile that the script adds only when the jar is there.
+- **A model in PIT's own source.** `CLASSLIMIT` is a parameterised interceptor of about 30 lines ([`LimitNumberOfMutationsPerClassFilterFactory.java`](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/filter/LimitNumberOfMutationsPerClassFilterFactory.java)).
+
+**API stability.** From `git log` of each file at tag 1.30.2:
+
+| File | Changes that could break a plugin like ours |
+| --- | --- |
+| `MutationInterceptor` | Created 1.2.1 (2017). In 1.11.0 (2023) `initialise(CodeSource)` was added as a **default** method ([`11923c79`](https://github.com/hcoles/pitest/commit/11923c79)), which is source- and binary-compatible. No other signature change. |
+| `MutationInterceptorFactory` | No signature change since 1.4.0 (2018). |
+| `InterceptorParameters` | `getString` moved from PIT's own `Option` to `java.util.Optional` in 1.4.0 ([`621a3b22`](https://github.com/hcoles/pitest/commit/621a3b22)). Since then only constructors were added, and the old ones are kept `@Deprecated` (1.16.3 [`18c49892`](https://github.com/hcoles/pitest/commit/18c49892), 1.25.0 [`d8f7f868`](https://github.com/hcoles/pitest/commit/d8f7f868)). Plugins don't call constructors. |
+| `InterceptorType` | Values added in 1.8.0 and 1.25.3 ([`e61ab0d7`](https://github.com/hcoles/pitest/commit/e61ab0d7)); `PRE_SCAN_FILTER` and `FILTER` are unchanged. |
+| `Feature`, `FeatureParameter`, `FeatureParser` | Builders stable since 1.2.3/1.4.0; parser changes only widened the syntax. |
+| `MutationDetails` | `getMethod()` changed type in 1.7.0 (Remove MethodName class); `getClassName`, `getFilename` and `getLineNumber` are unchanged. |
+| 1.30.2 → 1.31.1 (latest, tagged today) | **No change** to any of these files (`git diff --stat 1.30.2 1.31.1`). 1.31.0 makes Java 17 the minimum runtime ([README](https://github.com/hcoles/pitest/blob/1.31.1/README.md)). |
+
+So one break (1.4.0, 2018) in eight years, for the calls we would make.
+
+### B. Our own `MutationInterceptor` (recommended plugin)
+
+It reads the file the script already writes ([`scripts/mutation-test` L17](https://github.com/rahmed12/socialMediaHarvester/blob/5e32e04c35b939ca3765f2bc9eea13113ff40e8a/scripts/mutation-test#L17), [L48-L56](https://github.com/rahmed12/socialMediaHarvester/blob/5e32e04c35b939ca3765f2bc9eea13113ff40e8a/scripts/mutation-test#L48-L56)), and keeps a mutant when its `path line` or `path *` is listed. The path is built as the script's awk builds it from the CSV: `src/main/java/` + package path + `getFilename()`. A nested class's mutants therefore map to the outer file, as they should. The core of the prototype [measured](pit-diff-filter.md#measurements):
+
+```java
+// ChangedLinesFilterFactory: Feature.named("CHANGED_LINES").withParameter(FeatureParameter.named("file"));
+// createInterceptor reads the file named by params.getString(FILE) into two sets.
+@Override public InterceptorType type() { return InterceptorType.PRE_SCAN_FILTER; }
+
+@Override public Collection<MutationDetails> intercept(Collection<MutationDetails> mutations, Mutater m) {
+  return mutations.stream().filter(this::onAChangedLine).collect(Collectors.toList());
+}
+
+private boolean onAChangedLine(MutationDetails mutant) {
+  String className = mutant.getClassName().asJavaName();
+  int dot = className.lastIndexOf('.');
+  String folder = dot < 0 ? "" : className.substring(0, dot).replace('.', '/') + "/";
+  String path = "src/main/java/" + folder + mutant.getFilename();
+  return wholeFiles.contains(path) || lines.contains(path + " " + mutant.getLineNumber());
+}
+```
+
+Plus `META-INF/services/org.pitest.mutationtest.build.MutationInterceptorFactory`, and a 20-line pom with `pitest-entry` at `provided` scope. Switched on with `-Dfeatures=+CHANGED_LINES(file[<abs path>/target/mutation-test.lines])`. **The prototype is 99 lines; it compiled against 1.30.2, loaded without manifest entries, and gave identical verdicts in all three runs.** A real one needs a unit test, a clear error for a missing file, and a log line with the kept and dropped counts.
+
+Effort: about half a day including tests and the option 4 wiring. One gap: `build-tools/` is outside the main build, so the main build's Checkstyle, PMD and architecture tests won't check it unless it is set up to.
+
+A variation with no advantage for us: a `ProjectMutationInterceptorFactory` sees every mutant at once instead of one class at a time ([`ProjectMutationInterceptor.java`](https://github.com/hcoles/pitest/blob/1.30.2/pitest-entry/src/main/java/org/pitest/mutationtest/build/ProjectMutationInterceptor.java)). It ships the same way. Our filter needs no cross-class view.
+
+### C. No jar: the script passes `excludedMethods`
+
+The script already knows the target classes and changed lines. After `test-compile` it can run `javap -p -c -l` on `target/classes/<Class>.class` and `<Class>$*.class`, read each method's `LineNumberTable`, and pass `-DexcludedMethods=` with every method name that holds no changed line, minus any name that holds one in any target class. The subtraction is needed because the glob matches names, not classes. Constructors appear as `<init>`, static initialisers as `<clinit>`, and lambdas under their own names (`lambda$find$0`). The measured prototype was about 30 lines of awk. In all three runs **no mutant on a changed line was excluded**, checked against the full CSV, and the verdicts were identical.
+
+- Gains: no jar, nothing to ship, nothing to break on a PIT upgrade, since it is a documented setting.
+- Misses: unchanged lines inside a changed method, and same-named methods in other target classes. Measured, it kept 19, 79 and 36 mutants where the line filter kept 9, 75 and 33, and it was 1 to 11 s slower than B.
+- Risk: `javap` output is meant for people to read, not a stable format (unverified that it stays stable across JDKs).
+
+### A. Reuse `MikeSafonov/pitest-git-changes-plugin`
+
+This is the only open-source line-level diff filter found. GitHub and Maven Central searches for pitest + git / diff / changes / scm / incremental turned up nothing else usable: [`y252zhan/pitest-diff`](https://github.com/y252zhan/pitest-diff) is a 2015 fork of PIT itself, [`spriadka/pitest-scm`](https://github.com/spriadka/pitest-scm) dates from 2017, [`hcoles/pitest-plugins`](https://github.com/hcoles/pitest-plugins) holds 2016 examples, and [Descartes](https://github.com/STAMP-project/pitest-descartes) is a mutation engine, not a filter.
+
+- [Repo](https://github.com/MikeSafonov/pitest-git-changes-plugin), MIT. Releases 0.0.1 to 0.0.4, the last on 2023-04-01; last commit 2023-09-03; Dependabot PRs open since 2023. On Maven Central as `com.github.mikesafonov:pitest-git-changes-plugin:0.0.4` ([metadata](https://repo1.maven.org/maven2/com/github/mikesafonov/pitest-git-changes-plugin/maven-metadata.xml)). The 0.0.4 pom depends on PIT **1.11.7** and JGit **5.10** ([pom](https://repo1.maven.org/maven2/com/github/mikesafonov/pitest-git-changes-plugin/0.0.4/pitest-git-changes-plugin-0.0.4.pom), [pitest-git pom](https://repo1.maven.org/maven2/com/github/mikesafonov/pitest-git/0.0.4/pitest-git-0.0.4.pom)).
+- How it works: `+git-changes(target[<rev>])` diffs the working tree, or `source[<rev>]`, against `target` with JGit ([`GitChangeResolver.java`](https://github.com/MikeSafonov/pitest-git-changes-plugin/blob/7d7de55058dbdede15e02435baf781fad29cef84/pitest-git/src/main/java/com/github/mikesafonov/pitest/git/GitChangeResolver.java#L24-L52)). It keeps a mutant if its class and line fall in a changed range. Its type is `FILTER`, so it does not skip the pre-scan ([`GitChangesMutationInterceptor.java` L22-L33](https://github.com/MikeSafonov/pitest-git-changes-plugin/blob/7d7de55058dbdede15e02435baf781fad29cef84/pitest-git-changes-plugin/src/main/java/com/github/mikesafonov/pitest/git/changes/GitChangesMutationInterceptor.java#L22-L33)).
+- **Why not.** It maps each changed file to *one* target class, the first whose name the file path ends with ([`TargetClassToCodeChangeMappingFunction.java` L19](https://github.com/MikeSafonov/pitest-git-changes-plugin/blob/7d7de55058dbdede15e02435baf781fad29cef84/pitest-git-changes-plugin/src/main/java/com/github/mikesafonov/pitest/git/changes/TargetClassToCodeChangeMappingFunction.java#L15-L27)). It then compares that name for equality with the mutant's class ([`CodeChangelog.java` L30](https://github.com/MikeSafonov/pitest-git-changes-plugin/blob/7d7de55058dbdede15e02435baf781fad29cef84/pitest-git-changes-plugin/src/main/java/com/github/mikesafonov/pitest/git/changes/CodeChangelog.java#L29-L31)). A mutant in a nested class (`Foo$Bar`) therefore never matches `Foo`, and is dropped before it runs. In #157, **14 of the 75 changed-line mutants are in nested classes**, so they would never run, and the script's CSV filter would report a smaller, wrong set. That breaks the design rule that verdicts must match with or without the jar. A fork would fix it, but at that point it is option B with JGit and an unmaintained codebase attached. Shipping would have been trivial, since it is already on Central.
+
+### D. Arcmutate
+
+- What it offers: `+GIT` restricts analysis to changed lines by default (`scope[class]` widens it), with `from[<branch or commit>]`. It also offers PR/MR reporting for GitHub, GitLab, Bitbucket and Azure, and `+arcmutate_history` for incremental analysis ([git integration](https://docs.arcmutate.com/docs/git-integration.html), [history](https://docs.arcmutate.com/docs/history.html), [performance](https://docs.arcmutate.com/docs/performance.html)). It requires **PIT 1.31.0 or later** (we use 1.30.2) and a licence file `arcmutate-licence.txt` at the project root.
+- Licence: the licence limits use to *"the number of users stated at the time of purchase"* and to the Java packages named at purchase. Authorised users are *"natural person or persons"*, and there is an evaluation licence ([licence](https://docs.arcmutate.com/licence.html)). **No price is published** on arcmutate.com, its docs or subscribe.arcmutate.com as fetched today (unverified). How factory agents would count as users is also unverified.
+- Verdict: it does more than we need, at a cost, and only after a PIT upgrade. Not recommended for this.
