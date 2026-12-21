@@ -4,9 +4,7 @@ name: Agent — Explore The Tickets
 #
 # WHAT TRIGGERS IT
 #   Someone puts the `agent:explore` label on an issue. The run explores
-#   EVERY open issue labelled `agent:explore`, together, as one batch. The
-#   issue that started it is looked up by number as well, so it is in the
-#   batch even when the label search has not caught up with it yet.
+#   EVERY open issue labelled `agent:explore`, together, as one batch.
 #
 # WHY A BATCH
 #   Tickets arrive in clumps, and a clump has duplicates in it: the same bug
@@ -127,8 +125,6 @@ jobs:
         env:
           # The PAT, before the agent exists. Nothing after this step gets it.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          # The issue whose label started this run.
-          EVENT_ISSUE: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
           # Labels often go on several at once. Let them all land, so one run
@@ -142,31 +138,24 @@ jobs:
           # and is not one of the factory's own status lines (they carry a
           # hidden `<!-- factory:status -->`).
           mkdir -p /tmp/explore
-          keep_comments_def='def keep_comments: .comments |= map(select(
-              (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-              and (.body | contains("<!-- factory:status -->") | not)));'
-          gh issue list --state open --label "agent:explore" --limit 100 \
-            --json number,title,body,createdAt,comments \
-            | jq "$keep_comments_def"' map(keep_comments)' \
-            > /tmp/explore/listed.json
-
-          # `gh issue list --label` reads GitHub's search index, which can lag
-          # the label by more than 30 seconds and then answer with nothing. So
-          # the issue that started this run is read by number, which reads the
-          # issue itself. It joins the batch only while it is open and still
-          # has `agent:explore`: an earlier run in the queue may already have
-          # taken it, and then this run does nothing.
-          gh issue view "$EVENT_ISSUE" \
-            --json number,title,body,createdAt,comments,state,labels \
-            > /tmp/explore/event-issue.json
-          jq --slurpfile event /tmp/explore/event-issue.json "$keep_comments_def"'
-            . as $listed
-            | $listed + [$event[0]
-                | select(.state == "OPEN" and any(.labels[]; .name == "agent:explore"))
-                | select(.number as $n | $listed | any(.[]; .number == $n) | not)
-                | del(.state, .labels)
-                | keep_comments]
-          ' /tmp/explore/listed.json > /tmp/explore/issues.json
+          # GraphQL's `repository.issues`, not `gh issue list --label`: with a
+          # label, gh asks the search index, which can lag the label by more
+          # than 30 seconds and answer with none of the batch. This reads the
+          # issues themselves.
+          # shellcheck disable=SC2016 # $owner and $name are GraphQL's variables, not bash's
+          gh api graphql -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                issues(labels: ["agent:explore"], states: OPEN, first: 100) {
+                  nodes { number title body createdAt
+                    comments(first: 100) { nodes { author { login } authorAssociation body createdAt } } }
+                }
+              }
+            }' \
+            | jq '.data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
+                (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                and (.body | contains("<!-- factory:status -->") | not)))))' \
+            > /tmp/explore/issues.json
 
           numbers="$(jq -c '[.[].number] | sort' /tmp/explore/issues.json)"
           echo "Batch: $numbers"
