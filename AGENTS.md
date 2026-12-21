@@ -2,7 +2,7 @@
 
 ## Choosing a fix
 
-Before you recommend a fix or write a ticket, lead with the **smallest fix** that meets the goal: a setting, a documented mechanism, or less scope. Anything bigger names who relies on what it adds. If the smallest fix is turned down, check the reason against the facts. For best practice, give what most projects do.
+Before you recommend a fix or write a ticket, lead with the **smallest fix** that fully meets the goal: a setting, a documented mechanism, or less scope. When it falls short, step up to what most projects do for the problem, and say what the smaller fix missed. Each step bigger names who relies on what it adds. If the smallest fix is turned down, check the reason against the facts.
 
 ## Build and test
 
