@@ -321,8 +321,8 @@
 					-->
 					<forkCount>${forkCount}</forkCount>
 					<!--
-						Tests that fail on purpose log real ERRORs and stack traces; in target/surefire-reports, a green
-						build's console has none to teach readers to skip them. Maven names the folder when a test fails.
+						Tests that fail on purpose log real ERRORs and stack traces. In target/surefire-reports, they stay off
+						a green build's console, where they would teach readers to skip ERRORs. Maven names the folder on failure.
 					-->
 					<redirectTestOutputToFile>true</redirectTestOutputToFile>
 					<systemPropertyVariables>
