@@ -3,9 +3,8 @@ name: Agent — Explore The Tickets
 # The third workflow in the software factory, and the one that runs first.
 #
 # WHAT TRIGGERS IT
-#   Someone puts the `agent:explore` label on an issue. The run then ignores
-#   which issue that was. It explores EVERY open issue labelled
-#   `agent:explore`, together, as one batch.
+#   Someone puts the `agent:explore` label on an issue. The run explores
+#   EVERY open issue labelled `agent:explore`, together, as one batch.
 #
 # WHY A BATCH
 #   Tickets arrive in clumps, and a clump has duplicates in it: the same bug
@@ -37,17 +36,31 @@ name: Agent — Explore The Tickets
 #   run in front tells you which one you have, and it tells you in prose a
 #   human can read in thirty seconds instead of a diff they have to review.
 #
-# AND THEN IT STOPS
-#   The findings go on the issue as a comment, and the run ends there. You
-#   read the comment and make the call: label `agent:implement` to build it,
-#   or leave it. A plan the workflow cannot use is refused whole: nothing is
+# AND THEN IT BRANCHES ON ITS OWN ANSWER
+#   The findings go on the issue as a comment. Every entry in the plan also
+#   carries a `tag`, a closed enum in
+#   .sandcastle/agent-workflows/explore/plan-schema.ts, and the apply job
+#   branches on it:
+#
+#     easy-call       →  `agent:implement`, which starts agent-implement.yml.
+#                        The factory keeps going without being asked.
+#     anything else   →  `needs-a-human`, and it stops. You read the comment,
+#                        settle the open questions, and label
+#                        `agent:implement` yourself, or leave it.
+#     a duplicate     →  closed, whatever its tag.
+#
+#   That is an if/else in the apply job, on a value the agent chose, not a
+#   sentence in a prompt asking it to be careful. A plan the workflow cannot
+#   use, a tag it does not know included, is refused whole: nothing is
 #   written, the run goes red, and every issue in the batch is marked
 #   `agent:blocked`.
 #
 # THE LABELS WHILE IT RUNS
 #   When the batch is listed, each issue swaps `agent:explore` for
-#   `agent:in-progress`. Apply takes `agent:in-progress` off once the issue
-#   has its comment. If the run fails, the `finish` job marks every issue
+#   `agent:in-progress`. Once the issue has its comment, apply swaps
+#   `agent:in-progress` for its next label: `agent:implement` for an easy
+#   call, `needs-a-human` for the rest, none for a duplicate, which it
+#   closes. If the run fails, the `finish` job marks every issue
 #   still in progress `agent:blocked`; re-add `agent:explore` to retry.
 #
 # THE AGENT
@@ -59,7 +72,11 @@ name: Agent — Explore The Tickets
 #   secrets.FACTORY_PAT — a fine-grained personal access token on this
 #     repository. Every call this workflow makes to GitHub uses it: listing
 #     the batch, posting the findings, moving the labels, closing duplicates.
-#     The rest of the factory needs it anyway, so explore uses the same one.
+#     The step from explore to implement is why it is needed: a label
+#     applied with the built-in GITHUB_TOKEN does not start another workflow
+#     (GitHub suppresses that, so a workflow cannot trigger itself into a
+#     loop), and `agent:implement` has to start agent-implement.yml. The rest
+#     of the factory needs it too, so explore uses the same one.
 #   secrets.GITHUB_TOKEN — supplied by Actions, and used only to check the
 #     code out. Scoped per job below.
 #   The `agent:explore` label. No workflow can create the label that starts
@@ -110,7 +127,8 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
-          # Labels often go on several at once. Let them all land.
+          # Labels often go on several at once. Let them all land, so one run
+          # picks up the whole batch.
           sleep 5
 
           # Titles and bodies are written by whoever opened the issue, so they
@@ -120,11 +138,23 @@ jobs:
           # and is not one of the factory's own status lines (they carry a
           # hidden `<!-- factory:status -->`).
           mkdir -p /tmp/explore
-          gh issue list --state open --label "agent:explore" --limit 100 \
-            --json number,title,body,createdAt,comments \
-            | jq 'map(.comments |= map(select(
+          # GraphQL's `repository.issues`, not `gh issue list --label`: with a
+          # label, gh asks the search index, which can lag the label by more
+          # than 30 seconds and answer with none of the batch. This reads the
+          # issues themselves.
+          # shellcheck disable=SC2016 # $owner and $name are GraphQL's variables, not bash's
+          gh api graphql -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                issues(labels: ["agent:explore"], states: OPEN, first: 100) {
+                  nodes { number title body createdAt
+                    comments(first: 100) { nodes { author { login } authorAssociation body createdAt } } }
+                }
+              }
+            }' \
+            | jq '.data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
                 (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                and (.body | contains("<!-- factory:status -->") | not))))' \
+                and (.body | contains("<!-- factory:status -->") | not)))))' \
             > /tmp/explore/issues.json
 
           numbers="$(jq -c '[.[].number] | sort' /tmp/explore/issues.json)"
@@ -238,6 +268,10 @@ jobs:
                  then "The plan needs exactly one entry for each of \($batch)."
                  else empty end),
 
+                # A tag the apply step knows how to branch on.
+                ($plan[] | select(.tag | IN("easy-call", "needs-a-human", "blocked") | not)
+                 | "#\(.number) has a tag this workflow does not know: \(.tag)."),
+
                 # Something to post.
                 ($plan[] | select((.comment // "") | test("\\S") | not)
                  | "#\(.number) has an empty comment."),
@@ -257,6 +291,11 @@ jobs:
           fi
 
       - name: Apply the plan
+        # Every label below goes on with FACTORY_PAT, on purpose. A label
+        # applied with the built-in GITHUB_TOKEN does not start another
+        # workflow, so with it `agent:implement` would land, this run would go
+        # green, and agent-implement.yml would never start.
+        #
         # The findings comments are NOT tagged `<!-- factory:status -->`.
         # They are the one thing the implementer most needs to read.
         run: |
@@ -269,11 +308,14 @@ jobs:
           for n in $(jq -r '.issues | sort_by([.duplicate_of != null, .number]) | .[].number' /tmp/plan.json); do
             entry="$(jq -c --argjson n "$n" '.issues[] | select(.number == $n)' /tmp/plan.json)"
             dup="$(jq -r '.duplicate_of // empty' <<< "$entry")"
+            tag="$(jq -r '.tag' <<< "$entry")"
 
             if [ -n "$dup" ]; then
               next="Closed as duplicate of #$dup."
+            elif [ "$tag" = "easy-call" ]; then
+              next="Easy call. Handed to the implementer. Nobody is being asked first."
             else
-              next="Explored. Settle the open questions, then label \`agent:implement\` yourself."
+              next="Stopped at \`$tag\`. Settle the open questions, then label \`agent:implement\` yourself."
             fi
 
             jq -r '.comment' <<< "$entry" > /tmp/comment.md
@@ -284,12 +326,18 @@ jobs:
             for png in /tmp/evidence/"$n"-*.png; do attach+=(--attach "$png"); done
             gh issue comment "$n" --body-file /tmp/comment.md "${attach[@]}"
 
-            # `agent:in-progress` comes off: this issue is done, and the
-            # finish job leaves it alone.
-            gh issue edit "$n" --remove-label "agent:in-progress"
+            # Every path takes `agent:in-progress` off: this issue is done,
+            # and the finish job leaves it alone.
             if [ -n "$dup" ]; then
+              gh issue edit "$n" --remove-label "agent:in-progress"
               gh api --method PATCH "repos/$GH_REPO/issues/$n" \
                 -f state=closed -f state_reason=duplicate --silent
+            elif [ "$tag" = "easy-call" ]; then
+              gh issue edit "$n" \
+                --remove-label "agent:in-progress" --add-label "agent:implement"
+            else
+              gh issue edit "$n" \
+                --remove-label "agent:in-progress" --add-label "needs-a-human"
             fi
           done
 
