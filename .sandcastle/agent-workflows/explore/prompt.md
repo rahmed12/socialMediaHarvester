@@ -21,6 +21,7 @@ Include filenames, and lines of code. Remember that the agent that implements wi
    - A duplicate's comment is ONE line: why it is the same issue. The workflow adds "Closed as duplicate of #N." under it.
    - A survivor's comment is skimmable, about 20 lines. Use the style guide in the /pr skill.
      - whether the issue's claims hold up against the code, with evidence.
+     - the smallest fix (AGENTS.md, "Choosing a fix"), when it is smaller than the issue's Solution, and which of the issue's goals it misses.
      - the blast radius, in prose: the 2–3 places that matter (packages under src/main/java, endpoints, screens under frontend/, tables). A new Flyway migration goes first, and loudly;
      - whether it's a one-way or a two-way door
      - the duplicates closed onto it, crediting by number any detail only they had;
