@@ -4,8 +4,8 @@ Six GitHub Actions workflows that run Claude Code unattended (AFK) on this repos
 
 | Workflow | Started by | What it does |
 | --- | --- | --- |
-| `agent-explore.yml` | `agent:explore` on one or more issues | Explores every open `agent:explore` issue as one batch, read-only: verifies each claim against the code and the running app, closes duplicates onto the oldest, and comments findings, blast radius and open questions. Label `agent:implement` yourself after reading. |
-| `agent-implement.yml` | `agent:implement` on an issue | Builds the ticket on `agent/issue-<n>-<run id>` and opens a **draft** pull request. |
+| `agent-explore.yml` | `agent:explore` on one or more issues | Explores every open `agent:explore` issue as one batch, read-only: verifies each claim against the code and the running app, closes duplicates onto the oldest, and comments findings, blast radius and open questions. An easy call goes on to `agent:implement` by itself; the rest get `needs-a-human`, for you to settle and then label `agent:implement` yourself. |
+| `agent-implement.yml` | `agent:implement` on an issue | Builds the ticket on `agent/issue-<n>-<run id>`, opens a **draft** pull request and labels it `agent:review`. |
 | `agent-implement-pr.yml` | `agent:implement` on a pull request | Works through the PR's unresolved review threads, review summaries and comments from people with write access: fixes what is right as commits on the PR's branch, replies in each thread, and posts a summary. Does not start on a PR with merge conflicts. |
 | `agent-update-branch.yml` | `agent:update-branch` on a pull request | Merges the base into the PR's branch. A clean merge is pushed as is; on conflicts an agent resolves them, runs `./mvnw clean verify`, and reports how it resolved each. Same-repository PRs only. |
 | `agent-review.yml` | `agent:review` on a pull request | Reviews from a cold checkout (diff, standards, the ticket the PR closes), fixes what it can as commits, leaves the rest as inline comments, posts a verdict and marks the PR ready. |

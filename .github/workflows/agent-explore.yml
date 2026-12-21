@@ -142,12 +142,12 @@ jobs:
           # and is not one of the factory's own status lines (they carry a
           # hidden `<!-- factory:status -->`).
           mkdir -p /tmp/explore
-          keep='def keep_comments: .comments |= map(select(
+          keep_comments_def='def keep_comments: .comments |= map(select(
               (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
               and (.body | contains("<!-- factory:status -->") | not)));'
           gh issue list --state open --label "agent:explore" --limit 100 \
             --json number,title,body,createdAt,comments \
-            | jq "$keep"' map(keep_comments)' \
+            | jq "$keep_comments_def"' map(keep_comments)' \
             > /tmp/explore/listed.json
 
           # `gh issue list --label` reads GitHub's search index, which can lag
@@ -159,7 +159,7 @@ jobs:
           gh issue view "$EVENT_ISSUE" \
             --json number,title,body,createdAt,comments,state,labels \
             > /tmp/explore/event-issue.json
-          jq --slurpfile event /tmp/explore/event-issue.json "$keep"'
+          jq --slurpfile event /tmp/explore/event-issue.json "$keep_comments_def"'
             . as $listed
             | $listed + [$event[0]
                 | select(.state == "OPEN" and any(.labels[]; .name == "agent:explore"))
@@ -337,8 +337,8 @@ jobs:
             for png in /tmp/evidence/"$n"-*.png; do attach+=(--attach "$png"); done
             gh issue comment "$n" --body-file /tmp/comment.md "${attach[@]}"
 
-            # The branch. Every path takes `agent:in-progress` off: this
-            # issue is done, and the finish job leaves it alone.
+            # Every path takes `agent:in-progress` off: this issue is done,
+            # and the finish job leaves it alone.
             if [ -n "$dup" ]; then
               gh issue edit "$n" --remove-label "agent:in-progress"
               gh api --method PATCH "repos/$GH_REPO/issues/$n" \
