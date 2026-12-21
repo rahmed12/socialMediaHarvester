@@ -4,7 +4,9 @@ Researched 2026-12-21 against PIT 1.30.2, the version in `pom.xml`. Every claim 
 
 ## The answer
 
-**By the issue's own rule, the plugin is not worth building yet.** The rule is to build only if typical single-ticket runs still take more than about a minute. Measured at 4 threads, three single-ticket changes took **48 s, 57 s and 65 s**. A working prototype of the filter brought them to **36 s, 49 s and 48 s**, saving 8 to 17 s per run. That is about a quarter of `scripts/mutation-test`, and a few percent of `scripts/verify-branch`, whose `clean verify` alone takes about 1.5 min ([verify-branch reports](#measurements)). The issue estimated 20 to 45 s with the filter. The real floor is higher because PIT still starts one test JVM, with its Spring context and throwaway PostgreSQL, for every class that keeps a mutant. The filter cuts the number of mutants, not the number of JVMs.
+**By the issue's own rule, the plugin is not worth building yet.** The rule is to build only if typical single-ticket runs still take more than about a minute. Measured at 4 threads, three single-ticket changes took **48 s, 57 s and 65 s**. A working prototype of the filter brought them to **36 s, 49 s and 48 s**, saving 8 to 17 s per run. That is about a quarter of `scripts/mutation-test`, and a few percent of `scripts/verify-branch`, whose `clean verify` alone takes about 1.5 min ([verify-branch reports](#measurements)). The issue estimated 20 to 45 s with the filter. The real floor is higher because PIT still starts one test JVM, with its Spring context and throwaway PostgreSQL, for every class that keeps a mutant. On a small change the filter cuts mutants but rarely JVMs; on a large one it drops whole classes too, and #104 went from 6 min 24 s to 3 min 15 s ([big changes](pit-diff-filter-big-changes.md)).
+
+**Decided 2026-12-21:** build option B and ship it with option 4, for the large-change saving.
 
 **Smallest fix: no plugin, no jar.** Have `scripts/mutation-test` pass PIT's built-in `excludedMethods` setting, listing every method of the target classes that holds no changed line. It reads the method line tables with `javap`. Verdicts were identical in all three runs, and it saved 1 s, 4 s and 15 s, so every run finished under a minute (47 s, 53 s, 51 s). What it misses: it works per method, not per line, and it matches method **names** across all target classes. It therefore keeps mutants a line filter would drop, which costs 1 to 11 s more than the plugin ([details](pit-diff-filter-ways.md#c-no-jar-the-script-passes-excludedmethods)).
 
@@ -88,7 +90,7 @@ Coverage, about 10 s, is the same in every run. In #161 the filter kept 9 mutant
 
 For context, recent `verify-branch` runs show `clean verify` taking 1:18 to 1:37 min (`Total time` in `/fastbuild/socialMediaHarvester/verify-reports/*/verify.log`, 11 runs, 2026-12-17 to 12-20). #155's run took 59 s in mutation testing, against our 57 s for #157. The line filter would take about 8 to 17 s off a verify-branch of about 2.5 min.
 
-**Conclusion.** Typical single-ticket runs are already around a minute: 48 to 66 s. By the issue's threshold, the plugin is not needed. The no-jar `excludedMethods` change gets all three under a minute. The plugin gets a further 1 to 11 s, and the most where a change touches few lines of a class with many methods (#161). It would matter more on large multi-ticket branches like #104 (746 mutants, 3 min 23 s in the issue), which were not measured here.
+**Conclusion.** Typical single-ticket runs are already around a minute: 48 to 66 s. By the issue's threshold, the plugin is not needed. The no-jar `excludedMethods` change gets all three under a minute. The plugin gets a further 1 to 11 s, and the most where a change touches few lines of a class with many methods (#161). It matters more on large branches: on #104 (746 mutants) it cut 6 min 24 s to 3 min 15 s with the same verdicts ([big changes](pit-diff-filter-big-changes.md)).
 
 ## Unverified
 
@@ -98,4 +100,4 @@ For context, recent `verify-branch` runs show `clean verify` taking 1:18 to 1:37
 - **Fresh-runner install cost.** How long option 4's first install takes on a fresh runner, including downloading `maven-install-plugin`.
 - **`javap` format.** That its output format stays stable across JDKs, which option C relies on.
 - **#115 times.** Why today's #115 run takes 64 s when the issue measured 48 s at 4 threads.
-- **Per-class start-up.** The per-class JVM start-up cost was inferred from the timings, not measured on its own.
+- **Per-class start-up.** Measured since, in part: about 3 s for Spring and 0.35 s for PostgreSQL per test JVM ([big changes](pit-diff-filter-big-changes.md#start-up-cost-per-test-jvm)). The split of a whole run between start-up and tests is still an estimate.
