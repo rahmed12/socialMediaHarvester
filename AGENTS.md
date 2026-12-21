@@ -1,5 +1,9 @@
 # Social Media Harvester
 
+## Choosing a fix
+
+Before you recommend a fix or write a ticket, lead with the **smallest fix** that meets the goal: a setting, a documented mechanism, or less scope. Anything bigger names who relies on what it adds. If the smallest fix is turned down, check the reason against the facts. For best practice, give what most projects do.
+
 ## Build and test
 
 - While working: `./mvnw test -Dtest='<Class>,architecture.*Test' -Dskip.npm` for the classes you changed; the architecture tests check layer boundaries and the coding rules. Leave out `-Dskip.npm` in a new worktree or after `clean`, or page tests fail with 500s. Frontend: in `frontend/`, `PATH=$PWD/node:$PATH npm run check`.
