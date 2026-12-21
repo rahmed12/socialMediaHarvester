@@ -29,6 +29,7 @@ agent-browser lets you drive a real browser through the app from the terminal: o
 | `LayerBoundariesTest` fails | A class sits outside the package of its responsibility, or uses a package the failing rule in `LayerBoundariesTest` forbids. Move the class to the package that matches what it does, or call through the layer in between (controller → service → repository). Renaming it or moving it into `config` only hides the problem. |
 | Flyway "checksum mismatch" at startup | An applied `V*__*.sql` was edited, comments included. Restore it and put the change in a new migration. |
 | Startup: "Environment variable DB_..._HARVEST_<X> is not set", or PostgreSQL "permission denied for database" | Each profile has its own login, and PostgreSQL lets it open only that profile's database. Ask the person you're working for to set the missing variable; another profile's login will not work, and copying it in is the mistake this separation is there to stop. |
+| A test failed and you need the logs around it | The console shows only the failure and its stack trace; each test class's full log goes to a file. The end of Maven's failure output names the reports folder; the log is there (today `target/surefire-reports/<Class>-output.txt`). On CI, it is in the `build-test-reports` artifact. |
 | Frontend change missing from the running app | Maven builds `frontend/` into the jar at `process-resources`; restart through `./mvnw`. |
 
 ## Agent skills

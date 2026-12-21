@@ -320,6 +320,11 @@
 						there, so it takes the same flags from .mvn/jvm.config.
 					-->
 					<forkCount>${forkCount}</forkCount>
+					<!--
+						Tests that fail on purpose log real ERRORs and stack traces. In target/surefire-reports, they stay off
+						a green build's console, where they would teach readers to skip ERRORs. Maven names the folder on failure.
+					-->
+					<redirectTestOutputToFile>true</redirectTestOutputToFile>
 					<systemPropertyVariables>
 						<!-- Only the JVMs that run tests start a server (support.ThrowawayPostgresSession) -->
 						<harvester.test-postgres.start>true</harvester.test-postgres.start>
