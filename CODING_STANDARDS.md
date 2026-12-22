@@ -5,7 +5,7 @@ The judgement calls every change follows, checked in review. Read this file, the
 | You change | Also read |
 | --- | --- |
 | `frontend/`, `smoke/` | [FRONTEND_CODING_STANDARDS.md](FRONTEND_CODING_STANDARDS.md) |
-| `src/`, `pom.xml` | [BACKEND_CODING_STANDARDS.md](BACKEND_CODING_STANDARDS.md) |
+| `src/`, `pom.xml`, `build-tools/` | [BACKEND_CODING_STANDARDS.md](BACKEND_CODING_STANDARDS.md) |
 
 ## Naming
 
@@ -24,3 +24,9 @@ A comment earns its place only for a *why* the code cannot express: a constraint
 **Say it once, where it's needed.** Guidance goes where the reader meets the problem: an error message that names the fix, a failing test, a one-line why beside the code. A doc line is for what none of those can carry, and never repeats a test, a message or another doc; a line that does is a review finding.
 
 The factory workflows, `.github/workflows/agent-*.yml`, are exempt from the two-line limit (`CommentLengthRules`): they explain their triggers, tokens and trust boundaries in long header comments, and GitHub reads each workflow as one file that cannot point into code. Those comments still say why, never what or how.
+
+## Tests
+
+**A test has to be able to fail.** A test is only proof once it has failed for the reason it exists. A check that two paths agree needs input on which the feature changes something. In review, ask: if this feature did nothing, or did it wrong, which test goes red?
+
+**A test leaves the checkout alone.** A test that needs broken or changed files works in a copy, never on tracked files it restores afterwards, because a killed run skips the restore. Tests pass in any order.

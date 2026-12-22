@@ -1,6 +1,6 @@
 # Backend coding standards
 
-The judgement calls every change to the Spring Boot application (`src/`, `pom.xml`) follows, checked in review. They apply to layer-first, reactive Spring Boot applications using WebFlux and R2DBC; [This project](#this-project) adds the rules only this project has. The rules every change follows, frontend or backend, are in [CODING_STANDARDS.md](CODING_STANDARDS.md). When a test or tool checks a rule, the rule leaves this file.
+The judgement calls every change to the Spring Boot application (`src/`, `pom.xml`) and the build plugins (`build-tools/`) follows, checked in review. They apply to layer-first, reactive Spring Boot applications using WebFlux and R2DBC; `build-tools/` is plain Java, so there only the rules that don't depend on Spring or the application's layers apply. [This project](#this-project) adds the rules only this project has. The rules every change follows, frontend or backend, are in [CODING_STANDARDS.md](CODING_STANDARDS.md). When a test or tool checks a rule, the rule leaves this file.
 
 ## Packages
 
