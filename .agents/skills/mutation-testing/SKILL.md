@@ -8,7 +8,7 @@ description: "Mutation-test Java changes with PIT, then read the report: list th
 PIT lives in the `mutation` Maven profile, so `./mvnw verify` and CI never run it. Run it through the script:
 
 ```bash
-scripts/mutation-test                       # the classes changed since main; reports changed lines only
+scripts/mutation-test                       # the changed lines since main; whole classes whose tests alone changed
 scripts/mutation-test src/main/java/com/harvester/socialmediaharvester/model/CountedRateLimit.java   # whole class
 scripts/mutation-test --tests 'com.harvester.socialmediaharvester.service.RateLimitServiceTest'      # other tests
 scripts/mutation-test --tests changed       # the test classes changed since main
@@ -31,10 +31,10 @@ Each run replaces these files below `target/`, and `clean` deletes them:
 Changed lines can miss what a change breaks. Name the files to mutate them whole when:
 
 - the change alters something other code in the class relies on: a field, a constant, a shared private helper, or a condition or return value other methods use;
-- the class is code where a missed bug is costly: sign-in, encryption, tokens and secrets, code that writes stored data, code that publishes to a Platform, and rate limits;
+- the class is code where a missed bug is costly: sign-in, encryption, tokens and secrets, code that writes stored data, code that publishes to a Platform, and Rate Limits;
 - the changed lines yield too few mutants, about three or fewer, for the score to say much.
 
-Survivors on changed lines are accounted for as in [Acting on a survivor](#acting-on-a-survivor). Survivors on unchanged lines are existing gaps: list them in the PR, and fix only those the change made reachable.
+In any whole-class run, named or because only its tests changed, survivors on changed lines are accounted for as in [Acting on a survivor](#acting-on-a-survivor). Survivors on unchanged lines are existing gaps: listing them in the PR accounts for them, and fix only those the change made reachable.
 
 ## Speed-ups
 
@@ -52,7 +52,7 @@ Speed-ups on: lighter JIT, grouping; off: changed-lines filter (install failed; 
 
 **When the speed-ups line says `PIT patch does not apply`, or a speed-up needs PIT's source**, see [pit-patch.md](pit-patch.md).
 
-After changing PIT's version, the `mutation` profile or a speed-up, run `scripts/mutation-test-verdicts`: it compares every mutant's verdict with and without the speed-ups and checks each way one turns off. It takes about 7 minutes on CI. Its runs with the speed-ups and the off switch leave their reports in this checkout's `target/`; the others run in a copy and keep each one's logs and reports in `target/mutation-test-verdicts/<run>/`. CI runs it on a pull request that changes one of them. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
+After changing PIT's version, the `mutation` profile, a speed-up or `scripts/mutation-test`, run `scripts/mutation-test-verdicts`: it compares every mutant's verdict with and without the speed-ups, checks each way one turns off, and checks which classes a test-only change mutates whole. It takes about 7 minutes on CI. Its runs with the speed-ups and the off switch leave their reports in this checkout's `target/`; the others run in a copy and keep each one's logs and reports in `target/mutation-test-verdicts/<run>/`. CI runs it on a pull request that changes one of them. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
 
 ## The survivors
 

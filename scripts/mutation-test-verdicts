@@ -145,19 +145,22 @@ def changing(lines_of):
                         lines[line - 1] = LINE_ON_MAIN
                 with open(source, "w", encoding="utf-8") as java:
                     java.write("\n".join(lines))
-            commit_in_copy("main before the changed lines", "-a")
-            git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
-            git(COPY, "checkout", "HEAD~", "--", *CLASSES)
+            commit_as_main("main before the changed lines", CLASSES)
             yield
     return setup
 
 
-# TESTS_CHANGED's branch changes only the first's tests, both the second and its tests, and deletes the third's tests
+def commit_as_main(message, paths):
+    commit_in_copy(message, "--", *paths)
+    git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(COPY, "checkout", "HEAD~", "--", *paths)
+
+
 TESTS_ONLY, CODE_AND_TESTS, TESTS_DELETED = CLASSES[3], CLASSES[2], CLASSES[5]
 
 
-def test_of(main_class):
-    return main_class.replace("src/main/", "src/test/").replace(".java", "Test.java")
+def test_of(main_class, suffix="Test"):
+    return main_class.replace("src/main/", "src/test/").replace(".java", suffix + ".java")
 
 
 def tests_changing(runs):
@@ -167,15 +170,16 @@ def tests_changing(runs):
     @contextlib.contextmanager
     def setup():
         with changing(lambda _: code_lines)(runs):
-            changed_tests = [test_of(TESTS_ONLY), test_of(CODE_AND_TESTS)]
-            for test in changed_tests:
-                with open(os.path.join(COPY, test), "a", encoding="utf-8") as java:
-                    java.write(LINE_ON_MAIN + "\n")
-            # Only the tests: -a would put the branch's CODE_AND_TESTS, already on disk, back on main
-            commit_in_copy("main before the changed tests", "--", *changed_tests)
-            git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
-            git(COPY, "checkout", "HEAD~", "--", *changed_tests)
+            with open(os.path.join(COPY, test_of(CODE_AND_TESTS)), "a", encoding="utf-8") as java:
+                java.write(LINE_ON_MAIN + "\n")
+            commit_as_main("main before the changed test", [test_of(CODE_AND_TESTS)])
             os.remove(os.path.join(COPY, test_of(TESTS_DELETED)))
+            # <Class><Anything>Test maps to the longest class: PlatformErrorText, not Platform
+            with open(os.path.join(COPY, test_of(TESTS_ONLY)), encoding="utf-8") as java:
+                test = java.read()
+            with open(os.path.join(COPY, test_of(TESTS_ONLY, "AddedTest")), "x", encoding="utf-8") as java:
+                name = os.path.basename(TESTS_ONLY).removesuffix(".java")
+                java.write(test.replace(f"class {name}Test", f"class {name}AddedTest"))
             yield
     return setup()
 
@@ -195,7 +199,7 @@ RUNS = {
     TESTS_CHANGED: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], tests_changing),
 }
 SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
-WHOLE_CLASS_LINE = re.compile(r"^Mutating whole, as only its tests changed: (\S+) \(", re.MULTILINE)
+WHOLE_CLASS_LINE = re.compile(r"^Mutating whole, as its tests changed and it has no changed lines: (\S+) \(", re.M)
 # The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
 REPORT_LINE = re.compile(r"^(src/main/java/\S+:\d+  .*|Mutants: [^(]*)", re.MULTILINE)
 
@@ -339,7 +343,6 @@ class MutationVerdictsTest(unittest.TestCase):
         changed = changed_lines(plain)
 
         def mutants(verdicts, main_class, on_line=lambda line: True):
-            """{(sourceFile, mutatedClass, mutator, method, line)} of main_class's mutants on the lines kept"""
             return {mutant[:5] for mutant in verdicts
                     if mutant[0] == os.path.basename(main_class) and on_line((mutant[0], int(mutant[4])))}
 
