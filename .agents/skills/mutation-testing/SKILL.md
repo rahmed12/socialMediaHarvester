@@ -17,7 +17,7 @@ MUTATION_TEST_SPEEDUPS=off scripts/mutation-test   # plain PIT, every speed-up o
 
 **A verdict you doubt: rerun with `MUTATION_TEST_SPEEDUPS=off`.** That run is plain PIT on the version in `pom.xml`, the reference the [speed-ups](#speed-ups) must match.
 
-With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. It writes the lines to test to `target/mutation-test.lines` (`path line`, or `path *` for an untracked file or one named on the command line, which is mutated whole) and reports only the mutants on those lines. By default each class is tested by `<Class>*Test` and by the test classes changed since main, such as a controller test covering a DTO. When every mutant is `NO_COVERAGE`, its real tests have other names and didn't change, so pass them with `--tests` (comma-separated globs).
+With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. It writes the lines to test to `target/mutation-test.lines` (`path line`, or `path *` for a class mutated whole: one untracked, named on the command line, or whose tests changed when it didn't) and reports only the mutants on those lines. A test class maps to the class it is named after, `<Class>Test` or `<Class><Anything>Test` in the same package, the longest such class that exists. By default each class is tested by `<Class>*Test` and by the test classes changed since main, such as a controller test covering a DTO. When every mutant is `NO_COVERAGE`, its real tests have other names and didn't change, so pass them with `--tests` (comma-separated globs).
 
 Each run replaces these files below `target/`, and `clean` deletes them:
 
@@ -25,6 +25,16 @@ Each run replaces these files below `target/`, and `clean` deletes them:
 - `target/pit-reports/index.html`: the same data, line by line, for a human to open in a browser.
 - `target/mutation-test.log`: PIT's output, for when the run fails.
 - `target/mutation-test-install.log`: the last install of the speed-up plugins, for when it failed.
+
+## Mutate whole classes when
+
+Changed lines can miss what a change breaks. Name the files to mutate them whole when:
+
+- the change alters something other code in the class relies on: a field, a constant, a shared private helper, or a condition or return value other methods use;
+- the class is code where a missed bug is costly: sign-in, encryption, tokens and secrets, code that writes stored data, code that publishes to a Platform, and rate limits;
+- the changed lines yield too few mutants, about three or fewer, for the score to say much.
+
+Survivors on changed lines are accounted for as in [Acting on a survivor](#acting-on-a-survivor). Survivors on unchanged lines are existing gaps: list them in the PR, and fix only those the change made reachable.
 
 ## Speed-ups
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: [MUTATION_TEST_SPEEDUPS=off] scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…] (skill mutation-testing).
-# Without files it mutates the classes changed since main, changed lines only; prints surviving mutants, then score.
+# Without files: lines changed since main, and whole classes whose tests alone changed; prints survivors, then score.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -75,9 +75,27 @@ else
 			for (line = start; line < start + count; line++) print path, line
 		}' >"$lines"
 	git ls-files --others --exclude-standard -- 'src/main/java/*.java' | sed 's/$/ */' >>"$lines"
+	declare -A changed_tests_of_unchanged_class=()
+	while IFS= read -r test; do
+		package=${test#src/test/java/}; package=${package%"${package##*/}"}
+		test=${test##*/}; test=${test%.java}; name=${test%Test}
+		while [ -n "$name" ] && [ ! -f "src/main/java/$package$name.java" ]; do name=${name%?}; done
+		main=src/main/java/$package$name.java
+		if [ -n "$name" ] && ! awk -v main="$main" '$1 == main { found = 1; exit } END { exit !found }' "$lines"; then
+			changed_tests_of_unchanged_class[$main]+="${changed_tests_of_unchanged_class[$main]:+, }$test"
+		fi
+	done < <({ git diff --name-only --no-renames "$base" -- 'src/test/java/*Test.java'
+		git ls-files --others --exclude-standard -- 'src/test/java/*Test.java'; } | sort -u)
+	if [ ${#changed_tests_of_unchanged_class[@]} -gt 0 ]; then
+		while IFS= read -r main; do
+			echo "Mutating whole, as only its tests changed: $main (${changed_tests_of_unchanged_class[$main]})"
+			echo "$main *" >>"$lines"
+		done < <(printf '%s\n' "${!changed_tests_of_unchanged_class[@]}" | sort)
+	fi
 	mapfile -t files < <(cut -d' ' -f1 "$lines" | sort -u)
 	if [ ${#files[@]} -eq 0 ]; then
-		echo "No changed lines under src/main/java since main: nothing to mutate. Name the files to mutate whole ones."
+		echo "No changed lines under src/main/java since main, nor changed tests named after a class there: nothing to" \
+			"mutate. Name the files to mutate whole ones."
 		exit 0
 	fi
 fi
