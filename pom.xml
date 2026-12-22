@@ -458,6 +458,12 @@
 			<properties>
 				<!-- About 2x faster than PIT's default of 1; on a small machine: MAVEN_ARGS=-Dpit.threads=1 scripts/mutation-test -->
 				<pit.threads>4</pit.threads>
+				<!--
+					The lighter JIT, a speed-up: PIT's test JVMs are short-lived, so C2 only competes for the cores.
+					PIT's timeouts scale with it, since its coverage run times the tests under the same flag.
+					MUTATION_TEST_SPEEDUPS=off scripts/mutation-test empties it.
+				-->
+				<pit.jitFlag>-XX:TieredStopAtLevel=1</pit.jitFlag>
 			</properties>
 			<build>
 				<plugins>
@@ -481,6 +487,8 @@
 								<jvmArg>-Duser.timezone=UTC</jvmArg>
 								<jvmArg>-Dharvester.test-postgres.start=true</jvmArg>
 							</jvmArgs>
+							<!-- PIT's own argLine, ahead of the Surefire argLine it copies; Surefire's JVMs don't get it -->
+							<argLine>${pit.jitFlag}</argLine>
 							<outputFormats>
 								<outputFormat>CSV</outputFormat>
 								<outputFormat>HTML</outputFormat>

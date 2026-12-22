@@ -12,6 +12,7 @@ scripts/mutation-test                       # the classes changed since main; re
 scripts/mutation-test src/main/java/com/harvester/socialmediaharvester/model/CountedRateLimit.java   # whole class
 scripts/mutation-test --tests 'com.harvester.socialmediaharvester.service.RateLimitServiceTest'      # other tests
 scripts/mutation-test --tests changed       # the test classes changed since main
+MUTATION_TEST_SPEEDUPS=off scripts/mutation-test   # plain PIT, every speed-up off
 ```
 
 With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. PIT mutates whole classes, and the script reports only the mutants on changed lines. By default each class is tested by `<Class>*Test` and by the test classes changed since main, such as a controller test covering a DTO. When every mutant is `NO_COVERAGE`, its real tests have other names and didn't change, so pass them with `--tests` (comma-separated globs).
@@ -21,6 +22,19 @@ Each run replaces these files below `target/`, and `clean` deletes them:
 - `target/pit-reports/mutations.csv`: **the report**, every mutant of the mutated classes. Columns: `sourceFile, mutatedClass, mutator, method, lineNumber, status, killingTest`.
 - `target/pit-reports/index.html`: the same data, line by line, for a human to open in a browser.
 - `target/mutation-test.log`: PIT's output, for when the run fails.
+
+## Speed-ups
+
+Speed-ups make the run faster and never change a verdict. Before the run, the script prints which were on and, for each that was off, why:
+
+```
+Speed-ups on: lighter JIT
+Speed-ups on: none; off: lighter JIT (switched off)
+```
+
+`MUTATION_TEST_SPEEDUPS=off` switches every one off, so the run is plain PIT on the version in `pom.xml`. Rerun with it to check a verdict you doubt against plain PIT.
+
+- **Lighter JIT.** PIT's test JVMs run with `-XX:TieredStopAtLevel=1`, the `mutation` profile's `pit.jitFlag`; Surefire's JVMs don't. They spend most of their time starting up, where the full JIT's compiler threads only compete for the cores. Timeouts still work: PIT times the tests under the same flag, and an infinite loop is still `TIMED_OUT`.
 
 ## The survivors
 

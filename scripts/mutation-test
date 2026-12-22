@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…] (skill mutation-testing).
+# Usage: [MUTATION_TEST_SPEEDUPS=off] scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…] (skill mutation-testing).
 # Without files it mutates the classes changed since main, changed lines only; prints surviving mutants, then score.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -12,6 +12,26 @@ while [ $# -gt 0 ]; do
 	*) files+=("${1#./}"); shift ;;
 	esac
 done
+
+# Speed-ups make PIT faster without changing a verdict. Each is on, or off for the reason the speed-ups line
+# prints; MUTATION_TEST_SPEEDUPS=off switches every one off.
+case ${MUTATION_TEST_SPEEDUPS:-on} in
+on) switched_off='' ;;
+off) switched_off='switched off' ;;
+*) echo "MUTATION_TEST_SPEEDUPS is on or off, not: $MUTATION_TEST_SPEEDUPS" >&2; exit 2 ;;
+esac
+speedups_on=() speedups_off=() speedup_args=()
+# speedup <name> <why it is off, empty when on>
+speedup() {
+	if [ -z "$2" ]; then speedups_on+=("$1"); else speedups_off+=("$1 ($2)"); fi
+}
+# Its arguments as a list, "a, b", or none
+join() {
+	local IFS=, list
+	list="$*"
+	list=${list//,/, }
+	echo "${list:-none}"
+}
 
 mkdir -p target
 lines=target/mutation-test.lines
@@ -74,11 +94,16 @@ fi
 echo "Mutating: ${files[*]}"
 echo "Tests: $tests"
 
+# The lighter JIT is the mutation profile's pit.jitFlag; emptying it leaves PIT's test JVMs on the default JIT
+speedup 'lighter JIT' "$switched_off"
+[ -z "$switched_off" ] || speedup_args+=(-Dpit.jitFlag=)
+echo "Speed-ups on: $(join "${speedups_on[@]}")${speedups_off[*]:+; off: $(join "${speedups_off[@]}")}"
+
 log=target/mutation-test.log
 rm -rf target/pit-reports
 started=$SECONDS
 if ! ./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
-	"-DtargetClasses=$classes" "-DtargetTests=$tests" >"$log" 2>&1; then
+	"-DtargetClasses=$classes" "-DtargetTests=$tests" "${speedup_args[@]}" >"$log" 2>&1; then
 	errors=$(grep '^\[ERROR\]' "$log" | head -n 40 || true)
 	if [ -n "$errors" ]; then echo "$errors" >&2; else tail -n 30 "$log" >&2; fi
 	echo "PIT failed; full output in $log" >&2
