@@ -3,19 +3,14 @@
 # Real PIT runs, so CI runs it only when PIT, a speed-up or the script changes. Run: scripts/mutation-test-verdicts
 import collections
 import contextlib
-import csv
 import os
 import re
-import shutil
 import subprocess
 import unittest
 
-ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(__file__)),
-                      capture_output=True, text=True, check=True).stdout.strip()
-INSTALL = os.path.join(ROOT, "build-tools/install")
-# Runs that break the install or need a main of their own use a copy, so a killed one leaves this checkout as it was
-OUT = os.path.join(ROOT, "target/mutation-test-verdicts")
-COPY = os.path.join(OUT, "checkout")
+from mutation_test_verdicts_copy import COPY, ROOT, commit_as_main, copy_checkout, in_copy, mutation_test
+
+INSTALL = os.path.join(COPY, "build-tools/install")
 MAIN = "src/main/java/com/harvester/socialmediaharvester/"
 # Verdicts that repeat between identical runs, all of KILLED, SURVIVED and NO_COVERAGE, more classes than
 # pit.threads, and a Spring test (SlotStaggeringTest) covering two of them: 117 mutants, about 30 s a run.
@@ -48,44 +43,8 @@ PATCH = "build-tools/patched-pitest-entry/grouper-plugin.diff"
 LINE_ON_MAIN = "// scripts/mutation-test-verdicts: changed since main"
 
 
-def git(checkout, *args):
-    return subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, check=True).stdout
-
-
-def commit_in_copy(message, *args):
-    git(COPY, "-c", "user.name=mutation-test-verdicts", "-c", "user.email=mutation-test-verdicts@localhost",
-        "commit", "-q", "--no-verify", "-m", message, *args)
-
-
-def copy_checkout():
-    """COPY: this checkout's files as they are on disk, committed on a main of its own, so its runs diff against
-    them; its target/ compiled once and kept between runs."""
-    shutil.rmtree(OUT, ignore_errors=True)
-    os.makedirs(COPY)
-    for path in git(ROOT, "ls-files", "-co", "--exclude-standard", "-z").split("\0"):
-        if path and os.path.lexists(os.path.join(ROOT, path)):
-            os.makedirs(os.path.dirname(os.path.join(COPY, path)), exist_ok=True)
-            shutil.copy2(os.path.join(ROOT, path), os.path.join(COPY, path), follow_symlinks=False)
-    git(COPY, "init", "-q", "-b", "main")
-    git(COPY, "add", "-A")
-    commit_in_copy("scripts/mutation-test-verdicts's copy")
-    git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
-
-
 def setUpModule():
     copy_checkout()
-
-
-@contextlib.contextmanager
-def in_copy():
-    """The copy back as copy_checkout left it afterwards, its target/ kept."""
-    copied = git(COPY, "rev-parse", "HEAD").strip()
-    try:
-        yield
-    finally:
-        git(COPY, "reset", "-q", "--hard", copied)
-        git(COPY, "update-ref", "refs/remotes/origin/main", copied)
-        git(COPY, "clean", "-qfd")
 
 
 @contextlib.contextmanager
@@ -150,12 +109,6 @@ def changing(lines_of):
     return setup
 
 
-def commit_as_main(message, paths):
-    commit_in_copy(message, "--", *paths)
-    git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
-    git(COPY, "checkout", "HEAD~", "--", *paths)
-
-
 TESTS_ONLY, CODE_AND_TESTS, TESTS_DELETED = CLASSES[3], CLASSES[2], CLASSES[5]
 
 
@@ -184,56 +137,24 @@ def tests_changing(runs):
     return setup()
 
 
-# Each run's environment, checkout, classes named (none: those changed since main) and setup, which gets the runs
+# Each run's environment, classes named (none: those changed since main) and setup, which gets the runs
 # before it. In order; all but TESTS_CHANGED, which deletes a test, must give the off switch's verdicts.
 RUNS = {
-    WITH_SPEEDUPS: ({"MUTATION_TEST_SPEEDUPS": "on"}, ROOT, CLASSES, nothing_to_set_up),
-    OFF_SWITCH: ({"MUTATION_TEST_SPEEDUPS": "off"}, ROOT, CLASSES, nothing_to_set_up),
-    FAILED_INSTALL: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, CLASSES, failing_install),
-    PATCH_NOT_APPLYING: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, CLASSES, patch_not_applying),
-    CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [],
+    WITH_SPEEDUPS: ({"MUTATION_TEST_SPEEDUPS": "on"}, CLASSES, nothing_to_set_up),
+    OFF_SWITCH: ({"MUTATION_TEST_SPEEDUPS": "off"}, CLASSES, nothing_to_set_up),
+    FAILED_INSTALL: ({"MUTATION_TEST_SPEEDUPS": "on"}, CLASSES, failing_install),
+    PATCH_NOT_APPLYING: ({"MUTATION_TEST_SPEEDUPS": "on"}, CLASSES, patch_not_applying),
+    CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, [],
                     changing(lambda runs: changed_lines(runs[OFF_SWITCH].verdicts))),
-    CHANGED_LINES_OFF: ({"MUTATION_TEST_SPEEDUPS": "off"}, COPY, [],
+    CHANGED_LINES_OFF: ({"MUTATION_TEST_SPEEDUPS": "off"}, [],
                         changing(lambda runs: changed_lines(runs[OFF_SWITCH].verdicts))),
-    NO_MUTANTS_ON_CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], changing(lambda runs: {NO_MUTANTS_LINE})),
-    TESTS_CHANGED: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], tests_changing),
+    NO_MUTANTS_ON_CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, [], changing(lambda runs: {NO_MUTANTS_LINE})),
+    TESTS_CHANGED: ({"MUTATION_TEST_SPEEDUPS": "on"}, [], tests_changing),
 }
 SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
 WHOLE_CLASS_LINE = re.compile(r"^Mutating whole, as its tests changed and it has no changed lines: (\S+) \(", re.M)
 # The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
 REPORT_LINE = re.compile(r"^(src/main/java/\S+:\d+  .*|Mutants: [^(]*)", re.MULTILINE)
-
-Run = collections.namedtuple("Run", "exit_code output verdicts install_log")
-
-
-def mutation_test(name, env, checkout, files):
-    done = subprocess.run([os.path.join(checkout, "scripts/mutation-test"), *files], cwd=checkout,
-                          env={**os.environ, **env}, capture_output=True, text=True, timeout=1800)
-    output = done.stdout + done.stderr
-    target = os.path.join(checkout, "target")
-    if checkout == COPY:
-        # The copy's next run replaces them
-        kept = os.path.join(OUT, re.sub(r"\W+", "-", name))
-        for item in ("mutation-test.log", "mutation-test-install.log", "mutation-test-install.failures",
-                     "pit-reports"):
-            if os.path.isdir(os.path.join(target, item)):
-                shutil.copytree(os.path.join(target, item), os.path.join(kept, item))
-            elif os.path.exists(os.path.join(target, item)):
-                os.makedirs(kept, exist_ok=True)
-                shutil.copy2(os.path.join(target, item), kept)
-    # One mutant per row: sourceFile, mutatedClass, mutator, method, lineNumber, status
-    verdicts = collections.Counter()
-    report = os.path.join(target, "pit-reports/mutations.csv")
-    if done.returncode == 0 and os.path.exists(report):
-        with open(report, newline="", encoding="utf-8") as rows:
-            verdicts.update(tuple(row[:6]) for row in csv.reader(rows))
-    try:
-        with open(os.path.join(target, "mutation-test-install.log"), encoding="utf-8") as log:
-            install_log = log.read()
-    except FileNotFoundError:
-        install_log = None
-    return Run(done.returncode, output, verdicts, install_log)
-
 
 def pit_version():
     """pom.xml's pitest.version."""
@@ -242,7 +163,7 @@ def pit_version():
 
 
 def speedups_version():
-    return subprocess.run([INSTALL, "--version"], cwd=ROOT, capture_output=True, text=True,
+    return subprocess.run([INSTALL, "--version"], cwd=COPY, capture_output=True, text=True,
                           check=True).stdout.strip()
 
 
@@ -287,9 +208,9 @@ class MutationVerdictsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # One PIT run at a time, so the runs' timings and timeouts don't affect each other
-        for name, (env, checkout, files, setup) in RUNS.items():
+        for name, (env, files, setup) in RUNS.items():
             with setup(cls.runs):
-                cls.runs[name] = mutation_test(name, env, checkout, files)
+                cls.runs[name] = mutation_test(name, env, files)
 
     def run_named(self, name):
         run = self.runs[name]
@@ -393,7 +314,7 @@ class MutationVerdictsTest(unittest.TestCase):
 
     def test_installing_the_speed_ups_leaves_their_version_unchanged(self):
         before = speedups_version()
-        subprocess.run([INSTALL, "-q"], cwd=ROOT, capture_output=True, check=True, timeout=600)
+        subprocess.run([INSTALL, "-q"], cwd=COPY, capture_output=True, check=True, timeout=600)
         self.assertEqual(speedups_version(), before)
 
 
