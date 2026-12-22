@@ -145,7 +145,9 @@ echo "Speed-ups on: $(join "${speedups_on[@]}")${speedups_off[*]:+; off: $(join 
 log=target/mutation-test.log
 rm -rf target/pit-reports
 started=$SECONDS
-if ! ./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
+# The goal by its plugin's coordinates, not the prefix pitest: when the plugin can't be resolved, as on a failed
+# download, Maven then names it and why, not "No plugin found for prefix 'pitest'"
+if ! ./mvnw -q -Pmutation -Dskip.npm test-compile org.pitest:pitest-maven:mutationCoverage \
 	"-DtargetClasses=$classes" "-DtargetTests=$tests" "${speedup_args[@]}" >"$log" 2>&1; then
 	errors=$(grep '^\[ERROR\]' "$log" | head -n 40 || true)
 	if [ -n "$errors" ]; then echo "$errors" >&2; else tail -n 30 "$log" >&2; fi

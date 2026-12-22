@@ -120,6 +120,21 @@ def speedups(output):
     return on, off
 
 
+# unittest runs the classes in name order, so this one goes first: each run replaces target/mutation-test.log and
+# target/pit-reports/, which CI keeps when a verdict test fails
+class APitThatWontResolveTest(unittest.TestCase):
+    def test_names_the_plugin_maven_could_not_resolve(self):
+        # A PIT version that was never released, offline: Maven can't resolve PIT's plugin, as with a failed download
+        missing = "0.0.0-never-released"
+        done = subprocess.run([SCRIPT, CLASSES[0]], cwd=ROOT, capture_output=True, text=True, timeout=600,
+                              env={**os.environ, "MUTATION_TEST_SPEEDUPS": "off",
+                                   "MAVEN_ARGS": f"{os.environ.get('MAVEN_ARGS', '')} -o -Dpitest.version={missing}"})
+        output = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, output)
+        self.assertIn(f"org.pitest:pitest-maven:{missing}", output)
+        self.assertIn("PIT failed; full output in target/mutation-test.log", output)
+
+
 class MutationTestTest(unittest.TestCase):
     runs = {}
 
