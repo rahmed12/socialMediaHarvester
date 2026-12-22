@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Tests for scripts/mutation-test: its speed-ups never change a verdict (#198). Run: scripts/mutation-test-test
-# Real PIT runs in this checkout, about a minute in all, so CI runs it only when PIT or a speed-up changes.
+# Real PIT runs in this checkout, about a minute and a half in all, so CI runs it only when PIT or a speed-up changes.
 import collections
+import contextlib
 import csv
 import os
 import re
@@ -11,6 +12,7 @@ import unittest
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutation-test")
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(SCRIPT), capture_output=True,
                       text=True, check=True).stdout.strip()
+INSTALL = os.path.join(ROOT, "build-tools/install")
 MAIN = "src/main/java/com/harvester/socialmediaharvester/"
 # Verdicts that repeat between identical runs, all of KILLED, SURVIVED and NO_COVERAGE, more classes than
 # pit.threads, and a Spring test (SlotStaggeringTest) covering two of them: 117 mutants, about 30 s a run.
@@ -24,10 +26,34 @@ CLASSES = [MAIN + path for path in (
 )]
 WITH_SPEEDUPS = "with the speed-ups"
 OFF_SWITCH = "with the off switch"
-# Each run's environment. Every run must give the off switch's verdicts, mutant by mutant.
+FAILED_INSTALL = "with a failed install"
+FILTER = "changed-lines filter"
+# A source that doesn't compile, untracked under build-tools/: the speed-ups get a version with no installed copy,
+# and installing it fails
+BROKEN_SOURCE = os.path.join(ROOT, "build-tools/changed-lines-filter/src/main/java",
+                             "MutationTestTestBreaksTheBuild.java")
+
+
+@contextlib.contextmanager
+def nothing_to_set_up():
+    yield
+
+
+@contextlib.contextmanager
+def failing_install():
+    with open(BROKEN_SOURCE, "x", encoding="utf-8") as source:
+        source.write("class MutationTestTestBreaksTheBuild { not java }\n")
+    try:
+        yield
+    finally:
+        os.remove(BROKEN_SOURCE)
+
+
+# Each run's environment and setup. Every run must give the off switch's verdicts, mutant by mutant.
 RUNS = {
-    WITH_SPEEDUPS: {"MUTATION_TEST_SPEEDUPS": "on"},
-    OFF_SWITCH: {"MUTATION_TEST_SPEEDUPS": "off"},
+    WITH_SPEEDUPS: ({"MUTATION_TEST_SPEEDUPS": "on"}, nothing_to_set_up),
+    OFF_SWITCH: ({"MUTATION_TEST_SPEEDUPS": "off"}, nothing_to_set_up),
+    FAILED_INSTALL: ({"MUTATION_TEST_SPEEDUPS": "on"}, failing_install),
 }
 SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
 # The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
@@ -49,6 +75,16 @@ def mutation_test(env):
     return Run(done.returncode, output, verdicts)
 
 
+def speedups_version():
+    return subprocess.run([INSTALL, "--version"], cwd=ROOT, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def install_log():
+    with open(os.path.join(ROOT, "target/mutation-test-install.log"), encoding="utf-8") as log:
+        return log.read()
+
+
 def speedups(output):
     """The speed-ups line as ({name, …} on, {name: why it is off, …})."""
     line = SPEEDUPS_LINE.search(output)
@@ -65,8 +101,9 @@ class MutationTestTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # One PIT run at a time, so the runs' timings and timeouts don't affect each other
-        for name, env in RUNS.items():
-            cls.runs[name] = mutation_test(env)
+        for name, (env, setup) in RUNS.items():
+            with setup():
+                cls.runs[name] = mutation_test(env)
 
     def run_named(self, name):
         run = self.runs[name]
@@ -100,10 +137,22 @@ class MutationTestTest(unittest.TestCase):
         every_on, every_off = self.speedups_of(WITH_SPEEDUPS)
         self.assertEqual(every_on | every_off.keys(), off.keys())
 
-    def test_with_the_speed_ups_none_is_switched_off_and_the_lighter_jit_is_on(self):
+    def test_with_the_speed_ups_none_is_switched_off_and_the_lighter_jit_and_filter_are_on(self):
         on, off = self.speedups_of(WITH_SPEEDUPS)
-        self.assertIn("lighter JIT", on)
+        self.assertEqual({"lighter JIT", FILTER} - on, set())
         self.assertNotIn("switched off", off.values())
+
+    def test_a_failed_install_turns_the_filter_off_and_says_why(self):
+        on, off = self.speedups_of(FAILED_INSTALL)
+        self.assertIn("lighter JIT", on)
+        self.assertRegex(off.get(FILTER, ""), r"^install failed; see target/mutation-test-install\.log$")
+        # The last install was this run's, so its log holds the compile error
+        self.assertIn("MutationTestTestBreaksTheBuild", install_log())
+
+    def test_installing_the_speed_ups_leaves_their_version_unchanged(self):
+        before = speedups_version()
+        subprocess.run([INSTALL, "-q"], cwd=ROOT, capture_output=True, check=True, timeout=600)
+        self.assertEqual(speedups_version(), before)
 
 
 if __name__ == "__main__":

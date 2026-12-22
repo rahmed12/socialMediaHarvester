@@ -30,7 +30,8 @@ git worktree add --detach --quiet "$wt" "$commit" || exit
 
 # shellcheck disable=SC2317 # called by the EXIT trap
 finish() {
-	for item in surefire-reports failsafe-reports vitest-reports pit-reports mutation-test.log; do
+	for item in surefire-reports failsafe-reports vitest-reports pit-reports mutation-test.log \
+		mutation-test-install.log; do
 		[ -e "$wt/target/$item" ] && cp -r "$wt/target/$item" "$reports/"
 	done
 	git worktree remove --force "$wt"

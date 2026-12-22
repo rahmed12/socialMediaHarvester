@@ -503,6 +503,36 @@
 				</plugins>
 			</build>
 		</profile>
+		<!--
+			The changed-lines filter, a speed-up for the mutation profile: PIT makes mutants only on the lines in
+			pit.linesFile. scripts/mutation-test turns it on once build-tools/install has put the filter into ~/.m2
+			under speedups.version.
+		-->
+		<profile>
+			<id>changed-lines-filter</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.pitest</groupId>
+						<artifactId>pitest-maven</artifactId>
+						<version>${pitest.version}</version>
+						<dependencies>
+							<!-- PIT loads its features from the plugin's class loader, not the project's -->
+							<dependency>
+								<groupId>com.harvester.buildtools</groupId>
+								<artifactId>changed-lines-filter</artifactId>
+								<version>${speedups.version}</version>
+							</dependency>
+						</dependencies>
+						<configuration>
+							<features>
+								<feature>+CHANGED_LINES(file[${pit.linesFile}])</feature>
+							</features>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
 	</profiles>
 
 </project>

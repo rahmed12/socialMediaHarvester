@@ -143,13 +143,13 @@ jobs:
             exit 0
           fi
           base=$(git merge-base "$from" HEAD)
-          # The pom's PIT lines: the pitest properties and the mutation profile
+          # The pom's PIT lines: the pitest properties and the profiles configuring PIT (mutation, the speed-ups)
           pit_pom() {
             git show "$1:pom.xml" | awk '
               /<pitest[.-]/ { print }
               /<profile>/ { inside = 1; profile = "" }
               inside { profile = profile $0 "\n" }
-              /<\/profile>/ { if (profile ~ /<id>mutation<\/id>/) printf "%s", profile; inside = 0 }'
+              /<\/profile>/ { if (profile ~ /<artifactId>pitest-maven</) printf "%s", profile; inside = 0 }'
           }
           if [ "$(pit_pom "$base")" != "$(pit_pom HEAD)" ] \
             || [ -n "$(git diff --name-only "$base" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-test)" ]; then
@@ -265,6 +265,7 @@ jobs:
           name: mutation-verdicts-output
           path: |
             target/mutation-test.log
+            target/mutation-test-install.log
             target/pit-reports/
           if-no-files-found: ignore
           retention-days: 7
