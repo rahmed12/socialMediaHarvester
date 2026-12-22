@@ -3,9 +3,8 @@ package com.harvester.buildtools.grouping;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.pitest.classinfo.ClassName;
 import org.pitest.mutationtest.build.MutationGrouper;
@@ -18,6 +17,11 @@ import org.pitest.mutationtest.engine.MutationDetails;
  */
 final class ClassGrouper implements MutationGrouper {
 
+	private static final Comparator<List<MutationDetails>> MOST_MUTANTS_FIRST = Comparator
+			.<List<MutationDetails>>comparingInt(List::size)
+			.reversed()
+			.thenComparing(mutants -> mutants.get(0).getClassName().asJavaName());
+
 	private final int units;
 
 	ClassGrouper(int threads) {
@@ -27,13 +31,12 @@ final class ClassGrouper implements MutationGrouper {
 	@Override
 	public List<List<MutationDetails>> groupMutations(Collection<ClassName> codeClasses,
 			Collection<MutationDetails> mutations) {
-		Map<ClassName, List<MutationDetails>> byClass = new LinkedHashMap<>();
-		for (MutationDetails mutant : mutations) {
-			byClass.computeIfAbsent(mutant.getClassName(), name -> new ArrayList<>()).add(mutant);
-		}
-		List<List<MutationDetails>> classes = new ArrayList<>(byClass.values());
-		classes.sort(Comparator.<List<MutationDetails>>comparingInt(List::size).reversed()
-				.thenComparing(mutants -> mutants.get(0).getClassName().asJavaName()));
+		List<List<MutationDetails>> classes = mutations.stream()
+				.collect(Collectors.groupingBy(MutationDetails::getClassName))
+				.values()
+				.stream()
+				.sorted(MOST_MUTANTS_FIRST)
+				.toList();
 
 		List<List<MutationDetails>> packed = new ArrayList<>();
 		for (List<MutationDetails> mutants : classes) {

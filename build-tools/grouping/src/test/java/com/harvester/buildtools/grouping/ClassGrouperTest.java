@@ -20,7 +20,8 @@ class ClassGrouperTest {
 
 	@Test
 	void packsTheClassesIntoOneUnitPerThread() {
-		List<MutationDetails> mutants = mutantsOf("A", 3, "B", 2, "C", 1, "D", 4, "E", 2, "F", 1);
+		List<MutationDetails> mutants = mutantsOf(mutated("A", 3), mutated("B", 2), mutated("C", 1), mutated("D", 4),
+				mutated("E", 2), mutated("F", 1));
 
 		List<List<MutationDetails>> units = grouper(4).groupMutations(classesOf(mutants), mutants);
 
@@ -29,7 +30,8 @@ class ClassGrouperTest {
 
 	@Test
 	void putsEveryClassInExactlyOneUnitWithItsMutantsTogetherAndInOrder() {
-		List<MutationDetails> mutants = interleaved(mutantsOf("A", 3, "B", 2, "C", 1, "D", 4, "E", 2, "F", 1, "A$Inner", 2));
+		List<MutationDetails> mutants = interleaved(mutantsOf(mutated("A", 3), mutated("B", 2), mutated("C", 1),
+				mutated("D", 4), mutated("E", 2), mutated("F", 1), mutated("A$Inner", 2)));
 
 		List<List<MutationDetails>> units = grouper(4).groupMutations(classesOf(mutants), mutants);
 
@@ -43,7 +45,7 @@ class ClassGrouperTest {
 
 	@Test
 	void makesOneUnitPerClassWhenThereAreFewerClassesThanThreads() {
-		List<MutationDetails> mutants = mutantsOf("A", 3, "B", 5);
+		List<MutationDetails> mutants = mutantsOf(mutated("A", 3), mutated("B", 5));
 
 		List<List<MutationDetails>> units = grouper(4).groupMutations(classesOf(mutants), mutants);
 
@@ -63,16 +65,19 @@ class ClassGrouperTest {
 		return found.get(0).makeFactory(new Properties(), null, threads, 0);
 	}
 
-	/** Pairs of class name and its number of mutants, the mutants of each class one after the other. */
-	private static List<MutationDetails> mutantsOf(Object... classAndCount) {
+	/** The mutants of the given classes, each class's one after the other. */
+	private static List<MutationDetails> mutantsOf(MutatedClass... classes) {
 		List<MutationDetails> mutants = new ArrayList<>();
-		for (int pair = 0; pair < classAndCount.length; pair += 2) {
-			String name = (String) classAndCount[pair];
-			for (int index = 0; index < (int) classAndCount[pair + 1]; index++) {
-				mutants.add(mutant(name, index));
+		for (MutatedClass mutated : classes) {
+			for (int index = 0; index < mutated.mutants(); index++) {
+				mutants.add(mutant(mutated.name(), index));
 			}
 		}
 		return mutants;
+	}
+
+	private static MutatedClass mutated(String name, int mutants) {
+		return new MutatedClass(name, mutants);
 	}
 
 	/** The mutants with those of different classes alternating: odd positions first, then even ones. */
@@ -94,5 +99,9 @@ class ClassGrouperTest {
 
 	private static List<ClassName> classesOf(List<MutationDetails> mutants) {
 		return mutants.stream().map(MutationDetails::getClassName).distinct().toList();
+	}
+
+	/** A class name and how many mutants to make in it. */
+	private record MutatedClass(String name, int mutants) {
 	}
 }

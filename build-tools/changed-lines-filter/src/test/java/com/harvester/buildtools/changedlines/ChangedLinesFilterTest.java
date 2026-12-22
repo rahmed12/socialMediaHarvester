@@ -32,18 +32,18 @@ import org.pitest.plugin.FeatureParser;
 
 /**
  * The CHANGED_LINES feature as PIT runs it: found through PIT's plugin loader, switched on by a feature string, and
- * applied to the mutants PIT's own engine finds in the fixture classes.
+ * applied to the mutants PIT's own engine finds in the sample classes.
  */
 class ChangedLinesFilterTest {
 
-	private static final String FIXTURE = "com.harvester.buildtools.changedlines.fixture.";
-	private static final String FIXTURE_FOLDER = "com/harvester/buildtools/changedlines/fixture/";
-	private static final String MUTABLE_FILE = "src/main/java/" + FIXTURE_FOLDER + "Mutable.java";
-	private static final String UNLISTED_FILE = "src/main/java/" + FIXTURE_FOLDER + "Unlisted.java";
-	private static final Path MUTABLE_SOURCE = Path.of("src/test/java/" + FIXTURE_FOLDER + "Mutable.java");
-	private static final List<String> MUTABLE_CLASSES = List.of(FIXTURE + "Mutable", FIXTURE + "Mutable$Nested",
-			FIXTURE + "Mutable$1", FIXTURE + "SecondTopLevel");
-	private static final List<String> UNLISTED_CLASSES = List.of(FIXTURE + "Unlisted");
+	private static final String SAMPLE = "com.harvester.buildtools.changedlines.sample.";
+	private static final String SAMPLE_FOLDER = "com/harvester/buildtools/changedlines/sample/";
+	private static final String MUTABLE_FILE = ChangedLinesFilter.SOURCE_ROOT + SAMPLE_FOLDER + "Mutable.java";
+	private static final String UNLISTED_FILE = ChangedLinesFilter.SOURCE_ROOT + SAMPLE_FOLDER + "Unlisted.java";
+	private static final Path MUTABLE_SOURCE = Path.of("src/test/java/" + SAMPLE_FOLDER + "Mutable.java");
+	private static final List<String> MUTABLE_CLASSES = List.of(SAMPLE + "Mutable", SAMPLE + "Mutable$Nested",
+			SAMPLE + "Mutable$1", SAMPLE + "SecondTopLevel");
+	private static final List<String> UNLISTED_CLASSES = List.of(SAMPLE + "Unlisted");
 
 	@TempDir
 	Path temp;
@@ -72,7 +72,7 @@ class ChangedLinesFilterTest {
 		List<MutationDetails> kept = mutants(feature(lines), MUTABLE_CLASSES);
 
 		assertThat(kept).anySatisfy(mutant -> {
-			assertThat(mutant.getClassName().asJavaName()).isEqualTo(FIXTURE + mutatedClass);
+			assertThat(mutant.getClassName().asJavaName()).isEqualTo(SAMPLE + mutatedClass);
 			assertThat(mutant.getMethod()).isEqualTo(method);
 		});
 		assertThat(kept).containsExactlyInAnyOrderElementsOf(onLine(mutants(List.of(), MUTABLE_CLASSES), line));
