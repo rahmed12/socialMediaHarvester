@@ -39,6 +39,9 @@
 		<maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
 		<!-- One PMD for the build and the rule tests; the plugin's bundled PMD is older -->
 		<pmd.version>7.30.0</pmd.version>
+		<!-- PIT, for the mutation profile (skill mutation-testing) -->
+		<pitest.version>1.31.1</pitest.version>
+		<pitest-junit5-plugin.version>1.2.3</pitest-junit5-plugin.version>
 		<!-- A property, not a literal in Surefire's configuration, so -DforkCount=1 still overrides it -->
 		<forkCount>2</forkCount>
 	</properties>
@@ -461,13 +464,13 @@
 					<plugin>
 						<groupId>org.pitest</groupId>
 						<artifactId>pitest-maven</artifactId>
-						<version>1.30.2</version>
+						<version>${pitest.version}</version>
 						<dependencies>
 							<!-- Uses the project's junit-platform-launcher, so it runs JUnit 6 -->
 							<dependency>
 								<groupId>org.pitest</groupId>
 								<artifactId>pitest-junit5-plugin</artifactId>
-								<version>1.2.3</version>
+								<version>${pitest-junit5-plugin.version}</version>
 							</dependency>
 						</dependencies>
 						<configuration>
