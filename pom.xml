@@ -458,11 +458,7 @@
 			<properties>
 				<!-- About 2x faster than PIT's default of 1; on a small machine: MAVEN_ARGS=-Dpit.threads=1 scripts/mutation-test -->
 				<pit.threads>4</pit.threads>
-				<!--
-					The lighter JIT, a speed-up: PIT's test JVMs are short-lived, so C2 only competes for the cores.
-					PIT's timeouts scale with it, since its coverage run times the tests under the same flag.
-					MUTATION_TEST_SPEEDUPS=off scripts/mutation-test empties it.
-				-->
+				<!-- The lighter JIT speed-up (ADR 0018); MUTATION_TEST_SPEEDUPS=off empties it -->
 				<pit.jitFlag>-XX:TieredStopAtLevel=1</pit.jitFlag>
 			</properties>
 			<build>
@@ -503,11 +499,7 @@
 				</plugins>
 			</build>
 		</profile>
-		<!--
-			The changed-lines filter, a speed-up for the mutation profile: PIT makes mutants only on the lines in
-			pit.linesFile. scripts/mutation-test turns it on once build-tools/install has put the filter into ~/.m2
-			under speedups.version.
-		-->
+		<!-- The changed-lines filter speed-up (ADR 0018); scripts/mutation-test turns it on -->
 		<profile>
 			<id>changed-lines-filter</id>
 			<build>
@@ -533,11 +525,7 @@
 				</plugins>
 			</build>
 		</profile>
-		<!--
-			Grouping, a speed-up for the mutation profile: several mutated classes per test JVM. build-tools/install
-			puts into ~/.m2, under speedups.version, a pitest-entry patched to use a grouper plugin, which replaces
-			pitest-maven's own by version, and the grouping plugins. scripts/mutation-test turns it on once installed.
-		-->
+		<!-- The grouping speed-up (ADR 0018); scripts/mutation-test turns it on -->
 		<profile>
 			<id>grouping</id>
 			<build>
