@@ -36,6 +36,8 @@ Speed-ups on: none; off: lighter JIT (switched off)
 
 - **Lighter JIT.** PIT's test JVMs run with `-XX:TieredStopAtLevel=1`, the `mutation` profile's `pit.jitFlag`; Surefire's JVMs don't. They spend most of their time starting up, where the full JIT's compiler threads only compete for the cores. Timeouts still work: PIT times the tests under the same flag, and an infinite loop is still `TIMED_OUT`.
 
+`scripts/mutation-test-test` proves the rule: it runs the script on a fixed set of six classes with the speed-ups and with the off switch, and fails on any mutant whose verdict differs, listing them. It also checks the speed-ups line. It takes about a minute, runs PIT in this checkout (uncommitted changes included) and leaves the last run's reports in `target/`. Run it after changing PIT's version, the `mutation` profile or a speed-up; CI runs it on a pull request that changes one of them, and on no other. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
+
 ## The survivors
 
 The script prints them, then the counts and the mutation score:
