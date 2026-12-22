@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Tests for scripts/mutation-test: its speed-ups never change a verdict (#198). Run: scripts/mutation-test-test
-# Real PIT runs, four minutes in all, so CI runs it only when PIT or a speed-up changes.
+# Real PIT runs, three to four minutes in all, so CI runs it only when PIT or a speed-up changes.
 import collections
 import contextlib
 import csv
@@ -33,6 +33,7 @@ FAILED_INSTALL = "with a failed install"
 PATCH_NOT_APPLYING = "with a PIT patch that doesn't apply"
 CHANGED_LINES = "on changed lines with the speed-ups"
 CHANGED_LINES_OFF = "on changed lines with the off switch"
+NO_MUTANTS_ON_CHANGED_LINES = "on a changed line without mutants"
 FILTER = "changed-lines filter"
 # On when PIT runs patched with the grouper and reset plugins: several classes per test JVM
 GROUPING = "grouping"
@@ -112,37 +113,42 @@ def patch_not_applying(runs):
         yield
 
 
+# The first line of the last class, a line without mutants
+NO_MUTANTS_LINE = (os.path.basename(CLASSES[-1]), 1)
+
+
 def changed_lines(verdicts):
     """{(source file, line)} to change in the copy, from the off switch's verdicts: every other line with a mutant in
-    each class but the last, and in the last only its first line, which has none."""
+    each class but the last, and in the last only NO_MUTANTS_LINE."""
     lines = collections.defaultdict(set)
     for source_file, _, _, _, line, _ in verdicts:
         lines[source_file].add(int(line))
-    changed = set()
-    *some_lines, first_line_only = [os.path.basename(path) for path in CLASSES]
-    for source_file in some_lines:
+    changed = {NO_MUTANTS_LINE}
+    for source_file in [os.path.basename(path) for path in CLASSES[:-1]]:
         changed |= {(source_file, line) for line in sorted(lines[source_file])[::2]}
-    return changed | {(first_line_only, 1)}
+    return changed
 
 
-@contextlib.contextmanager
-def lines_changed(runs):
-    """The copy's main has other text on the changed lines, so its sources, as they are, change those lines."""
-    changed = changed_lines(runs[OFF_SWITCH].verdicts)
-    with in_copy():
-        for path in CLASSES:
-            source = os.path.join(COPY, path)
-            with open(source, encoding="utf-8") as java:
-                lines = java.read().split("\n")
-            for source_file, line in changed:
-                if source_file == os.path.basename(path):
-                    lines[line - 1] = LINE_ON_MAIN
-            with open(source, "w", encoding="utf-8") as java:
-                java.write("\n".join(lines))
-        commit_in_copy("main before the changed lines", "-a")
-        git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
-        git(COPY, "checkout", "HEAD~", "--", *CLASSES)
-        yield
+def changing(lines_of):
+    """A setup changing lines_of(the runs before it) since the copy's main, which has other text on them."""
+    @contextlib.contextmanager
+    def setup(runs):
+        changed = lines_of(runs)
+        with in_copy():
+            for path in CLASSES:
+                source = os.path.join(COPY, path)
+                with open(source, encoding="utf-8") as java:
+                    lines = java.read().split("\n")
+                for source_file, line in changed:
+                    if source_file == os.path.basename(path):
+                        lines[line - 1] = LINE_ON_MAIN
+                with open(source, "w", encoding="utf-8") as java:
+                    java.write("\n".join(lines))
+            commit_in_copy("main before the changed lines", "-a")
+            git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
+            git(COPY, "checkout", "HEAD~", "--", *CLASSES)
+            yield
+    return setup
 
 
 # Each run's environment, the checkout it runs in, the classes it names (none: those changed since main) and its
@@ -152,8 +158,11 @@ RUNS = {
     OFF_SWITCH: ({"MUTATION_TEST_SPEEDUPS": "off"}, ROOT, CLASSES, nothing_to_set_up),
     FAILED_INSTALL: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, CLASSES, failing_install),
     PATCH_NOT_APPLYING: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, CLASSES, patch_not_applying),
-    CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], lines_changed),
-    CHANGED_LINES_OFF: ({"MUTATION_TEST_SPEEDUPS": "off"}, COPY, [], lines_changed),
+    CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [],
+                    changing(lambda runs: changed_lines(runs[OFF_SWITCH].verdicts))),
+    CHANGED_LINES_OFF: ({"MUTATION_TEST_SPEEDUPS": "off"}, COPY, [],
+                        changing(lambda runs: changed_lines(runs[OFF_SWITCH].verdicts))),
+    NO_MUTANTS_ON_CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], changing(lambda runs: {NO_MUTANTS_LINE})),
 }
 SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
 # The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
@@ -170,7 +179,8 @@ def mutation_test(name, env, checkout, files):
     if checkout == COPY:
         # The copy's next run replaces them
         kept = os.path.join(OUT, re.sub(r"\W+", "-", name))
-        for item in ("mutation-test.log", "mutation-test-install.log", "pit-reports"):
+        for item in ("mutation-test.log", "mutation-test-install.log", "mutation-test-install.failures",
+                     "pit-reports"):
             if os.path.isdir(os.path.join(target, item)):
                 shutil.copytree(os.path.join(target, item), os.path.join(kept, item))
             elif os.path.exists(os.path.join(target, item)):
@@ -282,6 +292,14 @@ class MutationTestTest(unittest.TestCase):
         if differ:
             self.fail(differ)
         self.assertCountEqual(REPORT_LINE.findall(run.output), REPORT_LINE.findall(plain.output))
+
+    def test_on_a_changed_line_without_mutants_the_filter_says_there_are_none_on_the_changed_lines(self):
+        run = self.run_named(NO_MUTANTS_ON_CHANGED_LINES)
+        self.assertIn(FILTER, self.speedups_of(NO_MUTANTS_ON_CHANGED_LINES)[0])
+        mutated = {(mutant[0], int(mutant[4])) for mutant in self.run_named(OFF_SWITCH).verdicts}
+        self.assertNotIn(NO_MUTANTS_LINE, mutated)
+        self.assertIn(f"Mutants: none (PIT found nothing to mutate on the changed lines of {CLASSES[-1]})\n",
+                      run.output)
 
     def speedups_of(self, name):
         line = speedups(self.run_named(name).output)
