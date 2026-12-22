@@ -19,4 +19,4 @@ Considered and not chosen:
 - **A JUnit plugin that skips the unmutated pre-run.** It changed one verdict on #104.
 - **One shared PostgreSQL, lazy beans, the JDK AOT cache, `-XX:+UseSerialGC`.** Little or no gain, or start-up broke.
 
-The cost: with grouping, what a mutant did to static state or to a Spring singleton in a cached context can reach the next mutants in the same JVM. Only the bytecode is reset between classes. `scripts/mutation-test-test` compares the verdicts with and without the speed-ups on a fixed set of classes.
+The cost: with grouping, what a mutant did to static state or to a Spring singleton in a cached context can reach the next mutants in the same JVM. Only the bytecode is reset between classes. `scripts/mutation-test-verdicts` compares the verdicts with and without the speed-ups on a fixed set of classes.

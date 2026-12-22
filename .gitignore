@@ -41,3 +41,6 @@ frontend/dist/
 smoke/node_modules/
 smoke/test-results/
 smoke/playwright-report/
+
+### Python ###
+__pycache__/

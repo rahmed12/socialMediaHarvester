@@ -81,9 +81,12 @@ jobs:
           # shellcheck disable=SC2016 # $err is actionlint's Go template variable, not bash's
           "$RUNNER_TEMP/actionlint" -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}\n{{end}}'
 
-      # actionlint shellchecks only the workflows' own run: scripts, not the scripts under .github/actions.
-      - name: shellcheck the actions' scripts
-        run: git ls-files -s .github/actions | awk '$1 == "100755" { print $4 }' | xargs --no-run-if-empty shellcheck
+      # actionlint shellchecks only the workflows' own run: scripts; this checks every executable sh or bash file.
+      - name: shellcheck the shell scripts
+        run: |
+          git ls-files -s | awk '$1 == "100755" { print $4 }' | while IFS= read -r file; do
+            if head -n 1 "$file" | grep -qE '^#!.*\b(ba)?sh\b'; then echo "$file"; fi
+          done | xargs --no-run-if-empty shellcheck
 
   changes:
     name: Detect changes the smoke tests and the verdict test cover
@@ -151,7 +154,7 @@ jobs:
               /<\/profile>/ { if (profile ~ /<artifactId>pitest-maven</) printf "%s", profile; inside = 0 }'
           }
           if [ -z "$BASE" ] || [ "$(pit_pom "$BASE")" != "$(pit_pom HEAD)" ] \
-            || [ -n "$(git diff --name-only "$BASE" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-test)" ]; then
+            || [ -n "$(git diff --name-only "$BASE" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-verdicts)" ]; then
             verdicts=true
           else
             verdicts=false
@@ -241,7 +244,7 @@ jobs:
           retention-days: 7
 
   verdicts:
-    name: Mutation verdicts with and without the speed-ups (scripts/mutation-test-test)
+    name: Mutation verdicts with and without the speed-ups (scripts/mutation-test-verdicts)
     needs: changes
     if: ${{ needs.changes.outputs.verdicts == 'true' }}
     runs-on: ubuntu-24.04
@@ -254,10 +257,10 @@ jobs:
 
       - uses: ./.github/actions/prepare-build
 
-      - name: scripts/mutation-test-test
-        run: scripts/mutation-test-test
+      - name: scripts/mutation-test-verdicts
+        run: scripts/mutation-test-verdicts
 
-      # target/mutation-test-test/ keeps the logs of each run in the copied checkout; the copy itself stays out
+      # target/mutation-test-verdicts/ keeps the logs of each run in the copied checkout; the copy itself stays out
       - name: Keep PIT's output
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -267,7 +270,7 @@ jobs:
             target/mutation-test.log
             target/mutation-test-install.log
             target/pit-reports/
-            target/mutation-test-test/
-            !target/mutation-test-test/checkout/
+            target/mutation-test-verdicts/
+            !target/mutation-test-verdicts/checkout/
           if-no-files-found: ignore
           retention-days: 7

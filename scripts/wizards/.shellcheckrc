@@ -1,0 +1,2 @@
+# shellcheck 0.9 reports the wizard library's helper functions as unreachable
+disable=SC2317
