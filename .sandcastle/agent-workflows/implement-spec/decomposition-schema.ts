@@ -37,6 +37,18 @@ export const specDecompositionSchema = z
             .describe(
               "Where the ticket's change mostly lands. `service`: a rule, calculation or query behind a service's entry point, with its tests. `controller-only`: a controller endpoint, and nothing it calls changes. `ui-only`: frontend/ components and what they render, no data change. `schema-change`: a new Flyway migration and the code that maps it. `cross-cutting`: more than one of these at once — usually a ticket worth splitting."
             ),
+          points: z
+            .union([
+              z.literal(1),
+              z.literal(2),
+              z.literal(3),
+              z.literal(5),
+              z.literal(8),
+              z.literal(13),
+            ])
+            .describe(
+              "Story points: the ticket's effort, estimated against the other tickets in this queue. The issue gets a `points:<N>` label with it."
+            ),
           depends_on: z
             .array(z.number().int().min(1))
             .describe(

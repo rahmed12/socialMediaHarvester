@@ -333,6 +333,7 @@ jobs:
             position=$(jq -r ".tickets[$i].position" /tmp/queue.json)
             shape=$(jq -r ".tickets[$i].shape" /tmp/queue.json)
             depends=$(jq -r ".tickets[$i].depends_on | join(\", \")" /tmp/queue.json)
+            points=$(jq -r ".tickets[$i].points" /tmp/queue.json)
 
             # The two machine-read lines. `survey` parses these out of the
             # body on every single run — they are the queue's real state, and
@@ -352,11 +353,15 @@ jobs:
             attach=()
             for png in /tmp/evidence/"${position}"-*.png; do attach+=(--attach "$png"); done
 
+            gh label create "points:${points}" --color C5DEF5 \
+              --description "Story points (effort estimate)" || true
+
             gh issue create \
               --title "$title" \
               --body-file /tmp/ticket-body.md \
               --label "spec:${SPEC}" \
               --label "agent:queued" \
+              --label "points:${points}" \
               "${attach[@]}"
           done
 
