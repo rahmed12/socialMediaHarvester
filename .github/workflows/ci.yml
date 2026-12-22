@@ -257,6 +257,7 @@ jobs:
       - name: scripts/mutation-test-test
         run: scripts/mutation-test-test
 
+      # target/mutation-test-test/ keeps the logs of each run in the copied checkout; the copy itself stays out
       - name: Keep PIT's output
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -266,5 +267,7 @@ jobs:
             target/mutation-test.log
             target/mutation-test-install.log
             target/pit-reports/
+            target/mutation-test-test/
+            !target/mutation-test-test/checkout/
           if-no-files-found: ignore
           retention-days: 7

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Tests for scripts/mutation-test: its speed-ups never change a verdict (#198). Run: scripts/mutation-test-test
-# Real PIT runs, three to four minutes in all, so CI runs it only when PIT or a speed-up changes.
+# Real PIT runs, so CI runs it only when PIT or a speed-up changes.
 import collections
 import contextlib
 import csv
