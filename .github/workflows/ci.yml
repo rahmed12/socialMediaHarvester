@@ -97,52 +97,51 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The commit the change starts from: where a pull request left main, or main before the push; empty when there
+      # is no earlier commit of main, and then both checks below run.
+      - name: Where does the change start?
+        id: base
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base=$(git merge-base origin/main HEAD)
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base=$(git merge-base "$BEFORE" HEAD)
+          else
+            echo "No earlier commit of main to compare with."
+            base=''
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
       # The smoke tests drive the whole app, so a package list would miss the next one a screen depends on;
       # only a change confined to unit tests or docs skips them.
       - name: Does the change touch src/main/, frontend/, smoke/ or pom.xml?
         id: paths
         shell: bash
         env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
-            range=origin/main...HEAD
-          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            range="$BEFORE...HEAD"
-          else
-            echo "No earlier commit of main to compare with; running the smoke tests."
-            echo "smoke=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          touched=$(git diff --name-only "$range" -- src/main frontend smoke pom.xml)
-          if [ -n "$touched" ]; then
+          if [ -z "$BASE" ]; then
+            smoke=true
+          elif [ -n "$(git diff --name-only "$BASE" HEAD -- src/main frontend smoke pom.xml)" ]; then
             smoke=true
           else
             smoke=false
           fi
-          echo "Change the smoke tests cover in $range: $smoke"
+          echo "Change the smoke tests cover${BASE:+ since ${BASE:0:7}}: $smoke"
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
 
-      # The verdict test runs PIT for real (about a minute on a laptop), so only for a change to PIT's version, the
-      # mutation profile, the speed-ups' source or the test itself: the pom's other changes don't count.
+      # The verdict test runs PIT for real, so only for a change to PIT's version, the mutation profile, the
+      # speed-ups' source or the test itself: the pom's other changes don't count.
       - name: Does the change touch PIT, the mutation profile or the speed-ups?
         id: pit
         shell: bash
         env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
-            from=origin/main
-          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            from=$BEFORE
-          else
-            echo "No earlier commit of main to compare with; running the verdict test."
-            echo "verdicts=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          base=$(git merge-base "$from" HEAD)
           # The pom's PIT lines: the pitest properties and the profiles configuring PIT (mutation, the speed-ups)
           pit_pom() {
             git show "$1:pom.xml" | awk '
@@ -151,13 +150,13 @@ jobs:
               inside { profile = profile $0 "\n" }
               /<\/profile>/ { if (profile ~ /<artifactId>pitest-maven</) printf "%s", profile; inside = 0 }'
           }
-          if [ "$(pit_pom "$base")" != "$(pit_pom HEAD)" ] \
-            || [ -n "$(git diff --name-only "$base" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-test)" ]; then
+          if [ -z "$BASE" ] || [ "$(pit_pom "$BASE")" != "$(pit_pom HEAD)" ] \
+            || [ -n "$(git diff --name-only "$BASE" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-test)" ]; then
             verdicts=true
           else
             verdicts=false
           fi
-          echo "Change to PIT or its speed-ups since ${base:0:7}: $verdicts"
+          echo "Change to PIT or its speed-ups${BASE:+ since ${BASE:0:7}}: $verdicts"
           echo "verdicts=$verdicts" >> "$GITHUB_OUTPUT"
 
   build:

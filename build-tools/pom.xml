@@ -18,8 +18,8 @@
 	</modules>
 
 	<properties>
-		<!-- The PIT version followed by a suffix of ours; build-tools/install sets both -->
-		<revision>${pitest.version}-harvester-dev</revision>
+		<!-- build-tools/install sets it to the version the speed-ups install under -->
+		<revision>dev</revision>
 		<maven.compiler.release>17</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<junit.version>6.1.3</junit.version>
