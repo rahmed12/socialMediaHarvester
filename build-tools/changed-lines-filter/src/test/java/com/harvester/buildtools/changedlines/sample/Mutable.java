@@ -1,4 +1,4 @@
-package com.harvester.buildtools.changedlines.fixture;
+package com.harvester.buildtools.changedlines.sample;
 
 import java.util.List;
 import java.util.function.IntSupplier;

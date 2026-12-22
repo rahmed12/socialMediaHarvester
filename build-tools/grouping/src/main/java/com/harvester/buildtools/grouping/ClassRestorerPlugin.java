@@ -8,11 +8,11 @@ import org.pitest.util.IsolationUtils;
  * PIT's reset plugin, run in each test JVM before every mutant. PIT finds it through META-INF/services, and puts this
  * jar on the test JVMs' classpath since the manifest names it.
  */
-public final class OriginalClassRestorer implements EnvironmentResetPlugin {
+public final class ClassRestorerPlugin implements EnvironmentResetPlugin {
 
 	@Override
 	public ResetEnvironment make() {
-		return new RestoreLastClass(IsolationUtils.getContextClassLoader());
+		return new ClassRestorer(IsolationUtils.getContextClassLoader());
 	}
 
 	@Override

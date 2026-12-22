@@ -27,7 +27,11 @@ final class ChangedLines {
 			throw new UncheckedIOException("CHANGED_LINES cannot read its lines file " + file, e);
 		}
 		ChangedLines changedLines = new ChangedLines();
-		entries.stream().filter(entry -> !entry.isBlank()).forEach(entry -> changedLines.add(file, entry));
+		for (String entry : entries) {
+			if (!entry.isBlank()) {
+				changedLines.add(file, entry);
+			}
+		}
 		return changedLines;
 	}
 

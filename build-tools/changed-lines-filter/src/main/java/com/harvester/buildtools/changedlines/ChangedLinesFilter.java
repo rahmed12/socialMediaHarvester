@@ -11,7 +11,7 @@ import org.pitest.mutationtest.engine.Mutater;
 /** Drops the mutants on lines the lines file leaves out, in PIT's pre-scan, so a class left with none needs no JVM. */
 final class ChangedLinesFilter implements MutationInterceptor {
 
-	private static final String SOURCE_ROOT = "src/main/java/";
+	static final String SOURCE_ROOT = "src/main/java/";
 
 	private final ChangedLines changedLines;
 

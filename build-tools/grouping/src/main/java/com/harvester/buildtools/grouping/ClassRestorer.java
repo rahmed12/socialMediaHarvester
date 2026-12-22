@@ -11,14 +11,14 @@ import org.pitest.mutationtest.execute.CatchNewClassLoadersTransformer;
  * When the next mutant is in another class than the last one, puts the last class's original bytecode back, so its
  * last mutant can't change the next class's verdicts. PIT itself never mutates more than one class per JVM.
  */
-final class RestoreLastClass implements ResetEnvironment {
+final class ClassRestorer implements ResetEnvironment {
 
 	private final ClassLoader loader;
 	// Where PIT's test JVM reads the bytecode it makes the mutants from
 	private final ClassloaderByteArraySource originals;
 	private ClassName last;
 
-	RestoreLastClass(ClassLoader loader) {
+	ClassRestorer(ClassLoader loader) {
 		this.loader = loader;
 		this.originals = new ClassloaderByteArraySource(loader);
 	}
