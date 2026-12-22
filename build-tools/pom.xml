@@ -14,6 +14,7 @@
 	<modules>
 		<module>changed-lines-filter</module>
 		<module>patched-pitest-entry</module>
+		<module>grouping</module>
 	</modules>
 
 	<properties>

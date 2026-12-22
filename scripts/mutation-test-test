@@ -29,12 +29,12 @@ OFF_SWITCH = "with the off switch"
 FAILED_INSTALL = "with a failed install"
 PATCH_NOT_APPLYING = "with a PIT patch that doesn't apply"
 FILTER = "changed-lines filter"
-# On when PIT runs patched to take a grouper plugin; with no grouper plugin it groups as plain PIT does
+# On when PIT runs patched with the grouper and reset plugins: several classes per test JVM
 GROUPING = "grouping"
-# A source that doesn't compile, untracked under build-tools/: the speed-ups get a version with no installed copy,
-# and installing it fails
-BROKEN_SOURCE = os.path.join(ROOT, "build-tools/changed-lines-filter/src/main/java",
-                             "MutationTestTestBreaksTheBuild.java")
+# Sources that don't compile, untracked under build-tools/, in the filter's and the grouping's modules: the speed-ups
+# get a version with no installed copy, and installing those two fails while the patched pitest-entry installs
+BROKEN_SOURCES = [os.path.join(ROOT, "build-tools", module, "src/main/java", "MutationTestTestBreaksTheBuild.java")
+                  for module in ("changed-lines-filter", "grouping")]
 # The diff the install applies to PIT's source; a context line PIT's source doesn't have keeps it from applying
 PATCH = os.path.join(ROOT, "build-tools/patched-pitest-entry/grouper-plugin.diff")
 
@@ -46,12 +46,15 @@ def nothing_to_set_up():
 
 @contextlib.contextmanager
 def failing_install():
-    with open(BROKEN_SOURCE, "x", encoding="utf-8") as source:
-        source.write("class MutationTestTestBreaksTheBuild { not java }\n")
     try:
+        for broken in BROKEN_SOURCES:
+            with open(broken, "x", encoding="utf-8") as source:
+                source.write("class MutationTestTestBreaksTheBuild { not java }\n")
         yield
     finally:
-        os.remove(BROKEN_SOURCE)
+        for broken in BROKEN_SOURCES:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(broken)
 
 
 @contextlib.contextmanager
@@ -79,8 +82,10 @@ RUNS = {
 SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
 # The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
 REPORT_LINE = re.compile(r"^(src/main/java/\S+:\d+  .*|Mutants: [^(]*)", re.MULTILINE)
+# PIT's log line for its mutation units, each one test JVM at a time
+UNITS_LINE = re.compile(r"Created (\d+) mutation test units$", re.MULTILINE)
 
-Run = collections.namedtuple("Run", "exit_code output verdicts install_log")
+Run = collections.namedtuple("Run", "exit_code output verdicts install_log units")
 
 
 def mutation_test(env):
@@ -93,7 +98,26 @@ def mutation_test(env):
     if done.returncode == 0 and os.path.exists(report):
         with open(report, newline="", encoding="utf-8") as rows:
             verdicts.update(tuple(row[:6]) for row in csv.reader(rows))
-    return Run(done.returncode, output, verdicts, install_log())
+    return Run(done.returncode, output, verdicts, install_log(), mutation_units())
+
+
+def mutation_units():
+    """How many mutation units PIT's log says it made, or None."""
+    try:
+        with open(os.path.join(ROOT, "target/mutation-test.log"), encoding="utf-8") as log:
+            units = UNITS_LINE.findall(log.read())
+    except FileNotFoundError:
+        return None
+    return int(units[-1]) if units else None
+
+
+def pit_threads():
+    """pit.threads as the run gets it: from MAVEN_ARGS, else the pom's."""
+    given = re.findall(r"-Dpit\.threads=(\d+)", os.environ.get("MAVEN_ARGS", ""))
+    if given:
+        return int(given[-1])
+    with open(os.path.join(ROOT, "pom.xml"), encoding="utf-8") as pom:
+        return int(re.search(r"<pit\.threads>(\d+)</pit\.threads>", pom.read())[1])
 
 
 def speedups_version():
@@ -162,7 +186,8 @@ class MutationTestTest(unittest.TestCase):
                 if differ:
                     self.fail(f"Verdicts differ, + {name} only, - {OFF_SWITCH} only "
                               "(sourceFile, mutatedClass, mutator, method, line, status):\n" + "\n".join(differ))
-                self.assertEqual(REPORT_LINE.findall(run.output), REPORT_LINE.findall(plain.output))
+                # In any order: the survivors come in the order PIT's units finish, which grouping changes
+                self.assertCountEqual(REPORT_LINE.findall(run.output), REPORT_LINE.findall(plain.output))
 
     def speedups_of(self, name):
         line = speedups(self.run_named(name).output)
@@ -182,13 +207,24 @@ class MutationTestTest(unittest.TestCase):
         self.assertEqual({"lighter JIT", FILTER, GROUPING} - on, set())
         self.assertNotIn("switched off", off.values())
 
-    def test_a_failed_install_turns_the_filter_off_and_says_why(self):
+    def test_a_failed_install_turns_the_filter_and_grouping_off_and_says_why(self):
         on, off = self.speedups_of(FAILED_INSTALL)
         self.assertIn("lighter JIT", on)
-        self.assertRegex(off.get(FILTER, ""), r"^install failed; see target/mutation-test-install\.log$")
-        # A speed-up that fails its build leaves the others to install
-        self.assertIn(GROUPING, on)
-        self.assertIn("MutationTestTestBreaksTheBuild", self.runs[FAILED_INSTALL].install_log)
+        # Grouping's reason is its plugins' failed install, though the patched pitest-entry installed
+        for name in (FILTER, GROUPING):
+            self.assertEqual(off.get(name), "install failed; see target/mutation-test-install.log", name)
+        log = self.runs[FAILED_INSTALL].install_log
+        for broken in BROKEN_SOURCES:
+            self.assertIn(os.path.relpath(broken, ROOT), log)
+        self.assertNotRegex(log, r"on project patched-pitest-entry")
+
+    def test_with_grouping_pit_makes_one_mutation_unit_per_thread(self):
+        plain = self.run_named(OFF_SWITCH).units
+        self.assertGreater(plain, pit_threads(), "the verdict test needs more mutated classes than pit.threads")
+        for name in RUNS:
+            with self.subTest(name):
+                on, _ = self.speedups_of(name)
+                self.assertEqual(self.runs[name].units, pit_threads() if GROUPING in on else plain)
 
     def test_a_patch_that_doesnt_apply_turns_only_grouping_off_and_names_the_pit_version(self):
         on, off = self.speedups_of(PATCH_NOT_APPLYING)

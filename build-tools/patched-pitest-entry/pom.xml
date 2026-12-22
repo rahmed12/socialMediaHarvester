@@ -11,7 +11,7 @@
 		PIT's pitest-entry with grouper-plugin.diff applied to SettingsFactory, so PIT uses a grouper plugin when
 		exactly one is found. The build compiles that one class from the configured PIT version's source, puts it among
 		the version's other classes, and installs the jar as org.pitest:pitest-entry at our version, so the app pom's
-		patched-pit profile replaces pitest-maven's pitest-entry by version. Maven refuses a project that depends on its
+		grouping profile replaces pitest-maven's pitest-entry by version. Maven refuses a project that depends on its
 		own groupId and artifactId, hence this module's own coordinates and the separate install.
 	-->
 	<artifactId>patched-pitest-entry</artifactId>

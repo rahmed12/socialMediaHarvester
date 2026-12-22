@@ -534,12 +534,12 @@
 			</build>
 		</profile>
 		<!--
-			The patched PIT, for grouping in the mutation profile: build-tools/install puts into ~/.m2 a pitest-entry
-			that uses a grouper plugin when exactly one is found, under speedups.version, and this replaces
-			pitest-maven's own pitest-entry by that version. scripts/mutation-test turns it on once it is installed.
+			Grouping, a speed-up for the mutation profile: several mutated classes per test JVM. build-tools/install
+			puts into ~/.m2, under speedups.version, a pitest-entry patched to use a grouper plugin, which replaces
+			pitest-maven's own by version, and the grouping plugins. scripts/mutation-test turns it on once installed.
 		-->
 		<profile>
-			<id>patched-pit</id>
+			<id>grouping</id>
 			<build>
 				<plugins>
 					<plugin>
@@ -547,6 +547,12 @@
 						<artifactId>pitest-maven</artifactId>
 						<version>${pitest.version}</version>
 						<dependencies>
+							<dependency>
+								<!-- The grouper, and a reset that its manifest puts on the test JVMs' classpath -->
+								<groupId>com.harvester.buildtools</groupId>
+								<artifactId>grouping</artifactId>
+								<version>${speedups.version}</version>
+							</dependency>
 							<dependency>
 								<groupId>org.pitest</groupId>
 								<artifactId>pitest-entry</artifactId>

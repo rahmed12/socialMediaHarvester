@@ -3,7 +3,7 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<!--
 		The pom the patched jar is installed with: PIT's pitest-entry at our version, with no dependencies. The app
-		pom's patched-pit profile adds PIT's own pitest-entry pom beside it, which brings pitest-entry's dependencies as
+		pom's grouping profile adds PIT's own pitest-entry pom beside it, which brings pitest-entry's dependencies as
 		they were, at the same depth, so Maven picks the same versions of them.
 	-->
 	<modelVersion>4.0.0</modelVersion>

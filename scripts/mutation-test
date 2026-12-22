@@ -126,8 +126,8 @@ fi
 speedup 'changed-lines filter' "$filter_off"
 [ -n "$filter_off" ] || speedup_args+=(-Pchanged-lines-filter "-Dpit.linesFile=$PWD/$lines")
 
-# Grouping needs pitest-entry patched to take a grouper plugin, with a diff applied at install time. The log tells
-# a diff that doesn't apply, or a class that fails to compile or its test, from an install failed for another reason.
+# Grouping (several classes per test JVM) needs the grouping plugins and pitest-entry patched at install time to
+# take one. The log tells a patch that doesn't apply, compile or pass its test from an install failed otherwise.
 grouping_off=$switched_off
 if [ -z "$grouping_off" ] && ! installed org/pitest pitest-entry; then
 	if grep -qE '\((apply-grouper-plugin-diff|default-compile|default-testCompile|default-test)\) on project patched-pitest-entry' \
@@ -137,8 +137,11 @@ if [ -z "$grouping_off" ] && ! installed org/pitest pitest-entry; then
 		grouping_off="install failed; see $install_log"
 	fi
 fi
+if [ -z "$grouping_off" ] && ! installed com/harvester/buildtools grouping; then
+	grouping_off="install failed; see $install_log"
+fi
 speedup grouping "$grouping_off"
-[ -n "$grouping_off" ] || speedup_args+=(-Ppatched-pit)
+[ -n "$grouping_off" ] || speedup_args+=(-Pgrouping)
 [ -z "$speedups_version" ] || speedup_args+=("-Dspeedups.version=$speedups_version")
 echo "Speed-ups on: $(join "${speedups_on[@]}")${speedups_off[*]:+; off: $(join "${speedups_off[@]}")}"
 

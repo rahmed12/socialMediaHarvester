@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>com.harvester.buildtools</groupId>
+		<artifactId>mutation-test-speedups</artifactId>
+		<version>${revision}</version>
+	</parent>
+	<!--
+		Several mutated classes per PIT test JVM: a grouper plugin, which the patched pitest-entry uses, packs the
+		classes into one unit per thread, and a reset plugin puts each class's original bytecode back in the test JVM
+		before the next class's mutants run.
+	-->
+	<artifactId>grouping</artifactId>
+
+	<dependencies>
+		<dependency>
+			<!-- PIT provides itself to its plugins -->
+			<groupId>org.pitest</groupId>
+			<artifactId>pitest-entry</artifactId>
+			<scope>provided</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<!--
+					pitest-maven puts a plugin jar on the test JVMs' classpath, as the reset plugin needs, only when its
+					manifest names the jar's groupId and artifactId; without them PIT stops ("No implementation title").
+				-->
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<configuration>
+					<archive>
+						<manifestEntries>
+							<Implementation-Vendor>${project.groupId}</Implementation-Vendor>
+							<Implementation-Title>${project.artifactId}</Implementation-Title>
+						</manifestEntries>
+					</archive>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+</project>
