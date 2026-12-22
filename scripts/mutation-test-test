@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Tests for scripts/mutation-test: its speed-ups never change a verdict (#198). Run: scripts/mutation-test-test
-# Real PIT runs in this checkout, about a minute and a half in all, so CI runs it only when PIT or a speed-up changes.
+# Real PIT runs in this checkout, two minutes in all, so CI runs it only when PIT or a speed-up changes.
 import collections
 import contextlib
 import csv
@@ -27,11 +27,16 @@ CLASSES = [MAIN + path for path in (
 WITH_SPEEDUPS = "with the speed-ups"
 OFF_SWITCH = "with the off switch"
 FAILED_INSTALL = "with a failed install"
+PATCH_NOT_APPLYING = "with a PIT patch that doesn't apply"
 FILTER = "changed-lines filter"
+# On when PIT runs patched to take a grouper plugin; with no grouper plugin it groups as plain PIT does
+GROUPING = "grouping"
 # A source that doesn't compile, untracked under build-tools/: the speed-ups get a version with no installed copy,
 # and installing it fails
 BROKEN_SOURCE = os.path.join(ROOT, "build-tools/changed-lines-filter/src/main/java",
                              "MutationTestTestBreaksTheBuild.java")
+# The diff the install applies to PIT's source; a context line PIT's source doesn't have keeps it from applying
+PATCH = os.path.join(ROOT, "build-tools/patched-pitest-entry/grouper-plugin.diff")
 
 
 @contextlib.contextmanager
@@ -49,17 +54,33 @@ def failing_install():
         os.remove(BROKEN_SOURCE)
 
 
+@contextlib.contextmanager
+def patch_not_applying():
+    with open(PATCH, encoding="utf-8") as diff:
+        patch = diff.read()
+    context = re.search(r"^ .*$", patch, re.MULTILINE)
+    with open(PATCH, "w", encoding="utf-8") as diff:
+        diff.write(patch[:context.start()] + " // mutation-test-test: a line PIT's source doesn't have"
+                   + patch[context.end():])
+    try:
+        yield
+    finally:
+        with open(PATCH, "w", encoding="utf-8") as diff:
+            diff.write(patch)
+
+
 # Each run's environment and setup. Every run must give the off switch's verdicts, mutant by mutant.
 RUNS = {
     WITH_SPEEDUPS: ({"MUTATION_TEST_SPEEDUPS": "on"}, nothing_to_set_up),
     OFF_SWITCH: ({"MUTATION_TEST_SPEEDUPS": "off"}, nothing_to_set_up),
     FAILED_INSTALL: ({"MUTATION_TEST_SPEEDUPS": "on"}, failing_install),
+    PATCH_NOT_APPLYING: ({"MUTATION_TEST_SPEEDUPS": "on"}, patch_not_applying),
 }
 SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
 # The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
 REPORT_LINE = re.compile(r"^(src/main/java/\S+:\d+  .*|Mutants: [^(]*)", re.MULTILINE)
 
-Run = collections.namedtuple("Run", "exit_code output verdicts")
+Run = collections.namedtuple("Run", "exit_code output verdicts install_log")
 
 
 def mutation_test(env):
@@ -72,7 +93,7 @@ def mutation_test(env):
     if done.returncode == 0 and os.path.exists(report):
         with open(report, newline="", encoding="utf-8") as rows:
             verdicts.update(tuple(row[:6]) for row in csv.reader(rows))
-    return Run(done.returncode, output, verdicts)
+    return Run(done.returncode, output, verdicts, install_log())
 
 
 def speedups_version():
@@ -81,8 +102,12 @@ def speedups_version():
 
 
 def install_log():
-    with open(os.path.join(ROOT, "target/mutation-test-install.log"), encoding="utf-8") as log:
-        return log.read()
+    """The run's install log: Maven's output when it installed the speed-ups."""
+    try:
+        with open(os.path.join(ROOT, "target/mutation-test-install.log"), encoding="utf-8") as log:
+            return log.read()
+    except FileNotFoundError:
+        return ""
 
 
 def speedups(output):
@@ -137,17 +162,26 @@ class MutationTestTest(unittest.TestCase):
         every_on, every_off = self.speedups_of(WITH_SPEEDUPS)
         self.assertEqual(every_on | every_off.keys(), off.keys())
 
-    def test_with_the_speed_ups_none_is_switched_off_and_the_lighter_jit_and_filter_are_on(self):
+    def test_with_the_speed_ups_none_is_switched_off_and_the_jit_filter_and_grouping_are_on(self):
         on, off = self.speedups_of(WITH_SPEEDUPS)
-        self.assertEqual({"lighter JIT", FILTER} - on, set())
+        self.assertEqual({"lighter JIT", FILTER, GROUPING} - on, set())
         self.assertNotIn("switched off", off.values())
 
     def test_a_failed_install_turns_the_filter_off_and_says_why(self):
         on, off = self.speedups_of(FAILED_INSTALL)
         self.assertIn("lighter JIT", on)
         self.assertRegex(off.get(FILTER, ""), r"^install failed; see target/mutation-test-install\.log$")
-        # The last install was this run's, so its log holds the compile error
-        self.assertIn("MutationTestTestBreaksTheBuild", install_log())
+        # A speed-up that fails its build leaves the others to install
+        self.assertIn(GROUPING, on)
+        self.assertIn("MutationTestTestBreaksTheBuild", self.runs[FAILED_INSTALL].install_log)
+
+    def test_a_patch_that_doesnt_apply_turns_only_grouping_off_and_names_the_pit_version(self):
+        on, off = self.speedups_of(PATCH_NOT_APPLYING)
+        self.assertEqual({"lighter JIT", FILTER} - on, set())
+        pit = speedups_version().split("-harvester-")[0]
+        self.assertEqual(off.get(GROUPING),
+                         f"PIT patch does not apply to PIT {pit}; see target/mutation-test-install.log")
+        self.assertIn("Hunk #1 FAILED", self.runs[PATCH_NOT_APPLYING].install_log)
 
     def test_installing_the_speed_ups_leaves_their_version_unchanged(self):
         before = speedups_version()

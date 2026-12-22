@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>com.harvester.buildtools</groupId>
+		<artifactId>mutation-test-speedups</artifactId>
+		<version>${revision}</version>
+	</parent>
+	<!--
+		PIT's pitest-entry with grouper-plugin.diff applied to SettingsFactory, so PIT uses a grouper plugin when
+		exactly one is found. The build compiles that one class from the configured PIT version's source, puts it among
+		the version's other classes, and installs the jar as org.pitest:pitest-entry at our version, so the app pom's
+		patched-pit profile replaces pitest-maven's pitest-entry by version. Maven refuses a project that depends on its
+		own groupId and artifactId, hence this module's own coordinates and the separate install.
+	-->
+	<artifactId>patched-pitest-entry</artifactId>
+
+	<properties>
+		<patched.sources>${project.build.directory}/patched-sources</patched.sources>
+		<patched.class>org/pitest/mutationtest/config/SettingsFactory</patched.class>
+	</properties>
+
+	<dependencies>
+		<dependency>
+			<!-- The classes the patched one compiles against; the jar repackages them -->
+			<groupId>org.pitest</groupId>
+			<artifactId>pitest-entry</artifactId>
+			<scope>provided</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<sourceDirectory>${patched.sources}</sourceDirectory>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<version>3.11.0</version>
+				<executions>
+					<execution>
+						<id>unpack-source</id>
+						<phase>generate-sources</phase>
+						<goals>
+							<goal>unpack</goal>
+						</goals>
+						<configuration>
+							<artifactItems>
+								<artifactItem>
+									<groupId>org.pitest</groupId>
+									<artifactId>pitest-entry</artifactId>
+									<version>${pitest.version}</version>
+									<classifier>sources</classifier>
+									<includes>${patched.class}.java</includes>
+								</artifactItem>
+							</artifactItems>
+							<outputDirectory>${patched.sources}</outputDirectory>
+						</configuration>
+					</execution>
+					<execution>
+						<!-- After the tests, which so find only the patched class in target/classes -->
+						<id>unpack-classes</id>
+						<phase>prepare-package</phase>
+						<goals>
+							<goal>unpack</goal>
+						</goals>
+						<configuration>
+							<artifactItems>
+								<artifactItem>
+									<groupId>org.pitest</groupId>
+									<artifactId>pitest-entry</artifactId>
+									<version>${pitest.version}</version>
+									<excludes>${patched.class}.class,${patched.class}$*.class,META-INF/MANIFEST.MF,META-INF/maven/**</excludes>
+								</artifactItem>
+							</artifactItems>
+							<outputDirectory>${project.build.outputDirectory}</outputDirectory>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<!-- After the source's unpack, in the same phase. No fuzz: every context line must match PIT's source. -->
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<version>3.8.0</version>
+				<executions>
+					<execution>
+						<id>apply-grouper-plugin-diff</id>
+						<phase>generate-sources</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>patch</executable>
+							<arguments>
+								<argument>--batch</argument>
+								<argument>--forward</argument>
+								<argument>--fuzz=0</argument>
+								<argument>--no-backup-if-mismatch</argument>
+								<argument>--reject-file=-</argument>
+								<argument>--strip=1</argument>
+								<argument>--directory=${patched.sources}</argument>
+								<argument>--input=${project.basedir}/grouper-plugin.diff</argument>
+							</arguments>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-resources-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>installed-pom</id>
+						<phase>prepare-package</phase>
+						<goals>
+							<goal>copy-resources</goal>
+						</goals>
+						<configuration>
+							<resources>
+								<resource>
+									<directory>src/install</directory>
+									<filtering>true</filtering>
+								</resource>
+							</resources>
+							<outputDirectory>${project.build.directory}/install</outputDirectory>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-install-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>install-as-pitest-entry</id>
+						<phase>install</phase>
+						<goals>
+							<goal>install-file</goal>
+						</goals>
+						<configuration>
+							<file>${project.build.directory}/${project.build.finalName}.jar</file>
+							<pomFile>${project.build.directory}/install/pom.xml</pomFile>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+</project>

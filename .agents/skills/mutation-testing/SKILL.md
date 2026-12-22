@@ -29,19 +29,35 @@ Each run replaces these files below `target/`, and `clean` deletes them:
 Speed-ups make the run faster and never change a verdict. Before the run, the script prints which were on and, for each that was off, why:
 
 ```
-Speed-ups on: lighter JIT, changed-lines filter
-Speed-ups on: lighter JIT; off: changed-lines filter (install failed; see target/mutation-test-install.log)
-Speed-ups on: none; off: lighter JIT (switched off), changed-lines filter (switched off)
+Speed-ups on: lighter JIT, changed-lines filter, grouping
+Speed-ups on: lighter JIT, grouping; off: changed-lines filter (install failed; see target/mutation-test-install.log)
+Speed-ups on: lighter JIT, changed-lines filter; off: grouping (PIT patch does not apply to PIT 1.31.1; see target/mutation-test-install.log)
+Speed-ups on: none; off: lighter JIT (switched off), changed-lines filter (switched off), grouping (switched off)
 ```
 
 `MUTATION_TEST_SPEEDUPS=off` switches every one off, so the run is plain PIT on the version in `pom.xml`. Rerun with it to check a verdict you doubt against plain PIT.
 
 - **Lighter JIT.** PIT's test JVMs run with `-XX:TieredStopAtLevel=1`, the `mutation` profile's `pit.jitFlag`; Surefire's JVMs don't. They spend most of their time starting up, where the full JIT's compiler threads only compete for the cores. Timeouts still work: PIT times the tests under the same flag, and an infinite loop is still `TIMED_OUT`.
 - **Changed-lines filter.** PIT makes mutants only on the lines in `target/mutation-test.lines`, so a class with none of them starts no test JVM. Off, PIT mutates whole classes and the script drops the other lines' mutants from its report, which gives the same verdicts more slowly. The filter is the PIT feature `CHANGED_LINES`, built from `build-tools/changed-lines-filter` and switched on by the `changed-lines-filter` Maven profile.
+- **Grouping.** PIT runs on a patched `pitest-entry`, which uses a grouper plugin when exactly one is on the classpath and PIT's default grouper otherwise. No grouper plugin exists yet, so for now PIT groups as before: one mutated class per test JVM.
 
 The plugins live in `build-tools/`, a Maven project of their own outside the app's build. `build-tools/install` builds them against `pom.xml`'s `pitest.version`, runs their tests and installs them into Maven's local repository (`~/.m2/repository`, or wherever Maven's settings put it) under `build-tools/install --version`: the PIT version and a hash of `build-tools/`. The script installs when that version's jar is missing (the first run on a machine or a fresh runner, and after a PIT or plugin change) and prints `Installing the speed-ups <version>` while it does; every worktree then shares the copy. When the install fails, the run goes ahead without that plugin and the speed-ups line names the log. A comma or bracket in the checkout's path also keeps the filter off, since PIT's feature syntax can't carry it.
 
-`scripts/mutation-test-test` proves the rule: it runs the script on a fixed set of six classes with the speed-ups, with the off switch, and with an install made to fail (an untracked source under `build-tools/` that doesn't compile, removed afterwards), and fails on any mutant whose verdict differs, listing them. It also checks the speed-ups line, and that an install leaves the version unchanged. It takes about a minute and a half, runs PIT in this checkout (uncommitted changes included) and leaves the last run's reports in `target/`. Run it after changing PIT's version, the `mutation` profile or a speed-up; CI runs it on a pull request that changes one of them, and on no other. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
+### The PIT patch
+
+PIT already loads grouper plugins, but `SettingsFactory.getMutationGrouper()` always returns its default grouper. `build-tools/patched-pitest-entry/grouper-plugin.diff` changes that one method, and is kept as a diff against PIT's source, not a copy of the class. At install time, that module fetches `pitest-entry`'s sources for `pom.xml`'s `pitest.version`, applies the diff with GNU `patch` (no fuzz, so every context line must match), compiles the class, and runs `GrouperPluginTest` against it. It then puts the class among that version's other classes and installs the jar as `org.pitest:pitest-entry` at the speed-ups' version. The `patched-pit` profile swaps it in for pitest-maven's own `pitest-entry` by that version, beside PIT's `pitest-entry` pom, which brings in the same dependencies as before.
+
+A PIT upgrade needs only the `pitest.version` change: the next run installs again and reapplies the diff. If the diff no longer applies, or the patched class doesn't compile or fails its test, only that module fails. The other speed-ups still install, the run goes ahead without grouping, and the speed-ups line says `PIT patch does not apply to PIT <version>`. Until the diff is fixed, each run tries the install again, which takes a few seconds. To fix it:
+
+1. Read the failure in `target/mutation-test-install.log`: `patch` names the hunk that failed, `javac` the line that doesn't compile.
+2. Unpack the new `SettingsFactory.java` from `~/.m2/repository/org/pitest/pitest-entry/<version>/pitest-entry-<version>-sources.jar` into `a/` and `b/` folders (`org/pitest/mutationtest/config/SettingsFactory.java` under each).
+3. Make the same change to `getMutationGrouper()` in `b/`: the grouper plugin when exactly one is found, else `DefaultMutationGrouperFactory`.
+4. From the folder holding `a/` and `b/`, write the new diff: `diff -u a/org/pitest/mutationtest/config/SettingsFactory.java b/org/pitest/mutationtest/config/SettingsFactory.java | sed -E '1,2s/\t.*//' > <checkout>/build-tools/patched-pitest-entry/grouper-plugin.diff` (the `sed` drops the timestamps).
+5. Run `build-tools/install` and then `scripts/mutation-test-test`.
+
+If PIT has made the grouper pluggable itself, delete the module and the `patched-pit` profile instead.
+
+`scripts/mutation-test-test` proves the rule: it runs the script on a fixed set of six classes with the speed-ups, with the off switch, and with an install made to fail (an untracked source under `build-tools/` that doesn't compile, removed afterwards), with a PIT patch that doesn't apply (a context line of `grouper-plugin.diff` changed, and restored afterwards), and fails on any mutant whose verdict differs, listing them. It also checks the speed-ups line, and that an install leaves the version unchanged. It takes about two minutes, runs PIT in this checkout (uncommitted changes included) and leaves the last run's reports in `target/`. Run it after changing PIT's version, the `mutation` profile or a speed-up; CI runs it on a pull request that changes one of them, and on no other. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
 
 ## The survivors
 

@@ -101,13 +101,13 @@ speedup 'lighter JIT' "$switched_off"
 # The speed-up plugins: build-tools/install puts them into Maven's local repository under a version naming PIT's
 # and build-tools/'s state, so every worktree shares one copy, and a PIT or plugin change installs another
 install_log=target/mutation-test-install.log repository='' speedups_version='' install_ran=''
-# installed <module>: whether build-tools/<module> is in the local repository at this version, after one install
-# if it wasn't. Maven finds the repository, since settings, -Dmaven.repo.local and Java's user.home all move it.
+# installed <group folder> <artifact>: whether that artifact is in the local repository at this version, after one
+# install if it wasn't. Maven finds the repository, since settings, -Dmaven.repo.local and user.home all move it.
 installed() {
 	[ -n "$repository" ] || repository=$(./mvnw -q -N help:evaluate -Dexpression=settings.localRepository \
 		-DforceStdout 2>"$install_log") || return 1
 	[ -n "$speedups_version" ] || speedups_version=$(build-tools/install --version 2>>"$install_log") || return 1
-	local jar=$repository/com/harvester/buildtools/$1/$speedups_version/$1-$speedups_version.jar
+	local jar=$repository/$1/$2/$speedups_version/$2-$speedups_version.jar
 	if [ ! -f "$jar" ] && [ -z "$install_ran" ]; then
 		install_ran=1
 		echo "Installing the speed-ups $speedups_version (build-tools/install)."
@@ -120,10 +120,26 @@ installed() {
 # without one. Its feature takes the file's path between brackets, and its parameters split at commas.
 filter_off=$switched_off
 if [ -z "$filter_off" ] && [[ $PWD == *[],[]* ]]; then filter_off='checkout path has a comma or bracket'; fi
-if [ -z "$filter_off" ] && ! installed changed-lines-filter; then filter_off="install failed; see $install_log"; fi
+if [ -z "$filter_off" ] && ! installed com/harvester/buildtools changed-lines-filter; then
+	filter_off="install failed; see $install_log"
+fi
 speedup 'changed-lines filter' "$filter_off"
-[ -n "$filter_off" ] ||
-	speedup_args+=(-Pchanged-lines-filter "-Dspeedups.version=$speedups_version" "-Dpit.linesFile=$PWD/$lines")
+[ -n "$filter_off" ] || speedup_args+=(-Pchanged-lines-filter "-Dpit.linesFile=$PWD/$lines")
+
+# Grouping needs pitest-entry patched to take a grouper plugin, with a diff applied at install time. The log tells
+# a diff that doesn't apply, or a class that fails to compile or its test, from an install failed for another reason.
+grouping_off=$switched_off
+if [ -z "$grouping_off" ] && ! installed org/pitest pitest-entry; then
+	if grep -qE '\((apply-grouper-plugin-diff|default-compile|default-testCompile|default-test)\) on project patched-pitest-entry' \
+		"$install_log"; then
+		grouping_off="PIT patch does not apply to PIT ${speedups_version%%-harvester-*}; see $install_log"
+	else
+		grouping_off="install failed; see $install_log"
+	fi
+fi
+speedup grouping "$grouping_off"
+[ -n "$grouping_off" ] || speedup_args+=(-Ppatched-pit)
+[ -z "$speedups_version" ] || speedup_args+=("-Dspeedups.version=$speedups_version")
 echo "Speed-ups on: $(join "${speedups_on[@]}")${speedups_off[*]:+; off: $(join "${speedups_off[@]}")}"
 
 log=target/mutation-test.log

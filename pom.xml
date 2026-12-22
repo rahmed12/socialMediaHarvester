@@ -533,6 +533,37 @@
 				</plugins>
 			</build>
 		</profile>
+		<!--
+			The patched PIT, for grouping in the mutation profile: build-tools/install puts into ~/.m2 a pitest-entry
+			that uses a grouper plugin when exactly one is found, under speedups.version, and this replaces
+			pitest-maven's own pitest-entry by that version. scripts/mutation-test turns it on once it is installed.
+		-->
+		<profile>
+			<id>patched-pit</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.pitest</groupId>
+						<artifactId>pitest-maven</artifactId>
+						<version>${pitest.version}</version>
+						<dependencies>
+							<dependency>
+								<groupId>org.pitest</groupId>
+								<artifactId>pitest-entry</artifactId>
+								<version>${speedups.version}</version>
+							</dependency>
+							<dependency>
+								<!-- The dependencies of PIT's own pitest-entry, as without the profile; a pom puts no jar on the classpath -->
+								<groupId>org.pitest</groupId>
+								<artifactId>pitest-entry</artifactId>
+								<version>${pitest.version}</version>
+								<type>pom</type>
+							</dependency>
+						</dependencies>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
 	</profiles>
 
 </project>

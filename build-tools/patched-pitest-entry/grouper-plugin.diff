@@ -1,0 +1,15 @@
+--- a/org/pitest/mutationtest/config/SettingsFactory.java
++++ b/org/pitest/mutationtest/config/SettingsFactory.java
+@@ -154,7 +154,11 @@
+     // Grouping behaviour is important. We cannot have more than 1 class mutated within
+     // a JVM or else the last mutation will poison the next. This restriction can only
+     // be removed if the hotswap functionality is reworked.
+-    // Grouping behaviour is therefore hard coded for now.
++    // Patched by socialMediaHarvester's build-tools/: a grouper plugin if exactly one is found, else the default.
++    List<MutationGrouperFactory> groupers = new ArrayList<>(this.plugins.findGroupers());
++    if (groupers.size() == 1) {
++      return groupers.get(0);
++    }
+     return new DefaultMutationGrouperFactory();
+   }
+ 
