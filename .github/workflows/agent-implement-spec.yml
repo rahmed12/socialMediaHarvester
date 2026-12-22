@@ -319,6 +319,10 @@ jobs:
             --description "A ticket in the queue for spec #${SPEC}" || true
           gh label create "agent:queued" --color FEF2C0 \
             --description "Waiting for the implement-spec chain" || true
+          for points in $(jq -r '[.tickets[].points] | unique[]' /tmp/queue.json); do
+            gh label create "points:${points}" --color C5DEF5 \
+              --description "Story points (effort estimate)" || true
+          done
 
           total=$(jq '.tickets | length' /tmp/queue.json)
           echo "Writing $total tickets for spec #${SPEC}."
@@ -352,9 +356,6 @@ jobs:
 
             attach=()
             for png in /tmp/evidence/"${position}"-*.png; do attach+=(--attach "$png"); done
-
-            gh label create "points:${points}" --color C5DEF5 \
-              --description "Story points (effort estimate)" || true
 
             gh issue create \
               --title "$title" \
