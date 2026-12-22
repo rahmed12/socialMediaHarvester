@@ -39,6 +39,9 @@
 		<maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
 		<!-- One PMD for the build and the rule tests; the plugin's bundled PMD is older -->
 		<pmd.version>7.30.0</pmd.version>
+		<!-- PIT, for the mutation profile (skill mutation-testing) -->
+		<pitest.version>1.31.1</pitest.version>
+		<pitest-junit5-plugin.version>1.2.3</pitest-junit5-plugin.version>
 		<!-- A property, not a literal in Surefire's configuration, so -DforkCount=1 still overrides it -->
 		<forkCount>2</forkCount>
 	</properties>
@@ -455,19 +458,21 @@
 			<properties>
 				<!-- About 2x faster than PIT's default of 1; on a small machine: MAVEN_ARGS=-Dpit.threads=1 scripts/mutation-test -->
 				<pit.threads>4</pit.threads>
+				<!-- The lighter JIT speed-up (ADR 0018); MUTATION_TEST_SPEEDUPS=off empties it -->
+				<pit.jitFlag>-XX:TieredStopAtLevel=1</pit.jitFlag>
 			</properties>
 			<build>
 				<plugins>
 					<plugin>
 						<groupId>org.pitest</groupId>
 						<artifactId>pitest-maven</artifactId>
-						<version>1.30.2</version>
+						<version>${pitest.version}</version>
 						<dependencies>
 							<!-- Uses the project's junit-platform-launcher, so it runs JUnit 6 -->
 							<dependency>
 								<groupId>org.pitest</groupId>
 								<artifactId>pitest-junit5-plugin</artifactId>
-								<version>1.2.3</version>
+								<version>${pitest-junit5-plugin.version}</version>
 							</dependency>
 						</dependencies>
 						<configuration>
@@ -478,6 +483,8 @@
 								<jvmArg>-Duser.timezone=UTC</jvmArg>
 								<jvmArg>-Dharvester.test-postgres.start=true</jvmArg>
 							</jvmArgs>
+							<!-- PIT's own argLine, ahead of the Surefire argLine it copies; Surefire's JVMs don't get it -->
+							<argLine>${pit.jitFlag}</argLine>
 							<outputFormats>
 								<outputFormat>CSV</outputFormat>
 								<outputFormat>HTML</outputFormat>
@@ -488,6 +495,65 @@
 							<!-- Each thread is a test JVM with its own throwaway PostgreSQL, so they don't share data -->
 							<threads>${pit.threads}</threads>
 						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<!-- The changed-lines filter speed-up (ADR 0018); scripts/mutation-test turns it on -->
+		<profile>
+			<id>changed-lines-filter</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.pitest</groupId>
+						<artifactId>pitest-maven</artifactId>
+						<version>${pitest.version}</version>
+						<dependencies>
+							<!-- PIT loads its features from the plugin's class loader, not the project's -->
+							<dependency>
+								<groupId>com.harvester.buildtools</groupId>
+								<artifactId>changed-lines-filter</artifactId>
+								<version>${speedups.version}</version>
+							</dependency>
+						</dependencies>
+						<configuration>
+							<features>
+								<feature>+CHANGED_LINES(file[${pit.linesFile}])</feature>
+							</features>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<!-- The grouping speed-up (ADR 0018); scripts/mutation-test turns it on -->
+		<profile>
+			<id>grouping</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.pitest</groupId>
+						<artifactId>pitest-maven</artifactId>
+						<version>${pitest.version}</version>
+						<dependencies>
+							<dependency>
+								<!-- The grouper, and a reset that its manifest puts on the test JVMs' classpath -->
+								<groupId>com.harvester.buildtools</groupId>
+								<artifactId>grouping</artifactId>
+								<version>${speedups.version}</version>
+							</dependency>
+							<dependency>
+								<groupId>org.pitest</groupId>
+								<artifactId>pitest-entry</artifactId>
+								<version>${speedups.version}</version>
+							</dependency>
+							<dependency>
+								<!-- The dependencies of PIT's own pitest-entry, as without the profile; a pom puts no jar on the classpath -->
+								<groupId>org.pitest</groupId>
+								<artifactId>pitest-entry</artifactId>
+								<version>${pitest.version}</version>
+								<type>pom</type>
+							</dependency>
+						</dependencies>
 					</plugin>
 				</plugins>
 			</build>

@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+# Tests for scripts/mutation-test: its speed-ups never change a verdict (#198). Run: scripts/mutation-test-verdicts
+# Real PIT runs, so CI runs it only when PIT or a speed-up changes.
+import collections
+import contextlib
+import csv
+import os
+import re
+import shutil
+import subprocess
+import unittest
+
+ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(__file__)),
+                      capture_output=True, text=True, check=True).stdout.strip()
+INSTALL = os.path.join(ROOT, "build-tools/install")
+# Runs that break the install or need a main of their own use a copy, so a killed one leaves this checkout as it was
+OUT = os.path.join(ROOT, "target/mutation-test-verdicts")
+COPY = os.path.join(OUT, "checkout")
+MAIN = "src/main/java/com/harvester/socialmediaharvester/"
+# Verdicts that repeat between identical runs, all of KILLED, SURVIVED and NO_COVERAGE, more classes than
+# pit.threads, and a Spring test (SlotStaggeringTest) covering two of them: 117 mutants, about 30 s a run.
+CLASSES = [MAIN + path for path in (
+    "model/SlotPlan.java",
+    "service/SlotStaggering.java",
+    "client/MetaSignedRequest.java",
+    "client/PlatformErrorText.java",
+    "model/Secret.java",
+    "security/TokenEncryptor.java",
+)]
+WITH_SPEEDUPS = "with the speed-ups"
+OFF_SWITCH = "with the off switch"
+FAILED_INSTALL = "with a failed install"
+PATCH_NOT_APPLYING = "with a PIT patch that doesn't apply"
+CHANGED_LINES = "on changed lines with the speed-ups"
+CHANGED_LINES_OFF = "on changed lines with the off switch"
+NO_MUTANTS_ON_CHANGED_LINES = "on a changed line without mutants"
+FILTER = "changed-lines filter"
+# On when PIT runs patched with the grouper and reset plugins: several classes per test JVM
+GROUPING = "grouping"
+# Sources that don't compile, untracked under build-tools/, in the filter's and the grouping's modules: the speed-ups
+# get a version with no installed copy, and installing those two fails while the patched pitest-entry installs
+BROKEN_SOURCES = [os.path.join("build-tools", module, "src/main/java", "MutationTestVerdictsBreaksTheBuild.java")
+                  for module in ("changed-lines-filter", "grouping")]
+# The diff the install applies to PIT's source; a context line PIT's source doesn't have keeps it from applying
+PATCH = "build-tools/patched-pitest-entry/grouper-plugin.diff"
+# Each line the changed-lines runs change, as the copy's main has it
+LINE_ON_MAIN = "// scripts/mutation-test-verdicts: changed since main"
+
+
+def git(checkout, *args):
+    return subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, check=True).stdout
+
+
+def commit_in_copy(message, *args):
+    git(COPY, "-c", "user.name=mutation-test-verdicts", "-c", "user.email=mutation-test-verdicts@localhost",
+        "commit", "-q", "--no-verify", "-m", message, *args)
+
+
+def copy_checkout():
+    """COPY: this checkout's files as they are on disk, committed on a main of its own, so its runs diff against
+    them; its target/ compiled once and kept between runs."""
+    shutil.rmtree(OUT, ignore_errors=True)
+    os.makedirs(COPY)
+    for path in git(ROOT, "ls-files", "-co", "--exclude-standard", "-z").split("\0"):
+        if path and os.path.lexists(os.path.join(ROOT, path)):
+            os.makedirs(os.path.dirname(os.path.join(COPY, path)), exist_ok=True)
+            shutil.copy2(os.path.join(ROOT, path), os.path.join(COPY, path), follow_symlinks=False)
+    git(COPY, "init", "-q", "-b", "main")
+    git(COPY, "add", "-A")
+    commit_in_copy("scripts/mutation-test-verdicts's copy")
+    git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+
+def setUpModule():
+    copy_checkout()
+
+
+@contextlib.contextmanager
+def in_copy():
+    """The copy back as copy_checkout left it afterwards, its target/ kept."""
+    copied = git(COPY, "rev-parse", "HEAD").strip()
+    try:
+        yield
+    finally:
+        git(COPY, "reset", "-q", "--hard", copied)
+        git(COPY, "update-ref", "refs/remotes/origin/main", copied)
+        git(COPY, "clean", "-qfd")
+
+
+@contextlib.contextmanager
+def nothing_to_set_up(runs):
+    yield
+
+
+@contextlib.contextmanager
+def failing_install(runs):
+    with in_copy():
+        for broken in BROKEN_SOURCES:
+            with open(os.path.join(COPY, broken), "x", encoding="utf-8") as source:
+                source.write("class MutationTestVerdictsBreaksTheBuild { not java }\n")
+        yield
+
+
+@contextlib.contextmanager
+def patch_not_applying(runs):
+    with in_copy():
+        with open(os.path.join(COPY, PATCH), encoding="utf-8") as diff:
+            patch = diff.read()
+        context = re.search(r"^ .*$", patch, re.MULTILINE)
+        with open(os.path.join(COPY, PATCH), "w", encoding="utf-8") as diff:
+            diff.write(patch[:context.start()] + " // mutation-test-verdicts: a line PIT's source doesn't have"
+                       + patch[context.end():])
+        yield
+
+
+# The first line of the last class, a line without mutants
+NO_MUTANTS_LINE = (os.path.basename(CLASSES[-1]), 1)
+
+
+def changed_lines(verdicts):
+    """{(source file, line)} to change in the copy, from the off switch's verdicts: every other line with a mutant in
+    each class but the last, and in the last only NO_MUTANTS_LINE."""
+    lines = collections.defaultdict(set)
+    for source_file, _, _, _, line, _ in verdicts:
+        lines[source_file].add(int(line))
+    changed = {NO_MUTANTS_LINE}
+    for source_file in [os.path.basename(path) for path in CLASSES[:-1]]:
+        changed |= {(source_file, line) for line in sorted(lines[source_file])[::2]}
+    return changed
+
+
+def changing(lines_of):
+    """A setup changing lines_of(the runs before it) since the copy's main, which has other text on them."""
+    @contextlib.contextmanager
+    def setup(runs):
+        changed = lines_of(runs)
+        with in_copy():
+            for path in CLASSES:
+                source = os.path.join(COPY, path)
+                with open(source, encoding="utf-8") as java:
+                    lines = java.read().split("\n")
+                for source_file, line in changed:
+                    if source_file == os.path.basename(path):
+                        lines[line - 1] = LINE_ON_MAIN
+                with open(source, "w", encoding="utf-8") as java:
+                    java.write("\n".join(lines))
+            commit_in_copy("main before the changed lines", "-a")
+            git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
+            git(COPY, "checkout", "HEAD~", "--", *CLASSES)
+            yield
+    return setup
+
+
+# Each run's environment, the checkout it runs in, the classes it names (none: those changed since main) and its
+# setup, which gets the runs before it. In the order they run; every run must give the off switch's verdicts.
+RUNS = {
+    WITH_SPEEDUPS: ({"MUTATION_TEST_SPEEDUPS": "on"}, ROOT, CLASSES, nothing_to_set_up),
+    OFF_SWITCH: ({"MUTATION_TEST_SPEEDUPS": "off"}, ROOT, CLASSES, nothing_to_set_up),
+    FAILED_INSTALL: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, CLASSES, failing_install),
+    PATCH_NOT_APPLYING: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, CLASSES, patch_not_applying),
+    CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [],
+                    changing(lambda runs: changed_lines(runs[OFF_SWITCH].verdicts))),
+    CHANGED_LINES_OFF: ({"MUTATION_TEST_SPEEDUPS": "off"}, COPY, [],
+                        changing(lambda runs: changed_lines(runs[OFF_SWITCH].verdicts))),
+    NO_MUTANTS_ON_CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], changing(lambda runs: {NO_MUTANTS_LINE})),
+}
+SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
+# The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
+REPORT_LINE = re.compile(r"^(src/main/java/\S+:\d+  .*|Mutants: [^(]*)", re.MULTILINE)
+
+Run = collections.namedtuple("Run", "exit_code output verdicts install_log")
+
+
+def mutation_test(name, env, checkout, files):
+    done = subprocess.run([os.path.join(checkout, "scripts/mutation-test"), *files], cwd=checkout,
+                          env={**os.environ, **env}, capture_output=True, text=True, timeout=1800)
+    output = done.stdout + done.stderr
+    target = os.path.join(checkout, "target")
+    if checkout == COPY:
+        # The copy's next run replaces them
+        kept = os.path.join(OUT, re.sub(r"\W+", "-", name))
+        for item in ("mutation-test.log", "mutation-test-install.log", "mutation-test-install.failures",
+                     "pit-reports"):
+            if os.path.isdir(os.path.join(target, item)):
+                shutil.copytree(os.path.join(target, item), os.path.join(kept, item))
+            elif os.path.exists(os.path.join(target, item)):
+                os.makedirs(kept, exist_ok=True)
+                shutil.copy2(os.path.join(target, item), kept)
+    # One mutant per row: sourceFile, mutatedClass, mutator, method, lineNumber, status
+    verdicts = collections.Counter()
+    report = os.path.join(target, "pit-reports/mutations.csv")
+    if done.returncode == 0 and os.path.exists(report):
+        with open(report, newline="", encoding="utf-8") as rows:
+            verdicts.update(tuple(row[:6]) for row in csv.reader(rows))
+    try:
+        with open(os.path.join(target, "mutation-test-install.log"), encoding="utf-8") as log:
+            install_log = log.read()
+    except FileNotFoundError:
+        install_log = None
+    return Run(done.returncode, output, verdicts, install_log)
+
+
+def pit_version():
+    """pom.xml's pitest.version."""
+    with open(os.path.join(ROOT, "pom.xml"), encoding="utf-8") as pom:
+        return re.search(r"<pitest\.version>([^<]+)</pitest\.version>", pom.read())[1]
+
+
+def speedups_version():
+    return subprocess.run([INSTALL, "--version"], cwd=ROOT, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def speedups(output):
+    """The speed-ups line as ({name, …} on, {name: why it is off, …})."""
+    line = SPEEDUPS_LINE.search(output)
+    if line is None:
+        return None
+    on = set() if line["on"] == "none" else set(line["on"].split(", "))
+    off = dict(re.findall(r"([^,]+?) \(([^)]*)\)(?:, |$)", line["off"] or ""))
+    return on, off
+
+
+def differences(run, plain, name, plain_name):
+    """The mutants whose verdicts differ between two runs, as a failure message, or None."""
+    differ = [f"  {count:+d} {', '.join(mutant)}" for mutant in sorted(run.keys() | plain.keys())
+              if (count := run[mutant] - plain[mutant])]
+    if not differ:
+        return None
+    return (f"Verdicts differ, + {name} only, - {plain_name} only "
+            "(sourceFile, mutatedClass, mutator, method, line, status):\n" + "\n".join(differ))
+
+
+# In the copy, which no other test writes to, so it may run before or after them
+class PitThatWontResolveTest(unittest.TestCase):
+    def test_names_the_plugin_maven_could_not_resolve(self):
+        # A PIT version that was never released, offline: Maven can't resolve PIT's plugin, as with a failed download
+        missing = "0.0.0-never-released"
+        done = subprocess.run([os.path.join(COPY, "scripts/mutation-test"), CLASSES[0]], cwd=COPY,
+                              capture_output=True, text=True, timeout=600,
+                              env={**os.environ, "MUTATION_TEST_SPEEDUPS": "off",
+                                   "MAVEN_ARGS": f"{os.environ.get('MAVEN_ARGS', '')} -o -Dpitest.version={missing}"})
+        output = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, output)
+        self.assertIn(f"org.pitest:pitest-maven:{missing}", output)
+        self.assertIn("PIT failed; full output in target/mutation-test.log", output)
+
+
+class MutationVerdictsTest(unittest.TestCase):
+    runs = {}
+
+    @classmethod
+    def setUpClass(cls):
+        # One PIT run at a time, so the runs' timings and timeouts don't affect each other
+        for name, (env, checkout, files, setup) in RUNS.items():
+            with setup(cls.runs):
+                cls.runs[name] = mutation_test(name, env, checkout, files)
+
+    def run_named(self, name):
+        run = self.runs[name]
+        self.assertEqual(run.exit_code, 0, f"scripts/mutation-test {name} failed:\n{run.output}")
+        return run
+
+    def install_log_of(self, name):
+        log = self.runs[name].install_log
+        self.assertIsNotNone(log, f"no target/mutation-test-install.log {name}:\n{self.runs[name].output}")
+        return log
+
+    def test_every_run_on_whole_classes_gives_the_off_switchs_verdicts_mutant_by_mutant(self):
+        plain = self.run_named(OFF_SWITCH)
+        self.assertTrue(plain.verdicts, f"no mutants {OFF_SWITCH}:\n{plain.output}")
+        for name in (WITH_SPEEDUPS, FAILED_INSTALL, PATCH_NOT_APPLYING):
+            with self.subTest(name):
+                run = self.run_named(name)
+                differ = differences(run.verdicts, plain.verdicts, name, OFF_SWITCH)
+                if differ:
+                    self.fail(differ)
+                # In any order: the survivors come in the order PIT's units finish, which grouping changes
+                self.assertCountEqual(REPORT_LINE.findall(run.output), REPORT_LINE.findall(plain.output))
+
+    def test_on_changed_lines_the_filter_gives_the_off_switchs_verdicts_on_those_lines(self):
+        plain = self.run_named(CHANGED_LINES_OFF)
+        run = self.run_named(CHANGED_LINES)
+        self.assertIn(FILTER, self.speedups_of(CHANGED_LINES)[0])
+        changed = changed_lines(self.run_named(OFF_SWITCH).verdicts)
+        # The off switch mutates the whole classes, and the script reports only the changed lines' mutants
+        on_changed = collections.Counter({mutant: count for mutant, count in plain.verdicts.items()
+                                          if (mutant[0], int(mutant[4])) in changed})
+        self.assertTrue(on_changed, f"no mutants on the changed lines {CHANGED_LINES_OFF}:\n{plain.output}")
+        self.assertLess(on_changed.total(), plain.verdicts.total(), "every mutant is on a changed line")
+        differ = differences(run.verdicts, on_changed, CHANGED_LINES, f"{CHANGED_LINES_OFF} on the changed lines")
+        if differ:
+            self.fail(differ)
+        self.assertCountEqual(REPORT_LINE.findall(run.output), REPORT_LINE.findall(plain.output))
+
+    def test_on_a_changed_line_without_mutants_the_filter_says_there_are_none_on_the_changed_lines(self):
+        run = self.run_named(NO_MUTANTS_ON_CHANGED_LINES)
+        self.assertIn(FILTER, self.speedups_of(NO_MUTANTS_ON_CHANGED_LINES)[0])
+        mutated = {(mutant[0], int(mutant[4])) for mutant in self.run_named(OFF_SWITCH).verdicts}
+        self.assertNotIn(NO_MUTANTS_LINE, mutated)
+        self.assertIn(f"Mutants: none (PIT found nothing to mutate on the changed lines of {CLASSES[-1]})\n",
+                      run.output)
+
+    def speedups_of(self, name):
+        line = speedups(self.run_named(name).output)
+        self.assertIsNotNone(line, f"no speed-ups line {name}:\n{self.runs[name].output}")
+        return line
+
+    def test_the_off_switch_turns_every_speed_up_off_and_says_so(self):
+        on, off = self.speedups_of(OFF_SWITCH)
+        self.assertEqual(on, set())
+        self.assertTrue(off)
+        self.assertEqual(set(off.values()), {"switched off"})
+        every_on, every_off = self.speedups_of(WITH_SPEEDUPS)
+        self.assertEqual(every_on | every_off.keys(), off.keys())
+
+    def test_with_the_speed_ups_none_is_switched_off_and_the_jit_filter_and_grouping_are_on(self):
+        on, off = self.speedups_of(WITH_SPEEDUPS)
+        self.assertEqual({"lighter JIT", FILTER, GROUPING} - on, set())
+        self.assertNotIn("switched off", off.values())
+
+    def test_a_failed_install_turns_the_filter_and_grouping_off_and_says_why(self):
+        on, off = self.speedups_of(FAILED_INSTALL)
+        self.assertIn("lighter JIT", on)
+        # Grouping's reason is its plugins' failed install, though the patched pitest-entry installed
+        for name in (FILTER, GROUPING):
+            self.assertEqual(off.get(name), "install failed; see target/mutation-test-install.log", name)
+        log = self.install_log_of(FAILED_INSTALL)
+        for broken in BROKEN_SOURCES:
+            self.assertIn(broken, log)
+        self.assertNotRegex(log, r"on project patched-pitest-entry")
+
+    def test_a_patch_that_doesnt_apply_turns_only_grouping_off_and_names_the_pit_version(self):
+        on, off = self.speedups_of(PATCH_NOT_APPLYING)
+        self.assertEqual({"lighter JIT", FILTER} - on, set())
+        self.assertEqual(off.get(GROUPING),
+                         f"PIT patch does not apply to PIT {pit_version()}; see target/mutation-test-install.log")
+        self.assertIn("Hunk #1 FAILED", self.install_log_of(PATCH_NOT_APPLYING))
+
+    def test_installing_the_speed_ups_leaves_their_version_unchanged(self):
+        before = speedups_version()
+        subprocess.run([INSTALL, "-q"], cwd=ROOT, capture_output=True, check=True, timeout=600)
+        self.assertEqual(speedups_version(), before)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

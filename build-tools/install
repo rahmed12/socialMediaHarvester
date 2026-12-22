@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Usage: build-tools/install [--version | <Maven option>…]. Builds the mutation-test speed-ups against pom.xml's
+# pitest.version, runs their tests and installs them into ~/.m2; --version prints the version they install under.
+# Maven's output goes to stderr; stdout gets "<module>: <why>" for each module that failed to install.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mapfile -t pit < <(sed -n 's:^[[:space:]]*<pitest\.version>\([^<]*\)</pitest\.version>.*:\1:p' pom.xml)
+if [ ${#pit[@]} -ne 1 ]; then
+	echo "pom.xml has ${#pit[@]} <pitest.version> properties, not one" >&2
+	exit 1
+fi
+
+# A hash of build-tools/ as it is on disk, untracked files included, so a changed speed-up gets a new version
+sources_hash() {
+	local file
+	git ls-files -co --exclude-standard -- build-tools | while IFS= read -r file; do
+		if [ -f "$file" ]; then printf '%s %s\n' "$(sha256sum <"$file" | cut -c1-64)" "$file"; fi
+	done | sha256sum | cut -c1-12
+}
+version=${pit[0]}-harvester-$(sources_hash)
+
+if [ "${1:-}" = --version ]; then
+	echo "$version"
+	exit 0
+fi
+# --fail-at-end: a speed-up that fails its build or tests leaves the others to install
+maven_output=$(mktemp)
+trap 'rm -f "$maven_output"' EXIT
+status=0
+./mvnw -f build-tools/pom.xml --fail-at-end "-Dpitest.version=${pit[0]}" "-Drevision=$version" clean install "$@" 2>&1 \
+	| tee "$maven_output" >&2 || status=$?
+
+# Each module Maven names in a failure, once. A failure in patched-pitest-entry's patch, compile or test step is its
+# patch not fitting this PIT version.
+awk -v pit="${pit[0]}" '
+	/^\[ERROR\]/ && match($0, / on project [^ :]+/) {
+		module = substr($0, RSTART + 12, RLENGTH - 12)
+		if (module in reported) next
+		reported[module] = 1
+		patch = module == "patched-pitest-entry" \
+			&& /\((apply-grouper-plugin-diff|default-compile|default-testCompile|default-test)\) on project /
+		print module ": " (patch ? "PIT patch does not apply to PIT " pit : "install failed")
+	}' "$maven_output"
+exit "$status"

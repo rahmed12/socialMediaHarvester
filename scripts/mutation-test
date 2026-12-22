@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…] (skill mutation-testing).
+# Usage: [MUTATION_TEST_SPEEDUPS=off] scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…] (skill mutation-testing).
 # Without files it mutates the classes changed since main, changed lines only; prints surviving mutants, then score.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -8,10 +8,30 @@ tests='' files=()
 while [ $# -gt 0 ]; do
 	case $1 in
 	--tests) tests=${2:?--tests needs a glob}; shift 2 ;;
-	-*) echo "usage: scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…]" >&2; exit 2 ;;
+	-*) echo "usage: [MUTATION_TEST_SPEEDUPS=off] scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…]" >&2; exit 2 ;;
 	*) files+=("${1#./}"); shift ;;
 	esac
 done
+
+# Speed-ups make PIT faster without changing a verdict. Each is on, or off for the reason the speed-ups line
+# prints; MUTATION_TEST_SPEEDUPS=off switches every one off.
+case ${MUTATION_TEST_SPEEDUPS:-on} in
+on) switched_off='' ;;
+off) switched_off='switched off' ;;
+*) echo "MUTATION_TEST_SPEEDUPS is on or off, not: $MUTATION_TEST_SPEEDUPS" >&2; exit 2 ;;
+esac
+speedups_on=() speedups_off=() speedup_args=()
+# speedup <name> <why it is off, empty when on>
+speedup() {
+	if [ -z "$2" ]; then speedups_on+=("$1"); else speedups_off+=("$1 ($2)"); fi
+}
+# Its arguments as a list, "a, b", or none
+comma_list() {
+	local IFS=, list
+	list="$*"
+	list=${list//,/, }
+	echo "${list:-none}"
+}
 
 mkdir -p target
 lines=target/mutation-test.lines
@@ -43,7 +63,9 @@ if [ ${#files[@]} -gt 0 ]; then
 		[ -f "$file" ] || { echo "No such file: $file" >&2; exit 2; }
 	done
 	printf '%s *\n' "${files[@]}" >"$lines"
+	where='in '
 else
+	where='on the changed lines of '
 	echo "Diffing against ${base:0:7}."
 	git diff -U0 --no-color "$base" -- 'src/main/java/*.java' | awk '
 		/^\+\+\+ / { path = ($2 == "/dev/null") ? "" : substr($2, 3) }
@@ -74,18 +96,78 @@ fi
 echo "Mutating: ${files[*]}"
 echo "Tests: $tests"
 
+# The lighter JIT is the mutation profile's pit.jitFlag; emptying it leaves PIT's test JVMs on the default JIT
+speedup 'lighter JIT' "$switched_off"
+[ -z "$switched_off" ] || speedup_args+=(-Dpit.jitFlag=)
+
+# The speed-up plugins: build-tools/install puts them into Maven's local repository under a version naming PIT's
+# and build-tools/'s state, so every worktree shares one copy, and a PIT or plugin change installs another
+install_log=target/mutation-test-install.log install_failures=target/mutation-test-install.failures
+repository='' speedups_version='' install_ran=''
+rm -f "$install_failures"
+# installed <group folder> <artifact>: whether that artifact is in the local repository at this version, after one
+# install if it wasn't. Maven finds the repository, since settings, -Dmaven.repo.local and user.home all move it.
+installed() {
+	[ -n "$repository" ] || repository=$(./mvnw -q -N help:evaluate -Dexpression=settings.localRepository \
+		-DforceStdout 2>"$install_log") || return 1
+	[ -n "$speedups_version" ] || speedups_version=$(build-tools/install --version 2>>"$install_log") || return 1
+	local jar=$repository/$1/$2/$speedups_version/$2-$speedups_version.jar
+	if [ ! -f "$jar" ] && [ -z "$install_ran" ]; then
+		install_ran=1
+		echo "Installing the speed-ups $speedups_version (build-tools/install)."
+		build-tools/install -q >"$install_failures" 2>"$install_log" || true
+	fi
+	[ -f "$jar" ]
+}
+# why_not_installed <module>: why the install said that module failed, else "install failed"; then the log
+why_not_installed() {
+	local line why='install failed'
+	if [ -f "$install_failures" ]; then
+		while IFS= read -r line; do
+			if [ "${line%%: *}" = "$1" ]; then why=${line#*: }; fi
+		done <"$install_failures"
+	fi
+	echo "$why; see $install_log"
+}
+
+# The changed-lines filter: PIT makes mutants only on the lines in $lines, and starts no test JVM for a class
+# without one. Its feature takes the file's path between brackets, and its parameters split at commas.
+filter_off=$switched_off
+if [ -z "$filter_off" ] && [[ $PWD == *[],[]* ]]; then filter_off='checkout path has a comma or bracket'; fi
+if [ -z "$filter_off" ] && ! installed com/harvester/buildtools changed-lines-filter; then
+	filter_off=$(why_not_installed changed-lines-filter)
+fi
+speedup 'changed-lines filter' "$filter_off"
+[ -n "$filter_off" ] || speedup_args+=(-Pchanged-lines-filter "-Dpit.linesFile=$PWD/$lines")
+
+# Grouping (several classes per test JVM) needs the grouping plugins and pitest-entry patched at install time to
+# take one
+grouping_off=$switched_off
+if [ -z "$grouping_off" ] && ! installed org/pitest pitest-entry; then
+	grouping_off=$(why_not_installed patched-pitest-entry)
+fi
+if [ -z "$grouping_off" ] && ! installed com/harvester/buildtools grouping; then
+	grouping_off=$(why_not_installed grouping)
+fi
+speedup grouping "$grouping_off"
+[ -n "$grouping_off" ] || speedup_args+=(-Pgrouping)
+[ -z "$speedups_version" ] || speedup_args+=("-Dspeedups.version=$speedups_version")
+echo "Speed-ups on: $(comma_list "${speedups_on[@]}")${speedups_off[*]:+; off: $(comma_list "${speedups_off[@]}")}"
+
 log=target/mutation-test.log
 rm -rf target/pit-reports
 started=$SECONDS
-if ! ./mvnw -q -Pmutation -Dskip.npm test-compile pitest:mutationCoverage \
-	"-DtargetClasses=$classes" "-DtargetTests=$tests" >"$log" 2>&1; then
+# The goal by its plugin's coordinates, not the prefix pitest: when the plugin can't be resolved, as on a failed
+# download, Maven then names it and why, not "No plugin found for prefix 'pitest'"
+if ! ./mvnw -q -Pmutation -Dskip.npm test-compile org.pitest:pitest-maven:mutationCoverage \
+	"-DtargetClasses=$classes" "-DtargetTests=$tests" "${speedup_args[@]}" >"$log" 2>&1; then
 	errors=$(grep '^\[ERROR\]' "$log" | head -n 40 || true)
 	if [ -n "$errors" ]; then echo "$errors" >&2; else tail -n 30 "$log" >&2; fi
 	echo "PIT failed; full output in $log" >&2
 	exit 1
 fi
 if grep -q 'No mutations found' "$log"; then
-	echo "Mutants: none (PIT found nothing to mutate in ${files[*]})"
+	echo "Mutants: none (PIT found nothing to mutate $where${files[*]})"
 	exit 0
 fi
 

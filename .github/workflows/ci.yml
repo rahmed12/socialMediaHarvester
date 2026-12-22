@@ -1,5 +1,5 @@
-# The hard stop for pull requests to main and pushes to main (#84): the full build, the browser smoke tests when
-# a change can affect what a browser sees, and a guard against editing a migration that is already on main.
+# The hard stop for pull requests to main and pushes to main (#84): the full build and the migration guard, plus
+# the browser smoke tests and the mutation verdict test when a change can affect what they cover.
 name: CI
 
 on:
@@ -81,20 +81,43 @@ jobs:
           # shellcheck disable=SC2016 # $err is actionlint's Go template variable, not bash's
           "$RUNNER_TEMP/actionlint" -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}\n{{end}}'
 
-      # actionlint shellchecks only the workflows' own run: scripts, not the scripts under .github/actions.
-      - name: shellcheck the actions' scripts
-        run: git ls-files -s .github/actions | awk '$1 == "100755" { print $4 }' | xargs --no-run-if-empty shellcheck
+      # actionlint shellchecks only the workflows' own run: scripts; this checks every executable sh or bash file.
+      - name: shellcheck the shell scripts
+        run: |
+          git ls-files -s | awk '$1 == "100755" { print $4 }' | while IFS= read -r file; do
+            if head -n 1 "$file" | grep -qE '^#!.*\b(ba)?sh\b'; then echo "$file"; fi
+          done | xargs --no-run-if-empty shellcheck
 
   changes:
-    name: Detect changes the smoke tests cover
+    name: Detect changes the smoke tests and the verdict test cover
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       smoke: ${{ steps.paths.outputs.smoke }}
+      verdicts: ${{ steps.pit.outputs.verdicts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # The commit the change starts from: where a pull request left main, or main before the push; empty when there
+      # is no earlier commit of main, and then both checks below run.
+      - name: Where does the change start?
+        id: base
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base=$(git merge-base origin/main HEAD)
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base=$(git merge-base "$BEFORE" HEAD)
+          else
+            echo "No earlier commit of main to compare with."
+            base=''
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
 
       # The smoke tests drive the whole app, so a package list would miss the next one a screen depends on;
       # only a change confined to unit tests or docs skips them.
@@ -102,26 +125,42 @@ jobs:
         id: paths
         shell: bash
         env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
-            range=origin/main...HEAD
-          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            range="$BEFORE...HEAD"
-          else
-            echo "No earlier commit of main to compare with; running the smoke tests."
-            echo "smoke=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          touched=$(git diff --name-only "$range" -- src/main frontend smoke pom.xml)
-          if [ -n "$touched" ]; then
+          if [ -z "$BASE" ]; then
+            smoke=true
+          elif [ -n "$(git diff --name-only "$BASE" HEAD -- src/main frontend smoke pom.xml)" ]; then
             smoke=true
           else
             smoke=false
           fi
-          echo "Change the smoke tests cover in $range: $smoke"
+          echo "Change the smoke tests cover${BASE:+ since ${BASE:0:7}}: $smoke"
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
+
+      # The verdict test runs PIT for real, so only for a change to PIT's version, the mutation profile, the
+      # speed-ups' source or the test itself: the pom's other changes don't count.
+      - name: Does the change touch PIT, the mutation profile or the speed-ups?
+        id: pit
+        shell: bash
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          # The pom's PIT lines: the pitest properties and the profiles configuring PIT (mutation, the speed-ups)
+          pit_pom() {
+            git show "$1:pom.xml" | awk '
+              /<pitest[.-]/ { print }
+              /<profile>/ { inside = 1; profile = "" }
+              inside { profile = profile $0 "\n" }
+              /<\/profile>/ { if (profile ~ /<artifactId>pitest-maven</) printf "%s", profile; inside = 0 }'
+          }
+          if [ -z "$BASE" ] || [ "$(pit_pom "$BASE")" != "$(pit_pom HEAD)" ] \
+            || [ -n "$(git diff --name-only "$BASE" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-verdicts)" ]; then
+            verdicts=true
+          else
+            verdicts=false
+          fi
+          echo "Change to PIT or its speed-ups${BASE:+ since ${BASE:0:7}}: $verdicts"
+          echo "verdicts=$verdicts" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build (./mvnw clean verify)
@@ -201,5 +240,37 @@ jobs:
             target/failsafe-reports/
             target/smoke/
             smoke/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  verdicts:
+    name: Mutation verdicts with and without the speed-ups (scripts/mutation-test-verdicts)
+    needs: changes
+    if: ${{ needs.changes.outputs.verdicts == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # scripts/mutation-test finds where the branch left main, so it needs main's history
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/prepare-build
+
+      - name: scripts/mutation-test-verdicts
+        run: scripts/mutation-test-verdicts
+
+      # target/mutation-test-verdicts/ keeps the logs of each run in the copied checkout; the copy itself stays out
+      - name: Keep PIT's output
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-verdicts-output
+          path: |
+            target/mutation-test.log
+            target/mutation-test-install.log
+            target/pit-reports/
+            target/mutation-test-verdicts/
+            !target/mutation-test-verdicts/checkout/
           if-no-files-found: ignore
           retention-days: 7
