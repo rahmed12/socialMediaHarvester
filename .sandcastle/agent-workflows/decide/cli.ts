@@ -3,6 +3,7 @@
 // install no packages.
 import { readFileSync } from "node:fs";
 import { pushOrRefuse } from "./push.ts";
+import { nextLoopStep } from "./review-loop.ts";
 import { surveySpecs } from "./survey.ts";
 
 const question = process.argv[2];
@@ -15,7 +16,10 @@ switch (question) {
   case "push":
     console.log(JSON.stringify(pushOrRefuse(facts)));
     break;
+  case "loop":
+    console.log(JSON.stringify(nextLoopStep(facts)));
+    break;
   default:
-    console.error(`Unknown question "${question}". Known: survey, push.`);
+    console.error(`Unknown question "${question}". Known: survey, push, loop.`);
     process.exit(2);
 }

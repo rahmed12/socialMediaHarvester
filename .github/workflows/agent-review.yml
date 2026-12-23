@@ -44,21 +44,35 @@ name: Agent — Review A Pull Request
 #
 #   Three jobs, as in agent-implement.yml. `review` reads the PR and its
 #   ticket, runs the agent and hands its commits over as an artifact: a git
-#   bundle, with the verdict, the inline comments and the screenshots.
-#   `push`, on a fresh runner, asks the decision module
+#   bundle, with the verdict, the inline comments, the review's result and the
+#   screenshots. `push`, on a fresh runner, asks the decision module
 #   (.sandcastle/agent-workflows/decide/push.ts) whether those commits may be
 #   pushed: fixes that change a workflow or the factory's agent scripts
 #   (.github/, .sandcastle/) are refused, and nothing is pushed. Otherwise it
-#   pushes them, then posts the verdict and the inline comments and marks the
-#   PR ready. `finish` adds `needs-a-human`, with a comment saying why, to a
-#   run that failed, was refused or went to the fallback branch.
+#   pushes them, posts the verdict and the inline comments, and acts on what
+#   the review means (below). `finish` adds `needs-a-human`, with a comment
+#   saying why, to a run that failed, was refused or went to the fallback
+#   branch.
 #
-# HOW IT ENDS: THE PR GOES READY
-#   The implementer opens every PR as a draft, and the draft means "nobody
-#   has read this yet". Once the verdict is posted, somebody has. So the push
-#   job marks the PR ready for review — on a fail as well as a pass. Ready is
-#   not approved. A failing verdict is for a human to read, and the merge is
-#   still a human's. A refused push leaves the PR a draft: the verdict is about
+# HOW IT ENDS: ONLY SERIOUS FINDINGS HOLD IT UP
+#   The review marks every finding serious or minor, and its result records
+#   the commit it reviewed and the head after its own fixes. The decision
+#   module (.sandcastle/agent-workflows/decide/review-loop.ts) answers from
+#   that and the rounds the PR has used:
+#     - nothing serious: pass, and the PR goes ready. Ready means reviewed
+#       and passed; the merge is still a human's.
+#     - serious findings, all fixed: a fresh review in a new run, which sees
+#       none of this one. The push job comments the round, then adds
+#       `agent:review` itself.
+#     - a serious finding left: `needs-a-human`, with its stop reason.
+#     - serious findings fixed again after two extra rounds: `needs-a-human`,
+#       with a summary of each round.
+#   Anything but a pass leaves the PR a draft, or makes it one again. Rounds
+#   are counted from hidden `factory:round` markers in the factory's
+#   comments. FACTORY_PAT is the maintainer's token, so a label event cannot
+#   say who added it: the factory's comes right after its marker, and any
+#   other `agent:review` or `agent:implement` is a person's and starts the
+#   count again. A refused push leaves the PR a draft: the verdict is about
 #   fixes that are not on it.
 #
 # WHAT IT NEEDS
@@ -102,7 +116,7 @@ on:
 
 # A ceiling on the GITHUB_TOKEN, which only checks the code out. Reading the
 # PR and the ticket, pushing the fixes, posting the verdict and the inline
-# comments, and marking the PR ready all go through FACTORY_PAT.
+# comments, and acting on the review's outcome all go through FACTORY_PAT.
 permissions:
   contents: read # the checkout
 
@@ -258,6 +272,7 @@ jobs:
           results: |
             /tmp/review-verdict.md
             ${{ runner.temp }}/review-comments.json
+            ${{ runner.temp }}/review-result.json
             /tmp/evidence
 
   # ── The push job ─────────────────────────────────────────────────────────
@@ -391,23 +406,85 @@ jobs:
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$review" --silent
 
-      - name: Mark the pull request ready
-        # If the agent broke, nobody has read the PR, so it stays a draft; so
-        # does a PR whose fixes were refused. And it goes ready only when a
-        # real verdict was posted: the placeholder above is not a review. The
-        # verdict's own `## Standards:` heading is how we tell. Pass or fail
-        # does not matter. This step runs nothing the agent or the PR wrote:
-        # it reads the verdict as text and calls `gh`.
-        if: steps.push.outputs.decision == 'push' || steps.push.outputs.decision == 'nothing'
+      - name: Decide what the review means for the pull request
+        # Only when the review's fixes, if any, are on the PR: a refused push
+        # or a fallback branch is a stop of its own, in finish. The decision
+        # module, the default branch's copy, answers from the review's result
+        # and the rounds used: pass, review again, or stop for a person.
+        # Rounds are counted from the factory's comments and the PR's label
+        # events, so the count survives between runs.
+        id: loop
+        if: (steps.push.outputs.decision == 'push' || steps.push.outputs.decision == 'nothing') && steps.push.outputs.fallback != 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
-          if grep -q '## Standards:' /tmp/review-verdict.md; then
-            gh pr ready "$PR_NUMBER"
-          else
-            echo "No verdict, so the PR stays a draft."
+          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
+            --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' \
+            | jq -s . > "$RUNNER_TEMP/labels.json"
+          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | {body, at: .created_at}' \
+            | jq -s . > "$RUNNER_TEMP/comments.json"
+          # The placeholder verdict above is not a review, so it is no result either.
+          result=/tmp/review-result.json
+          if [ ! -s "$result" ] || ! grep -q '## Standards:' /tmp/review-verdict.md; then
+            echo null > "$RUNNER_TEMP/no-result.json"
+            result="$RUNNER_TEMP/no-result.json"
           fi
+          jq -n --slurpfile review "$result" --slurpfile labels "$RUNNER_TEMP/labels.json" \
+            --slurpfile comments "$RUNNER_TEMP/comments.json" \
+            '{review: $review[0], labelsAdded: $labels[0], comments: $comments[0]}' > "$RUNNER_TEMP/loop-facts.json"
+          node .sandcastle/agent-workflows/decide/cli.ts loop < "$RUNNER_TEMP/loop-facts.json" > "$RUNNER_TEMP/loop.json"
+          jq . "$RUNNER_TEMP/loop.json"
+
+      - name: Act on the decision
+        # Ready means reviewed and passed, so anything but a pass leaves the
+        # PR a draft, or makes it one again. A fresh review is announced in a
+        # comment before its label goes on: that marker is how a later run
+        # tells the factory's label from a person's, whose label starts the
+        # count again. The reason is read from the file, never pasted into
+        # the script.
+        if: steps.loop.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/loop.json"
+          action="$(jq -r .action "$answer")"
+          if [ "$action" = "pass" ]; then
+            gh pr ready "$PR_NUMBER"
+            exit 0
+          fi
+          if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
+            gh pr ready --undo "$PR_NUMBER"
+          fi
+          case "$action" in
+            review-again)
+              {
+                jq -r .reason "$answer"
+                echo ""
+                printf 'A fresh review starts in a new run. [Logs](%s).\n' "$RUN_URL"
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+              } > /tmp/round.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
+              gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+              ;;
+            stop)
+              gh pr edit "$PR_NUMBER" --add-label "needs-a-human"
+              {
+                printf 'Review stopped for a person — [logs](%s).\n\n' "$RUN_URL"
+                jq -r .reason "$answer"
+                echo ""
+                echo "Re-add \`agent:review\` once it is settled: a label you add starts the round count again."
+                echo "<!-- factory:status -->"
+              } > /tmp/stop.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
+              ;;
+            *)
+              echo "::error::The decision module answered \"$action\", which this step does not know."
+              exit 1
+              ;;
+          esac
 
       - name: Stop at a refused push
         if: steps.push.outputs.decision == 'refuse'
@@ -453,7 +530,7 @@ jobs:
           elif [ "$PUSH_RESULT" = "failure" ] && [ -z "$DECISION" ]; then
             why="The push job failed before the review's fixes were pushed. Re-add \`agent:review\` to retry."
           elif [ "$PUSH_RESULT" = "failure" ]; then
-            why="The review's fixes, if any, were pushed, but posting the verdict, the inline comments or marking the pull request ready failed. See the logs."
+            why="The review's fixes, if any, were pushed, but posting the verdict or the inline comments, or acting on the review's outcome, failed. See the logs."
           elif [ "$FALLBACK" = "true" ]; then
             why="\`${BRANCH}\` moved during the run, so the review's fixes went to \`${FALLBACK_BRANCH}\`${FALLBACK_URL:+, opened as ${FALLBACK_URL}}. Keep one of the two pull requests and close the other."
           else

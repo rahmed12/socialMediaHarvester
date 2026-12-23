@@ -28,18 +28,26 @@ the implementer's run and CI already cover this head. Run builds in the
 foreground. The workflow pushes your commits.
 Leave `.github/` and `.sandcastle/` untouched.
 
-Every finding you leave unfixed becomes an inline comment on its file and
-line. You will be asked for them as structured output.
+Mark each finding serious or minor. **Serious**: merged as it was, the
+change would be wrong: a bug, an acceptance criterion missed, a security or
+data-loss risk, a failing build or test, or a rule a test or check enforces.
+**Minor**: everything else, such as naming, structure, comments or a clearer
+test. Judge it by what the finding is, not by how easy it was to fix.
+
+You will be asked for every finding, fixed or left, as structured output.
+Each one you leave unfixed becomes an inline comment on its file and line.
 
 Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
     ## Standards: PASS | CHANGES REQUESTED
-    One line of reasoning, then the findings, worst first: each one fixed
-    (its commit) or left (its file and line, and why: a stop, listed under
-    Stops, or a fix outside what you may change), citing the rule by heading.
+    One line of reasoning, then the findings, worst first: each one serious
+    or minor, and fixed (its commit) or left (its file and line, and why: a
+    stop, listed under Stops, or a fix outside what you may change), citing
+    the rule by heading.
 
     ## Spec: PASS | CHANGES REQUESTED
-    One line of reasoning, then the findings, fixed or left.
+    One line of reasoning, then the findings, serious or minor, fixed or
+    left.
 
     ## Assumptions
     Each gap in the spec you settled, as "Stop reasons" says. "None" when the
