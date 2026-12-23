@@ -36,7 +36,7 @@ agent-browser lets you drive a real browser through the app from the terminal: o
 
 ### Issue tracker
 
-GitHub issues, through `gh`. See `docs/agents/issue-tracker.md`.
+GitHub issues, through `gh`. Every new issue gets a `points:<N>` label. Run each issue or PR operation as `docs/agents/issue-tracker.md` says.
 
 ### Triage labels
 
