@@ -22,8 +22,9 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
   no `--no-verify`, no edits to `scripts/git-hooks/` or `core.hooksPath`.
 - Never edit an applied `src/main/resources/db/migration/V*__*.sql`; add a new
   migration instead.
-- Finish with at least one commit and a clean working tree; without one, the
-  ticket is left for a person. The workflow pushes your commits.
+- Finish with at least one commit and a clean working tree. The workflow
+  pushes your commits; a run that ends with none, or with changes left
+  uncommitted, counts as failed.
 - Leave `.github/` and `.sandcastle/` untouched.
 - When the change shows in the UI, save a before and an after screenshot as
   PNGs in /tmp/evidence/.
