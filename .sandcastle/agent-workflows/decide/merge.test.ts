@@ -14,7 +14,7 @@ function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<Merg
     ),
     files: [{ path: "src/main/java/App.java", previousPath: null }],
     changedFiles: 1,
-    autoMerge: "true",
+    mergeSwitch: "true",
     ...overrides,
   };
 }
@@ -42,7 +42,7 @@ describe("a pull request that meets every condition", () => {
         reason:
           "This pull request merged itself. The review passed and CI is green, both for c0ffee0. " +
           "It is 2 points, the review judged it low risk and a two-way door, it changes no file only a person " +
-          "merges, and auto-merge is on (`FACTORY_AUTO_MERGE`).",
+          "merges, and the switch for merging small, safe pull requests is on (`FACTORY_MERGES_SMALL_SAFE_PRS`).",
         marker: `<!-- factory:merge merge ${HEAD} -->`,
         alreadyOnRecord: false,
       },
@@ -71,19 +71,19 @@ describe("a pull request that meets every condition", () => {
 
 describe("each single reason that leaves the merge to a person", () => {
   test("the switch is off: the variable is not set", () => {
-    assert.deepEqual(mergeOrLeave(eligible({ autoMerge: "" })), {
+    assert.deepEqual(mergeOrLeave(eligible({ mergeSwitch: "" })), {
       action: "leave",
       reason:
         "Left to a person: the review passed and CI is green, both for c0ffee0, but\n\n" +
-        "- auto-merge is off: the repository variable `FACTORY_AUTO_MERGE` is not `true`.",
+        "- the switch for merging small, safe pull requests is off: the repository variable `FACTORY_MERGES_SMALL_SAFE_PRS` is not `true`.",
       marker: `<!-- factory:merge leave ${HEAD} -->`,
       alreadyOnRecord: false,
     });
   });
 
   test("the switch is off: the variable says anything but true", () => {
-    for (const autoMerge of ["false", "off", "TRUE ", "yes"]) {
-      assert.match(onlyReason(eligible({ autoMerge })), /auto-merge is off/);
+    for (const mergeSwitch of ["false", "off", "TRUE ", "yes"]) {
+      assert.match(onlyReason(eligible({ mergeSwitch })), /the switch for merging small, safe pull requests is off/);
     }
   });
 
@@ -214,7 +214,7 @@ describe("every reason at once", () => {
   test("lists each, so the comment says all that a person would change", () => {
     const reason = leftBecause(
       eligible(
-        { autoMerge: "", comments: [passedReview(HEAD, "high", "one-way")], files: [{ path: "pom.xml", previousPath: null }] },
+        { mergeSwitch: "", comments: [passedReview(HEAD, "high", "one-way")], files: [{ path: "pom.xml", previousPath: null }] },
         { labels: [] },
       ),
     );
@@ -226,7 +226,7 @@ describe("every reason at once", () => {
         "- the review judged it high risk.\n" +
         "- the review judged it a one-way door.\n" +
         "- it changes files only a person merges: `pom.xml` (a dependency or build plugin).\n" +
-        "- auto-merge is off: the repository variable `FACTORY_AUTO_MERGE` is not `true`.",
+        "- the switch for merging small, safe pull requests is off: the repository variable `FACTORY_MERGES_SMALL_SAFE_PRS` is not `true`.",
     );
   });
 });
@@ -281,7 +281,7 @@ describe("a decision already on record", () => {
       body: `Left to a person: …\n<!-- factory:status --><!-- factory:merge leave ${HEAD} -->`,
       at: "2026-12-23T10:30:00Z",
     };
-    const answer = mergeOrLeave(eligible({ autoMerge: "", comments: [passedReview(HEAD), recorded] }));
+    const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), recorded] }));
 
     assert.equal(answer.action === "leave" && answer.alreadyOnRecord, true);
   });
@@ -301,7 +301,7 @@ describe("a decision already on record", () => {
       body: "Left to a person: …\n<!-- factory:status --><!-- factory:merge leave b0b0000000000000000000000000000000000000 -->",
       at: "2026-12-23T10:30:00Z",
     };
-    const answer = mergeOrLeave(eligible({ autoMerge: "", comments: [passedReview(HEAD), recorded] }));
+    const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), recorded] }));
 
     assert.equal(answer.action === "leave" && answer.alreadyOnRecord, false);
   });

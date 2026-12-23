@@ -14,7 +14,7 @@ name: Agent — Implement A Ticket
 #   Then it hands that pull request to the reviewer: it adds `agent:review`,
 #   which starts agent-review.yml. The PR goes ready once its review and
 #   CI have both passed for the same commit. It merges itself only as
-#   docs/agents/software-factory.md, "Auto-merge", says; a person merges
+#   docs/agents/software-factory.md, "Merging small, safe pull requests", says; a person merges
 #   the rest.
 #
 #   Every run pushes to a branch of its own, `agent/issue-<n>-<run id>`. A
@@ -284,7 +284,7 @@ jobs:
         run: |
           set -euo pipefail
           title="$(gh issue view "$ISSUE_NUMBER" --json title --jq .title)"
-          # The ticket's size goes with it: auto-merge reads the points label.
+          # The ticket's size goes with it: the merge decision reads the points label.
           labels=()
           while IFS= read -r label; do labels+=(--label "$label"); done \
             < <(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name | select(startswith("points:"))')

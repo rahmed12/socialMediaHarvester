@@ -23,7 +23,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory.md, "The review
 #   loop", says. Only here does a factory pull request go ready, and then
-#   merge itself or wait for a person, as its "Auto-merge" says.
+#   merge itself or wait for a person, as its "Merging small, safe pull requests" says.
 #
 #   Only the factory's own branches: the pull request's branch starts
 #   `agent/` and is in this repository. A person's pull request, a fork's,
@@ -33,7 +33,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   secrets.FACTORY_PAT — every comment and label, and the merge. A label
 #     added with GITHUB_TOKEN would start no workflow, and a comment from it
 #     would not be one of the factory's, which the round count reads.
-#   vars.FACTORY_AUTO_MERGE — the auto-merge switch
+#   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe pull requests
 #     (docs/agents/software-factory.md, "Setting it up").
 #   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
 #
@@ -154,15 +154,15 @@ jobs:
         if: steps.decide.outputs.action == 'pass'
         env:
           GH_TOKEN: ${{ github.token }}
-          AUTO_MERGE: ${{ vars.FACTORY_AUTO_MERGE }}
+          MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" \
             --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' \
             | jq -s . > "$RUNNER_TEMP/files.json"
           changed="$(gh pr view "$PR_NUMBER" --json changedFiles --jq .changedFiles)"
-          jq --slurpfile files "$RUNNER_TEMP/files.json" --argjson changedFiles "$changed" --arg autoMerge "$AUTO_MERGE" \
-            '. + {files: $files[0], $changedFiles, $autoMerge}' "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
+          jq --slurpfile files "$RUNNER_TEMP/files.json" --argjson changedFiles "$changed" --arg mergeSwitch "$MERGE_SWITCH" \
+            '. + {files: $files[0], $changedFiles, $mergeSwitch}' "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
           jq . "$RUNNER_TEMP/merge.json"
 

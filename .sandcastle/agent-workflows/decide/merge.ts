@@ -20,8 +20,8 @@ export interface MergeFacts extends ResultFacts {
   files: { path: string; previousPath: string | null }[];
   /** How many files GitHub says the pull request changes. */
   changedFiles: number;
-  /** The value of AUTO_MERGE_VARIABLE, "" when it is not set. */
-  autoMerge: string;
+  /** The value of MERGE_SWITCH_VARIABLE, "" when it is not set. */
+  mergeSwitch: string;
 }
 
 /**
@@ -42,8 +42,8 @@ export type MergeAnswer =
   | { action: "merge"; commit: string; merged: Decision; refused: Decision }
   | ({ action: "leave" } & Decision);
 
-/** The repository variable that turns auto-merge on, with the value `true`. */
-const AUTO_MERGE_VARIABLE = "FACTORY_AUTO_MERGE";
+/** The repository variable that turns on merging small, safe pull requests, with the value `true`. */
+const MERGE_SWITCH_VARIABLE = "FACTORY_MERGES_SMALL_SAFE_PRS";
 
 /** The branches implement-spec opens a whole spec's pull request from. */
 const SPEC_BRANCH_PREFIX = "agent/spec-";
@@ -112,8 +112,8 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
     facts.files.length < facts.changedFiles &&
       `GitHub listed ${facts.files.length} of its ${facts.changedFiles} files, so the rest are unchecked.`,
     protectedFiles.length > 0 && `it changes files only a person merges: ${protectedFiles.join(", ")}.`,
-    facts.autoMerge !== "true" &&
-      `auto-merge is off: the repository variable \`${AUTO_MERGE_VARIABLE}\` is not \`true\`.`,
+    facts.mergeSwitch !== "true" &&
+      `the switch for merging small, safe pull requests is off: the repository variable \`${MERGE_SWITCH_VARIABLE}\` is not \`true\`.`,
   ].filter((reason): reason is string => typeof reason === "string");
   if (reasons.length > 0) {
     return leave(`${passed}, but\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}`);
@@ -128,7 +128,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
       results.commit,
       `This pull request merged itself. The review passed and CI is green, both for ${commit}. ` +
         `It is ${points[0] === 1 ? "1 point" : `${points[0]} points`}, the review judged it low risk and a two-way ` +
-        `door, it changes no file only a person merges, and auto-merge is on (\`${AUTO_MERGE_VARIABLE}\`).`,
+        `door, it changes no file only a person merges, and the switch for merging small, safe pull requests is on (\`${MERGE_SWITCH_VARIABLE}\`).`,
     ),
     refused: decision(
       facts,
