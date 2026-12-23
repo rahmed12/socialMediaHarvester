@@ -29,6 +29,10 @@ commit anyway and say so plainly in your report.
 - Never edit an applied `src/main/resources/db/migration/V*__*.sql`. If both
   sides added a migration with the same version, say so in your report: the
   hook will not let you rename one.
+- A conflict in `.github/` or `.sandcastle/` is a person's to resolve: the
+  push job refuses any merge that resolves one, or changes those files beyond
+  what the base brought in. Resolve the rest, and name those files at the top
+  of your report.
 - Leave a clean working tree. The workflow pushes the merge and posts your
   report. You have no GitHub access: do not push, comment or edit labels.
 
