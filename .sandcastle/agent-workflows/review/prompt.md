@@ -34,19 +34,18 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
     ## Standards: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, worst first: each one fixed
-    (its commit) or left (its file and line, and why: a stop, listed under
-    Stops, or a fix outside what you may change), citing the rule by heading.
+    (its commit) or left as a stop (its file and line, and its stop reason),
+    citing the rule by heading.
 
     ## Spec: PASS | CHANGES REQUESTED
-    One line of reasoning, then the findings, fixed or left.
+    One line of reasoning, then the findings: each one fixed (its commit) or
+    left as a stop (its stop reason).
 
     ## Assumptions
-    Each gap in the spec you settled, as "Stop reasons" says. "None" when the
-    spec left none.
+    Each gap in the spec you settled, as "Stop reasons" says.
 
     ## Stops
-    Each decision left to the person, as "Stop reasons" says. "None" when
-    there are none.
+    Each decision left to the person, as "Stop reasons" says.
 
     ## Rules this review wanted and could not find
     Anything you wanted to fail the change for that no standard covers.
