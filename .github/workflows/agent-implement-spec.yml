@@ -150,7 +150,7 @@ jobs:
     timeout-minutes: 5
 
     outputs:
-      # 'build' | 'nothing' | 'no-spec'
+      # 'build' | 'nothing' | 'built-by-hand' | 'no-spec'
       mode: ${{ steps.decide.outputs.mode || steps.read.outputs.mode }}
       spec: ${{ steps.read.outputs.spec }}
       ticket: ${{ steps.decide.outputs.ticket }}
@@ -245,6 +245,30 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           # On the run's page too, so a stalled spec does not pass quietly.
           echo "::notice::$(jq -r .reason "$RUNNER_TEMP/spec-step.json")"
+
+      # The local /implement-spec puts `agent:in-progress` on a spec while it
+      # builds it by hand, and the module leaves such a spec alone. Said once
+      # on the spec, not on every cron tick: the marker shows it was said.
+      - name: Say once why the factory leaves the spec alone
+        if: steps.decide.outputs.mode == 'built-by-hand'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          SPEC: ${{ steps.read.outputs.spec }}
+        run: |
+          set -euo pipefail
+          marker='<!-- factory:built-by-hand -->'
+          # grep without -q reads every page, so gh is not cut off by SIGPIPE.
+          if gh api --paginate "repos/${GH_REPO}/issues/${SPEC}/comments" --jq '.[].body' \
+              | grep -F "$marker" > /dev/null; then
+            echo "#${SPEC} already says it is being built by hand."
+            exit 0
+          fi
+          {
+            jq -r .reason "$RUNNER_TEMP/spec-step.json"
+            echo ""
+            echo "If nobody is building it, take \`agent:in-progress\` off and the factory picks it up on its next run. <!-- factory:status --> ${marker}"
+          } > "$RUNNER_TEMP/built-by-hand.md"
+          gh issue comment "$SPEC" --body-file "$RUNNER_TEMP/built-by-hand.md"
 
   # ── LOOP ONE: decompose ───────────────────────────────────────────────────
   # One spec in, a queue of tickets out. `survey` does not choose this mode
