@@ -33,8 +33,8 @@ export interface ResultFacts {
 
 /**
  * `nothing`: not the factory's to act on. `wait`: a result is still to come,
- * and whatever brings it asks again. `pass`: a passing review and a green CI
- * are both for `commit`, the head.
+ * and whatever brings it asks again; the pull request is not ready meanwhile.
+ * `pass`: a passing review and a green CI are both for `commit`, the head.
  */
 export type ResultStep =
   | { action: "nothing"; reason: string }
@@ -78,6 +78,8 @@ export function afterResults(facts: ResultFacts): ResultStep {
       reason: `CI's run on ${head} ended \`${ci.conclusion}\`, which says nothing about the code. Re-run it for a result.`,
     };
   }
+  // A pull request that cannot merge is not ready, whatever its results.
+  if (pr.mergeable === "CONFLICTING") return conflicting(head);
   const pass = lastPass(facts);
   const reviewed = pass && !pass.outdated ? pass.commit : null;
   if (reviewed && keptThrough(facts, reviewed, pr.head)) {
@@ -88,7 +90,6 @@ export function afterResults(facts: ResultFacts): ResultStep {
       reason: `The review passed and CI is green, both for ${head}${kept}.`,
     };
   }
-  if (pr.mergeable === "CONFLICTING") return conflicting(head);
   return {
     action: "review-again",
     label: REVIEW,

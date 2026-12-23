@@ -188,7 +188,7 @@ jobs:
           action="$(jq -r .action "$answer")"
           ci_url="$(jq -r '.url // ""' "$RUNNER_TEMP/ci.json" 2>/dev/null || true)"
           case "$action" in
-            nothing | wait)
+            nothing)
               jq -r .reason "$answer"
               exit 0
               ;;
@@ -197,16 +197,20 @@ jobs:
               gh pr ready "$PR_NUMBER"
               exit 0
               ;;
-            fix-ci | review-again | stop) ;;
+            wait | fix-ci | review-again | stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
               ;;
           esac
+          # A wait too: the head has no passing results yet.
           if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
             gh pr ready --undo "$PR_NUMBER"
           fi
           case "$action" in
+            wait)
+              jq -r .reason "$answer"
+              ;;
             fix-ci)
               {
                 jq -r .reason "$answer"

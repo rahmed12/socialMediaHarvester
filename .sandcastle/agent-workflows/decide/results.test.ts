@@ -184,6 +184,12 @@ describe("CI green on the head", () => {
     assert.equal(afterResults(facts({ ci: green })).action, "review-again");
   });
 
+  test("with conflicts, waits for update-branch even with both results passing, since it cannot merge", () => {
+    const step = afterResults(facts({ ci: green, comments: [passedReview(HEAD)] }, { mergeable: "CONFLICTING" }));
+
+    assert.equal(step.action, "wait");
+  });
+
   test("a clean merge of the base keeps the review it merged into", () => {
     assert.deepEqual(
       afterResults(facts({ ci: green, comments: [passedReview(REVIEWED), cleanMerge(HEAD, REVIEWED)] })),
