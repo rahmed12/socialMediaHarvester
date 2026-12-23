@@ -623,7 +623,8 @@ jobs:
           gh issue edit "$SPEC" --remove-label "agent:creating-tickets"
 
   # A failure in either job above leaves `agent:creating-tickets` on, so the
-  # spec waits for a person. This says what happened and what exists.
+  # spec waits for a person. This says what happened and what exists, and
+  # adds `needs-a-human`, as every stop does.
   tickets-failed:
     needs: [survey, create-tickets, publish-tickets]
     if: >-
@@ -665,8 +666,11 @@ jobs:
               echo "None."
             fi
             echo ""
-            echo "Tidy up, then take \`agent:creating-tickets\` off: a spec with sub-issues has them built, one with none gets its tickets written again. <!-- factory:status -->"
+            echo "Tidy up, then take \`agent:creating-tickets\` and \`needs-a-human\` off: a spec with sub-issues has them built, one with none gets its tickets written again. <!-- factory:status -->"
           } > /tmp/failed.md
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh issue edit "$SPEC" --add-label "needs-a-human" || true
           gh issue comment "$SPEC" --body-file /tmp/failed.md
 
   # ── LOOP TWO: implement one ticket ────────────────────────────────────────
@@ -851,10 +855,12 @@ jobs:
 
     steps:
       - name: Checkout the push action and the decision module
-        # The default branch's, whatever the agent's commits say.
+        # The default branch's, whatever the agent's commits say. A cron
+        # run's event names no repository, but a cron run is always on the
+        # default branch.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event.repository.default_branch || github.ref_name }}
           persist-credentials: false
           sparse-checkout: |
             .github/actions/push-agent-commits
@@ -998,6 +1004,24 @@ jobs:
           gh issue edit "$TICKET" --remove-label "agent:in-progress" --remove-label "needs-a-human" || true
           gh issue close "$TICKET" --comment "Closed: its commits are already on \`${BRANCH}\`, pushed by an earlier run that ended before closing it. [Logs](${RUN_URL}). <!-- factory:status -->"
 
+      - name: Say why the ticket is still open
+        # Survey closes a ticket whose commits are on the branch before it
+        # looks at labels, so the next run still tries again, and takes the
+        # label off when it succeeds. Said once, not on every timer run.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          TICKET: ${{ needs.survey.outputs.ticket }}
+        run: |
+          set -uo pipefail
+          if gh issue view "$TICKET" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
+            exit 0
+          fi
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh issue edit "$TICKET" --add-label "needs-a-human" || true
+          gh issue comment "$TICKET" --body "Closing this ticket failed, though its commits are on its spec's branch — [logs](${RUN_URL}). The next run tries again; close it by hand if it keeps failing. <!-- factory:status -->"
+
   # ── The spec's pull request ───────────────────────────────────────────────
   # Every ticket is closed: one pull request from the spec's branch to the
   # default branch, naming each ticket and closing the spec, handed to the
@@ -1058,6 +1082,21 @@ jobs:
           # reviewer should leave a red run. Add `agent:review` by hand then;
           # a rerun leaves an open pull request alone.
           gh pr edit "$url" --add-label "agent:review"
+
+      - name: Say why the pull request did not reach the reviewer
+        # The next timer run tries again, so this is said once.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -uo pipefail
+          if gh issue view "$SPEC" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
+            exit 0
+          fi
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh issue edit "$SPEC" --add-label "needs-a-human" || true
+          gh issue comment "$SPEC" --body "Opening this spec's pull request from \`${BRANCH}\`, or handing it to the reviewer, failed — [logs](${RUN_URL}). If the pull request opened, add \`agent:review\` to it; if not, the next run tries again. <!-- factory:status -->"
 
   # ── THE CHAIN ─────────────────────────────────────────────────────────────
   #

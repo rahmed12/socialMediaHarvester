@@ -299,11 +299,13 @@ jobs:
           fi
 
           why=""
-          if [ "$status" = "failure" ]; then
+          if [ "$status" != "success" ]; then
             if [ "$DECISION" = "refuse" ]; then
-              why="The push job refused the merge, so nothing was pushed. ${REASON} Those files are yours: merge \`${BASE_REF}\` into \`${BRANCH}\` yourself."
+              why="The push job refused the merge, so nothing was pushed. ${REASON} Those files are yours: merge \`${BASE_REF}\` into \`${BRANCH}\` yourself; the report above says how the agent resolved them."
             elif [ "$UPDATE_RESULT" = "failure" ]; then
               why="The merge did not finish, so nothing was pushed; the logs say which check failed. Re-add \`agent:update-branch\` to retry."
+            elif [ "$UPDATE_RESULT" = "cancelled" ] || [ "$PUSH_RESULT" = "cancelled" ]; then
+              why="The run was cancelled before the merge was pushed, or while it was. Re-add \`agent:update-branch\` to retry: a branch already up to date is left as it is."
             else
               why="The push was rejected or failed, so nothing was pushed. If someone pushed to \`${BRANCH}\` during the run, re-add \`agent:update-branch\` to merge again on top of their commits."
             fi
@@ -314,7 +316,9 @@ jobs:
           # The agent's report is text from the agent's job, read as data.
           result="$RUNNER_TEMP/handover/results/update-branch.json"
           {
-            [ "$status" = "success" ] && [ -s "$result" ] && jq -r .comment "$result" && echo ""
+            # A refused merge's report too: it says how the agent resolved the refused files.
+            { [ "$status" = "success" ] || [ "$DECISION" = "refuse" ]; } && [ -s "$result" ] \
+              && jq -r .comment "$result" && echo ""
             # Tagged, so agent-implement-pr.yml leaves it out of the feedback.
             echo "Update-branch run **${status}** — [logs](${RUN_URL}). <!-- factory:status -->"
             [ -n "$why" ] && printf '\n%s\n' "$why"
