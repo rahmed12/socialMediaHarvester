@@ -154,7 +154,8 @@ jobs:
               /<\/profile>/ { if (profile ~ /<artifactId>pitest-maven</) printf "%s", profile; inside = 0 }'
           }
           if [ -z "$BASE" ] || [ "$(pit_pom "$BASE")" != "$(pit_pom HEAD)" ] \
-            || [ -n "$(git diff --name-only "$BASE" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-verdicts)" ]; then
+            || [ -n "$(git diff --name-only "$BASE" HEAD -- build-tools scripts/mutation-test scripts/mutation-test-verdicts \
+               scripts/mutation_test_verdicts_runs.py)" ]; then
             verdicts=true
           else
             verdicts=false
@@ -260,17 +261,11 @@ jobs:
       - name: scripts/mutation-test-verdicts
         run: scripts/mutation-test-verdicts
 
-      # target/mutation-test-verdicts/ keeps the logs of each run in the copied checkout; the copy itself stays out
       - name: Keep PIT's output
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-verdicts-output
-          path: |
-            target/mutation-test.log
-            target/mutation-test-install.log
-            target/pit-reports/
-            target/mutation-test-verdicts/
-            !target/mutation-test-verdicts/checkout/
+          path: target/mutation-test-verdicts/
           if-no-files-found: ignore
           retention-days: 7
