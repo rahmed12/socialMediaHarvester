@@ -28,8 +28,9 @@ export interface ConflictCheck {
 
 /**
  * The factory's own branches: every branch it opens a pull request from starts
- * `agent/`, and so do the fallback branches named after them. The pull request's
- * author can't tell them apart, since FACTORY_PAT acts as the maintainer.
+ * `agent/`, and so do the fallback branches named after them, whose pull
+ * requests open with `needs-a-human`. The pull request's author can't tell
+ * them apart, since FACTORY_PAT acts as the maintainer.
  */
 export const FACTORY_BRANCH_PREFIX = "agent/";
 

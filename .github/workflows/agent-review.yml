@@ -284,8 +284,10 @@ jobs:
             echo ""
             echo "Built unattended by [this run](${RUN_URL})."
           } > /tmp/review-fallback.md
+          # `needs-a-human`, so the loop leaves it alone until a person has kept one of the two.
           url="$(gh pr create \
             --draft \
+            --label needs-a-human \
             --base "$BASE_REF" \
             --head "$FALLBACK_BRANCH" \
             --title "$(gh pr view "$PR_NUMBER" --json title --jq .title) (review run ${{ github.run_id }})" \
