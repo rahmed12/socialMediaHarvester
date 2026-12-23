@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { afterResults, type ResultFacts } from "./results.ts";
+import { factoryRound } from "./test-facts.ts";
 
 const HEAD = "c0ffee0000000000000000000000000000000000";
 const CI_URL = "https://github.test/runs/1";
@@ -24,14 +25,6 @@ function facts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<Result
 }
 
 const REVIEWED = "b0b0000000000000000000000000000000000000";
-
-/** The comment the factory posts for a round, and the label it adds a few seconds later. */
-function factoryRound(summary: string, kind: string, label: string, at: string) {
-  return {
-    comment: { body: `${summary}\n\n[Logs](https://example.test).\n<!-- factory:round ${kind} ${label} -->`, at },
-    label: { label, at: new Date(Date.parse(at) + 5_000).toISOString() },
-  };
-}
 
 /** Review's finish job's comment on a passing review. */
 const passedReview = (commit: string) => ({
@@ -113,7 +106,7 @@ describe("pull requests the factory leaves alone", () => {
   test("a person's branch", () => {
     assert.deepEqual(afterResults(facts({}, { headRefName: "fix-login" })), {
       action: "nothing",
-      reason: "Not a factory branch: the factory never fixes a person's pull request for them.",
+      reason: "Not a factory branch: the factory never changes a person's pull request for them.",
     });
   });
 

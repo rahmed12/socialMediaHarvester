@@ -1,56 +1,46 @@
 // Which pull requests update-branch merges the base into, and whether a review
 // follows. No GitHub calls, no environment, no files: plain data in, an action
 // and its reason out. Node runs it with no packages.
-import { cleanMergeMarker, REVIEW, roundMarker } from "./review-loop.ts";
+import {
+  cleanMergeMarker,
+  IN_PROGRESS,
+  type Mergeable,
+  notTheFactorys,
+  type PullRequestState,
+  REVIEW,
+  roundMarker,
+} from "./factory.ts";
+import type { PushAnswer } from "./push.ts";
 
 export interface OpenPullRequest {
   number: number;
   headRefName: string;
   isCrossRepository: boolean;
-  /** GitHub's word on a merge with the base; UNKNOWN until it has worked it out. */
-  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  mergeable: Mergeable;
   labels: string[];
 }
 
-export interface Verdict {
+export interface ConflictVerdict {
   number: number;
   reason: string;
 }
 
 export interface ConflictCheck {
   /** Start update-branch for each of these. */
-  update: Verdict[];
+  update: ConflictVerdict[];
   /** Ask GitHub again: it has not worked out whether these merge. */
-  recheck: Verdict[];
+  recheck: ConflictVerdict[];
   /** Nothing to do, or nothing the factory may do. */
-  leave: Verdict[];
+  leave: ConflictVerdict[];
 }
-
-/**
- * The factory's own branches: every branch it opens a pull request from starts
- * `agent/`, and so do the fallback branches named after them, whose pull
- * requests open with `needs-a-human`. The pull request's author can't tell
- * them apart, since FACTORY_PAT acts as the maintainer.
- */
-export const FACTORY_BRANCH_PREFIX = "agent/";
 
 type Action = keyof ConflictCheck;
 
 function verdictOn(pr: OpenPullRequest): [Action, string] {
-  if (pr.isCrossRepository) {
-    return ["leave", "Its branch is in another repository, which the factory never pushes to."];
-  }
-  if (!pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) {
-    return ["leave", "Not a factory branch: the factory never updates a person's pull request for them."];
-  }
-  // A run that failed or was refused ended here, so a timer would only repeat it.
-  if (pr.labels.includes("needs-a-human")) {
-    return [
-      "leave",
-      "It has `needs-a-human`: a person decides what happens next, and can start update-branch on it by hand.",
-    ];
-  }
-  if (pr.labels.includes("agent:in-progress")) {
+  // With `needs-a-human`, a run that failed or was refused ended here, so a timer would only repeat it.
+  const leftAlone = notTheFactorys(pr);
+  if (leftAlone) return ["leave", leftAlone];
+  if (pr.labels.includes(IN_PROGRESS)) {
     return ["leave", "An agent is working on it now; the next check looks again."];
   }
   if (pr.mergeable === "CONFLICTING") return ["update", "Conflicts with its base."];
@@ -70,7 +60,7 @@ export function checkConflicts(pullRequests: OpenPullRequest[]): ConflictCheck {
 }
 
 export interface DispatchedPullRequest {
-  state: "OPEN" | "CLOSED" | "MERGED";
+  state: PullRequestState;
   isCrossRepository: boolean;
 }
 
@@ -100,7 +90,7 @@ export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
 
 export interface UpdatedFacts {
   /** The push job's decision on the merge. */
-  decision: "push" | "refuse" | "nothing";
+  decision: PushAnswer["action"] | "nothing";
   /**
    * What the merge changes beyond git's own merge of the two sides, as the push
    * job worked it out: the conflicts the agent resolved. Empty for a clean merge.
@@ -108,8 +98,9 @@ export interface UpdatedFacts {
   agentChangedFiles: string[];
   /** The pull request's labels when the run started. */
   labels: string[];
-  /** The pull request's head the merge started from, and the branch's head after the push. */
-  base: string;
+  /** The pull request's head the merge started from. */
+  startedFrom: string;
+  /** The branch's head after the push. */
   head: string;
 }
 
@@ -122,7 +113,7 @@ export type AfterUpdate =
   | { action: "review"; reason: string; marker: string }
   | { action: "nothing"; reason: string; marker?: string };
 
-/** Ends the report before the label goes on: the factory's own `agent:review`, not a round (review-loop.ts). */
+/** Ends the report before the label goes on: the factory's own `agent:review`, not a round. */
 const REVIEW_MARKER = roundMarker("update", REVIEW);
 
 export function afterUpdate(facts: UpdatedFacts): AfterUpdate {
@@ -149,6 +140,6 @@ export function afterUpdate(facts: UpdatedFacts): AfterUpdate {
     action: "nothing",
     reason:
       "A clean merge: nobody's code changed, so the review of the head it merged into still counts, and CI on the push is its check.",
-    marker: cleanMergeMarker(facts.head, facts.base),
+    marker: cleanMergeMarker(facts.head, facts.startedFrom),
   };
 }

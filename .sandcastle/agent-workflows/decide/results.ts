@@ -2,8 +2,21 @@
 // it ends, or an agent's run on it does: from the review's result, CI's, the
 // commit each is for and the rounds used. No GitHub calls: plain data in, an
 // action and its reason out. Node runs it with no packages.
-import { EXTRA_ROUNDS, IMPLEMENT, LOOP_LABELS, REVIEW, roundMarker, roundsUsed } from "./review-loop.ts";
-import { FACTORY_BRANCH_PREFIX } from "./update-branch.ts";
+import {
+  IMPLEMENT,
+  IN_PROGRESS,
+  LOOP_LABELS,
+  type Mergeable,
+  notTheFactorys,
+  type PullRequestHistory,
+  type PullRequestState,
+  readCleanMergeMarker,
+  readReviewedMarker,
+  REVIEW,
+  roundMarker,
+  short,
+} from "./factory.ts";
+import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
 export interface CiResult {
   /** The commit CI's latest run on the pull request ran on. */
@@ -13,22 +26,20 @@ export interface CiResult {
   url: string;
 }
 
-export interface ResultFacts {
-  pullRequest: {
-    state: "OPEN" | "CLOSED" | "MERGED";
-    /** The branch's head now. */
-    head: string;
-    headRefName: string;
-    isCrossRepository: boolean;
-    mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
-    labels: string[];
-  };
+export interface ResultPullRequest {
+  state: PullRequestState;
+  /** The branch's head now. */
+  head: string;
+  headRefName: string;
+  isCrossRepository: boolean;
+  mergeable: Mergeable;
+  labels: string[];
+}
+
+export interface ResultFacts extends PullRequestHistory {
+  pullRequest: ResultPullRequest;
   /** CI's latest run on the head; null when it has none. */
   ci: CiResult | null;
-  /** Every label added to the pull request, oldest first, from its events. */
-  labelsAdded: { label: string; at: string }[];
-  /** Comments by people with write access, the factory's included, oldest first. */
-  comments: { body: string; at: string }[];
 }
 
 /**
@@ -51,16 +62,8 @@ const FAILING = ["failure", "timed_out"];
 
 export function afterResults(facts: ResultFacts): ResultStep {
   const { pullRequest: pr, ci } = facts;
-  if (pr.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pr.state.toLowerCase()}.` };
-  if (pr.isCrossRepository) {
-    return { action: "nothing", reason: "Its branch is in another repository, which the factory never pushes to." };
-  }
-  if (!pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) {
-    return { action: "nothing", reason: "Not a factory branch: the factory never fixes a person's pull request for them." };
-  }
-  if (pr.labels.includes("needs-a-human")) {
-    return { action: "nothing", reason: "It has `needs-a-human`: a person decides what happens next." };
-  }
+  const leftAlone = whyLeftAlone(pr);
+  if (leftAlone) return { action: "nothing", reason: leftAlone };
   const head = short(pr.head);
   const waiting = waitingLabels(facts);
   if (waiting.length > 0) {
@@ -118,19 +121,15 @@ export function afterResults(facts: ResultFacts): ResultStep {
   };
 }
 
+/** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
+export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "isCrossRepository" | "labels">) {
+  if (pr.state !== "OPEN") return `The pull request is ${pr.state.toLowerCase()}.`;
+  return notTheFactorys(pr);
+}
+
 function fixCi(facts: ResultFacts, head: string): ResultStep {
   const rounds = roundsUsed(facts);
-  if (rounds.length >= EXTRA_ROUNDS) {
-    return {
-      action: "stop",
-      reason: [
-        `The ${EXTRA_ROUNDS} extra rounds are used up, and CI failed again on ${head}, so a person takes over. The rounds:`,
-        "",
-        ...rounds.map((round) => `- ${round.summary}`),
-        `- This CI run: failed on ${head}.`,
-      ].join("\n"),
-    };
-  }
+  if (rounds.length >= EXTRA_ROUNDS) return roundsUsedUp(rounds, `CI failed again on ${head}`, `This CI run: failed on ${head}.`);
   // The implementer's label on a pull request with conflicts would start nothing.
   if (facts.pullRequest.mergeable === "CONFLICTING") return conflicting(head);
   const round = rounds.length + 1;
@@ -150,8 +149,6 @@ const conflicting = (head: string): ResultStep => ({
     "agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
 });
 
-const short = (sha: string) => sha.slice(0, 7);
-
 /**
  * The agent's label on the pull request, and the loop labels still waiting
  * for their runs. A run takes its loop label off as it puts
@@ -160,19 +157,15 @@ const short = (sha: string) => sha.slice(0, 7);
  */
 function waitingLabels(facts: ResultFacts): { label: string; orphaned: boolean }[] {
   const { labels } = facts.pullRequest;
-  if (labels.includes("agent:in-progress")) return [{ label: "agent:in-progress", orphaned: false }];
+  if (labels.includes(IN_PROGRESS)) return [{ label: IN_PROGRESS, orphaned: false }];
   const lastAdded = (label: string) =>
     Math.max(-Infinity, ...facts.labelsAdded.filter((added) => added.label === label).map(({ at }) => Date.parse(at)));
-  const lastStart = lastAdded("agent:in-progress");
+  const lastStart = lastAdded(IN_PROGRESS);
   return LOOP_LABELS.filter((label) => labels.includes(label))
     .map((label) => ({ label, at: lastAdded(label) }))
     .sort((a, b) => a.at - b.at)
     .map(({ label, at }) => ({ label, orphaned: at < lastStart }));
 }
-
-/** A marker ending its comment, not one quoted inside it. */
-const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40}) -->\s*$/;
-const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
 
 /**
  * The commit the last passing review's result is for. A review started after
@@ -181,7 +174,7 @@ const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\
  */
 function lastPass(facts: ResultFacts): { commit: string; outdated: boolean } | null {
   const passes = facts.comments.flatMap(({ body, at }) => {
-    const commit = REVIEWED.exec(body)?.[1];
+    const commit = readReviewedMarker(body);
     return commit ? [{ commit, at: Date.parse(at) }] : [];
   });
   const last = passes.at(-1);
@@ -194,8 +187,8 @@ function lastPass(facts: ResultFacts): { commit: string; outdated: boolean } | n
 function keptThrough(facts: ResultFacts, reviewed: string, head: string): boolean {
   const parentOf = new Map(
     facts.comments.flatMap(({ body }) => {
-      const match = CLEAN_MERGE.exec(body);
-      return match ? [[match[1], match[2]] as const] : [];
+      const marker = readCleanMergeMarker(body);
+      return marker ? [[marker.merge, marker.startedFrom] as const] : [];
     }),
   );
   const seen = new Set<string>();

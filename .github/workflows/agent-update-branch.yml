@@ -321,8 +321,8 @@ jobs:
         run: |
           set -euo pipefail
           jq -n --arg decision "$DECISION" --argjson changed "${CHANGED_FILES:-[]}" --argjson labels "$LABELS" \
-            --arg base "$HEAD_SHA" --arg head "$PUSHED_HEAD" \
-            '{decision: $decision, agentChangedFiles: $changed, labels: $labels, $base, $head}' \
+            --arg startedFrom "$HEAD_SHA" --arg head "$PUSHED_HEAD" \
+            '{decision: $decision, agentChangedFiles: $changed, labels: $labels, $startedFrom, $head}' \
             | node .sandcastle/agent-workflows/decide/cli.ts after-update > "$RUNNER_TEMP/after.json"
           cat "$RUNNER_TEMP/after.json"
           {

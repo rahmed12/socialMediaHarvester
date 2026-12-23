@@ -1,5 +1,11 @@
 // What agent-implement-spec.yml does next with one spec, decided from the
 // facts the workflow read from GitHub: an action and its reason.
+import { IN_PROGRESS, PARKED } from "./factory.ts";
+
+// PARKED on a ticket: a failed build left it, and a person takes it off to
+// retry. IN_PROGRESS on a spec: the local /implement-spec is building it by
+// hand, so the factory leaves the spec alone; on a ticket, the factory's own
+// run is building it.
 
 export type IssueState = "OPEN" | "CLOSED";
 
@@ -36,17 +42,8 @@ export type SpecStep =
   | { action: "stop"; reason: string }
   | { action: "open-pr"; reason: string };
 
-/** The label a failed build leaves on its ticket; a person takes it off to retry. */
-export const PARKED = "needs-a-human";
-
 /** The triage label for work meant for the person, which the factory never builds. */
 export const FOR_A_PERSON = "ready-for-human";
-
-/**
- * On a spec, the local /implement-spec is building it by hand, so the factory
- * leaves the spec alone. On a ticket, the factory's own run is building it.
- */
-export const IN_PROGRESS = "agent:in-progress";
 
 /**
  * On the spec while the factory writes its tickets: the set is unfinished, so

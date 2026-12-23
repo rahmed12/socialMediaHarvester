@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { nextLoopStep, type Finding, type LoopFacts, type ReviewResult } from "./review-loop.ts";
+import { factoryRound } from "./test-facts.ts";
 
 const REVIEWED = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
@@ -14,18 +15,6 @@ function minor(summary: string, overrides: Partial<Finding> = {}): Finding {
 
 function serious(summary: string, overrides: Partial<Finding> = {}): Finding {
   return { summary, severity: "serious", fixed: true, stop: null, ...overrides };
-}
-
-/** The comment the factory posts for a round, and the label it adds a few seconds later. */
-function factoryRound(summary: string, at: string) {
-  const labelled = new Date(Date.parse(at) + 5_000).toISOString();
-  return {
-    comment: {
-      body: `${summary}\n\n[Logs](https://example.test).\n<!-- factory:status --><!-- factory:round review agent:review -->`,
-      at,
-    },
-    label: { label: "agent:review", at: labelled },
-  };
 }
 
 const FIXED_HEAD = "f00dfeed00000000000000000000000000000000";
@@ -133,8 +122,8 @@ describe("a serious finding the review left", () => {
 
 describe("rounds", () => {
   const personLabel = { label: "agent:review", at: "2026-12-23T10:00:00Z" };
-  const first = factoryRound("Round 1 of 2: the review of 1111111 fixed 1 serious finding.", "2026-12-23T10:30:00Z");
-  const second = factoryRound("Round 2 of 2: the review of 2222222 fixed 2 serious findings.", "2026-12-23T11:00:00Z");
+  const first = factoryRound("Round 1 of 2: the review of 1111111 fixed 1 serious finding.", "review", "agent:review", "2026-12-23T10:30:00Z");
+  const second = factoryRound("Round 2 of 2: the review of 2222222 fixed 2 serious findings.", "review", "agent:review", "2026-12-23T11:00:00Z");
   const fixedAgain = review({ head: FIXED_HEAD, findings: [serious("A null post id throws")] });
 
   test("a round the factory started counts, so the next one is the second", () => {
@@ -224,7 +213,7 @@ describe("rounds", () => {
   });
 
   test("an announcement whose label never came does not make a person's later label the factory's", () => {
-    const lost = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "2026-12-23T11:00:00Z");
+    const lost = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", "agent:review", "2026-12-23T11:00:00Z");
     const step = nextLoopStep(
       facts({
         review: fixedAgain,

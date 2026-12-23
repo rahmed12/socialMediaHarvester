@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { STOP_REASONS, type StopReason } from "../decide/review-loop.ts";
+import { WHY_LEFT, type WhyLeft } from "../decide/review-loop.ts";
 
-const stopReasons = Object.keys(STOP_REASONS) as [StopReason, ...StopReason[]];
+const whyLeft = Object.keys(WHY_LEFT) as [WhyLeft, ...WhyLeft[]];
 
 // Every finding the review made, fixed or left. The decision module decides
 // from their severities whether the pull request passes, gets a fresh
@@ -21,7 +21,7 @@ export const reviewSchema = z
             .describe("Serious or minor, as the prompt defines them, the same as in your verdict."),
           fixed: z.boolean().describe("true when one of your commits fixes it."),
           stop: z
-            .enum(stopReasons)
+            .enum(whyLeft)
             .nullable()
             .describe(
               'For a finding you left unfixed, why: its stop reason, from docs/agents/software-factory.md, "Stop ' +

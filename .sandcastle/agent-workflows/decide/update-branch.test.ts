@@ -7,7 +7,7 @@ const MERGE = "3e3e000000000000000000000000000000000000";
 
 /** A clean merge pushed onto the pull request, each test overriding what it is about. */
 function updated(overrides: Partial<UpdatedFacts> = {}): UpdatedFacts {
-  return { decision: "push", agentChangedFiles: [], labels: [], base: STARTED_FROM, head: MERGE, ...overrides };
+  return { decision: "push", agentChangedFiles: [], labels: [], startedFrom: STARTED_FROM, head: MERGE, ...overrides };
 }
 
 function pullRequest(number: number, overrides: Partial<OpenPullRequest> = {}): OpenPullRequest {
@@ -53,8 +53,8 @@ test("never updates a person's pull request, nor one from another repository, wh
   assert.deepEqual(check.update, []);
   assert.deepEqual(check.recheck, []);
   assert.deepEqual(check.leave, [
-    { number: 305, reason: "Not a factory branch: the factory never updates a person's pull request for them." },
-    { number: 306, reason: "Not a factory branch: the factory never updates a person's pull request for them." },
+    { number: 305, reason: "Not a factory branch: the factory never changes a person's pull request for them." },
+    { number: 306, reason: "Not a factory branch: the factory never changes a person's pull request for them." },
     { number: 307, reason: "Its branch is in another repository, which the factory never pushes to." },
   ]);
 });
@@ -70,7 +70,7 @@ test("leaves a conflicting pull request the factory stopped on, or that an agent
     {
       number: 308,
       reason:
-        "It has `needs-a-human`: a person decides what happens next, and can start update-branch on it by hand.",
+        "It has `needs-a-human`: a person decides what happens next.",
     },
     { number: 309, reason: "An agent is working on it now; the next check looks again." },
   ]);

@@ -1,20 +1,38 @@
 // What agent-review.yml does after a review, decided from the review's result
 // and the rounds the pull request has used: an action and its reason.
+import {
+  type PullRequestHistory,
+  readRoundMarker,
+  REVIEW,
+  reviewedMarker,
+  type RoundKind,
+  roundMarker,
+  LOOP_LABELS,
+  short,
+} from "./factory.ts";
+import { ONLY_A_PERSON_CHANGES } from "./push.ts";
 
-/**
- * Why a review leaves a finding to a person: the stop reasons in
- * docs/agents/software-factory.md, "Stop reasons", and a fix in the files only
- * a person changes (push.ts).
- */
+/** The stop reasons in docs/agents/software-factory.md, "Stop reasons". */
 export const STOP_REASONS = {
   "one-way-door": "a one-way door",
   contradiction: "a contradiction in the ticket or spec",
   "security-or-data-loss": "a security or data-loss decision",
   "outside-the-repository": "something outside the repository",
-  "protected-file": "its fix is in .github/ or .sandcastle/, which the review may not change",
 } as const;
 
 export type StopReason = keyof typeof STOP_REASONS;
+
+/**
+ * Why a review leaves a serious finding to a person: one of the stop reasons,
+ * or a fix in the files only a person changes, which is no stop reason, only
+ * work the review may not do.
+ */
+export const WHY_LEFT = {
+  ...STOP_REASONS,
+  "protected-file": `its fix is in ${ONLY_A_PERSON_CHANGES.join(" or ")}, which the review may not change`,
+} as const;
+
+export type WhyLeft = keyof typeof WHY_LEFT;
 
 export type Severity = "serious" | "minor";
 
@@ -23,7 +41,7 @@ export interface Finding {
   severity: Severity;
   fixed: boolean;
   /** Why a finding was left unfixed; null for a fixed one. */
-  stop: StopReason | null;
+  stop: WhyLeft | null;
 }
 
 export interface ReviewResult {
@@ -34,13 +52,9 @@ export interface ReviewResult {
   findings: Finding[];
 }
 
-export interface LoopFacts {
+export interface LoopFacts extends PullRequestHistory {
   /** The result of the review this run just finished. */
   review: ReviewResult | null;
-  /** Every label added to the pull request, oldest first, from its events. */
-  labelsAdded: { label: string; at: string }[];
-  /** Comments by people with write access, the factory's included, oldest first. */
-  comments: { body: string; at: string }[];
 }
 
 export type LoopStep =
@@ -48,47 +62,11 @@ export type LoopStep =
   | { action: "stop"; reason: string }
   | { action: "review-again"; round: number; label: string; marker: string; reason: string };
 
-/** The label that starts a review. */
-export const REVIEW = "agent:review";
-
-/** The label that starts the implementer on a pull request, a CI fix included. */
-export const IMPLEMENT = "agent:implement";
-
-/**
- * The labels that start another round on a pull request: a fresh review, and
- * a CI fix. One a person adds starts the count again.
- */
-export const LOOP_LABELS = [REVIEW, IMPLEMENT];
-
 /** The extra rounds a pull request gets after its first review. */
 export const EXTRA_ROUNDS = 2;
 
-/**
- * Why the factory adds a loop label itself: docs/agents/software-factory.md,
- * "The review loop", says what each kind is for. Only the COUNTED kinds are rounds.
- */
-export type RoundKind = "review" | "ci" | "update" | "unreviewed" | "retry";
-
+/** The kinds of the factory's own loop labels that are rounds. */
 const COUNTED: RoundKind[] = ["review", "ci"];
-
-/**
- * Ends the comment the factory posts just before it adds a loop label itself,
- * so a later run knows the label was not a person's, and counts the round:
- * `<!-- factory:round <kind> <label> -->`.
- */
-export const roundMarker = (kind: RoundKind, label: string) => `<!-- factory:round ${kind} ${label} -->`;
-
-/**
- * Ends the comment review's finish job posts on a passing review: the commit
- * its result is for, the head after its own fixes (results.ts).
- */
-export const reviewedMarker = (commit: string) => `<!-- factory:reviewed ${commit} -->`;
-
-/**
- * Ends update-branch's report on a clean merge of the base: the merge, and the
- * head it merged into, whose results it keeps (results.ts).
- */
-export const cleanMergeMarker = (merge: string, parent: string) => `<!-- factory:clean-merge ${merge} ${parent} -->`;
 
 export function nextLoopStep(facts: LoopFacts): LoopStep {
   const { review } = facts;
@@ -97,7 +75,7 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
   const serious = review.findings.filter((finding) => finding.severity === "serious");
   const left = serious.filter((finding) => !finding.fixed);
   if (left.length > 0) {
-    const why = ({ summary, stop }: Finding) => `${summary} (${stop ? STOP_REASONS[stop] : "no reason given"})`;
+    const why = ({ summary, stop }: Finding) => `${summary} (${stop ? WHY_LEFT[stop] : "no reason given"})`;
     return {
       action: "stop",
       reason: `The ${reviewOf} left ${count(left.length, "serious finding")} for a person: ${left.map(why).join("; ")}.`,
@@ -108,15 +86,7 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
     const what = serious.map((finding) => finding.summary).join("; ");
     const rounds = roundsUsed(facts);
     if (rounds.length >= EXTRA_ROUNDS) {
-      return {
-        action: "stop",
-        reason: [
-          `The ${EXTRA_ROUNDS} extra rounds are used up, and the ${reviewOf} ${fixed} again, so a person takes over. The rounds:`,
-          "",
-          ...rounds.map((round) => `- ${round.summary}`),
-          `- This review: fixed ${what}, now at ${short(review.head)}.`,
-        ].join("\n"),
-      };
+      return roundsUsedUp(rounds, `the ${reviewOf} ${fixed} again`, `This review: fixed ${what}, now at ${short(review.head)}.`);
     }
     const round = rounds.length + 1;
     return {
@@ -142,12 +112,7 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
   };
 }
 
-const short = (sha: string) => sha.slice(0, 7);
-
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-
-/** A round marker ending its comment, not one quoted inside it. */
-const MARKER = /<!-- factory:round (\S+) (\S+) -->\s*$/;
 
 /**
  * How soon after its comment the factory's own label must follow. A label
@@ -157,7 +122,7 @@ const MARKER = /<!-- factory:round (\S+) (\S+) -->\s*$/;
 const ANNOUNCED_WITHIN = 10 * 60 * 1000;
 
 export interface Round {
-  kind: string;
+  kind: RoundKind;
   label: string;
   at: number;
   /** The first paragraph of the round's comment. */
@@ -165,12 +130,12 @@ export interface Round {
 }
 
 /** The factory's rounds since a person last added a loop label. */
-export function roundsUsed(facts: Pick<LoopFacts, "labelsAdded" | "comments">): Round[] {
-  const announced: Round[] = facts.comments.flatMap(({ body, at }) => {
-    const match = MARKER.exec(body);
-    return match ? [{ kind: match[1], label: match[2], at: Date.parse(at), summary: body.split("\n\n")[0] }] : [];
+export function roundsUsed(history: PullRequestHistory): Round[] {
+  const announced: Round[] = history.comments.flatMap(({ body, at }) => {
+    const marker = readRoundMarker(body);
+    return marker ? [{ ...marker, at: Date.parse(at), summary: body.split("\n\n")[0] }] : [];
   });
-  const labels = facts.labelsAdded
+  const labels = history.labelsAdded
     .filter(({ label }) => LOOP_LABELS.includes(label))
     .map(({ label, at }) => ({ label, at: Date.parse(at) }));
   let rounds: Round[] = [];
@@ -180,10 +145,23 @@ export function roundsUsed(facts: Pick<LoopFacts, "labelsAdded" | "comments">): 
     );
     if (announcement) {
       announced.splice(announced.indexOf(announcement), 1);
-      if ((COUNTED as string[]).includes(announcement.kind)) rounds.push(announcement);
+      if (COUNTED.includes(announcement.kind)) rounds.push(announcement);
     } else {
       rounds = [];
     }
   }
   return rounds;
+}
+
+/** The stop once the extra rounds are used up: what happened again, each round, and this one. */
+export function roundsUsedUp(rounds: Round[], again: string, last: string): { action: "stop"; reason: string } {
+  return {
+    action: "stop",
+    reason: [
+      `The ${EXTRA_ROUNDS} extra rounds are used up, and ${again}, so a person takes over. The rounds:`,
+      "",
+      ...rounds.map((round) => `- ${round.summary}`),
+      `- ${last}`,
+    ].join("\n"),
+  };
 }
