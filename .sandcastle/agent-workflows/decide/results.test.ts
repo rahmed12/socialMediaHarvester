@@ -202,6 +202,19 @@ describe("CI green on the head", () => {
     assert.equal(step.action, "review-again");
   });
 
+  test("a review started after the pass, such as one that then stopped for a person, outdates it", () => {
+    const later = { label: "agent:review", at: "2026-12-23T10:30:00Z" };
+    const step = afterResults(facts({ ci: green, labelsAdded: [later], comments: [passedReview(HEAD)] }));
+
+    assert.deepEqual(step, {
+      action: "review-again",
+      label: "agent:review",
+      marker: "<!-- factory:round unreviewed agent:review -->",
+      reason:
+        "CI is green on c0ffee0, but a review started after the last one that passed, and did not pass, so a fresh review checks it.",
+    });
+  });
+
   test("a marker quoted inside a comment, rather than ending it, is no review", () => {
     const quoted = { body: `See <!-- factory:reviewed ${HEAD} --> above.`, at: "2026-12-23T10:50:00Z" };
 

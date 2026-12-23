@@ -78,7 +78,8 @@ export function afterResults(facts: ResultFacts): ResultStep {
       reason: `CI's run on ${head} ended \`${ci.conclusion}\`, which says nothing about the code. Re-run it for a result.`,
     };
   }
-  const reviewed = reviewedCommit(facts);
+  const pass = lastPass(facts);
+  const reviewed = pass && !pass.outdated ? pass.commit : null;
   if (reviewed && keptThrough(facts, reviewed, pr.head)) {
     const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
     return {
@@ -92,9 +93,11 @@ export function afterResults(facts: ResultFacts): ResultStep {
     action: "review-again",
     label: REVIEW,
     marker: roundMarker("unreviewed", REVIEW),
-    reason: reviewed
-      ? `CI is green on ${head}, but the last passing review was of ${short(reviewed)}: the commits since are new code, so a fresh review checks them.`
-      : `CI is green on ${head}, but no review of it has passed, so a fresh review checks it.`,
+    reason: pass?.outdated
+      ? `CI is green on ${head}, but a review started after the last one that passed, and did not pass, so a fresh review checks it.`
+      : reviewed
+        ? `CI is green on ${head}, but the last passing review was of ${short(reviewed)}: the commits since are new code, so a fresh review checks them.`
+        : `CI is green on ${head}, but no review of it has passed, so a fresh review checks it.`,
   };
 }
 
@@ -136,10 +139,20 @@ const short = (sha: string) => sha.slice(0, 7);
 const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40}) -->\s*$/;
 const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
 
-/** The commit the last passing review's result is for. */
-function reviewedCommit(facts: ResultFacts): string | null {
-  const found = facts.comments.flatMap(({ body }) => REVIEWED.exec(body)?.[1] ?? []);
-  return found.at(-1) ?? null;
+/**
+ * The commit the last passing review's result is for. A review started after
+ * it outdates it: that review stopped, failed or is still to come, so the
+ * latest review of the commit has not passed.
+ */
+function lastPass(facts: ResultFacts): { commit: string; outdated: boolean } | null {
+  const passes = facts.comments.flatMap(({ body, at }) => {
+    const commit = REVIEWED.exec(body)?.[1];
+    return commit ? [{ commit, at: Date.parse(at) }] : [];
+  });
+  const last = passes.at(-1);
+  if (!last) return null;
+  const outdated = facts.labelsAdded.some(({ label, at }) => label === REVIEW && Date.parse(at) > last.at);
+  return { commit: last.commit, outdated };
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */
