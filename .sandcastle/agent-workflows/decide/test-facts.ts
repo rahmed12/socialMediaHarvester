@@ -1,6 +1,8 @@
 // The facts the decision module's tests start from, each test overriding what
 // it is about: a spec the workflow read with nothing on it yet but its label,
-// and a factory pull request whose CI failed on its head.
+// a factory pull request whose CI failed on its head, and the factory's own
+// comments on it.
+import type { RoundKind } from "./factory.ts";
 import type { ResultFacts } from "./results.ts";
 import type { SpecFacts, Ticket } from "./spec-step.ts";
 
@@ -56,3 +58,14 @@ export const passedReview = (commit: string, risk = "low", door = "two-way") => 
     `<!-- factory:status --><!-- factory:reviewed ${commit} risk:${risk} door:${door} -->`,
   at: "2026-12-23T10:20:00Z",
 });
+
+/** The comment the factory posts for a round, and the label it adds a few seconds later. */
+export function factoryRound(summary: string, kind: RoundKind, label: string, at: string) {
+  return {
+    comment: {
+      body: `${summary}\n\n[Logs](https://example.test).\n<!-- factory:status --><!-- factory:round ${kind} ${label} -->`,
+      at,
+    },
+    label: { label, at: new Date(Date.parse(at) + 5_000).toISOString() },
+  };
+}

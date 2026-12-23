@@ -18,29 +18,12 @@ name: Agent — Act On A Pull Request's CI Result
 #   nothing either.
 #
 # WHAT IT DOES
-#   Reads the pull request, CI's latest run on its head, its label events and
-#   its comments from people with write access, and asks the decision module
-#   (.sandcastle/agent-workflows/decide/results.ts) what comes next. A result
-#   belongs to one commit: CI's must be for the head, and the review's too,
-#   except that the review's own minor fixes are in its result and a clean
-#   merge of the base keeps it. The answers:
-#     - CI failed on the head: the failing part of its log goes on the pull
-#       request in a comment the implementer reads as feedback, and
-#       `agent:implement` starts agent-implement-pr.yml on it. A round,
-#       counted with the review rounds toward the same two.
-#     - the rounds are used up: `needs-a-human`, with a summary of each round
-#       and the log.
-#     - CI green, but no passing review is for the head (a CI fix's commits,
-#       say): `agent:review`, a fresh review, which is not a round.
-#     - CI green and a passing review for the head: the pull request goes
-#       ready, then merges itself or is left to a person, as
-#       docs/agents/software-factory.md, "Auto-merge", says.
-#     - an agent on it, CI still running, or conflicts with the base: wait;
-#       what is going on asks again when it ends.
-#   Anything but a pass leaves the pull request a draft, or makes it one
-#   again. Each label the factory adds here follows a comment ending with a
-#   `factory:round` marker, as review's do (docs/agents/software-factory.md,
-#   "The review loop").
+#   Reads the pull request, CI's latest run on its head and the pull
+#   request's history, asks the decision module
+#   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
+#   carries out the answer, as docs/agents/software-factory.md, "The review
+#   loop", says. Only here does a factory pull request go ready, and then
+#   merge itself or wait for a person, as its "Auto-merge" says.
 #
 #   Only the factory's own branches: the pull request's branch starts
 #   `agent/` and is in this repository. A person's pull request, a fork's,
@@ -98,17 +81,43 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Checkout the decision module
+      - name: Checkout the decision module and the history action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .sandcastle/agent-workflows/decide
 
       # The decision module needs Node 22.18 or later, and none of the factory's packages.
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+
+      - name: Read the pull request
+        id: pr
+        # On its own and first, so a later step that fails still knows
+        # whether the pull request is the factory's to stop for a person.
+        if: env.PR_NUMBER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh pr view "$PR_NUMBER" \
+            --json state,headRefOid,headRefName,isCrossRepository,mergeable,labels \
+            --jq '{state, head: .headRefOid, headRefName, isCrossRepository, mergeable, labels: [.labels[].name]}' \
+            > "$RUNNER_TEMP/pr.json"
+          node .sandcastle/agent-workflows/decide/cli.ts left-alone < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/left-alone.json"
+          echo "factorys=$(jq '.reason == null' "$RUNNER_TEMP/left-alone.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Read the pull request's history, which the round count is read from
+        if: env.PR_NUMBER != ''
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ github.token }}
 
       - name: Decide what happens next
         id: decide
@@ -121,26 +130,16 @@ jobs:
             echo "action=nothing" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          gh pr view "$PR_NUMBER" \
-            --json state,headRefOid,headRefName,isCrossRepository,mergeable,labels \
-            --jq '{state, head: .headRefOid, headRefName, isCrossRepository, mergeable, labels: [.labels[].name]}' \
-            > "$RUNNER_TEMP/pr.json"
           head="$(jq -r .head "$RUNNER_TEMP/pr.json")"
           # CI's latest run on the head, a re-run included; none yet is null.
           gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
             --jq '.workflow_runs | sort_by(.created_at) | last' > "$RUNNER_TEMP/ci-run.json"
           jq '{id, commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end), url: .html_url}
               | if .id == null then null else . end' "$RUNNER_TEMP/ci-run.json" > "$RUNNER_TEMP/ci.json"
-          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
-            --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' \
-            | jq -s . > "$RUNNER_TEMP/labels.json"
-          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
-            --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | {body, at: .created_at}' \
-            | jq -s . > "$RUNNER_TEMP/comments.json"
           jq -n --slurpfile pr "$RUNNER_TEMP/pr.json" --slurpfile ci "$RUNNER_TEMP/ci.json" \
-            --slurpfile labels "$RUNNER_TEMP/labels.json" --slurpfile comments "$RUNNER_TEMP/comments.json" \
-            '{pullRequest: $pr[0], ci: ($ci[0] | if . == null then null else del(.id) end),
-              labelsAdded: $labels[0], comments: $comments[0]}' > "$RUNNER_TEMP/facts.json"
+            --slurpfile history "$RUNNER_TEMP/history.json" \
+            '{pullRequest: $pr[0], ci: ($ci[0] | if . == null then null else del(.id) end)}
+              + $history[0]' > "$RUNNER_TEMP/facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts results < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
           jq . "$RUNNER_TEMP/next.json"
           {
@@ -224,7 +223,7 @@ jobs:
           action="$(jq -r .action "$answer")"
           ci_url="$(jq -r '.url // ""' "$RUNNER_TEMP/ci.json" 2>/dev/null || true)"
           case "$action" in
-            nothing | wait)
+            nothing)
               jq -r .reason "$answer"
               exit 0
               ;;
@@ -255,16 +254,20 @@ jobs:
               gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md
               exit 0
               ;;
-            fix-ci | review-again | stop) ;;
+            wait | fix-ci | review-again | retry | stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
               ;;
           esac
+          # A wait too: the head has no passing results yet.
           if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
             gh pr ready --undo "$PR_NUMBER"
           fi
           case "$action" in
+            wait)
+              jq -r .reason "$answer"
+              ;;
             fix-ci)
               {
                 jq -r .reason "$answer"
@@ -288,6 +291,18 @@ jobs:
               gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
               gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
               ;;
+            retry)
+              # Taken off first, since a label already on starts nothing.
+              {
+                jq -r .reason "$answer"
+                echo ""
+                printf '[Logs](%s).\n' "$RUN_URL"
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+              } > /tmp/retry.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/retry.md
+              gh pr edit "$PR_NUMBER" --remove-label "$(jq -r .label "$answer")"
+              gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+              ;;
             stop)
               gh label create "needs-a-human" --color FF69B4 \
                 --description "The factory stopped here. Its comment says why" || true
@@ -307,14 +322,14 @@ jobs:
               ;;
           esac
 
-      - name: Stop for a person when acting failed
-        # Only on a factory pull request the module answered for, so nobody
-        # is left thinking a fix or a review is under way.
-        if: failure() && steps.act.outcome == 'failure'
+      - name: Stop for a person when deciding or acting failed
+        # Only on a factory pull request, so nobody is left thinking a fix or
+        # a review is under way, and the loop does not stall without a word.
+        if: failure() && steps.pr.outputs.factorys == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
-          printf 'Acting on the CI result failed — [logs](%s). The logs say what happened. <!-- factory:status -->\n' \
+          printf 'Deciding or acting on the CI result failed — [logs](%s). The logs say what happened. <!-- factory:status -->\n' \
             "$RUN_URL" > /tmp/report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/report.md

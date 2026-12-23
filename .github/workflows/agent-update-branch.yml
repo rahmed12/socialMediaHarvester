@@ -42,13 +42,10 @@ name: Agent — Bring A Pull Request Up To Date
 #   is new code, so `finish` puts `agent:review` on the pull request for a
 #   fresh review; a clean merge gets none, as CI on the push checks it. A
 #   review that was asked for while the conflicts kept it from starting
-#   starts now too. The report ends with a `factory:round update` marker, so
-#   review's round count takes that label as the factory's and not a round.
-#   A clean merge's report ends with a `factory:clean-merge` marker instead,
-#   naming the merge and the head it merged into, so the review of that head
-#   still counts for the merge (agent-ci-result.yml). Last, `finish` starts
-#   agent-ci-result.yml for the pull request, as CI may have ended during the
-#   run.
+#   starts now too. The report ends with the marker the decision module
+#   gives, which docs/agents/software-factory.md, "The review loop", says
+#   how the loop reads. Last, `finish` starts agent-ci-result.yml for the
+#   pull request, as CI may have ended during the run.
 #
 # A CAUTION — READ THIS BEFORE YOU EDIT `check`
 #   The update-branch job checks out the PR's code and runs it with this
@@ -183,14 +180,15 @@ jobs:
             --description "An agent is working on this right now" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
-          gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+          # First, so the PR never looks idle to agent-ci-result.yml in between.
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
+          gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
 
       - name: Checkout the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The PR's head, not the base that pull_request_target checks out
-          # by default. Full history, so `origin/<base>` is there to merge.
+          # The PR's head, not the default branch this run was started from.
+          # Full history, so `origin/<base>` is there to merge.
           ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
           persist-credentials: false
@@ -323,8 +321,8 @@ jobs:
         run: |
           set -euo pipefail
           jq -n --arg decision "$DECISION" --argjson changed "${CHANGED_FILES:-[]}" --argjson labels "$LABELS" \
-            --arg base "$HEAD_SHA" --arg head "$PUSHED_HEAD" \
-            '{decision: $decision, agentChangedFiles: $changed, labels: $labels, $base, $head}' \
+            --arg startedFrom "$HEAD_SHA" --arg head "$PUSHED_HEAD" \
+            '{decision: $decision, agentChangedFiles: $changed, labels: $labels, $startedFrom, $head}' \
             | node .sandcastle/agent-workflows/decide/cli.ts after-update > "$RUNNER_TEMP/after.json"
           cat "$RUNNER_TEMP/after.json"
           {

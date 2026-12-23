@@ -41,8 +41,6 @@ const hunks = diffLines(git("diff", `origin/${BASE_REF}...HEAD`));
 const { findings, risk, door }: z.infer<typeof reviewSchema> = result.output;
 const head = git("rev-parse", "HEAD").trim();
 
-// What the decision module reads: the commit reviewed, the head after the
-// review's own fixes, each finding's severity, and the risk and the door.
 const review: ReviewResult = {
   reviewedCommit: HEAD_SHA,
   head,

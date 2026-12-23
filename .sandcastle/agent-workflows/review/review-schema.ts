@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { DOORS, RISKS, STOP_REASONS, type StopReason } from "../decide/review-loop.ts";
+import { DOORS, RISKS } from "../decide/factory.ts";
+import { WHY_LEFT, type WhyLeft } from "../decide/review-loop.ts";
 
-const stopReasons = Object.keys(STOP_REASONS) as [StopReason, ...StopReason[]];
+const whyLeft = Object.keys(WHY_LEFT) as [WhyLeft, ...WhyLeft[]];
 
 // Every finding the review made, fixed or left, and its judgement of the
 // change as a whole. The decision module decides from the severities whether
@@ -23,11 +24,12 @@ export const reviewSchema = z
             .describe("Serious or minor, as the prompt defines them, the same as in your verdict."),
           fixed: z.boolean().describe("true when one of your commits fixes it."),
           stop: z
-            .enum(stopReasons)
+            .enum(whyLeft)
             .nullable()
             .describe(
-              "For a finding you left unfixed, why: one of the stop reasons in docs/agents/software-factory.md, or " +
-                "protected-file when the fix is in .github/ or .sandcastle/. null for a fixed finding."
+              'For a finding you left unfixed, why: its stop reason, from docs/agents/software-factory.md, "Stop ' +
+                'reasons", or protected-file, which is not a stop reason, when its fix is in files the prompt says ' +
+                "to leave untouched. null for a fixed finding."
             ),
           path: z
             .string()

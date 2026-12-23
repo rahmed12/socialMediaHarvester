@@ -1,6 +1,7 @@
 // What agent-review.yml's finish job does once the run's jobs have ended:
 // stop for a person when the run did not get as far as the review's outcome,
 // and otherwise whatever that outcome means (review-loop.ts).
+import type { PushAnswer } from "./push.ts";
 import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
 
 /** A job's result as GitHub Actions reports it in `needs.<job>.result`. */
@@ -9,7 +10,7 @@ export type JobResult = "success" | "failure" | "cancelled" | "skipped";
 export interface ReviewRunFacts extends LoopFacts {
   jobs: { review: JobResult; push: JobResult };
   /** The push action's answer; decision is null when it never answered. */
-  push: { decision: "push" | "refuse" | "nothing" | null; reason: string; fallback: boolean; fallbackUrl: string };
+  push: { decision: PushAnswer["action"] | "nothing" | null; reason: string; fallback: boolean; fallbackUrl: string };
   /** The pull request's branch, and where the fixes go when its push is rejected. */
   branch: string;
   fallbackBranch: string;

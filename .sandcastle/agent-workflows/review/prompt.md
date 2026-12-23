@@ -26,7 +26,8 @@ After your last fix, `scripts/verify-branch` must pass, and every mutant it
 prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
 the implementer's run and CI already cover this head. Run builds in the
 foreground. The workflow pushes your commits.
-Leave `.github/` and `.sandcastle/` untouched.
+Leave `.github/` and `.sandcastle/` untouched. A finding whose fix is there
+is left too, as a fix outside what you may change: that is not a stop.
 
 Mark each finding serious or minor. **Serious**: merged as it was, the
 change would be wrong: a bug, an acceptance criterion missed, a security or

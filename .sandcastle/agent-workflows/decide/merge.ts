@@ -11,9 +11,9 @@
 // the maintainer's own merge of them included. CODEOWNERS can't guard the
 // protected files: FACTORY_PAT is the maintainer's token, so the code owner
 // would have to approve their own pull request, which GitHub refuses.
-import { afterResults, type ResultFacts } from "./results.ts";
-import { lastPassingReview, short } from "./review-loop.ts";
+import { short } from "./factory.ts";
 import { ONLY_A_PERSON_CHANGES } from "./push.ts";
+import { afterResults, lastPass, type ResultFacts } from "./results.ts";
 
 export interface MergeFacts extends ResultFacts {
   /** GitHub's list of the pull request's files; a rename's old path too. */
@@ -96,7 +96,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   }
   const passed = `the review passed and CI is green, both for ${short(results.commit)}`;
   const points = pointsOf(facts.pullRequest.labels);
-  const review = lastPassingReview(facts);
+  const review = lastPass(facts);
   const protectedFiles = touchedProtected(facts.files);
   const reasons = [
     facts.pullRequest.headRefName.startsWith(SPEC_BRANCH_PREFIX) &&
