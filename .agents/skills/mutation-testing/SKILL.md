@@ -52,7 +52,7 @@ Speed-ups on: lighter JIT, grouping; off: changed-lines filter (install failed; 
 
 **When the speed-ups line says `PIT patch does not apply`, or a speed-up needs PIT's source**, see [pit-patch.md](pit-patch.md).
 
-After changing PIT's version, the `mutation` profile, a speed-up or `scripts/mutation-test`, run `scripts/mutation-test-verdicts`: it compares every mutant's verdict with and without the speed-ups, checks each way one turns off, and checks which classes a test-only change mutates whole. It takes about 7 minutes on CI. Every run is in a copy of this checkout on the fast disk, so this checkout's `target/` plays no part; each run's logs and reports are kept in `target/mutation-test-verdicts/<run>/`. CI runs it on a pull request that changes one of them. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
+After changing PIT's version, the `mutation` profile, a speed-up or `scripts/mutation-test`, run `scripts/mutation-test-verdicts`: it compares every mutant's verdict with and without the speed-ups, checks each way one turns off, and checks which classes a test-only change mutates whole. It takes about 7 minutes on CI. Every run is in a copy of this checkout, so this checkout's `target/` plays no part; each run's logs and reports are kept in `target/mutation-test-verdicts/<run>/`. CI runs it on a pull request that changes one of them. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
 
 ## The survivors
 

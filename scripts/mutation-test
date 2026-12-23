@@ -187,7 +187,7 @@ echo "Speed-ups on: $(comma_list "${speedups_on[@]}")${speedups_off[*]:+; off: $
 
 log=target/mutation-test.log
 rm -rf target/pit-reports
-# The frontend plugin's skips: its npm goals and the Node install that only they use
+# Only the npm goals use the Node install
 no_frontend=(-Dskip.npm -Dskip.installnodenpm)
 started=$SECONDS
 # The goal by its plugin's coordinates, not the prefix pitest: when the plugin can't be resolved, as on a failed
