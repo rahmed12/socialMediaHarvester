@@ -1,0 +1,66 @@
+# The one way an agent workflow reads an issue for its agent, so every agent reads a ticket or a spec alike. The
+# factory posts as the maintainer, so explore's findings and assumptions pass the comment filter in issue.jq.
+name: Render an issue for an agent
+description: >-
+  Writes an issue as markdown: its title, body and the comments of people with write access, without the factory's
+  status lines. Optionally followed by its sub-issues.
+
+inputs:
+  issue:
+    description: The issue's number.
+    required: true
+  path:
+    description: The markdown file to write.
+    required: true
+  token:
+    description: FACTORY_PAT, to read the issue. Use this before the agent starts.
+    required: true
+  kind:
+    description: The heading's first word, as in "# Ticket #7: Title".
+    required: false
+    default: Ticket
+  with-sub-issues:
+    description: >-
+      'true': an issue with sub-issues is a spec, headed Spec and followed by each sub-issue, headed Ticket, in
+      sub-issue order, closed ones included. An issue without any is rendered as kind.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Render the issue
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        ISSUE: ${{ inputs.issue }}
+        OUT: ${{ inputs.path }}
+        KIND: ${{ inputs.kind }}
+        WITH_SUB_ISSUES: ${{ inputs.with-sub-issues }}
+        RENDER: ${{ github.action_path }}/issue.jq
+      run: |
+        set -euo pipefail
+        render() { gh issue view "$1" --json number,title,body,comments | jq -r --arg kind "$2" -f "$RENDER"; }
+        tickets=""
+        if [ "$WITH_SUB_ISSUES" = true ]; then
+          # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+          tickets=$(gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ISSUE" -f query='
+            query($owner: String!, $repo: String!, $n: Int!) {
+              repository(owner: $owner, name: $repo) {
+                issue(number: $n) { subIssues(first: 50) { nodes { number } } }
+              }
+            }' --jq '.data.repository.issue.subIssues.nodes[].number')
+        fi
+        if [ -z "$tickets" ]; then
+          render "$ISSUE" "$KIND" > "$OUT"
+        else
+          {
+            render "$ISSUE" Spec
+            for ticket in $tickets; do
+              echo ""
+              render "$ticket" Ticket
+            done
+          } > "$OUT"
+        fi
+        cat "$OUT"
