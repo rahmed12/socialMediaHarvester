@@ -180,8 +180,9 @@ jobs:
             --description "An agent is working on this right now" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
-          gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+          # First, so the PR never looks idle to agent-ci-result.yml in between.
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
+          gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
 
       - name: Checkout the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
