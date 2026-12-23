@@ -1,6 +1,3 @@
-// What agent-implement-spec.yml does next with one spec, decided from the
-// facts the workflow read from GitHub: an action and its reason.
-
 export type IssueState = "OPEN" | "CLOSED";
 
 export interface Ticket {
@@ -19,14 +16,10 @@ export interface SpecFacts {
   tickets: Ticket[];
   /** How many sub-issues the spec has, read or not. */
   subIssueCount: number;
-  /** The body of the last stall notice the factory posted on the spec. */
-  stallNotice: string | null;
-  /** The body of the last built-by-hand notice the factory posted on the spec. */
-  builtByHandNotice: string | null;
-  /** The newest pull request from the spec's branch, whatever its state. */
-  pullRequest: { number: number; state: "OPEN" | "CLOSED" | "MERGED" } | null;
-  /** Commits on the spec's branch that the default branch lacks: 0 with no branch. */
-  branchCommits: number;
+  lastStopNoticeBody: string | null;
+  lastBuiltByHandNoticeBody: string | null;
+  newestPullRequest: { number: number; state: "OPEN" | "CLOSED" | "MERGED" } | null;
+  commitsAheadOfDefault: number;
   /** The tickets whose commits the factory pushed to the spec's branch, closed or not. */
   ticketsOnBranch: number[];
 }
@@ -57,14 +50,15 @@ export function specBranch(spec: number): string {
 }
 
 /** The label a failed build leaves on its ticket; a person takes it off to retry. */
-export const PARKED = "needs-a-human";
+export const PARKED_LABEL = "needs-a-human";
 
 /** The triage label for work meant for the person, which the factory never builds. */
-export const FOR_A_PERSON = "ready-for-human";
+export const FOR_A_PERSON_LABEL = "ready-for-human";
 
 /**
- * On a spec, the local /implement-spec is building it by hand, so the factory
- * leaves the spec alone. On a ticket, the factory's own run is building it.
+ * Something is working on the issue: a factory run or a person's session,
+ * such as the local /implement-spec. The factory leaves a spec carrying it
+ * alone, so it puts the label on the ticket it builds and never on the spec.
  */
 export const IN_PROGRESS = "agent:in-progress";
 
@@ -89,8 +83,8 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     };
   }
   if (facts.spec.labels.includes(IN_PROGRESS)) {
-    const reason = `${specName} carries ${IN_PROGRESS}: it is being built by hand with /implement-spec, so the factory leaves it alone.`;
-    return saidOnce({ action: "built-by-hand", reason }, facts.builtByHandNotice);
+    const reason = `${specName} carries ${IN_PROGRESS}: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.`;
+    return saidOnce({ action: "built-by-hand", reason }, facts.lastBuiltByHandNoticeBody);
   }
   if (facts.spec.labels.includes(CREATING_TICKETS)) {
     return {
@@ -101,7 +95,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   if (facts.subIssueCount > facts.tickets.length) {
     const reason = `${specName} has ${facts.subIssueCount} sub-issues, more than the ${SUB_ISSUE_LIMIT} the factory reads, so none of them is built.`;
     const todo = `Split it into specs of at most ${SUB_ISSUE_LIMIT} tickets, or remove \`${IMPLEMENT_SPEC}\` and build it by hand.`;
-    return saidOnce({ action: "stop", reason, todo }, facts.stallNotice);
+    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
   }
   if (facts.tickets.length === 0) {
     return {
@@ -115,7 +109,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   // was reopened by a person, so it goes back in line to be built again; a
   // parked one waits, like any parked ticket, for its label to come off.
   const pushed = open.find(
-    (t) => facts.ticketsOnBranch.includes(t.number) && !t.closedBefore && !t.labels.includes(PARKED),
+    (t) => facts.ticketsOnBranch.includes(t.number) && !t.closedBefore && !t.labels.includes(PARKED_LABEL),
   );
   if (pushed) {
     return {
@@ -137,29 +131,29 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const reason = `${specName} has ${count} and none can be built: ${open.map(whyNotBuilt).join("; ")}.`;
     const todo =
       "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or settle what holds it back.";
-    return saidOnce({ action: "stop", reason, todo }, facts.stallNotice);
+    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
   }
-  const finished = `Every ticket of spec #${facts.spec.number} is closed`;
+  const allClosedReason = `Every ticket of spec #${facts.spec.number} is closed`;
   // Once opened, the spec's one pull request is the person's: a closed one
   // stays closed until they reopen it.
-  if (facts.pullRequest) {
-    const { number, state } = facts.pullRequest;
+  if (facts.newestPullRequest) {
+    const { number, state } = facts.newestPullRequest;
     if (state === "CLOSED") {
-      const reason = `${finished}, and its pull request #${number} was closed without merging.`;
+      const reason = `${allClosedReason}, and its pull request #${number} was closed without merging.`;
       const todo = `Reopen #${number}, or remove \`${IMPLEMENT_SPEC}\` from the spec.`;
-      return saidOnce({ action: "stop", reason, todo }, facts.stallNotice);
+      return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
     }
     return {
       action: "nothing",
-      reason: `${finished}, and its pull request #${number} is ${state.toLowerCase()}.`,
+      reason: `${allClosedReason}, and its pull request #${number} is ${state.toLowerCase()}.`,
     };
   }
-  if (facts.branchCommits === 0) {
-    const reason = `${finished}, and ${branch} has no commits to open a pull request with.`;
+  if (facts.commitsAheadOfDefault === 0) {
+    const reason = `${allClosedReason}, and ${branch} has no commits to open a pull request with.`;
     const todo = `Reopen the tickets still to be built, or, if they were built elsewhere, remove \`${IMPLEMENT_SPEC}\` from the spec.`;
-    return saidOnce({ action: "stop", reason, todo }, facts.stallNotice);
+    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
   }
-  return { action: "open-pr", reason: `${finished}.` };
+  return { action: "open-pr", reason: `${allClosedReason}.` };
 }
 
 /**
@@ -175,11 +169,11 @@ function saidOnce(step: SpecStep, lastNotice: string | null): SpecStep {
 
 /** Why an open ticket cannot be built now, or null when it can. */
 function whyNotBuilt(ticket: Ticket): string | null {
-  if (ticket.labels.includes(PARKED)) {
-    return `#${ticket.number} is parked with ${PARKED}`;
+  if (ticket.labels.includes(PARKED_LABEL)) {
+    return `#${ticket.number} is parked with ${PARKED_LABEL}`;
   }
-  if (ticket.labels.includes(FOR_A_PERSON)) {
-    return `#${ticket.number} is labelled ${FOR_A_PERSON}`;
+  if (ticket.labels.includes(FOR_A_PERSON_LABEL)) {
+    return `#${ticket.number} is labelled ${FOR_A_PERSON_LABEL}`;
   }
   const blockers = ticket.blockedBy.filter((b) => b.state === "OPEN");
   if (blockers.length > 0) {

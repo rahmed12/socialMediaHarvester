@@ -8,7 +8,7 @@ import { spec, specFacts, ticket } from "./test-facts.ts";
 
 const waitingForMerge = specFacts({
   tickets: [ticket(219, { state: "CLOSED" })],
-  pullRequest: { number: 230, state: "OPEN" },
+  newestPullRequest: { number: 230, state: "OPEN" },
 });
 
 describe("the timer, looking at every open labelled spec", () => {
@@ -64,13 +64,13 @@ describe("the timer, looking at every open labelled spec", () => {
   });
 
   test("every spec built by hand that does not say so yet gets its notice", () => {
-    const byHand = "Spec #240 carries agent:in-progress: it is being built by hand with /implement-spec, so the factory leaves it alone.";
+    const byHand = "Spec #240 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.";
     const survey = surveySpecs([
       specFacts({ spec: spec(206, ["agent:in-progress"]), tickets: [ticket(219)] }),
       specFacts({
         spec: spec(240, ["agent:in-progress"]),
         tickets: [ticket(241)],
-        builtByHandNotice: `${byHand}\n\nIf nobody is building it, take \`agent:in-progress\` off. <!-- factory:status --> <!-- factory:built-by-hand -->`,
+        lastBuiltByHandNoticeBody: `${byHand}\n\nIf nothing is working on it, take \`agent:in-progress\` off. <!-- factory:status --> <!-- factory:built-by-hand -->`,
       }),
     ]);
 
@@ -79,7 +79,7 @@ describe("the timer, looking at every open labelled spec", () => {
       {
         spec: 206,
         reason:
-          "Spec #206 carries agent:in-progress: it is being built by hand with /implement-spec, so the factory leaves it alone.",
+          "Spec #206 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.",
       },
     ]);
     assert.deepEqual(survey.steps[1]?.step, {
@@ -92,6 +92,16 @@ describe("the timer, looking at every open labelled spec", () => {
     const survey = surveySpecs([waitingForMerge]);
 
     assert.equal(survey.work, null);
+  });
+
+  test("a ticket a lost run built is work too: it gets closed", () => {
+    const survey = surveySpecs([
+      waitingForMerge,
+      specFacts({ spec: spec(240), tickets: [ticket(241)], ticketsOnBranch: [241] }),
+    ]);
+
+    assert.equal(survey.work?.spec, 240);
+    assert.equal(survey.work?.step.action, "close");
   });
 
   test("a spec with no sub-issues is work too: its tickets get written", () => {
@@ -123,6 +133,31 @@ describe("the workflow's command", () => {
 
   test("refuses a branch for something that is not a spec number", () => {
     assert.throws(() => ask(["branch", "206;x"]), /needs a spec number/);
+  });
+
+  test("passes well-formed tickets, printing nothing", () => {
+    const tickets = { tickets: [{ title: "T", body: "B", points: 1, blocked_by: [] }], assumptions: [] };
+
+    assert.equal(ask(["check-tickets"], JSON.stringify(tickets)), "");
+  });
+
+  test("refuses tickets with problems, one a line, with a failing exit", () => {
+    const tickets = { tickets: [{ title: "", body: "B", points: 4, blocked_by: [] }], assumptions: [] };
+
+    assert.throws(
+      () => ask(["check-tickets"], JSON.stringify(tickets)),
+      (error: { status: number; stdout: string }) =>
+        error.status === 1 &&
+        error.stdout === "Ticket 0 has no title.\nTicket 0 has points 4, not 1, 2, 3, 5, 8, 13.\n",
+    );
+  });
+
+  test("refuses an answer that is not JSON", () => {
+    assert.throws(
+      () => ask(["check-tickets"], "<tickets>"),
+      (error: { status: number; stdout: string }) =>
+        error.status === 1 && error.stdout === "The ticket writer's answer is not a JSON object.\n",
+    );
   });
 
   test("gives the sub-issue limit, which the workflow's queries read", () => {
