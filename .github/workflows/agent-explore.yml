@@ -53,8 +53,7 @@ name: Agent — Explore The Tickets
 #   That is an if/else in the apply job, on a value the agent chose, not a
 #   sentence in a prompt asking it to be careful. A plan the workflow cannot
 #   use, a tag it does not know included, is refused whole: nothing is
-#   written, the run goes red, and every issue in the batch is marked
-#   `needs-a-human`, with a comment saying why.
+#   written and the run goes red.
 #
 # THE LABELS WHILE IT RUNS
 #   When the batch is listed, each issue swaps `agent:explore` for
@@ -230,9 +229,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
-    # How far apply got and why a plan was refused, for the finish job's comment.
+    # For the finish job, whose comment says why the run failed.
     outputs:
-      checked: ${{ steps.check.outcome }}
+      check_outcome: ${{ steps.check.outcome }}
       problems: ${{ steps.check.outputs.problems }}
 
     # No checkout and no agent, so the GITHUB_TOKEN gets nothing. This job
@@ -391,21 +390,20 @@ jobs:
         if: contains(needs.*.result, 'failure')
         env:
           EXPLORE_RESULT: ${{ needs.explore.result }}
-          CHECKED: ${{ needs.apply.outputs.checked }}
-          # Written from the agent's plan, so it goes through env and into
-          # the comment as text, never into the script.
+          CHECK_OUTCOME: ${{ needs.apply.outputs.check_outcome }}
           PROBLEMS: ${{ needs.apply.outputs.problems }}
         run: |
           set -uo pipefail
           if [ "$EXPLORE_RESULT" = "failure" ]; then
-            why="The explore run failed before it handed back a plan, so nothing was written."
+            # Apply never runs after a failed explore job, whichever step failed.
+            why="The explore job failed, so no plan was applied and nothing was written."
           elif [ -n "$PROBLEMS" ]; then
             mapfile -t problems <<< "$PROBLEMS"
             why="The plan the explore run handed back was refused, so nothing was written:"$'\n\n'"$(printf -- '- %s\n' "${problems[@]}")"
-          elif [ "$CHECKED" = "success" ]; then
-            why="Posting the plan failed partway. This issue was not reached."
+          elif [ "$CHECK_OUTCOME" = "success" ]; then
+            why="Posting the plan failed partway, before this issue was moved on. Any findings comment above is from this run."
           else
-            why="The apply job failed before it checked the plan, so nothing was written."
+            why="The apply job failed before the plan passed its check, so nothing was written."
           fi
           # Only the issues apply did not get to. One it did is already moved on.
           for n in $(jq -r '.[]' <<< "$BATCH"); do

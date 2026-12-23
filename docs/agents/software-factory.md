@@ -4,7 +4,7 @@ Six GitHub Actions workflows that run Claude Code unattended (AFK) on this repos
 
 | Workflow | Started by | What it does |
 | --- | --- | --- |
-| `agent-explore.yml` | `agent:explore` on one or more issues | Explores every open `agent:explore` issue as one batch, read-only: verifies each claim against the code and the running app, closes duplicates onto the oldest, and comments findings, blast radius and the assumptions it made. With no [stop reason](#stop-reasons), the ticket goes on to `agent:implement` by itself; a stop gets `needs-a-human`, for you to answer and then label `agent:implement` yourself. A failed run gets `needs-a-human` too, with a comment saying why. |
+| `agent-explore.yml` | `agent:explore` on one or more issues | Explores every open `agent:explore` issue as one batch, read-only: verifies each claim against the code and the running app, closes duplicates onto the oldest, and comments findings, blast radius and the assumptions it made. With no [stop reason](#stop-reasons), the ticket goes on to `agent:implement` by itself; a stop gets `needs-a-human`, for you to answer and then label `agent:implement` yourself. |
 | `agent-implement.yml` | `agent:implement` on an issue | Builds the ticket on `agent/issue-<n>-<run id>`, opens a **draft** pull request and labels it `agent:review`. |
 | `agent-implement-pr.yml` | `agent:implement` on a pull request | Works through the PR's unresolved review threads, review summaries and comments from people with write access: fixes what is right as commits on the PR's branch, replies in each thread, and posts a summary. Does not start on a PR with merge conflicts. |
 | `agent-update-branch.yml` | `agent:update-branch` on a pull request | Merges the base into the PR's branch. A clean merge is pushed as is; on conflicts an agent resolves them, runs `./mvnw clean verify`, and reports how it resolved each. Same-repository PRs only. |
@@ -17,14 +17,17 @@ The agents are Sandcastle scripts in `.sandcastle/agent-workflows/`, each with i
 
 ## Stop reasons
 
-Explore and review read this section; it is written here once. When a ticket or spec leaves something open, they take the smallest fix that meets its goal (AGENTS.md, "Choosing a fix") themselves, and list it under **Assumptions** in their comment or verdict, where you can correct it: one line each, the choice, the option taken and why it is the smallest. An option that cannot be undone is a one-way door, below. They stop for a person only for one of these reasons:
+Explore and review read this section. When a ticket or spec leaves something open, they take the smallest fix that meets its goal (AGENTS.md, "Choosing a fix") themselves, and list it under **Assumptions** in their comment or verdict, where you can correct it: one line each, the choice, the option taken and why it is the smallest. An option that cannot be undone is a one-way door, below. They stop for a person only for one of these reasons:
 
-1. **A one-way door**: a choice that is expensive to undo once it ships, such as a Flyway migration, a URL or API that clients outside this repository rely on, or data written in a new format.
-2. **A contradiction in the ticket or spec**: two parts of it ask for different things.
+1. **A one-way door**: a choice that is expensive to undo once it ships, such as a Flyway migration, a URL or API that callers outside this repository rely on, or data written in a new format.
+2. **A contradiction in the ticket or spec**: two parts of it ask for different things, or the code does not bear out what it claims, such as a bug that does not reproduce.
 3. **A security or data-loss decision**: who may see or change what, a secret, or deleting or overwriting data.
 4. **Something outside the repository**: an account, a token, a third party, or information only the reporter has.
+5. **A file the factory may not change**: the fix is in a file the factory's agents may not edit.
 
 A stop names its reason by its name above, what it is about, and the option the agent would take, so you can answer it in one line. Anything else is an assumption, and a ticket or spec with no stop reason in it is a normal result, however many assumptions it carries and whatever its size. Every stop ends at the `needs-a-human` label.
+
+Their comment or verdict has an `## Assumptions` and a `## Stops` section, each "None" when it has nothing in it.
 
 ## Setting it up
 
