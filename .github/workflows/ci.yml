@@ -293,3 +293,41 @@ jobs:
           path: target/mutation-test-verdicts/
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one check the main ruleset requires, so a new job counts without a ruleset change. re-actors/alls-green
+  # checks results but not that every job is in needs:, which is the step that keeps this list whole.
+  ci-passed:
+    name: CI passed
+    needs: [migration-guard, workflow-lint, changes, build, smoke, verdicts]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Every job in ci.yml is in this job's needs
+        shell: bash
+        run: |
+          missing=$(comm -23 \
+            <(yq '.jobs | keys | .[] | select(. != "ci-passed")' .github/workflows/ci.yml | sort) \
+            <(jq -r 'keys[]' <<< "$NEEDS" | sort))
+          if [ -n "$missing" ]; then
+            while read -r job; do
+              echo "::error file=.github/workflows/ci.yml::CI passed does not wait for job $job, so it can fail and the pull request still merges: add $job to CI passed's needs:."
+            done <<< "$missing"
+            exit 1
+          fi
+
+      # A skipped job passes: the smoke tests and the verdict test skip when nothing they cover changed.
+      - name: No job failed or was cancelled
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          failed=$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled")
+            | "::error::Job \(.key): \(.value.result)."' <<< "$NEEDS")
+          if [ -n "$failed" ]; then
+            echo "$failed"
+            exit 1
+          fi
