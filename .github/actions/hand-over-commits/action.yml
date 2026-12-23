@@ -1,5 +1,5 @@
-# The agent job's half of a push: the agent's commits as a git bundle, and the files the push job needs, as one
-# artifact. It holds no token, so it is safe after the agent. The other half is push-agent-commits.
+# The agent job's half of the push job (docs/agents/software-factory.md, "The push job"). It holds no token, so it is
+# safe after the agent. The other half is push-agent-commits.
 name: Hand over the agent's commits
 description: Bundles the commits since base and uploads them with the run's result files for the push job.
 
@@ -10,13 +10,10 @@ inputs:
   results:
     description: >-
       Files and folders the push job needs, one per line, such as the pull request body and the screenshots.
-      Each lands in push-agent-commits' results-path under its own name. A missing one is skipped.
+      Each lands in push-agent-commits' results-path under its own name, not its path, so no two may share a name.
+      A missing one is skipped.
     required: false
     default: ""
-  name:
-    description: The artifact's name. push-agent-commits must be given the same one.
-    required: false
-    default: agent-handover
 
 runs:
   using: composite
@@ -36,7 +33,12 @@ runs:
           git bundle create "$stage/commits.bundle" HEAD "^$BASE"
         fi
         while IFS= read -r path; do
-          if [ -n "$path" ] && [ -e "$path" ]; then cp -R -- "$path" "$stage/results/"; fi
+          if [ -z "$path" ] || [ ! -e "$path" ]; then continue; fi
+          if [ -e "$stage/results/$(basename "$path")" ]; then
+            echo "::error::Two results are named $(basename "$path"); the push job would get only one."
+            exit 1
+          fi
+          cp -R -- "$path" "$stage/results/"
         done <<< "$RESULTS"
         # Always one file, so an upload with no commits and no results still happens.
         git rev-parse HEAD > "$stage/head"
@@ -44,7 +46,8 @@ runs:
     - name: Upload the hand-over
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ${{ inputs.name }}
+        # The finish jobs download it by this name too.
+        name: agent-handover
         path: ${{ runner.temp }}/handover
         if-no-files-found: error
         retention-days: 1

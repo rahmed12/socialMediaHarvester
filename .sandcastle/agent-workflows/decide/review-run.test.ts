@@ -85,14 +85,16 @@ describe("a run that did not get as far as the review's outcome", () => {
     });
   });
 
-  test("a cancelled run leaves the pull request as it is", () => {
+  test("a cancelled run stops for a person, since its fixes and verdict may be half posted", () => {
     const step = afterReviewRun(
       run({ jobs: { review: "cancelled", push: "skipped" }, push: { decision: null, reason: "", fallback: false, fallbackUrl: "" } }),
     );
 
     assert.deepEqual(step, {
-      action: "nothing",
-      reason: "The run was cancelled before the review's outcome. Re-add `agent:review` to review again.",
+      action: "stop",
+      reason:
+        "The run was cancelled, so the review's fixes and verdict may not all have reached the pull request; the " +
+        "logs say how far it got. Re-add `agent:review` to retry.",
     });
   });
 });

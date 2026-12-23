@@ -172,10 +172,8 @@ jobs:
             gh label create "needs-a-human" --color FF69B4 \
               --description "The factory stopped here. Its comment says why" || true
           fi
-          # Older runs marked a failure `agent:blocked`, so a retry takes it off too.
           for n in $(jq -r '.[]' <<< "$numbers"); do
             gh issue edit "$n" --remove-label "agent:explore" || true
-            gh issue edit "$n" --remove-label "agent:blocked" || true
             gh issue edit "$n" --remove-label "needs-a-human" || true
             gh issue edit "$n" --add-label "agent:in-progress"
           done

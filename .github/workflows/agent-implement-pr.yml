@@ -18,17 +18,9 @@ name: Agent — Work Through A Pull Request's Feedback
 #   commits, replies in each thread the agent answered, posts any new inline
 #   comments as one review, and posts the agent's summary.
 #
-#   Three jobs. `implement-pr` reads the feedback, runs the agent and hands
-#   its commits over as an artifact: a git bundle, with the agent's replies,
-#   inline comments and summary. `push`, on a fresh runner, asks the decision
-#   module (.sandcastle/agent-workflows/decide/push.ts) whether those commits
-#   may be pushed: commits that change a workflow or the factory's agent
-#   scripts (.github/, .sandcastle/) are refused, and nothing is pushed.
-#   Otherwise it pushes them, then posts the replies and the inline comments.
-#   `finish` posts the summary on the PR; a refused or failed run gets
-#   `needs-a-human` and a comment saying why. The push goes through
-#   .github/actions/hand-over-commits and .github/actions/push-agent-commits,
-#   as in agent-implement.yml.
+#   The commits reach the PR through the push job that
+#   docs/agents/software-factory.md, "The push job", describes, which then
+#   posts the replies and the inline comments; `finish` posts the summary.
 #
 #   A typical loop: `agent:review` leaves findings, you add your own
 #   comments, then `agent:implement` on the PR works through all of it.
@@ -64,13 +56,9 @@ name: Agent — Work Through A Pull Request's Feedback
 #   the labels and to read the feedback. The agent's step, and every step
 #   after it, has no GitHub token in its environment, and the checkout keeps
 #   none (`persist-credentials: false`). Everything that writes after the
-#   agent runs in the push and finish jobs, on other runners, since the agent
-#   can leave things behind for the later steps of its own job ($GITHUB_ENV,
-#   for one). The push job runs no code from the agent's commits: it checks
-#   out the default branch's push action and decision module, and reads the
-#   commits as data with hooks off. The replies, comments and summary the
-#   agent's job hands over are data too: checked for shape, and passed to
-#   `gh` as files or arguments, never pasted into a script.
+#   agent runs in the push and finish jobs, on other runners; "The push job"
+#   says why. The replies, comments and summary the agent's job hands over
+#   are checked for shape before they are posted.
 #
 # A CAUTION THAT COMES WITH IT
 #   `pull_request` (not `pull_request_target`), so a fork's PR runs with no
@@ -78,7 +66,8 @@ name: Agent — Work Through A Pull Request's Feedback
 #   they start. Reading a stranger's code with a writable token is the one
 #   thing this workflow must never do. `pull_request` runs the PR's own copy
 #   of this file; the push job's action and decision module are still the
-#   default branch's.
+#   default branch's. Why that copy is still no agent's code:
+#   docs/agents/software-factory.md, "The push job".
 
 on:
   pull_request:
@@ -123,8 +112,8 @@ jobs:
       - name: Transition labels
         # The trigger comes off, so putting it back on is how you retry.
         # `agent:in-progress` goes on until the run ends, however it ends.
-        # This and "Collect the feedback" are the PAT's only steps in this
-        # job, and both run before the agent starts.
+        # This, "Collect the feedback" and "Read the ticket" are the PAT's only
+        # steps in this job, and all three run before the agent starts.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
@@ -134,8 +123,6 @@ jobs:
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
-          # Older runs marked a failure `agent:blocked`, so a retry takes it off too.
-          gh pr edit "$PR_NUMBER" --remove-label "agent:blocked" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
 
@@ -191,17 +178,13 @@ jobs:
               }' /tmp/pr-graphql.json > /tmp/pr-feedback.json
           cat /tmp/pr-feedback.json
 
-          # The ticket the PR closes, as agent-review.yml finds it.
-          gh pr view "$PR_NUMBER" --json body --jq .body > /tmp/pr-body.md
-          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /tmp/pr-body.md \
-            | head -n1 | grep -oE '[0-9]+' || true)
-          if [ -n "$issue" ]; then
-            gh issue view "$issue" --json number,title,body \
-              --jq '"# Ticket #" + (.number|tostring) + ": " + .title + "\n\n" + .body' \
-              > /tmp/pr-spec.md
-          else
-            echo "No ticket: this PR does not say which ticket it closes." > /tmp/pr-spec.md
-          fi
+      - name: Read the ticket the pull request closes
+        # The PR's own copy of the action, like this file: `pull_request`.
+        uses: ./.github/actions/render-issue
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: /tmp/pr-spec.md
+          token: ${{ secrets.FACTORY_PAT }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -268,10 +251,7 @@ jobs:
             ${{ runner.temp }}/implement-pr-review.json
             ${{ runner.temp }}/implement-pr-summary.json
 
-  # ── The push job ─────────────────────────────────────────────────────────
-  # A fresh runner, so nothing the agent left on its machine is here. It runs
-  # the default branch's copy of the push action and the decision module, and
-  # only reads the agent's commits as data: it never checks them out.
+  # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
     needs: implement-pr
     runs-on: ubuntu-24.04
@@ -298,10 +278,8 @@ jobs:
 
       - name: Check and push the agent's commits
         id: push
-        # The commits must start at the PR's head as the event saw it, which
-        # this job knows without asking the agent's job. Files the decision
-        # module refuses are not pushed; nothing is forced. A branch that
-        # moved during the run gets the commits on FALLBACK_BRANCH instead.
+        # The PR's head as the event saw it. A branch that moved during the
+        # run gets the commits on FALLBACK_BRANCH instead.
         uses: ./.github/actions/push-agent-commits
         with:
           base: ${{ env.HEAD_SHA }}
@@ -417,14 +395,16 @@ jobs:
             why="The push job refused the agent's commits, so nothing was pushed, and no thread reply or inline comment was posted. ${REASON} Make those changes yourself, or ask for less, then re-add \`agent:implement\`."
           elif [ "$FALLBACK" = "true" ]; then
             why="The push to \`$BRANCH\` was **rejected**: the branch moved during this run. Nothing was force-pushed. The commits are on \`$FALLBACK_BRANCH\`: merge them in by hand, or re-add \`agent:implement\` to retry."
-            [ "$status" = "failure" ] && why+=" Posting the thread replies failed after the push."
-          elif [ "$status" = "failure" ]; then
+            [ "$status" != "success" ] && why+=" Posting the thread replies failed or was cancelled after the push."
+          elif [ "$status" != "success" ]; then
             if [ "$IMPLEMENT_RESULT" = "failure" ]; then
               why="The agent's job failed before it handed its commits over, so nothing was pushed."
+            elif [ "$IMPLEMENT_RESULT" = "cancelled" ]; then
+              why="The run was cancelled before the agent's job handed its commits over, so nothing was pushed."
             elif [ "$DECISION" = "push" ]; then
-              why="The commits were pushed to \`$BRANCH\`, but posting the thread replies or the inline comments failed; the logs say which."
+              why="The commits were pushed to \`$BRANCH\`, but posting the thread replies or the inline comments failed or was cancelled; the logs say which."
             else
-              why="The push job failed before anything was pushed."
+              why="The push job failed or was cancelled before anything was pushed."
             fi
             why+=" Re-add \`agent:implement\` to retry."
           fi

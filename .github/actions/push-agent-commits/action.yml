@@ -1,5 +1,5 @@
-# The push job's half: checks the agent's commits from hand-over-commits and pushes them, never forced, running no
-# code from them. Use it from a checkout of the default branch, so this file and the decision module are main's.
+# The push job's half (docs/agents/software-factory.md, "The push job"). Use it from a checkout of the default branch,
+# so this file and the decision module are main's, whatever the agent's commits say.
 name: Push the agent's commits
 description: >-
   Takes the hand-over from the agent's job, asks the decision module whether the files the commits change may be
@@ -33,10 +33,6 @@ inputs:
     description: Where the hand-over's result files land, each under its own name.
     required: false
     default: /tmp
-  name:
-    description: The artifact's name, as given to hand-over-commits.
-    required: false
-    default: agent-handover
 
 outputs:
   decision:
@@ -63,7 +59,7 @@ runs:
     - name: Take the hand-over from the agent's job
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        name: ${{ inputs.name }}
+        name: agent-handover
         path: ${{ runner.temp }}/handover
 
     # The decision module needs Node 22.18 or later, and none of the factory's packages.
@@ -99,45 +95,51 @@ runs:
           exit 0
         fi
 
-        # The commits are data in a repository of their own. Every git call has hooks off, and none checks files out.
+        # Hooks off and nothing checked out: the commits are data here, never code to run with the token.
         auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
         repo="$RUNNER_TEMP/agent-commits"
         git init -q "$repo"
-        g() {
+        git_on_agent_commits() {
           git -C "$repo" -c core.hooksPath=/dev/null \
             -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"
         }
         # A merge needs the history down to where the branches met, both for the bundle and for git's own merge.
         if [ -n "$MERGED_BRANCH" ]; then
-          g fetch -q --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE" \
+          git_on_agent_commits fetch -q --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE" \
             "refs/heads/$MERGED_BRANCH:refs/merged/tip"
           exclude=(^refs/merged/tip)
         else
-          g fetch -q --depth=1 --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE"
+          git_on_agent_commits fetch -q --depth=1 --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE"
           exclude=()
         fi
         # Fails unless the bundle builds on what was fetched: base, and with merged-branch that branch's history.
-        g fetch -q "$handover/commits.bundle" "HEAD:refs/agent/head"
-        head="$(g rev-parse refs/agent/head)"
-        if ! g merge-base --is-ancestor "$BASE" "$head"; then
+        git_on_agent_commits fetch -q "$handover/commits.bundle" "HEAD:refs/agent/head"
+        head="$(git_on_agent_commits rev-parse refs/agent/head)"
+        if ! git_on_agent_commits merge-base --is-ancestor "$BASE" "$head"; then
           echo "::error::The agent's commits do not start from $BASE."
           exit 1
         fi
-        g log --oneline "$BASE..$head"
+        git_on_agent_commits log --oneline "$BASE..$head"
 
         # Every file each of the agent's commits touches, renames as both paths. A merge counts against its first
         # parent, or, with merged-branch, as what it changes beyond git's own merge: its conflict resolutions.
-        commits="$(g rev-list "$head" "^$BASE" "${exclude[@]}")"
-        for commit in $commits; do
-          read -r -a parents <<< "$(g rev-parse "$commit^@" | tr '\n' ' ')"
-          if [ -n "$MERGED_BRANCH" ] && [ "${#parents[@]}" -eq 2 ]; then
-            # Exit 1 is a conflict: the tree, on the first line, holds git's markers, so the resolution is a change.
-            by_git="$(g merge-tree --write-tree --no-messages "${parents[@]}")" || [ $? -eq 1 ]
-            g diff -z --name-only --no-renames "${by_git%%$'\n'*}" "$commit"
-          else
-            g diff-tree -z --name-only --no-renames -r "${parents[0]}" "$commit"
-          fi
-        done | jq -Rs '{changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' > "$RUNNER_TEMP/push-facts.json"
+        changed_files() {
+          local commits
+          commits="$(git_on_agent_commits rev-list "$head" "^$BASE" "${exclude[@]}")"
+          for commit in $commits; do
+            read -r -a parents <<< "$(git_on_agent_commits rev-parse "$commit^@" | tr '\n' ' ')"
+            if [ -n "$MERGED_BRANCH" ] && [ "${#parents[@]}" -eq 2 ]; then
+              # Against git's own merge, so only the conflicts the agent resolved count. Exit 1 is a conflict: the
+              # tree, on the first line, holds git's markers, so the resolution is a change.
+              by_git="$(git_on_agent_commits merge-tree --write-tree --no-messages "${parents[@]}")" || [ $? -eq 1 ]
+              git_on_agent_commits diff -z --name-only --no-renames "${by_git%%$'\n'*}" "$commit"
+            else
+              git_on_agent_commits diff-tree -z --name-only --no-renames -r "${parents[0]}" "$commit"
+            fi
+          done
+        }
+        changed_files | jq -Rs '{changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' \
+          > "$RUNNER_TEMP/push-facts.json"
         echo "changed-files=$(jq -c .changedFiles "$RUNNER_TEMP/push-facts.json")" >> "$GITHUB_OUTPUT"
         node "$DECIDE" push < "$RUNNER_TEMP/push-facts.json" > "$RUNNER_TEMP/push-answer.json"
         decision="$(jq -r .action "$RUNNER_TEMP/push-answer.json")"
@@ -148,7 +150,7 @@ runs:
         fi
 
         # Never forced: if someone pushed to the branch during the run, this is rejected.
-        push_to() { g push "https://github.com/${GITHUB_REPOSITORY}.git" "$head:refs/heads/$1"; }
+        push_to() { git_on_agent_commits push "https://github.com/${GITHUB_REPOSITORY}.git" "$head:refs/heads/$1"; }
         if push_to "$BRANCH"; then
           answer push "$reason"
           echo "pushed-to=$BRANCH" >> "$GITHUB_OUTPUT"

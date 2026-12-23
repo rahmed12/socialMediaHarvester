@@ -9,12 +9,18 @@ export interface PushFacts {
 
 export type PushAnswer =
   | { action: "push"; reason: string }
-  | { action: "refuse"; files: string[]; reason: string };
+  | { action: "refuse"; reason: string };
 
 /**
  * The workflows and the actions they run (`.github/`), and the factory's agent
- * scripts and prompts (`.sandcastle/`). Every agent prompt says to leave them
- * untouched; this is where that is enforced.
+ * scripts and prompts (`.sandcastle/`). The agent prompts say to leave them
+ * untouched, or, update-branch's, that a merge changing them goes to a person;
+ * this is where that is enforced.
+ *
+ * GitHub's own guards don't fit. A token without the Workflows permission
+ * covers only `.github/workflows/`, and update-branch must push the base's
+ * workflow changes. A push ruleset restricting these paths stops the
+ * maintainer too: FACTORY_PAT is their token, so a bypass frees both.
  */
 export const ONLY_A_PERSON_CHANGES = [".github/", ".sandcastle/"];
 
@@ -25,7 +31,6 @@ export function pushOrRefuse(facts: PushFacts): PushAnswer {
   if (files.length > 0) {
     return {
       action: "refuse",
-      files,
       reason:
         "The commits change the factory's own workflows or agent scripts, which only a person changes: " +
         files.map((file) => `\`${file}\``).join(", ") +

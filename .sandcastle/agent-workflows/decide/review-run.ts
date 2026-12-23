@@ -15,9 +15,7 @@ export interface ReviewRunFacts extends LoopFacts {
   fallbackBranch: string;
 }
 
-export type ReviewRunStep = LoopStep | { action: "nothing"; reason: string };
-
-export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
+export function afterReviewRun(facts: ReviewRunFacts): LoopStep {
   const { push } = facts;
   if (push.decision === "refuse") {
     return {
@@ -46,8 +44,10 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
   }
   if (facts.jobs.review !== "success" || facts.jobs.push !== "success") {
     return {
-      action: "nothing",
-      reason: "The run was cancelled before the review's outcome. Re-add `agent:review` to review again.",
+      action: "stop",
+      reason:
+        "The run was cancelled, so the review's fixes and verdict may not all have reached the pull request; the " +
+        "logs say how far it got. Re-add `agent:review` to retry.",
     };
   }
   if (push.fallback) {
