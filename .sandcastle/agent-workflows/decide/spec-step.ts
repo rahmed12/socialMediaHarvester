@@ -27,6 +27,8 @@ export interface SpecFacts {
 export type SpecStep =
   | { action: "build"; ticket: number; reason: string }
   | { action: "nothing"; reason: string }
+  | { action: "built-by-hand"; reason: string }
+  | { action: "create-tickets"; reason: string }
   | { action: "stop"; reason: string }
   | { action: "open-pr"; reason: string };
 
@@ -36,10 +38,34 @@ export const PARKED = "needs-a-human";
 /** The triage label for work meant for the person, which the factory never builds. */
 export const FOR_A_PERSON = "ready-for-human";
 
+/** The label the local /implement-spec puts on a spec while it builds it by hand. */
+export const BUILT_BY_HAND = "agent:in-progress";
+
+/**
+ * On the spec while the factory writes its tickets: the set is unfinished, so
+ * none of it is built. `/to-tickets` never adds it.
+ */
+export const CREATING_TICKETS = "agent:creating-tickets";
+
 export function nextSpecStep(facts: SpecFacts): SpecStep {
   const spec = `Spec #${facts.spec.number}`;
+  if (facts.spec.labels.includes(BUILT_BY_HAND)) {
+    return {
+      action: "built-by-hand",
+      reason: `${spec} carries ${BUILT_BY_HAND}: it is being built by hand with /implement-spec, so the factory leaves it alone.`,
+    };
+  }
+  if (facts.spec.labels.includes(CREATING_TICKETS)) {
+    return {
+      action: "nothing",
+      reason: `${spec}'s tickets are still being written: ${CREATING_TICKETS} is on. If that run failed, its comment says what was created.`,
+    };
+  }
   if (facts.tickets.length === 0) {
-    return { action: "nothing", reason: `${spec} has no sub-issues to build.` };
+    return {
+      action: "create-tickets",
+      reason: `${spec} has no sub-issues yet, so its tickets are written first.`,
+    };
   }
   const open = facts.tickets.filter((t) => t.state === "OPEN");
   const next = open.find(

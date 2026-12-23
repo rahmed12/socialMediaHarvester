@@ -73,4 +73,18 @@ describe("the timer, looking at every open labelled spec", () => {
 
     assert.equal(survey.work, null);
   });
+
+  test("a spec with no sub-issues is work too: its tickets get written", () => {
+    const survey = surveySpecs([
+      {
+        spec: spec(206),
+        tickets: [ticket(219, { state: "CLOSED" })],
+        pullRequest: { number: 230, state: "OPEN" },
+      },
+      { spec: spec(240), tickets: [] },
+    ]);
+
+    assert.equal(survey.work?.spec, 240);
+    assert.equal(survey.work?.step.action, "create-tickets");
+  });
 });
