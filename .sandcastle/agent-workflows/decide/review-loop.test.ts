@@ -216,6 +216,21 @@ describe("rounds", () => {
 
     assert.equal(step.action === "review-again" && step.round, 1);
   });
+  test("a review update-branch starts after resolving conflicts is the factory's, and is not a round", () => {
+    const update = {
+      body: "The agent resolved conflicts.\n\n<!-- factory:status -->\n<!-- factory:round update agent:review -->\n",
+      at: "2026-12-23T10:45:00Z",
+    };
+    const step = nextLoopStep(
+      facts({
+        review: fixedAgain,
+        labelsAdded: [personLabel, first.label, { label: "agent:review", at: "2026-12-23T10:46:30Z" }],
+        comments: [first.comment, update],
+      }),
+    );
+
+    assert.equal(step.action === "review-again" && step.round, 2);
+  });
 });
 
 describe("a review that gave no answer", () => {

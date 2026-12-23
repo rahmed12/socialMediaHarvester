@@ -1,6 +1,7 @@
 // Which pull requests update-branch merges the base into, and whether a review
 // follows. No GitHub calls, no environment, no files: plain data in, an action
 // and its reason out. Node runs it with no packages.
+import { REVIEW, roundMarker } from "./review-loop.ts";
 
 export interface OpenPullRequest {
   number: number;
@@ -113,20 +114,30 @@ export interface UpdatedFacts {
  * this run holds the pull request's concurrency group until it ends, so a
  * second label's run would replace the first's while both wait.
  */
-export type AfterUpdate = { action: "review" | "nothing"; reason: string };
+export type AfterUpdate =
+  | { action: "review"; reason: string; marker: string }
+  | { action: "nothing"; reason: string };
+
+/** Ends the report before the label goes on: the factory's own `agent:review`, not a round (review-loop.ts). */
+const REVIEW_MARKER = roundMarker("update", REVIEW);
 
 export function afterUpdate(facts: UpdatedFacts): AfterUpdate {
   if (facts.decision !== "push") {
     return { action: "nothing", reason: "Nothing was pushed, so nothing on the pull request changed." };
   }
   if (facts.agentChangedFiles.length > 0) {
-    return { action: "review", reason: "The agent resolved conflicts: new code, so a fresh review follows." };
+    return {
+      action: "review",
+      reason: "The agent resolved conflicts: new code, so a fresh review follows.",
+      marker: REVIEW_MARKER,
+    };
   }
-  if (facts.labels.includes("agent:review")) {
+  if (facts.labels.includes(REVIEW)) {
     return {
       action: "review",
       reason:
         "Its `agent:review` never started, since GitHub starts no pull request workflow while it has conflicts; with them gone, it starts now.",
+      marker: REVIEW_MARKER,
     };
   }
   return { action: "nothing", reason: "A clean merge: nobody's code changed, so CI on the push is its check." };

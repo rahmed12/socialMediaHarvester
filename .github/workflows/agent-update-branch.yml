@@ -45,7 +45,8 @@ name: Agent — Bring A Pull Request Up To Date
 #   is new code, so `finish` puts `agent:review` on the pull request for a
 #   fresh review; a clean merge gets none, as CI on the push checks it. A
 #   review that was asked for while the conflicts kept it from starting
-#   starts now too.
+#   starts now too. The report ends with a `factory:round update` marker, so
+#   review's round count takes that label as the factory's and not a round.
 #
 # A CAUTION — READ THIS BEFORE YOU EDIT `check`
 #   The update-branch job checks out the PR's code and runs it with this
@@ -287,6 +288,7 @@ jobs:
       reason: ${{ steps.push.outputs.reason }}
       review: ${{ steps.after.outputs.review }}
       review-reason: ${{ steps.after.outputs.reason }}
+      review-marker: ${{ steps.after.outputs.marker }}
 
     steps:
       - name: Checkout the push action and the decision module
@@ -326,8 +328,11 @@ jobs:
             '{decision: $decision, agentChangedFiles: $changed, labels: $labels}' \
             | node .sandcastle/agent-workflows/decide/cli.ts after-update > "$RUNNER_TEMP/after.json"
           cat "$RUNNER_TEMP/after.json"
-          echo "review=$(jq -r .action "$RUNNER_TEMP/after.json")" >> "$GITHUB_OUTPUT"
-          echo "reason=$(jq -r .reason "$RUNNER_TEMP/after.json")" >> "$GITHUB_OUTPUT"
+          {
+            echo "review=$(jq -r .action "$RUNNER_TEMP/after.json")"
+            echo "reason=$(jq -r .reason "$RUNNER_TEMP/after.json")"
+            echo "marker=$(jq -r '.marker // ""' "$RUNNER_TEMP/after.json")"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Stop at a refused push
         if: steps.push.outputs.decision == 'refuse'
@@ -375,6 +380,7 @@ jobs:
           REASON: ${{ needs.push.outputs.reason }}
           REVIEW: ${{ needs.push.outputs.review }}
           REVIEW_REASON: ${{ needs.push.outputs.review-reason }}
+          REVIEW_MARKER: ${{ needs.push.outputs.review-marker }}
         run: |
           set -uo pipefail
           if [ "$UPDATE_RESULT" = "failure" ] || [ "$PUSH_RESULT" = "failure" ]; then
@@ -407,7 +413,9 @@ jobs:
             # Tagged, so agent-implement-pr.yml leaves it out of the feedback.
             echo "Update-branch run **${status}** — [logs](${RUN_URL}). <!-- factory:status -->"
             [ -n "$why" ] && printf '\n%s\n' "$why"
-            [ "$status" = "success" ] && [ "$REVIEW" = "review" ] && printf '\n%s\n' "$REVIEW_REASON"
+            # The marker ends the comment, just before the label goes on: review's
+            # round count reads it as the factory's label, not a person's.
+            [ "$status" = "success" ] && [ "$REVIEW" = "review" ] && printf '\n%s\n%s\n' "$REVIEW_REASON" "$REVIEW_MARKER"
           } > /tmp/pr-report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
 

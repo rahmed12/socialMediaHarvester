@@ -94,6 +94,12 @@ test("a conflict the agent resolved is followed by a fresh review", () => {
   assert.equal(answer.action, "review");
 });
 
+test("the review it starts is announced as the factory's, so the review loop neither restarts nor counts a round", () => {
+  const answer = afterUpdate({ decision: "push", agentChangedFiles: ["src/main/java/App.java"], labels: [] });
+
+  assert.equal(answer.action === "review" && answer.marker, "<!-- factory:round update agent:review -->");
+});
+
 test("a clean merge is followed by no review: CI on the push checks it", () => {
   const answer = afterUpdate({ decision: "push", agentChangedFiles: [], labels: [] });
 
@@ -120,5 +126,6 @@ test("a clean merge starts the review the pull request was waiting for, which it
     action: "review",
     reason:
       "Its `agent:review` never started, since GitHub starts no pull request workflow while it has conflicts; with them gone, it starts now.",
+    marker: "<!-- factory:round update agent:review -->",
   });
 });

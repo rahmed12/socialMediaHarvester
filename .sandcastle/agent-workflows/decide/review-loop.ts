@@ -61,11 +61,21 @@ export const LOOP_LABELS = [REVIEW, "agent:implement"];
 export const EXTRA_ROUNDS = 2;
 
 /**
- * Hidden in the comment the factory posts just before it adds a loop label
- * itself, so a later run counts the round and knows the label was not a
- * person's: `<!-- factory:round <kind> <label> -->`.
+ * Why the factory adds a loop label itself. `review`: a fresh review after
+ * serious fixes, one of the extra rounds. `update`: a fresh review after
+ * update-branch resolved conflicts, which `main` moving caused, so it is the
+ * factory's label but not a round.
  */
-export const roundMarker = (kind: string, label: string) => `<!-- factory:round ${kind} ${label} -->`;
+export type RoundKind = "review" | "update";
+
+const COUNTED: RoundKind[] = ["review"];
+
+/**
+ * Ends the comment the factory posts just before it adds a loop label itself,
+ * so a later run knows the label was not a person's, and counts the round:
+ * `<!-- factory:round <kind> <label> -->`.
+ */
+export const roundMarker = (kind: RoundKind, label: string) => `<!-- factory:round ${kind} ${label} -->`;
 
 export function nextLoopStep(facts: LoopFacts): LoopStep {
   const { review } = facts;
@@ -120,8 +130,8 @@ const short = (sha: string) => sha.slice(0, 7);
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-/** A round marker ending its comment, not one quoted inside it. Every kind of round counts toward one limit. */
-const MARKER = /<!-- factory:round \S+ (\S+) -->\s*$/;
+/** A round marker ending its comment, not one quoted inside it. */
+const MARKER = /<!-- factory:round (\S+) (\S+) -->\s*$/;
 
 /**
  * How soon after its comment the factory's own label must follow. A label
@@ -131,6 +141,7 @@ const MARKER = /<!-- factory:round \S+ (\S+) -->\s*$/;
 const ANNOUNCED_WITHIN = 10 * 60 * 1000;
 
 interface Round {
+  kind: string;
   label: string;
   at: number;
   /** The first paragraph of the round's comment. */
@@ -141,7 +152,7 @@ interface Round {
 function roundsUsed(facts: LoopFacts): Round[] {
   const announced: Round[] = facts.comments.flatMap(({ body, at }) => {
     const match = MARKER.exec(body);
-    return match ? [{ label: match[1], at: Date.parse(at), summary: body.split("\n\n")[0] }] : [];
+    return match ? [{ kind: match[1], label: match[2], at: Date.parse(at), summary: body.split("\n\n")[0] }] : [];
   });
   const labels = facts.labelsAdded
     .filter(({ label }) => LOOP_LABELS.includes(label))
@@ -153,7 +164,7 @@ function roundsUsed(facts: LoopFacts): Round[] {
     );
     if (announcement) {
       announced.splice(announced.indexOf(announcement), 1);
-      rounds.push(announcement);
+      if ((COUNTED as string[]).includes(announcement.kind)) rounds.push(announcement);
     } else {
       rounds = [];
     }
