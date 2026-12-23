@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { pushOrRefuse } from "./push.ts";
 import { nextLoopStep } from "./review-loop.ts";
+import { afterResults } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
 import { surveySpecs } from "./survey.ts";
 import { afterUpdate, checkConflicts, mayUpdate } from "./update-branch.ts";
@@ -21,6 +22,9 @@ switch (question) {
   case "loop":
     console.log(JSON.stringify(nextLoopStep(facts)));
     break;
+  case "results":
+    console.log(JSON.stringify(afterResults(facts)));
+    break;
   case "review-run":
     console.log(JSON.stringify(afterReviewRun(facts)));
     break;
@@ -35,7 +39,7 @@ switch (question) {
     break;
   default:
     console.error(
-      `Unknown question "${question}". Known: survey, push, loop, review-run, conflicts, update-branch, after-update.`,
+      `Unknown question "${question}". Known: survey, push, loop, results, review-run, conflicts, update-branch, after-update.`,
     );
     process.exit(2);
 }

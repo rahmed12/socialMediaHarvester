@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterUpdate, checkConflicts, mayUpdate, type OpenPullRequest } from "./update-branch.ts";
+import { afterUpdate, checkConflicts, mayUpdate, type OpenPullRequest, type UpdatedFacts } from "./update-branch.ts";
+
+const STARTED_FROM = "5a5a000000000000000000000000000000000000";
+const MERGE = "3e3e000000000000000000000000000000000000";
+
+/** A clean merge pushed onto the pull request, each test overriding what it is about. */
+function updated(overrides: Partial<UpdatedFacts> = {}): UpdatedFacts {
+  return { decision: "push", agentChangedFiles: [], labels: [], base: STARTED_FROM, head: MERGE, ...overrides };
+}
 
 function pullRequest(number: number, overrides: Partial<OpenPullRequest> = {}): OpenPullRequest {
   return {
@@ -89,38 +97,37 @@ test("a run started for a closed or merged pull request, or one from another rep
 });
 
 test("a conflict the agent resolved is followed by a fresh review", () => {
-  const answer = afterUpdate({ decision: "push", agentChangedFiles: ["src/main/java/App.java"], labels: [] });
+  const answer = afterUpdate(updated({ agentChangedFiles: ["src/main/java/App.java"] }));
 
   assert.equal(answer.action, "review");
 });
 
 test("the review it starts is announced as the factory's, so the review loop neither restarts nor counts a round", () => {
-  const answer = afterUpdate({ decision: "push", agentChangedFiles: ["src/main/java/App.java"], labels: [] });
+  const answer = afterUpdate(updated({ agentChangedFiles: ["src/main/java/App.java"] }));
 
   assert.equal(answer.action === "review" && answer.marker, "<!-- factory:round update agent:review -->");
 });
 
-test("a clean merge is followed by no review: CI on the push checks it", () => {
-  const answer = afterUpdate({ decision: "push", agentChangedFiles: [], labels: [] });
+test("a clean merge is followed by no review, and keeps the review of the head it merged into", () => {
+  const answer = afterUpdate(updated());
 
   assert.deepEqual(answer, {
     action: "nothing",
-    reason: "A clean merge: nobody's code changed, so CI on the push is its check.",
+    reason: "A clean merge: nobody's code changed, so the review of the head it merged into still counts, and CI on the push is its check.",
+    marker: `<!-- factory:clean-merge ${MERGE} ${STARTED_FROM} -->`,
   });
 });
 
 test("a refused merge is followed by nothing, since nothing reached the pull request", () => {
-  const answer = afterUpdate({
-    decision: "refuse",
-    agentChangedFiles: [".github/workflows/ci.yml"],
-    labels: ["agent:review"],
-  });
+  const answer = afterUpdate(
+    updated({ decision: "refuse", agentChangedFiles: [".github/workflows/ci.yml"], labels: ["agent:review"] }),
+  );
 
   assert.deepEqual(answer, { action: "nothing", reason: "Nothing was pushed, so nothing on the pull request changed." });
 });
 
 test("a clean merge starts the review the pull request was waiting for, which its conflict kept from starting", () => {
-  const answer = afterUpdate({ decision: "push", agentChangedFiles: [], labels: ["agent:review", "bug"] });
+  const answer = afterUpdate(updated({ labels: ["agent:review", "bug"] }));
 
   assert.deepEqual(answer, {
     action: "review",

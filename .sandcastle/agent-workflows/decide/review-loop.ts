@@ -44,31 +44,37 @@ export interface LoopFacts {
 }
 
 export type LoopStep =
-  | { action: "pass"; reason: string }
+  | { action: "pass"; marker: string; reason: string }
   | { action: "stop"; reason: string }
   | { action: "review-again"; round: number; label: string; marker: string; reason: string };
 
 /** The label that starts a review. */
 export const REVIEW = "agent:review";
 
+/** The label that starts the implementer on a pull request, a CI fix included. */
+export const IMPLEMENT = "agent:implement";
+
 /**
  * The labels that start another round on a pull request: a fresh review, and
- * (next) a CI fix. One a person adds starts the count again.
+ * a CI fix. One a person adds starts the count again.
  */
-export const LOOP_LABELS = [REVIEW, "agent:implement"];
+export const LOOP_LABELS = [REVIEW, IMPLEMENT];
 
 /** The extra rounds a pull request gets after its first review. */
 export const EXTRA_ROUNDS = 2;
 
 /**
  * Why the factory adds a loop label itself. `review`: a fresh review after
- * serious fixes, one of the extra rounds. `update`: a fresh review after
- * update-branch resolved conflicts, which `main` moving caused, so it is the
- * factory's label but not a round.
+ * serious fixes, one of the extra rounds. `ci`: the implementer fixing a CI
+ * failure, a round too, counted with the reviews. `update`: a fresh review
+ * after update-branch resolved conflicts, which `main` moving caused, so it is
+ * the factory's label but not a round. `unreviewed`: a fresh review of commits
+ * that passed CI but that no passing review is for, such as a CI fix's; not a
+ * round, since what made the commits was one, or was a person's.
  */
-export type RoundKind = "review" | "update";
+export type RoundKind = "review" | "ci" | "update" | "unreviewed";
 
-const COUNTED: RoundKind[] = ["review"];
+const COUNTED: RoundKind[] = ["review", "ci"];
 
 /**
  * Ends the comment the factory posts just before it adds a loop label itself,
@@ -76,6 +82,18 @@ const COUNTED: RoundKind[] = ["review"];
  * `<!-- factory:round <kind> <label> -->`.
  */
 export const roundMarker = (kind: RoundKind, label: string) => `<!-- factory:round ${kind} ${label} -->`;
+
+/**
+ * Ends the comment review's finish job posts on a passing review: the commit
+ * its result is for, the head after its own fixes (results.ts).
+ */
+export const reviewedMarker = (commit: string) => `<!-- factory:reviewed ${commit} -->`;
+
+/**
+ * Ends update-branch's report on a clean merge of the base: the merge, and the
+ * head it merged into, whose results it keeps (results.ts).
+ */
+export const cleanMergeMarker = (merge: string, parent: string) => `<!-- factory:clean-merge ${merge} ${parent} -->`;
 
 export function nextLoopStep(facts: LoopFacts): LoopStep {
   const { review } = facts;
@@ -116,10 +134,13 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
         `${short(review.head)}. Fixed: ${what}.`,
     };
   }
-  if (review.findings.length === 0) return { action: "pass", reason: `The ${reviewOf} found nothing.` };
+  // The reviewer's own minor fixes are in the result, so it is for the head after them.
+  const marker = reviewedMarker(review.head);
+  if (review.findings.length === 0) return { action: "pass", marker, reason: `The ${reviewOf} found nothing.` };
   const fixedMinor = review.findings.filter((finding) => finding.fixed).length;
   return {
     action: "pass",
+    marker,
     reason:
       `The ${reviewOf} found nothing serious: ` +
       `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`,
@@ -140,7 +161,7 @@ const MARKER = /<!-- factory:round (\S+) (\S+) -->\s*$/;
  */
 const ANNOUNCED_WITHIN = 10 * 60 * 1000;
 
-interface Round {
+export interface Round {
   kind: string;
   label: string;
   at: number;
@@ -149,7 +170,7 @@ interface Round {
 }
 
 /** The factory's rounds since a person last added a loop label. */
-function roundsUsed(facts: LoopFacts): Round[] {
+export function roundsUsed(facts: Pick<LoopFacts, "labelsAdded" | "comments">): Round[] {
   const announced: Round[] = facts.comments.flatMap(({ body, at }) => {
     const match = MARKER.exec(body);
     return match ? [{ kind: match[1], label: match[2], at: Date.parse(at), summary: body.split("\n\n")[0] }] : [];

@@ -43,11 +43,12 @@ describe("a review that passes", () => {
   test("with no findings, passes", () => {
     assert.deepEqual(nextLoopStep(facts()), {
       action: "pass",
+      marker: `<!-- factory:reviewed ${REVIEWED} -->`,
       reason: "The review of a1b2c3d found nothing.",
     });
   });
 
-  test("with only minor findings, fixed or left, passes", () => {
+  test("with only minor findings, fixed or left, passes for the head after its own fixes", () => {
     const step = nextLoopStep(
       facts({
         review: review({
@@ -59,6 +60,7 @@ describe("a review that passes", () => {
 
     assert.deepEqual(step, {
       action: "pass",
+      marker: "<!-- factory:reviewed f00dfeed00000000000000000000000000000000 -->",
       reason: "The review of a1b2c3d found nothing serious: 2 minor findings, 1 fixed.",
     });
   });
@@ -162,6 +164,39 @@ describe("rounds", () => {
         "- This review: fixed A null post id throws, now at f00dfee.",
       ].join("\n"),
     });
+  });
+
+  test("a CI fix the factory started is a round too, counted with the reviews", () => {
+    const ciFix = {
+      body: "Round 2 of 2: CI failed on 3333333.\n\n[Logs](https://example.test).\n<!-- factory:round ci agent:implement -->",
+      at: "2026-12-23T11:00:00Z",
+    };
+    const step = nextLoopStep(
+      facts({
+        review: fixedAgain,
+        labelsAdded: [personLabel, first.label, { label: "agent:implement", at: "2026-12-23T11:00:05Z" }],
+        comments: [first.comment, ciFix],
+      }),
+    );
+
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /- Round 2 of 2: CI failed on 3333333\.\n/);
+  });
+
+  test("a review of commits no passing review is for, which CI's check starts, is not a round", () => {
+    const unreviewed = {
+      body: "CI is green on 3333333, but no review of it has passed.\n\n<!-- factory:status --><!-- factory:round unreviewed agent:review -->",
+      at: "2026-12-23T11:00:00Z",
+    };
+    const step = nextLoopStep(
+      facts({
+        review: fixedAgain,
+        labelsAdded: [personLabel, first.label, { label: "agent:review", at: "2026-12-23T11:00:05Z" }],
+        comments: [first.comment, unreviewed],
+      }),
+    );
+
+    assert.equal(step.action === "review-again" && step.round, 2);
   });
 
   test("a loop label a person adds restarts the count", () => {

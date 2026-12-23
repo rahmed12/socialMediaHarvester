@@ -44,6 +44,11 @@ outputs:
   pushed-to:
     description: The branch the commits reached, or empty.
     value: ${{ steps.push.outputs.pushed-to }}
+  head:
+    description: >-
+      The commit pushed, the commits' last, worked out here rather than taken from the agent's job. Empty when nothing
+      was pushed.
+    value: ${{ steps.push.outputs.head }}
   fallback:
     description: "'true' when the commits went to fallback-branch."
     value: ${{ steps.push.outputs.fallback }}
@@ -153,7 +158,7 @@ runs:
         push_to() { git_on_agent_commits push "https://github.com/${GITHUB_REPOSITORY}.git" "$head:refs/heads/$1"; }
         if push_to "$BRANCH"; then
           answer push "$reason"
-          echo "pushed-to=$BRANCH" >> "$GITHUB_OUTPUT"
+          { echo "pushed-to=$BRANCH"; echo "head=$head"; } >> "$GITHUB_OUTPUT"
           exit 0
         fi
         if [ -z "$FALLBACK_BRANCH" ]; then
@@ -163,4 +168,4 @@ runs:
         echo "::warning::The push to $BRANCH was rejected. Pushing the commits to $FALLBACK_BRANCH instead."
         push_to "$FALLBACK_BRANCH"
         answer push "$reason"
-        { echo "pushed-to=$FALLBACK_BRANCH"; echo "fallback=true"; } >> "$GITHUB_OUTPUT"
+        { echo "pushed-to=$FALLBACK_BRANCH"; echo "head=$head"; echo "fallback=true"; } >> "$GITHUB_OUTPUT"

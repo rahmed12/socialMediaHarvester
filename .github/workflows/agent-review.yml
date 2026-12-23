@@ -57,8 +57,11 @@ name: Agent — Review A Pull Request
 #   the commit it reviewed and the head after its own fixes. The decision
 #   module (.sandcastle/agent-workflows/decide/review-loop.ts) answers from
 #   that and the rounds the PR has used:
-#     - nothing serious: pass, and the PR goes ready. Ready means reviewed
-#       and passed; the merge is still a human's.
+#     - nothing serious: pass. `finish` records the commit the result is
+#       for, the head after the review's own fixes, in a comment ending
+#       `<!-- factory:reviewed <sha> -->`. The PR goes ready only once CI is
+#       green on that same commit too, which agent-ci-result.yml decides.
+#       Ready means reviewed and passed; the merge is still a human's.
 #     - serious findings, all fixed: a fresh review in a new run, which sees
 #       none of this one. `finish` comments the round, then adds
 #       `agent:review` itself.
@@ -71,8 +74,11 @@ name: Agent — Review A Pull Request
 #   say who added it: the factory's comes right after its marker, and any
 #   other `agent:review` or `agent:implement` is a person's and starts the
 #   count again. update-branch's review after a resolved conflict carries a
-#   marker too, and is not a round. A refused push leaves the PR a draft: the verdict is about
-#   fixes that are not on it.
+#   marker too, and is not a round; a CI fix is a round, counted with the
+#   reviews. A refused push leaves the PR a draft: the verdict is about
+#   fixes that are not on it. However the run ends, `finish` last starts
+#   agent-ci-result.yml for the PR, which acts on CI's result for the head
+#   once no agent is on it.
 #
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
@@ -261,6 +267,7 @@ jobs:
       reason: ${{ steps.push.outputs.reason }}
       fallback: ${{ steps.push.outputs.fallback }}
       fallback-url: ${{ steps.fallback.outputs.url }}
+      head: ${{ steps.push.outputs.head }}
 
     steps:
       - name: Checkout the push action and the decision module
@@ -431,7 +438,9 @@ jobs:
         # review's result, and the PR's label events and its comments from
         # people with write access, from which the round count is read, so it
         # survives between runs. The push's reason names files from the
-        # commits, so it goes through env and jq, never into the script.
+        # commits, so it goes through env and jq, never into the script. The
+        # result's two commits come from the event and the push, not from the
+        # agent's job: what the review started from, and what it left.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           REVIEW_RESULT: ${{ needs.review.result }}
@@ -440,6 +449,7 @@ jobs:
           REASON: ${{ needs.push.outputs.reason }}
           FALLBACK: ${{ needs.push.outputs.fallback }}
           FALLBACK_URL: ${{ needs.push.outputs.fallback-url }}
+          PUSHED_HEAD: ${{ needs.push.outputs.head }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
@@ -460,20 +470,24 @@ jobs:
             --arg reviewJob "$REVIEW_RESULT" --arg pushJob "$PUSH_RESULT" --arg decision "$DECISION" \
             --arg reason "$REASON" --arg fallback "$FALLBACK" --arg fallbackUrl "$FALLBACK_URL" \
             --arg branch "$BRANCH" --arg fallbackBranch "$FALLBACK_BRANCH" \
+            --arg reviewed "$HEAD_SHA" --arg head "${PUSHED_HEAD:-$HEAD_SHA}" \
             '{jobs: {review: $reviewJob, push: $pushJob},
               push: {decision: (if $decision == "" then null else $decision end), $reason,
                      fallback: ($fallback == "true"), $fallbackUrl},
               $branch, $fallbackBranch,
-              review: $review[0], labelsAdded: $labels[0], comments: $comments[0]}' > "$RUNNER_TEMP/facts.json"
+              review: ($review[0] | if . == null then null else . + {reviewedCommit: $reviewed, $head} end),
+              labelsAdded: $labels[0], comments: $comments[0]}' > "$RUNNER_TEMP/facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts review-run < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
           jq . "$RUNNER_TEMP/next.json"
 
       - name: Act on the decision
-        # Ready means reviewed and passed, so anything but a pass leaves the
-        # PR a draft, or makes it one again. A fresh review is announced in a
-        # comment before its label goes on: the marker ending it is how a
-        # later run tells the factory's label from a person's. Every comment
-        # is tagged, so a later run leaves it out of what its agent reads.
+        # Ready means reviewed and passed with CI green on the same commit, so
+        # a pass only records the commit, and agent-ci-result.yml marks the
+        # PR ready; anything else leaves it a draft, or makes it one again. A
+        # fresh review is announced in a comment before its label goes on:
+        # the marker ending it is how a later run tells the factory's label
+        # from a person's. Every comment is tagged, so a later run leaves it
+        # out of what its agent reads.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
@@ -482,7 +496,13 @@ jobs:
           action="$(jq -r .action "$answer")"
           case "$action" in
             pass)
-              gh pr ready "$PR_NUMBER"
+              {
+                jq -r .reason "$answer"
+                echo ""
+                printf 'CI on this commit decides what comes next. [Logs](%s).\n' "$RUN_URL"
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+              } > /tmp/passed.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/passed.md
               exit 0
               ;;
             review-again | stop) ;;
@@ -530,3 +550,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
+
+      - name: Hand over to CI's result
+        # Last, once no agent is on the PR: CI may have ended during the run,
+        # when agent-ci-result.yml waited for it.
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" \
+            || echo "::warning::Could not start agent-ci-result.yml; CI's next result on this PR starts it."

@@ -1,0 +1,210 @@
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { afterResults, type ResultFacts } from "./results.ts";
+
+const HEAD = "c0ffee0000000000000000000000000000000000";
+const CI_URL = "https://github.test/runs/1";
+
+function facts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
+  return {
+    pullRequest: {
+      state: "OPEN",
+      head: HEAD,
+      headRefName: "agent/issue-226-1",
+      isCrossRepository: false,
+      mergeable: "MERGEABLE",
+      labels: [],
+      ...pullRequest,
+    },
+    ci: { commit: HEAD, conclusion: "failure", url: CI_URL },
+    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
+    comments: [],
+    ...overrides,
+  };
+}
+
+const REVIEWED = "b0b0000000000000000000000000000000000000";
+
+/** The comment the factory posts for a round, and the label it adds a few seconds later. */
+function factoryRound(summary: string, kind: string, label: string, at: string) {
+  return {
+    comment: { body: `${summary}\n\n[Logs](https://example.test).\n<!-- factory:round ${kind} ${label} -->`, at },
+    label: { label, at: new Date(Date.parse(at) + 5_000).toISOString() },
+  };
+}
+
+/** Review's finish job's comment on a passing review. */
+const passedReview = (commit: string) => ({
+  body: `The review of ${commit.slice(0, 7)} found nothing.\n<!-- factory:status --><!-- factory:reviewed ${commit} -->`,
+  at: "2026-12-23T10:20:00Z",
+});
+
+/** Update-branch's report on a clean merge. */
+const cleanMerge = (merge: string, parent: string) => ({
+  body: `Update-branch run **success**. <!-- factory:status -->\n\nA clean merge.\n<!-- factory:clean-merge ${merge} ${parent} -->\n`,
+  at: "2026-12-23T10:40:00Z",
+});
+
+const green = { commit: HEAD, conclusion: "success", url: CI_URL };
+
+describe("CI failing on the head", () => {
+  test("on a factory branch, starts the implementer on the pull request, announcing the label", () => {
+    assert.deepEqual(afterResults(facts()), {
+      action: "fix-ci",
+      round: 1,
+      label: "agent:implement",
+      marker: "<!-- factory:round ci agent:implement -->",
+      reason: "Round 1 of 2: CI failed on c0ffee0, so the implementer fixes it on this pull request.",
+    });
+  });
+});
+
+describe("CI failing on the head, continued", () => {
+  const ciRound = factoryRound("Round 1 of 2: CI failed on 1111111.", "ci", "agent:implement", "2026-12-23T10:30:00Z");
+  const reviewRound = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", "agent:review", "2026-12-23T11:00:00Z");
+
+  test("a CI round the factory started counts, so the next one is the second", () => {
+    const step = afterResults(facts({ labelsAdded: [ciRound.label], comments: [ciRound.comment] }));
+
+    assert.equal(step.action === "fix-ci" && step.round, 2);
+  });
+
+  test("once review and CI rounds together use up the two, stops for a person with a summary of each", () => {
+    const step = afterResults(
+      facts({ labelsAdded: [ciRound.label, reviewRound.label], comments: [ciRound.comment, reviewRound.comment] }),
+    );
+
+    assert.deepEqual(step, {
+      action: "stop",
+      reason: [
+        "The 2 extra rounds are used up, and CI failed again on c0ffee0, so a person takes over. The rounds:",
+        "",
+        "- Round 1 of 2: CI failed on 1111111.",
+        "- Round 2 of 2: the review of 2222222 fixed 1 serious finding.",
+        "- This CI run: failed on c0ffee0.",
+      ].join("\n"),
+    });
+  });
+
+  test("a loop label a person adds restarts the count", () => {
+    const person = { label: "agent:implement", at: "2026-12-23T12:00:00Z" };
+    const step = afterResults(
+      facts({ labelsAdded: [ciRound.label, reviewRound.label, person], comments: [ciRound.comment, reviewRound.comment] }),
+    );
+
+    assert.equal(step.action === "fix-ci" && step.round, 1);
+  });
+
+  test("a run that timed out fails too", () => {
+    assert.equal(afterResults(facts({ ci: { commit: HEAD, conclusion: "timed_out", url: CI_URL } })).action, "fix-ci");
+  });
+
+  test("on a pull request with conflicts, waits for update-branch, since the label would start nothing", () => {
+    assert.deepEqual(afterResults(facts({}, { mergeable: "CONFLICTING" })), {
+      action: "wait",
+      reason:
+        "c0ffee0 conflicts with its base, and GitHub starts no pull request workflow then. " +
+        "agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
+    });
+  });
+});
+
+describe("pull requests the factory leaves alone", () => {
+  test("a person's branch", () => {
+    assert.deepEqual(afterResults(facts({}, { headRefName: "fix-login" })), {
+      action: "nothing",
+      reason: "Not a factory branch: the factory never fixes a person's pull request for them.",
+    });
+  });
+
+  test("a branch from a fork, even one named like the factory's", () => {
+    assert.deepEqual(afterResults(facts({}, { isCrossRepository: true })), {
+      action: "nothing",
+      reason: "Its branch is in another repository, which the factory never pushes to.",
+    });
+  });
+
+  test("one that has needs-a-human", () => {
+    assert.equal(afterResults(facts({}, { labels: ["needs-a-human"] })).action, "nothing");
+  });
+
+  test("a closed one", () => {
+    assert.equal(afterResults(facts({}, { state: "MERGED" })).action, "nothing");
+  });
+});
+
+describe("waiting for a result", () => {
+  test("while an agent's run is going, which asks again when it ends", () => {
+    assert.deepEqual(afterResults(facts({}, { labels: ["agent:in-progress"] })), {
+      action: "wait",
+      reason: "It has `agent:in-progress`: an agent's run on it is going or about to start, and asks again when it ends.",
+    });
+  });
+
+  test("while a loop label waits for its run to start", () => {
+    assert.equal(afterResults(facts({}, { labels: ["agent:implement"] })).action, "wait");
+  });
+
+  test("a failure for an older commit does not count for the head", () => {
+    assert.deepEqual(afterResults(facts({ ci: { commit: REVIEWED, conclusion: "failure", url: CI_URL } })), {
+      action: "wait",
+      reason: "CI has no result for c0ffee0, the head, yet; its run asks again when it ends.",
+    });
+  });
+
+  test("while CI runs on the head", () => {
+    assert.equal(afterResults(facts({ ci: { commit: HEAD, conclusion: null, url: CI_URL } })).action, "wait");
+  });
+
+  test("a cancelled run says nothing about the code", () => {
+    assert.equal(afterResults(facts({ ci: { commit: HEAD, conclusion: "cancelled", url: CI_URL } })).action, "nothing");
+  });
+});
+
+describe("CI green on the head", () => {
+  test("with a passing review of the head, passes for that commit", () => {
+    assert.deepEqual(afterResults(facts({ ci: green, comments: [passedReview(HEAD)] })), {
+      action: "pass",
+      commit: HEAD,
+      reason: "The review passed and CI is green, both for c0ffee0.",
+    });
+  });
+
+  test("a passing review of an older commit does not count: new code gets a fresh review, not a round", () => {
+    assert.deepEqual(afterResults(facts({ ci: green, comments: [passedReview(REVIEWED)] })), {
+      action: "review-again",
+      label: "agent:review",
+      marker: "<!-- factory:round unreviewed agent:review -->",
+      reason:
+        "CI is green on c0ffee0, but the last passing review was of b0b0000: the commits since are new code, so a fresh review checks them.",
+    });
+  });
+
+  test("with no passing review at all, gets one", () => {
+    assert.equal(afterResults(facts({ ci: green })).action, "review-again");
+  });
+
+  test("a clean merge of the base keeps the review it merged into", () => {
+    assert.deepEqual(
+      afterResults(facts({ ci: green, comments: [passedReview(REVIEWED), cleanMerge(HEAD, REVIEWED)] })),
+      {
+        action: "pass",
+        commit: HEAD,
+        reason: "The review passed and CI is green, both for c0ffee0, kept through a clean merge of the base since b0b0000.",
+      },
+    );
+  });
+
+  test("a clean merge into a commit no review passed keeps nothing", () => {
+    const other = "dddd000000000000000000000000000000000000";
+    const step = afterResults(facts({ ci: green, comments: [passedReview(REVIEWED), cleanMerge(HEAD, other)] }));
+
+    assert.equal(step.action, "review-again");
+  });
+
+  test("a marker quoted inside a comment, rather than ending it, is no review", () => {
+    const quoted = { body: `See <!-- factory:reviewed ${HEAD} --> above.`, at: "2026-12-23T10:50:00Z" };
+
+    assert.equal(afterResults(facts({ ci: green, comments: [quoted] })).action, "review-again");
+  });
+});

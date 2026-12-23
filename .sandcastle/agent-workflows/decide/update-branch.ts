@@ -1,7 +1,7 @@
 // Which pull requests update-branch merges the base into, and whether a review
 // follows. No GitHub calls, no environment, no files: plain data in, an action
 // and its reason out. Node runs it with no packages.
-import { REVIEW, roundMarker } from "./review-loop.ts";
+import { cleanMergeMarker, REVIEW, roundMarker } from "./review-loop.ts";
 
 export interface OpenPullRequest {
   number: number;
@@ -107,6 +107,9 @@ export interface UpdatedFacts {
   agentChangedFiles: string[];
   /** The pull request's labels when the run started. */
   labels: string[];
+  /** The pull request's head the merge started from, and the branch's head after the push. */
+  base: string;
+  head: string;
 }
 
 /**
@@ -116,7 +119,7 @@ export interface UpdatedFacts {
  */
 export type AfterUpdate =
   | { action: "review"; reason: string; marker: string }
-  | { action: "nothing"; reason: string };
+  | { action: "nothing"; reason: string; marker?: string };
 
 /** Ends the report before the label goes on: the factory's own `agent:review`, not a round (review-loop.ts). */
 const REVIEW_MARKER = roundMarker("update", REVIEW);
@@ -140,5 +143,11 @@ export function afterUpdate(facts: UpdatedFacts): AfterUpdate {
       marker: REVIEW_MARKER,
     };
   }
-  return { action: "nothing", reason: "A clean merge: nobody's code changed, so CI on the push is its check." };
+  // The marker ends the report, so results.ts keeps the earlier review for the merge.
+  return {
+    action: "nothing",
+    reason:
+      "A clean merge: nobody's code changed, so the review of the head it merged into still counts, and CI on the push is its check.",
+    marker: cleanMergeMarker(facts.head, facts.base),
+  };
 }

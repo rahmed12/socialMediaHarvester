@@ -1,0 +1,159 @@
+// What agent-ci-result.yml does with a factory pull request once CI's run on
+// it ends, or an agent's run on it does: from the review's result, CI's, the
+// commit each is for and the rounds used. No GitHub calls: plain data in, an
+// action and its reason out. Node runs it with no packages.
+import { EXTRA_ROUNDS, IMPLEMENT, LOOP_LABELS, REVIEW, roundMarker, roundsUsed } from "./review-loop.ts";
+import { FACTORY_BRANCH_PREFIX } from "./update-branch.ts";
+
+export interface CiResult {
+  /** The commit CI's latest run on the pull request ran on. */
+  commit: string;
+  /** How that run ended, as GitHub reports it; null while it runs. */
+  conclusion: string | null;
+  url: string;
+}
+
+export interface ResultFacts {
+  pullRequest: {
+    state: "OPEN" | "CLOSED" | "MERGED";
+    /** The branch's head now. */
+    head: string;
+    headRefName: string;
+    isCrossRepository: boolean;
+    mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+    labels: string[];
+  };
+  /** CI's latest run on the head; null when it has none. */
+  ci: CiResult | null;
+  /** Every label added to the pull request, oldest first, from its events. */
+  labelsAdded: { label: string; at: string }[];
+  /** Comments by people with write access, the factory's included, oldest first. */
+  comments: { body: string; at: string }[];
+}
+
+/**
+ * `nothing`: not the factory's to act on. `wait`: a result is still to come,
+ * and whatever brings it asks again. `pass`: a passing review and a green CI
+ * are both for `commit`, the head.
+ */
+export type ResultStep =
+  | { action: "nothing"; reason: string }
+  | { action: "wait"; reason: string }
+  | { action: "pass"; commit: string; reason: string }
+  | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
+  | { action: "review-again"; label: string; marker: string; reason: string }
+  | { action: "stop"; reason: string };
+
+/** GitHub's conclusions that say the code fails; `cancelled` is a newer push's or a person's. */
+const FAILING = ["failure", "timed_out"];
+
+export function afterResults(facts: ResultFacts): ResultStep {
+  const { pullRequest: pr, ci } = facts;
+  if (pr.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pr.state.toLowerCase()}.` };
+  if (pr.isCrossRepository) {
+    return { action: "nothing", reason: "Its branch is in another repository, which the factory never pushes to." };
+  }
+  if (!pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) {
+    return { action: "nothing", reason: "Not a factory branch: the factory never fixes a person's pull request for them." };
+  }
+  if (pr.labels.includes("needs-a-human")) {
+    return { action: "nothing", reason: "It has `needs-a-human`: a person decides what happens next." };
+  }
+  const busy = ["agent:in-progress", ...LOOP_LABELS].filter((label) => pr.labels.includes(label));
+  if (busy.length > 0) {
+    return {
+      action: "wait",
+      reason: `It has \`${busy[0]}\`: an agent's run on it is going or about to start, and asks again when it ends.`,
+    };
+  }
+  const head = short(pr.head);
+  if (!ci || ci.commit !== pr.head) {
+    return { action: "wait", reason: `CI has no result for ${head}, the head, yet; its run asks again when it ends.` };
+  }
+  if (ci.conclusion === null) return { action: "wait", reason: `CI is still running on ${head}.` };
+  if (FAILING.includes(ci.conclusion)) return fixCi(facts, head);
+  if (ci.conclusion !== "success") {
+    return {
+      action: "nothing",
+      reason: `CI's run on ${head} ended \`${ci.conclusion}\`, which says nothing about the code. Re-run it for a result.`,
+    };
+  }
+  const reviewed = reviewedCommit(facts);
+  if (reviewed && keptThrough(facts, reviewed, pr.head)) {
+    const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
+    return {
+      action: "pass",
+      commit: pr.head,
+      reason: `The review passed and CI is green, both for ${head}${kept}.`,
+    };
+  }
+  if (pr.mergeable === "CONFLICTING") return conflicting(head);
+  return {
+    action: "review-again",
+    label: REVIEW,
+    marker: roundMarker("unreviewed", REVIEW),
+    reason: reviewed
+      ? `CI is green on ${head}, but the last passing review was of ${short(reviewed)}: the commits since are new code, so a fresh review checks them.`
+      : `CI is green on ${head}, but no review of it has passed, so a fresh review checks it.`,
+  };
+}
+
+function fixCi(facts: ResultFacts, head: string): ResultStep {
+  const rounds = roundsUsed(facts);
+  if (rounds.length >= EXTRA_ROUNDS) {
+    return {
+      action: "stop",
+      reason: [
+        `The ${EXTRA_ROUNDS} extra rounds are used up, and CI failed again on ${head}, so a person takes over. The rounds:`,
+        "",
+        ...rounds.map((round) => `- ${round.summary}`),
+        `- This CI run: failed on ${head}.`,
+      ].join("\n"),
+    };
+  }
+  // The implementer's label on a pull request with conflicts would start nothing.
+  if (facts.pullRequest.mergeable === "CONFLICTING") return conflicting(head);
+  const round = rounds.length + 1;
+  return {
+    action: "fix-ci",
+    round,
+    label: IMPLEMENT,
+    marker: roundMarker("ci", IMPLEMENT),
+    reason: `Round ${round} of ${EXTRA_ROUNDS}: CI failed on ${head}, so the implementer fixes it on this pull request.`,
+  };
+}
+
+const conflicting = (head: string): ResultStep => ({
+  action: "wait",
+  reason:
+    `${head} conflicts with its base, and GitHub starts no pull request workflow then. ` +
+    "agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
+});
+
+const short = (sha: string) => sha.slice(0, 7);
+
+/** A marker ending its comment, not one quoted inside it. */
+const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40}) -->\s*$/;
+const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
+
+/** The commit the last passing review's result is for. */
+function reviewedCommit(facts: ResultFacts): string | null {
+  const found = facts.comments.flatMap(({ body }) => REVIEWED.exec(body)?.[1] ?? []);
+  return found.at(-1) ?? null;
+}
+
+/** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */
+function keptThrough(facts: ResultFacts, reviewed: string, head: string): boolean {
+  const parentOf = new Map(
+    facts.comments.flatMap(({ body }) => {
+      const match = CLEAN_MERGE.exec(body);
+      return match ? [[match[1], match[2]] as const] : [];
+    }),
+  );
+  const seen = new Set<string>();
+  for (let commit: string | undefined = head; commit && !seen.has(commit); commit = parentOf.get(commit)) {
+    if (commit === reviewed) return true;
+    seen.add(commit);
+  }
+  return false;
+}

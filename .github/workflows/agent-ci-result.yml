@@ -1,0 +1,275 @@
+name: Agent — Act On A Pull Request's CI Result
+
+# Gets a failed CI run on a factory pull request fixed without anyone, and
+# marks the pull request ready once its review and CI have both passed for
+# the same commit. No agent runs here.
+#
+# WHAT TRIGGERS IT
+#   Every CI run on a pull request, when it ends. Also a run started for one
+#   pull request by its number, which review, implement-pr and update-branch
+#   each start as their run's last step: CI may have ended while an agent was
+#   on the pull request, when this workflow only waited. By hand:
+#     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
+#
+# ALWAYS MAIN'S COPY
+#   `workflow_run` always runs the default branch's copy, and the job runs
+#   only on the default branch, so a dispatch from another branch does
+#   nothing either.
+#
+# WHAT IT DOES
+#   Reads the pull request, CI's latest run on its head, its label events and
+#   its comments from people with write access, and asks the decision module
+#   (.sandcastle/agent-workflows/decide/results.ts) what comes next. A result
+#   belongs to one commit: CI's must be for the head, and the review's too,
+#   except that the review's own minor fixes are in its result and a clean
+#   merge of the base keeps it. The answers:
+#     - CI failed on the head: the failing part of its log goes on the pull
+#       request in a comment the implementer reads as feedback, and
+#       `agent:implement` starts agent-implement-pr.yml on it. A round,
+#       counted with the review rounds toward the same two.
+#     - the rounds are used up: `needs-a-human`, with a summary of each round
+#       and the log.
+#     - CI green, but no passing review is for the head (a CI fix's commits,
+#       say): `agent:review`, a fresh review, which is not a round.
+#     - CI green and a passing review for the head: the pull request goes
+#       ready.
+#     - an agent on it, CI still running, or conflicts with the base: wait;
+#       what is going on asks again when it ends.
+#   Anything but a pass leaves the pull request a draft, or makes it one
+#   again. Each label the factory adds here follows a comment ending with a
+#   `factory:round` marker, as review's do (docs/agents/software-factory.md,
+#   "The review loop").
+#
+#   Only the factory's own branches: the pull request's branch starts
+#   `agent/` and is in this repository. A person's pull request, a fork's,
+#   and one with `needs-a-human` are left alone.
+#
+# WHAT IT NEEDS
+#   secrets.FACTORY_PAT — every comment and label. A label added with
+#     GITHUB_TOKEN would start no workflow, and a comment from it would not be
+#     one of the factory's, which the round count reads.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
+#
+# A CAUTION THAT COMES WITH IT
+#   The log is the output of the branch's code, and the comment hands it to
+#   the implementer as feedback from a person with write access. It goes to
+#   GitHub as a file, never into a script, and only on the factory's own
+#   branches, whose code only the factory and people with write access wrote.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request's number
+        required: true
+        type: number
+
+permissions:
+  contents: read # the checkout of the decision module
+  actions: read # CI's runs and the failing log
+  pull-requests: read
+  issues: read # the pull request's label events and comments
+
+# One run per pull request at a time, so two never add the same round. A
+# newer run reads every fact again, so a waiting one may be replaced.
+concurrency:
+  group: agent-ci-result-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+  # Empty for a fork's pull request: GitHub lists none for its CI runs.
+  PR_NUMBER: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
+  RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  act:
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Decide what happens next
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No pull request in this repository for this CI run, so nothing to do."
+            echo "action=nothing" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh pr view "$PR_NUMBER" \
+            --json state,headRefOid,headRefName,isCrossRepository,mergeable,labels \
+            --jq '{state, head: .headRefOid, headRefName, isCrossRepository, mergeable, labels: [.labels[].name]}' \
+            > "$RUNNER_TEMP/pr.json"
+          head="$(jq -r .head "$RUNNER_TEMP/pr.json")"
+          # CI's latest run on the head, a re-run included; none yet is null.
+          gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
+            --jq '.workflow_runs | sort_by(.created_at) | last' > "$RUNNER_TEMP/ci-run.json"
+          jq '{id, commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end), url: .html_url}
+              | if .id == null then null else . end' "$RUNNER_TEMP/ci-run.json" > "$RUNNER_TEMP/ci.json"
+          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
+            --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' \
+            | jq -s . > "$RUNNER_TEMP/labels.json"
+          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | {body, at: .created_at}' \
+            | jq -s . > "$RUNNER_TEMP/comments.json"
+          jq -n --slurpfile pr "$RUNNER_TEMP/pr.json" --slurpfile ci "$RUNNER_TEMP/ci.json" \
+            --slurpfile labels "$RUNNER_TEMP/labels.json" --slurpfile comments "$RUNNER_TEMP/comments.json" \
+            '{pullRequest: $pr[0], ci: ($ci[0] | if . == null then null else del(.id) end),
+              labelsAdded: $labels[0], comments: $comments[0]}' > "$RUNNER_TEMP/facts.json"
+          node .sandcastle/agent-workflows/decide/cli.ts results < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
+          jq . "$RUNNER_TEMP/next.json"
+          {
+            echo "action=$(jq -r .action "$RUNNER_TEMP/next.json")"
+            echo "ci-run=$(jq -r '.id // ""' "$RUNNER_TEMP/ci.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Take the failing part of CI's log
+        # The last lines of each failed step, where Maven and the test runner
+        # sum up. Timestamps and colour codes go; a fence of five tildes holds
+        # it, so none in the log is left that long.
+        if: steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.action == 'stop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ steps.decide.outputs.ci-run }}
+        run: |
+          set -uo pipefail
+          gh run view "$CI_RUN" --log-failed > "$RUNNER_TEMP/failed.log" \
+            || echo "The failing log could not be read." > "$RUNNER_TEMP/failed.log"
+          excerpt() {
+            awk -F'\t' -v keep="$1" '
+              NF < 3 { print; next }
+              {
+                key = $1 " / " $2
+                if (!(key in n)) order[++k] = key
+                line = $0
+                sub(/^[^\t]*\t[^\t]*\t/, "", line)
+                sub(/^[0-9-]+T[0-9:.]+Z ?/, "", line)
+                gsub(/\033\[[0-9;]*m/, "", line)
+                gsub(/~~~~~/, "~ ~ ~", line)
+                lines[key, ++n[key]] = line
+              }
+              END {
+                for (i = 1; i <= k; i++) {
+                  key = order[i]
+                  printf "#### %s\n\n~~~~~text\n", key
+                  for (j = (n[key] > keep ? n[key] - keep + 1 : 1); j <= n[key]; j++) print lines[key, j]
+                  print "~~~~~\n"
+                }
+              }' "$RUNNER_TEMP/failed.log"
+          }
+          # A comment holds at most 65536 characters.
+          for keep in 120 60 25; do
+            excerpt "$keep" > "$RUNNER_TEMP/excerpt.md"
+            [ "$(wc -c < "$RUNNER_TEMP/excerpt.md")" -le 50000 ] && break
+          done
+          if [ "$(wc -c < "$RUNNER_TEMP/excerpt.md")" -gt 50000 ]; then
+            { head -c 50000 "$RUNNER_TEMP/excerpt.md"; printf '\n~~~~~\n\n(cut short)\n'; } > "$RUNNER_TEMP/cut.md"
+            mv "$RUNNER_TEMP/cut.md" "$RUNNER_TEMP/excerpt.md"
+          fi
+          cat "$RUNNER_TEMP/excerpt.md"
+
+      - name: Act on the decision
+        id: act
+        # Every comment but the CI round's is tagged, so the implementer
+        # leaves it out of what it reads; the CI round's is what it reads.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/next.json"
+          action="$(jq -r .action "$answer")"
+          ci_url="$(jq -r '.url // ""' "$RUNNER_TEMP/ci.json" 2>/dev/null || true)"
+          case "$action" in
+            nothing | wait)
+              jq -r .reason "$answer"
+              exit 0
+              ;;
+            pass)
+              jq -r .reason "$answer"
+              gh pr ready "$PR_NUMBER"
+              exit 0
+              ;;
+            fix-ci | review-again | stop) ;;
+            *)
+              echo "::error::The decision module answered \"$action\", which this step does not know."
+              exit 1
+              ;;
+          esac
+          if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
+            gh pr ready --undo "$PR_NUMBER"
+          fi
+          case "$action" in
+            fix-ci)
+              {
+                jq -r .reason "$answer"
+                echo ""
+                # shellcheck disable=SC2016 # the backticks are Markdown
+                printf 'Fix the failure on the branch of this pull request. Below is the failing part of the log of [the CI run](%s); the run has the whole log and the test reports (artifact `build-test-reports`). Started by [this run](%s).\n\n' "$ci_url" "$RUN_URL"
+                cat "$RUNNER_TEMP/excerpt.md"
+                echo ""
+                jq -r .marker "$answer"
+              } > /tmp/round.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
+              gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+              ;;
+            review-again)
+              {
+                jq -r .reason "$answer"
+                echo ""
+                printf 'A fresh review starts in a new run. [Logs](%s).\n' "$RUN_URL"
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+              } > /tmp/round.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
+              gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+              ;;
+            stop)
+              gh label create "needs-a-human" --color FF69B4 \
+                --description "The factory stopped here. Its comment says why" || true
+              gh pr edit "$PR_NUMBER" --add-label "needs-a-human"
+              {
+                printf 'CI fixes stopped for a person — [logs](%s).\n\n' "$RUN_URL"
+                jq -r .reason "$answer"
+                echo ""
+                printf 'The failing part of the log of [the CI run](%s):\n\n' "$ci_url"
+                cat "$RUNNER_TEMP/excerpt.md"
+                echo ""
+                # shellcheck disable=SC2016 # the backticks are Markdown
+                echo 'Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
+                echo "<!-- factory:status -->"
+              } > /tmp/stop.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
+              ;;
+          esac
+
+      - name: Stop for a person when acting failed
+        # Only on a factory pull request the module answered for, so nobody
+        # is left thinking a fix or a review is under way.
+        if: failure() && steps.act.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
+          printf 'Acting on the CI result failed — [logs](%s). The logs say what happened. <!-- factory:status -->\n' \
+            "$RUN_URL" > /tmp/report.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/report.md

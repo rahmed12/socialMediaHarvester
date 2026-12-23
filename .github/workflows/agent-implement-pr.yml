@@ -25,6 +25,12 @@ name: Agent — Work Through A Pull Request's Feedback
 #   A typical loop: `agent:review` leaves findings, you add your own
 #   comments, then `agent:implement` on the PR works through all of it.
 #
+#   agent-ci-result.yml adds the label too, after a CI failure on a factory
+#   PR, with the failing part of the log in a comment the agent reads as
+#   feedback. However the run ends, `finish` last starts agent-ci-result.yml
+#   for the PR: CI on the fix decides what comes next, and a run that pushed
+#   nothing leaves the failure as it was, for another round or a person.
+#
 #   The agent itself is a Sandcastle script:
 #   .sandcastle/agent-workflows/implement-pr/implement-pr.ts, with its prompt
 #   next to it in prompt.md.
@@ -425,3 +431,13 @@ jobs:
       - name: Always remove in-progress
         if: always()
         run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
+
+      - name: Hand over to CI's result
+        # Last, once no agent is on the PR: CI may have ended during the run,
+        # when agent-ci-result.yml waited for it.
+        if: always()
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" \
+            || echo "::warning::Could not start agent-ci-result.yml; CI's next result on this PR starts it."
