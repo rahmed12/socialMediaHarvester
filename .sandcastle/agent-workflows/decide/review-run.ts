@@ -1,0 +1,68 @@
+// What agent-review.yml's finish job does once the run's jobs have ended:
+// stop for a person when the run did not get as far as the review's outcome,
+// and otherwise whatever that outcome means (review-loop.ts).
+import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
+
+/** A job's result as GitHub Actions reports it in `needs.<job>.result`. */
+export type JobResult = "success" | "failure" | "cancelled" | "skipped";
+
+export interface ReviewRunFacts extends LoopFacts {
+  jobs: { review: JobResult; push: JobResult };
+  /** The push action's answer; decision is null when it never answered. */
+  push: { decision: "push" | "refuse" | "nothing" | null; reason: string; fallback: boolean; fallbackUrl: string };
+  /** The pull request's branch, and where the fixes go when its push is rejected. */
+  branch: string;
+  fallbackBranch: string;
+}
+
+export type ReviewRunStep = LoopStep | { action: "nothing"; reason: string };
+
+export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
+  const { push } = facts;
+  if (push.decision === "refuse") {
+    return {
+      action: "stop",
+      reason:
+        `The push job refused this review's fixes, so nothing was pushed. ${push.reason} The verdict lists what ` +
+        "the review found. Make those changes yourself, then re-add `agent:review` to review again.",
+    };
+  }
+  if (facts.jobs.review === "failure") {
+    return {
+      action: "stop",
+      reason:
+        "The review's job failed before it handed its verdict and fixes over, so nothing was pushed or posted. " +
+        "Re-add `agent:review` to retry.",
+    };
+  }
+  if (facts.jobs.push === "failure") {
+    return {
+      action: "stop",
+      reason:
+        push.decision === null
+          ? "The push job failed before the review's fixes were pushed. Re-add `agent:review` to retry."
+          : "The review's fixes, if any, were pushed, but posting the verdict or the inline comments failed. See the logs.",
+    };
+  }
+  if (facts.jobs.review !== "success" || facts.jobs.push !== "success") {
+    return {
+      action: "nothing",
+      reason: "The run was cancelled before the review's outcome. Re-add `agent:review` to review again.",
+    };
+  }
+  if (push.fallback) {
+    const opened = push.fallbackUrl ? `, opened as ${push.fallbackUrl}` : "";
+    return {
+      action: "stop",
+      reason:
+        `\`${facts.branch}\` moved during the run, so the review's fixes went to \`${facts.fallbackBranch}\`${opened}. ` +
+        "Keep one of the two pull requests and close the other.",
+    };
+  }
+  const step = nextLoopStep(facts);
+  if (step.action !== "stop") return step;
+  return {
+    action: "stop",
+    reason: `${step.reason}\n\nSettle it, then re-add \`agent:review\`: a label you add starts the round count again.`,
+  };
+}
