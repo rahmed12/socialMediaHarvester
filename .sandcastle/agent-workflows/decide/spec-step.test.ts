@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { nextSpecStep, type Ticket } from "./spec-step.ts";
 
@@ -76,14 +76,38 @@ test("does nothing when open tickets remain and none can be built", () => {
   });
 });
 
-test("does nothing for a spec with no tickets yet", () => {
-  const step = nextSpecStep({
-    spec: { number: 206, labels: ["agent:implement-spec"] },
-    tickets: [],
+describe("writing a spec's tickets", () => {
+  test("a spec with no sub-issues gets its tickets created", () => {
+    const step = nextSpecStep({
+      spec: { number: 206, labels: ["agent:implement-spec"] },
+      tickets: [],
+    });
+
+    assert.deepEqual(step, {
+      action: "create-tickets",
+      reason: "Spec #206 has no sub-issues yet, so its tickets are written first.",
+    });
   });
 
-  assert.deepEqual(step, {
-    action: "nothing",
-    reason: "Spec #206 has no sub-issues to build.",
+  test("builds nothing from an unfinished set, while agent:creating-tickets is on", () => {
+    const step = nextSpecStep({
+      spec: { number: 206, labels: ["agent:implement-spec", "agent:creating-tickets"] },
+      tickets: [ticket(230), ticket(231, { blockedBy: [{ number: 230, state: "OPEN" }] })],
+    });
+
+    assert.deepEqual(step, {
+      action: "nothing",
+      reason:
+        "Spec #206's tickets are still being written: agent:creating-tickets is on. If that run failed, its comment says what was created.",
+    });
+  });
+
+  test("writes no second set while a crashed run's label is still on, even with no sub-issues", () => {
+    const step = nextSpecStep({
+      spec: { number: 206, labels: ["agent:implement-spec", "agent:creating-tickets"] },
+      tickets: [],
+    });
+
+    assert.equal(step.action, "nothing");
   });
 });
