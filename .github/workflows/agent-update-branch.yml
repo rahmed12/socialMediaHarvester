@@ -18,16 +18,10 @@ name: Agent — Bring A Pull Request Up To Date
 #   .sandcastle/agent-workflows/update-branch/update-branch.ts, with the
 #   agent's prompt next to it in prompt.md.
 #
-#   Three jobs, as in agent-implement.yml. `update-branch` merges, and hands
-#   the merge over as an artifact (.github/actions/hand-over-commits). `push`,
-#   on a fresh runner, pushes it through .github/actions/push-agent-commits,
-#   which judges only what the agent changed, not what the base brought in:
-#   the base's own commits are left out, and the merge counts only where it
-#   differs from git's own merge of the two sides. So a clean merge is always
-#   pushed, workflow changes from the base included, while a conflict the
-#   agent resolved in a workflow or an agent script (.github/, .sandcastle/)
-#   is refused and left to you. `finish` reports on the pull request; a
-#   refused or failed run gets `needs-a-human` and a comment saying why.
+#   The merge reaches the PR through the push job that
+#   docs/agents/software-factory.md, "The push job", describes, naming the
+#   base as the branch merged in, so only the conflicts the agent resolved
+#   are judged.
 #
 # WHY pull_request_target
 #   GitHub sends no `pull_request` event for a PR with merge conflicts: it
@@ -45,9 +39,8 @@ name: Agent — Bring A Pull Request Up To Date
 #
 #   In that job FACTORY_PAT is used only before any of the PR's code runs: to
 #   move the labels and read the PR and its ticket. Everything that writes
-#   after it is in the push and finish jobs, which check out nothing but the
-#   default branch's push action and decision module, and read the merge and
-#   the agent's report as data.
+#   after it is in the push and finish jobs, which check out none of the PR's
+#   code; "The push job" says how.
 #
 # THE PUSH IS NEVER FORCED
 #   A merge only adds a commit on top of the branch. If someone pushed to the
@@ -120,8 +113,6 @@ jobs:
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:update-branch" || true
-          # Older runs marked a failure `agent:blocked`, so a retry takes it off too.
-          gh pr edit "$PR_NUMBER" --remove-label "agent:blocked" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
 
@@ -142,6 +133,8 @@ jobs:
           # The agent holds no token, so it reads the PR's goal from here.
           gh pr view "$PR_NUMBER" --json title,body \
             --jq '"# " + .title + "\n\n" + .body' > /tmp/pr.md
+          # Not through .github/actions/render-issue: in this checkout that is
+          # the PR's code, which must not run with the PAT.
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /tmp/pr.md \
             | head -n1 | grep -oE '[0-9]+' || true)
           if [ -n "$issue" ]; then
@@ -204,10 +197,7 @@ jobs:
           base: ${{ env.HEAD_SHA }}
           results: ${{ runner.temp }}/update-branch.json
 
-  # ── The push job ─────────────────────────────────────────────────────────
-  # A fresh runner, so nothing the PR's code or the agent left on its machine
-  # is here. It runs the default branch's copy of the push action and the
-  # decision module, and only reads the merge as data: it never checks it out.
+  # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
     needs: update-branch
     runs-on: ubuntu-24.04
@@ -233,9 +223,8 @@ jobs:
 
       - name: Check and push the merge
         id: push
-        # The commits must start at the PR's head from the event. The base's
-        # own commits are not judged, only what the merge and any commit after
-        # it change. No fallback branch: a rejected push fails the run.
+        # The PR's head from the event. No fallback branch: a rejected push
+        # fails the run.
         uses: ./.github/actions/push-agent-commits
         with:
           base: ${{ env.HEAD_SHA }}

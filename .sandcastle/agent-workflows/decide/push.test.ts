@@ -25,7 +25,6 @@ test("refuses commits that change a workflow or an agent script, naming only tho
 
   assert.deepEqual(answer, {
     action: "refuse",
-    files: [".github/workflows/agent-implement.yml", ".sandcastle/agent-workflows/implement/prompt.md"],
     reason:
       "The commits change the factory's own workflows or agent scripts, which only a person changes: " +
       "`.github/workflows/agent-implement.yml`, `.sandcastle/agent-workflows/implement/prompt.md`.",

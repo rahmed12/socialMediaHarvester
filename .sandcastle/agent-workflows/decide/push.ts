@@ -9,7 +9,7 @@ export interface PushFacts {
 
 export type PushAnswer =
   | { action: "push"; reason: string }
-  | { action: "refuse"; files: string[]; reason: string };
+  | { action: "refuse"; reason: string };
 
 /**
  * The workflows and the actions they run (`.github/`), and the factory's agent
@@ -25,7 +25,6 @@ export function pushOrRefuse(facts: PushFacts): PushAnswer {
   if (files.length > 0) {
     return {
       action: "refuse",
-      files,
       reason:
         "The commits change the factory's own workflows or agent scripts, which only a person changes: " +
         files.map((file) => `\`${file}\``).join(", ") +

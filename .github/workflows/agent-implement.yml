@@ -21,17 +21,10 @@ name: Agent — Implement A Ticket
 #   is there to reject the push and no run's work is lost. Two runs on one
 #   ticket means two pull requests; close the one you do not want.
 #
-#   Three jobs. `implement` reads the ticket, runs the agent and hands its
-#   commits over as an artifact: a git bundle, with the pull request body and
-#   the screenshots. `push`, on a fresh runner, asks the decision module
-#   (.sandcastle/agent-workflows/decide/push.ts) whether those commits may be
-#   pushed: commits that change a workflow or the factory's agent scripts
-#   (.github/, .sandcastle/) are refused, and nothing is pushed. Otherwise it
-#   pushes them, never forced, opens the draft pull request and hands it to
-#   the reviewer. `finish` reports on the ticket; a refused or failed run gets
-#   `needs-a-human` and a comment saying why. The two halves of the push are
-#   .github/actions/hand-over-commits and .github/actions/push-agent-commits,
-#   which the other agent workflows can use the same way.
+#   The commits reach that branch through the push job that
+#   docs/agents/software-factory.md, "The push job", describes; it has no
+#   fallback branch, since nothing else pushes to a new one. The push job
+#   then opens the pull request and hands it on.
 #
 #   The agent itself is a Sandcastle script:
 #   .sandcastle/agent-workflows/implement/implement.ts, with its prompt next
@@ -64,20 +57,12 @@ name: Agent — Implement A Ticket
 #   either (`persist-credentials: false`).
 #
 #   Everything that writes after the agent runs in the push and finish jobs,
-#   on other runners. That matters because the agent can leave things behind
-#   for the steps after it in its own job (it can write $GITHUB_ENV, for one),
-#   and those steps now hold nothing worth taking. The push job runs no code
-#   from the agent's commits: it checks out the default branch's copy of the
-#   push action and the decision module, fetches the commits into a repository
-#   of their own as data, and every git call in it switches hooks off. What
-#   the agent's job hands over (the bundle, the body, the screenshots, the
-#   reason it failed) is read as data and passed to `gh` as files or through
-#   `env:`, never pasted into a script.
+#   on other runners; "The push job" says why.
 #
 #   The other defence is who can reach the agent at all: only a collaborator
 #   can open an issue that gets read, only a collaborator's comments get in,
 #   and the label is an approval only a collaborator can give.
-
+#
 # WHO COMMITS
 #   The agent does, and the repo's own pre-commit hook runs on every commit it
 #   makes — scripts/git-hooks/pre-commit, switched on with
@@ -146,8 +131,6 @@ jobs:
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement" || true
-          # Older runs marked a failure `agent:blocked`, so a retry takes it off too.
-          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:blocked" || true
           gh issue edit "$ISSUE_NUMBER" --remove-label "needs-a-human" || true
           gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
 
@@ -234,9 +217,7 @@ jobs:
           git log --oneline "$BASE..HEAD"
 
       - name: Hand the commits and the results to the push job
-        # No token here, nor in anything this action runs: it bundles the
-        # commits and uploads them as an artifact, with the pull request body
-        # and the screenshots.
+        # No token here, nor in anything this action runs.
         uses: ./.github/actions/hand-over-commits
         with:
           base: ${{ steps.branch.outputs.base }}
@@ -244,10 +225,7 @@ jobs:
             /tmp/pr-body.md
             /tmp/evidence
 
-  # ── The push job ─────────────────────────────────────────────────────────
-  # A fresh runner, so nothing the agent left on its machine is here. It runs
-  # the default branch's copy of the push action and the decision module, and
-  # only reads the agent's commits as data: it never checks them out.
+  # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
     needs: implement
     runs-on: ubuntu-24.04
@@ -274,9 +252,7 @@ jobs:
 
       - name: Check and push the agent's commits
         id: push
-        # The commits must start where the agent's checkout did: the event's
-        # commit, which this job knows without asking the agent's job. Files
-        # the decision module refuses are not pushed; nothing is forced.
+        # The event's commit, where the agent's checkout started.
         uses: ./.github/actions/push-agent-commits
         with:
           base: ${{ github.sha }}
@@ -284,6 +260,7 @@ jobs:
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Stop at a refused push
+        # `nothing` stops here too: no commits, no pull request.
         if: steps.push.outputs.decision != 'push'
         env:
           REASON: ${{ steps.push.outputs.reason }}

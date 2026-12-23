@@ -1,5 +1,5 @@
-# The one way an agent workflow reads an issue for its agent, so every agent reads a ticket or a spec alike. The
-# factory posts as the maintainer, so explore's findings and assumptions pass the comment filter in issue.jq.
+# How the agent workflows read an issue for their agent, all but update-branch, whose "Collect the pull request and
+# its ticket" step says why. The factory posts as the maintainer, so explore's comments pass the filter in issue.jq.
 name: Render an issue for an agent
 description: >-
   Writes an issue as markdown: its title, body and the comments of people with write access, without the factory's
@@ -7,8 +7,15 @@ description: >-
 
 inputs:
   issue:
-    description: The issue's number.
-    required: true
+    description: The issue's number. Leave it out to give pull-request instead.
+    required: false
+    default: ""
+  pull-request:
+    description: >-
+      Instead of issue: a pull request, whose description's first "Closes #n" (or Fixes, Resolves) names the issue.
+      When it names none, path says so.
+    required: false
+    default: ""
   path:
     description: The markdown file to write.
     required: true
@@ -35,6 +42,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         GH_REPO: ${{ github.repository }}
         ISSUE: ${{ inputs.issue }}
+        PR: ${{ inputs.pull-request }}
         OUT: ${{ inputs.path }}
         KIND: ${{ inputs.kind }}
         WITH_SUB_ISSUES: ${{ inputs.with-sub-issues }}
@@ -42,6 +50,14 @@ runs:
       run: |
         set -euo pipefail
         render() { gh issue view "$1" --json number,title,body,comments | jq -r --arg kind "$2" -f "$RENDER"; }
+        if [ -z "$ISSUE" ]; then
+          body=$(gh pr view "$PR" --json body --jq .body)
+          ISSUE=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$body" | head -n1 | grep -oE '[0-9]+' || true)
+        fi
+        if [ -z "$ISSUE" ]; then
+          echo "No spec available: pull request #$PR does not say which issue it closes." | tee "$OUT"
+          exit 0
+        fi
         tickets=""
         if [ "$WITH_SUB_ISSUES" = true ]; then
           # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables

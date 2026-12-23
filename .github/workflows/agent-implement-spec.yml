@@ -76,13 +76,11 @@ name: Agent — Implement A Spec
 #                               is written to GitHub by a job on another
 #                               runner: the tickets by `publish-tickets`, which
 #                               checks them first, and a build's commits by
-#                               `push`, which runs the default branch's push
-#                               action and decision module and reads the
-#                               commits only as data (agent-implement.yml says
-#                               how). The other defence is who can reach the
-#                               agent at all — collaborator-only issues and
-#                               comments, and labels only a collaborator can
-#                               apply.
+#                               `push` (docs/agents/software-factory.md, "The
+#                               push job"). The other defence is who can reach
+#                               the agent at all — collaborator-only issues
+#                               and comments, and labels only a collaborator
+#                               can apply.
 #
 #                               Why one token for everything? Simplicity: the
 #                               rest of the factory needs a PAT anyway, since
@@ -425,8 +423,6 @@ jobs:
           persist-credentials: false
 
       - name: Read the spec
-        # The one renderer every agent workflow reads an issue with: comments
-        # from people with write access, without the factory's status lines.
         uses: ./.github/actions/render-issue
         with:
           issue: ${{ env.SPEC }}
@@ -679,11 +675,9 @@ jobs:
   # closes. No pull request opens per ticket; the spec's own pull request is
   # where CI and the review happen.
   #
-  # Three jobs, as in agent-implement.yml. `implement` claims and reads the
-  # ticket, runs the agent and hands its commits over as a git bundle. `push`,
-  # on a fresh runner, checks them with the decision module and pushes them to
-  # the spec's branch, then closes the ticket. `finish` parks a ticket that
-  # was not pushed with `needs-a-human` and a comment saying why.
+  # The commits reach the spec's branch through the push job that
+  # docs/agents/software-factory.md, "The push job", describes, which then
+  # closes the ticket and posts the agent's summary on it.
   implement:
     needs: survey
     if: needs.survey.outputs.mode == 'build'
@@ -817,9 +811,7 @@ jobs:
             -m "Built #${TICKET}" -m "Factory-Built: #${TICKET}"
 
       - name: Hand the commits and the results to the push job
-        # No token here, nor in anything this action runs: it bundles the
-        # commits, the marker included, and uploads them as an artifact, with
-        # the agent's summary and the screenshots.
+        # No token here, nor in anything this action runs.
         uses: ./.github/actions/hand-over-commits
         with:
           base: ${{ needs.survey.outputs.base }}
@@ -827,10 +819,7 @@ jobs:
             /tmp/pr-body.md
             /tmp/evidence
 
-  # ── The push job ─────────────────────────────────────────────────────────
-  # A fresh runner, so nothing the agent left on its machine is here. It runs
-  # the default branch's copy of the push action and the decision module, and
-  # only reads the agent's commits as data: it never checks them out.
+  # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
     needs: [survey, implement]
     if: needs.survey.outputs.mode == 'build'
@@ -862,11 +851,8 @@ jobs:
 
       - name: Check and push the agent's commits
         id: push
-        # The commits must start where survey read the branch. Files the
-        # decision module refuses are not pushed. Never forced, and with no
-        # fallback: if the branch moved since survey read it, the push is
-        # rejected and the ticket is parked rather than overwriting what is
-        # there.
+        # Where survey read the branch. No fallback branch: if the branch
+        # moved since then, the push is rejected and the ticket is parked.
         uses: ./.github/actions/push-agent-commits
         with:
           base: ${{ needs.survey.outputs.base }}
@@ -874,6 +860,7 @@ jobs:
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Stop at a refused push
+        # `nothing` stops here too: a ticket with no commits is not closed.
         if: steps.push.outputs.decision != 'push'
         env:
           REASON: ${{ steps.push.outputs.reason }}
@@ -1068,9 +1055,8 @@ jobs:
   #
   # It runs after either loop: after `publish-tickets`, to start building what
   # was just written; after a build's `finish` or `close`, to take the next
-  # ticket. A
-  # failed ticket-writing run does not chain: `agent:creating-tickets` stays
-  # on, and the next run would find nothing to do.
+  # ticket. A failed ticket-writing run does not chain: `agent:creating-tickets`
+  # stays on, and the next run would find nothing to do.
   #
   # It stops when `survey` reports anything else — the final pull request, a
   # stall, `nothing` or `no-spec` — that is, when a run looks at the queue and
