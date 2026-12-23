@@ -13,8 +13,14 @@ export type PushAnswer =
 
 /**
  * The workflows and the actions they run (`.github/`), and the factory's agent
- * scripts and prompts (`.sandcastle/`). Every agent prompt says to leave them
- * untouched; this is where that is enforced.
+ * scripts and prompts (`.sandcastle/`). The agent prompts say to leave them
+ * untouched, or, update-branch's, that a merge changing them goes to a person;
+ * this is where that is enforced.
+ *
+ * GitHub's own guards don't fit. A token without the Workflows permission
+ * covers only `.github/workflows/`, and update-branch must push the base's
+ * workflow changes. A push ruleset restricting these paths stops the
+ * maintainer too: FACTORY_PAT is their token, so a bypass frees both.
  */
 export const ONLY_A_PERSON_CHANGES = [".github/", ".sandcastle/"];
 

@@ -363,7 +363,7 @@ jobs:
           where=""
           [ -n "$PR_URL" ] && where=" Pull request: ${PR_URL}, from \`${BRANCH}\`."
           why=""
-          if [ "$status" = "failure" ]; then
+          if [ "$status" != "success" ]; then
             if [ "$DECISION" = "refuse" ]; then
               why="The push job refused the agent's commits, so nothing was pushed. ${REASON} Make those changes yourself, or change the ticket so it needs none, then re-add \`agent:implement\`."
             elif [ "$DECISION" = "nothing" ]; then
@@ -371,12 +371,14 @@ jobs:
             elif [ "$IMPLEMENT_RESULT" = "failure" ]; then
               why="$PROBLEM"
               [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed."
+            elif [ "$IMPLEMENT_RESULT" = "cancelled" ]; then
+              why="The run was cancelled before the agent's job handed its commits over, so nothing was pushed."
             elif [ -n "$PR_URL" ]; then
               # The pull request exists, so only the hand-off failed. A new
               # implement run would open a second pull request.
               why="The pull request was not handed to the reviewer. Add \`agent:review\` to it to have it reviewed."
             else
-              why="The push job failed before a pull request opened."
+              why="The push job failed or was cancelled before a pull request opened."
             fi
             [ -z "$PR_URL" ] && [ "$DECISION" != "refuse" ] && why="${why} Re-add \`agent:implement\` to retry."
             # The same label as any other stop: a person decides what happens next.

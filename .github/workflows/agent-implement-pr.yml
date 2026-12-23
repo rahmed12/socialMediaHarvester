@@ -64,7 +64,8 @@ name: Agent — Work Through A Pull Request's Feedback
 #   they start. Reading a stranger's code with a writable token is the one
 #   thing this workflow must never do. `pull_request` runs the PR's own copy
 #   of this file; the push job's action and decision module are still the
-#   default branch's.
+#   default branch's. Why that copy is still no agent's code:
+#   docs/agents/software-factory.md, "The push job".
 
 on:
   pull_request:
@@ -392,14 +393,16 @@ jobs:
             why="The push job refused the agent's commits, so nothing was pushed, and no thread reply or inline comment was posted. ${REASON} Make those changes yourself, or ask for less, then re-add \`agent:implement\`."
           elif [ "$FALLBACK" = "true" ]; then
             why="The push to \`$BRANCH\` was **rejected**: the branch moved during this run. Nothing was force-pushed. The commits are on \`$FALLBACK_BRANCH\`: merge them in by hand, or re-add \`agent:implement\` to retry."
-            [ "$status" = "failure" ] && why+=" Posting the thread replies failed after the push."
-          elif [ "$status" = "failure" ]; then
+            [ "$status" != "success" ] && why+=" Posting the thread replies failed or was cancelled after the push."
+          elif [ "$status" != "success" ]; then
             if [ "$IMPLEMENT_RESULT" = "failure" ]; then
               why="The agent's job failed before it handed its commits over, so nothing was pushed."
+            elif [ "$IMPLEMENT_RESULT" = "cancelled" ]; then
+              why="The run was cancelled before the agent's job handed its commits over, so nothing was pushed."
             elif [ "$DECISION" = "push" ]; then
-              why="The commits were pushed to \`$BRANCH\`, but posting the thread replies or the inline comments failed; the logs say which."
+              why="The commits were pushed to \`$BRANCH\`, but posting the thread replies or the inline comments failed or was cancelled; the logs say which."
             else
-              why="The push job failed before anything was pushed."
+              why="The push job failed or was cancelled before anything was pushed."
             fi
             why+=" Re-add \`agent:implement\` to retry."
           fi

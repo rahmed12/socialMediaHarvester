@@ -83,7 +83,8 @@ name: Agent — Review A Pull Request
 #   fork PR. That is the correct trade: reviewing a stranger's code
 #   with a writable token is how a factory gets robbed. It also means this
 #   file is the PR's own copy; only the push action and the decision module
-#   are the default branch's.
+#   are the default branch's. Why that copy is still no agent's code:
+#   docs/agents/software-factory.md, "The push job".
 
 on:
   pull_request:
@@ -352,8 +353,14 @@ jobs:
             echo "No inline comments: the review fixed or passed everything."
             exit 0
           fi
+          # Rebuilt from the agent's file, so it can only ever be a comment
+          # review of lines on this PR, never an approval.
+          jq '{commit_id, event: "COMMENT",
+               body: "The findings this review left for you, on their lines. The verdict is in its own comment.",
+               comments: [.comments[] | {path, line, side: "RIGHT", body}]}' "$review" \
+            > "$RUNNER_TEMP/review-request.json"
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
-            --input "$review" --silent
+            --input "$RUNNER_TEMP/review-request.json" --silent
 
       - name: Mark the pull request ready
         # If the agent broke, nobody has read the PR, so it stays a draft; so
@@ -414,6 +421,8 @@ jobs:
             why="The push job refused this review's fixes, so nothing was pushed. ${REASON} The verdict lists what the review found. Make those changes yourself, then re-add \`agent:review\` to review again."
           elif [ "$REVIEW_RESULT" = "failure" ]; then
             why="The review's job failed before it handed its verdict and fixes over, so nothing was pushed or posted. Re-add \`agent:review\` to retry."
+          elif [ "$REVIEW_RESULT" = "cancelled" ] || [ "$PUSH_RESULT" = "cancelled" ]; then
+            why="The run was cancelled, so the review's fixes and verdict may not all have reached the pull request; the logs say how far it got. Re-add \`agent:review\` to retry."
           elif [ "$PUSH_RESULT" = "failure" ] && [ -z "$DECISION" ]; then
             why="The push job failed before the review's fixes were pushed. Re-add \`agent:review\` to retry."
           elif [ "$PUSH_RESULT" = "failure" ]; then
