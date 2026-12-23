@@ -298,7 +298,7 @@ jobs:
   # checks results but not that every job is in needs:, which is the step that keeps this list whole.
   ci-passed:
     name: CI passed
-    needs: [migration-guard, workflow-lint, changes, build, smoke, verdicts]
+    needs: [migration-guard, workflow-lint, factory, changes, build, smoke, verdicts]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
