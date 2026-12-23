@@ -17,7 +17,7 @@ The agents are Sandcastle scripts in `.sandcastle/agent-workflows/`, each with i
 
 Explore and review read this section. When a ticket or spec leaves something open, they take the smallest fix that meets its goal (AGENTS.md, "Choosing a fix") themselves, and list it under **Assumptions** in their comment or verdict, where you can correct it: one line each, the choice, the option taken and why it is the smallest. An option that cannot be undone is a one-way door, below. They stop for a person only for one of these reasons:
 
-1. **A one-way door**: a choice that is expensive to undo once it ships, such as a Flyway migration, a URL or API that clients outside this repository rely on, or data written in a new format.
+1. **A one-way door**: a choice that is expensive to undo once it ships, such as a Flyway migration, a URL or API that callers outside this repository rely on, or data written in a new format.
 2. **A contradiction in the ticket or spec**: two parts of it ask for different things, or the code does not bear out what it claims, such as a bug that does not reproduce.
 3. **A security or data-loss decision**: who may see or change what, a secret, or deleting or overwriting data.
 4. **Something outside the repository**: an account, a token, a third party, or information only the reporter has.
