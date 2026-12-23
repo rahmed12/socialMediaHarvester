@@ -11,7 +11,7 @@ The judgement calls every change follows, checked in review. Read this file, the
 
 Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of its _Avoid_ words.
 
-A name says what the thing does or holds and how far it reaches, so a reader understands it without opening the code or the docs. This holds for code, workflows, variables, labels and messages alike. A name that promises more than the thing does misleads: a switch named `FACTORY_AUTO_MERGE` read as "the factory merges everything" when it merges only small, safe pull requests, so it became `FACTORY_MERGES_SMALL_SAFE_PRS`. This is "Meaningful Names" in Robert C. Martin's _Clean Code_, ch. 2: reveal intent, and avoid disinformation.
+A name claims no more than the thing does or covers, in code, workflows and labels alike, so a reader who trusts the name is not misled: a method named `refreshAllPosts` that refreshes only Tracked Posts misleads. This is "avoid disinformation" from "Meaningful Names" in Robert C. Martin's _Clean Code_, ch. 2.
 
 ## Frameworks
 
