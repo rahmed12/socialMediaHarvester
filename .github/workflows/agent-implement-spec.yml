@@ -127,6 +127,10 @@ on:
 permissions:
   contents: read # the checkout
 
+env:
+  GH_REPO: ${{ github.repository }}
+  RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
 # One run of this workflow at a time, repo-wide, and never cancelled. The queue
 # is shared state: two runs at once would both pick the same frontier ticket
 # and build it twice. `cancel-in-progress: false` matters just as much — a
@@ -146,8 +150,8 @@ concurrency:
 jobs:
   # ── survey ────────────────────────────────────────────────────────────────
   # Reads the spec's tickets and asks the decision module what this run is.
-  # No agent and no build — `gh`, `jq` and plain `node` — so it is cheap enough
-  # to run every fifteen minutes forever.
+  # No agent and no build, so it is cheap enough to run every fifteen minutes
+  # forever.
   survey:
     # Label runs are filtered here; cron and dispatch runs carry no label and
     # fall through.
@@ -168,7 +172,6 @@ jobs:
       by_hand: ${{ steps.decide.outputs.by_hand }}
 
     env:
-      GH_REPO: ${{ github.repository }}
       # A label or the chain names one spec. A cron tick, or the button left
       # blank, looks at every open spec labelled agent:implement-spec.
       REQUESTED_SPEC: ${{ github.event.issue.number || inputs.spec_issue }}
@@ -181,8 +184,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 1. Which specs? Every labelled one, oldest first, so a finished
-          #    spec waiting for its merge does not hide the others.
           specs="${REQUESTED_SPEC:-}"
           if [ -z "$specs" ]; then
             specs=$(gh issue list --state open --label "agent:implement-spec" \
@@ -195,11 +196,8 @@ jobs:
           fi
           echo "specs=${specs//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
-          # 2. For each: its native sub-issues in sub-issue order, each with
-          #    its labels and native "blocked by" links (a blocker outside the
-          #    spec too); the last stall notice the factory posted on it; and
-          #    the pull request from its branch. Read from the issue itself,
-          #    not through a label search: the search index can lag behind.
+          # Each spec's tickets are read from the issue itself, not through a
+          # label search: the search index can lag behind.
           echo "[]" > "$RUNNER_TEMP/specs-facts.json"
           for spec in $specs; do
             branch="agent/spec-${spec}"
@@ -232,8 +230,8 @@ jobs:
                   }
                 }' > "$RUNNER_TEMP/spec.json"
 
-            # The pull request's branch is compared with the default branch
-            # only when it exists; GitHub answers 404 otherwise.
+            # The spec's branch is compared with the default branch only when
+            # it exists; GitHub answers 404 otherwise.
             commits=0
             if [ "$(jq -r '.data.repository.ref != null' "$RUNNER_TEMP/spec.json")" = true ]; then
               default=$(jq -r .data.repository.defaultBranchRef.name "$RUNNER_TEMP/spec.json")
@@ -265,7 +263,7 @@ jobs:
           jq . "$RUNNER_TEMP/specs-facts.json"
 
       # The decision module, from this run's own ref like the rest of this
-      # file. It needs plain Node 22 and none of the factory's packages.
+      # file.
       - name: Checkout the decision module
         if: steps.read.outputs.specs != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -307,13 +305,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
+    permissions: {}
+
     steps:
       - name: Say on each stalled spec why nothing is built
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          GH_REPO: ${{ github.repository }}
           STOPS: ${{ needs.survey.outputs.stops }}
-          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           # The reason stays the first line: the next survey looks for it.
@@ -337,11 +335,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
+    permissions: {}
+
     steps:
       - name: Say once why the factory leaves each spec alone
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          GH_REPO: ${{ github.repository }}
           BY_HAND: ${{ needs.survey.outputs.by_hand }}
         run: |
           set -euo pipefail
@@ -382,7 +381,6 @@ jobs:
       tickets: ${{ steps.tickets.outputs.json }}
 
     env:
-      GH_REPO: ${{ github.repository }}
       SPEC: ${{ needs.survey.outputs.spec }}
 
     steps:
@@ -469,9 +467,7 @@ jobs:
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-      GH_REPO: ${{ github.repository }}
       SPEC: ${{ needs.survey.outputs.spec }}
-      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
     steps:
       - name: Check the tickets
@@ -494,14 +490,22 @@ jobs:
           }
 
           printf '%s' "$TICKETS" > /tmp/tickets.json
-          # Every rule, written as "what is wrong". An empty list means publish.
+          # tickets-schema.ts checked these rules already, but in the agent's
+          # own job: the step that hands them over runs after the agent, with
+          # whatever it left behind, `$GITHUB_ENV` included. So they are
+          # checked again here, where no agent ran, by the same rules: change
+          # both together. Each rule says what is wrong; none means publish.
           if ! jq -r '
             [
               (if (.tickets | type) != "array" or (.tickets | length) == 0
                then "The ticket writer returned no tickets." else empty end),
+              (if (.tickets | type) == "array" and (.tickets | length) > 50
+               then "The ticket writer returned \(.tickets | length) tickets; survey reads at most 50." else empty end),
               (.tickets // [] | to_entries[] | .key as $i | .value
                | (select((.title | type) != "string" or (.title | test("\\S") | not))
                   | "Ticket \($i) has no title."),
+                 (select((.title | type) == "string" and (.title | length) > 100)
+                  | "Ticket \($i) has a title longer than 100 characters."),
                  (select((.body | type) != "string" or (.body | test("\\S") | not))
                   | "Ticket \($i) has no body."),
                  (select(.points | IN(1, 2, 3, 5, 8, 13) | not)
@@ -511,7 +515,9 @@ jobs:
                  (.blocked_by[]? | select(type != "number" or . < 0 or . >= $i or . != floor)
                   | "Ticket \($i) is blocked by \(.), which is not an earlier ticket.")),
               (if (.assumptions | type) != "array"
-               then "The ticket writer returned no list of assumptions." else empty end)
+               then "The ticket writer returned no list of assumptions." else empty end),
+              (.assumptions[]? | select(type != "string" or (test("\\S") | not))
+               | "An assumption is blank.")
             ] | .[]
           ' /tmp/tickets.json > /tmp/problems.txt; then
             echo "The tickets are not in the shape this workflow reads." > /tmp/problems.txt
@@ -559,8 +565,7 @@ jobs:
           done
 
           # Blockers come first, so every link points at a ticket that exists.
-          # `ids` holds each ticket's database id, the id both links take.
-          ids=()
+          database_ids=()
           numbers=()
           total=$(jq '.tickets | length' /tmp/tickets.json)
           for i in $(seq 0 $((total - 1))); do
@@ -575,12 +580,12 @@ jobs:
             printf -- '- #%s %s\n' "$n" "$title" >> /tmp/created.md
 
             id=$(gh api "repos/${GH_REPO}/issues/${n}" --jq .id)
-            ids+=("$id")
+            database_ids+=("$id")
             gh api --method POST "repos/${GH_REPO}/issues/${SPEC}/sub_issues" \
               -F sub_issue_id="$id" --silent
             for j in $(jq -r ".tickets[$i].blocked_by[]" /tmp/tickets.json); do
               gh api --method POST "repos/${GH_REPO}/issues/${n}/dependencies/blocked_by" \
-                -F issue_id="${ids[$j]}" --silent
+                -F issue_id="${database_ids[$j]}" --silent
             done
           done
 
@@ -600,7 +605,6 @@ jobs:
           } > /tmp/spec-comment.md
           gh issue comment "$SPEC" --body-file /tmp/spec-comment.md
 
-          # Every ticket and link exists: the set is finished.
           gh issue edit "$SPEC" --remove-label "agent:creating-tickets"
 
   # A failure in either job above leaves `agent:creating-tickets` on, so the
@@ -617,9 +621,7 @@ jobs:
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-      GH_REPO: ${{ github.repository }}
       SPEC: ${{ needs.survey.outputs.spec }}
-      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
     steps:
       - name: Comment what was created
@@ -669,11 +671,9 @@ jobs:
     timeout-minutes: 90
 
     env:
-      GH_REPO: ${{ github.repository }}
       SPEC: ${{ needs.survey.outputs.spec }}
       TICKET: ${{ needs.survey.outputs.ticket }}
       BRANCH: agent/spec-${{ needs.survey.outputs.spec }}
-      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
     steps:
       - name: Checkout
@@ -809,16 +809,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           BASE: ${{ steps.branch.outputs.base }}
-          PUSHED: ${{ steps.push.outcome == 'success' }}
           BUILD: ${{ steps.build.outcome }}
           CHECK: ${{ steps.check.outcome }}
-          PUSHED_OUTCOME: ${{ steps.push.outcome }}
+          PUSH: ${{ steps.push.outcome }}
           JOB_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
           gh issue edit "$TICKET" --remove-label "agent:in-progress" || true
 
-          if [ "$PUSHED" = "true" ]; then
+          if [ "$PUSH" = success ]; then
             # Closing it is what advances the frontier: GitHub unblocks the
             # tickets it blocks, and the next run's survey can pick them.
             gh issue close "$TICKET"
@@ -842,7 +841,7 @@ jobs:
             # out of the queue, and it must not be retried forever either — so
             # it is parked for a person, and the tickets that do not wait on
             # it go on without it.
-            case "${BUILD}/${CHECK}/${PUSHED_OUTCOME}" in
+            case "${BUILD}/${CHECK}/${PUSH}" in
               failure/*) why="The agent's run failed." ;;
               success/failure/*) why="The agent left nothing to push: no commit, or changes it did not commit." ;;
               success/success/failure) why="The push to \`${BRANCH}\` failed. If the branch moved since this run checked it out, a push that is not forced is refused." ;;
@@ -866,11 +865,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
+    permissions: {}
+
     env:
-      GH_REPO: ${{ github.repository }}
       SPEC: ${{ needs.survey.outputs.spec }}
       BRANCH: agent/spec-${{ needs.survey.outputs.spec }}
-      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
     steps:
       - name: Open the draft pull request and hand it to the reviewer
@@ -950,6 +949,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
+    permissions: {}
+
     steps:
       - name: Start the next ticket
         env:
@@ -960,7 +961,6 @@ jobs:
           # for the whole factory is easier to reason about than two. The
           # cost: the PAT needs Actions: write for this line.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          GH_REPO: ${{ github.repository }}
           SPEC: ${{ needs.survey.outputs.spec }}
           REF: ${{ github.ref_name }}
         run: |
