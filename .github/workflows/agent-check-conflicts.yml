@@ -14,8 +14,8 @@ name: Agent — Find Factory Pull Requests With Conflicts
 #   starts agent-update-branch.yml, from `main`, for each of the factory's own
 #   pull requests that conflicts with its base. GitHub works mergeability out
 #   lazily, often just after a push to `main`, so a pull request it doesn't
-#   know about yet is asked about again, every 30 seconds for a minute and a
-#   half, then by the next run. No agent runs here.
+#   know about yet is asked about again a few times, then by the next run.
+#   No agent runs here.
 #
 #   Only the factory's own branches: the pull request's branch starts
 #   `agent/` and is in this repository. The author cannot tell them apart,
@@ -41,8 +41,9 @@ permissions:
   actions: write # starting agent-update-branch.yml
 
 # A newer run looks at every pull request again, so the older one can go.
-# Starting update-branch twice for one pull request is harmless: its runs
-# queue in that pull request's group, and a run with nothing to merge says so.
+# Starting update-branch twice for one pull request is harmless: in that pull
+# request's group a newer waiting run replaces an older one, and a run with
+# nothing to merge says so.
 concurrency:
   group: agent-check-conflicts
   cancel-in-progress: true

@@ -46,39 +46,16 @@ name: Agent — Review A Pull Request
 #   docs/agents/software-factory.md, "The push job", describes, which then
 #   posts the verdict and the inline comments. A refused push still posts the
 #   verdict, with the inline comments in it as text, since the commit they
-#   point at is not on GitHub. `finish` asks the decision module
-#   (.sandcastle/agent-workflows/decide/review-run.ts) what the run comes to
-#   and carries out its answer: `needs-a-human`, with a comment saying why,
-#   for a run that failed, was cancelled, was refused or went to the fallback
-#   branch, and otherwise what the review means (below).
+#   point at is not on GitHub.
 #
-# HOW IT ENDS: ONLY SERIOUS FINDINGS HOLD IT UP
-#   The review marks every finding serious or minor, and its result records
-#   the commit it reviewed and the head after its own fixes. The decision
-#   module (.sandcastle/agent-workflows/decide/review-loop.ts) answers from
-#   that and the rounds the PR has used:
-#     - nothing serious: pass. `finish` records the commit the result is
-#       for, the head after the review's own fixes, in a comment ending
-#       `<!-- factory:reviewed <sha> -->`. The PR goes ready only once CI is
-#       green on that same commit too, which agent-ci-result.yml decides.
-#       Ready means reviewed and passed; the merge is still a human's.
-#     - serious findings, all fixed: a fresh review in a new run, which sees
-#       none of this one. `finish` comments the round, then adds
-#       `agent:review` itself.
-#     - a serious finding left: `needs-a-human`, with its stop reason.
-#     - serious findings fixed again after two extra rounds: `needs-a-human`,
-#       with a summary of each round.
-#   Anything but a pass leaves the PR a draft, or makes it one again. Rounds
-#   are counted from hidden `factory:round` markers in the factory's
-#   comments. FACTORY_PAT is the maintainer's token, so a label event cannot
-#   say who added it: the factory's comes right after its marker, and any
-#   other `agent:review` or `agent:implement` is a person's and starts the
-#   count again. update-branch's review after a resolved conflict carries a
-#   marker too, and is not a round; a CI fix is a round, counted with the
-#   reviews. A refused push leaves the PR a draft: the verdict is about
-#   fixes that are not on it. However the run ends, `finish` last starts
-#   agent-ci-result.yml for the PR, which acts on CI's result for the head
-#   once no agent is on it.
+# HOW IT ENDS
+#   `finish` asks the decision module
+#   (.sandcastle/agent-workflows/decide/review-run.ts) what the run comes to
+#   and carries out its answer, as docs/agents/software-factory.md, "The
+#   review loop", says. Only CI's result marks the PR ready, so a pass here
+#   only records the commit it is for. However the run ends, `finish` last
+#   starts agent-ci-result.yml for the PR, since CI may have ended while this
+#   run was on it.
 #
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
@@ -412,12 +389,14 @@ jobs:
       contents: read # the checkout of the decision module
 
     steps:
-      - name: Checkout the decision module
+      - name: Checkout the decision module and the history action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .sandcastle/agent-workflows/decide
 
       # The decision module needs Node 22.18 or later, and none of the factory's packages.
       - name: Setup Node.js 22
@@ -433,14 +412,18 @@ jobs:
           path: ${{ runner.temp }}/handover
           merge-multiple: true
 
+      - name: Read the PR's history, which the round count is read from
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ secrets.FACTORY_PAT }}
+
       - name: Decide what happens next
-        # The facts: how each job ended, the push action's answer, the
-        # review's result, and the PR's label events and its comments from
-        # people with write access, from which the round count is read, so it
-        # survives between runs. The push's reason names files from the
-        # commits, so it goes through env and jq, never into the script. The
-        # result's two commits come from the event and the push, not from the
-        # agent's job: what the review started from, and what it left.
+        # The push's reason names files from the commits, so it goes through
+        # env and jq, never into the script. The result's two commits come
+        # from the event and the push, not from the agent's job: what the
+        # review started from, and what it left.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           REVIEW_RESULT: ${{ needs.review.result }}
@@ -452,12 +435,6 @@ jobs:
           PUSHED_HEAD: ${{ needs.push.outputs.head }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
-            --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' \
-            | jq -s . > "$RUNNER_TEMP/labels.json"
-          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
-            --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | {body, at: .created_at}' \
-            | jq -s . > "$RUNNER_TEMP/comments.json"
           # A verdict without its `## Standards:` heading is not a review, so it is no result either.
           results="$RUNNER_TEMP/handover/results"
           result="$results/review-result.json"
@@ -465,8 +442,7 @@ jobs:
             echo null > "$RUNNER_TEMP/no-result.json"
             result="$RUNNER_TEMP/no-result.json"
           fi
-          jq -n --slurpfile review "$result" --slurpfile labels "$RUNNER_TEMP/labels.json" \
-            --slurpfile comments "$RUNNER_TEMP/comments.json" \
+          jq -n --slurpfile review "$result" --slurpfile history "$RUNNER_TEMP/history.json" \
             --arg reviewJob "$REVIEW_RESULT" --arg pushJob "$PUSH_RESULT" --arg decision "$DECISION" \
             --arg reason "$REASON" --arg fallback "$FALLBACK" --arg fallbackUrl "$FALLBACK_URL" \
             --arg branch "$BRANCH" --arg fallbackBranch "$FALLBACK_BRANCH" \
@@ -475,16 +451,13 @@ jobs:
               push: {decision: (if $decision == "" then null else $decision end), $reason,
                      fallback: ($fallback == "true"), $fallbackUrl},
               $branch, $fallbackBranch,
-              review: ($review[0] | if . == null then null else . + {reviewedCommit: $reviewed, $head} end),
-              labelsAdded: $labels[0], comments: $comments[0]}' > "$RUNNER_TEMP/facts.json"
+              review: ($review[0] | if . == null then null else . + {reviewedCommit: $reviewed, $head} end)}
+              + $history[0]' > "$RUNNER_TEMP/facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts review-run < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
           jq . "$RUNNER_TEMP/next.json"
 
       - name: Act on the decision
-        # Ready means reviewed and passed with CI green on the same commit, so
-        # a pass only records the commit, and agent-ci-result.yml marks the
-        # PR ready; anything else leaves it a draft, or makes it one again. A
-        # fresh review is announced in a comment before its label goes on:
+        # A fresh review is announced in a comment before its label goes on:
         # the marker ending it is how a later run tells the factory's label
         # from a person's. Every comment is tagged, so a later run leaves it
         # out of what its agent reads.
@@ -534,7 +507,7 @@ jobs:
           fi
 
       - name: Stop for a person when no decision was made
-        # Only when the two steps above broke, so nobody said what the run came to.
+        # Only when the steps above broke, so nobody said what the run came to.
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}

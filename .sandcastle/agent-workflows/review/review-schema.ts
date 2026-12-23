@@ -24,8 +24,9 @@ export const reviewSchema = z
             .enum(stopReasons)
             .nullable()
             .describe(
-              "For a finding you left unfixed, why: one of the stop reasons in docs/agents/software-factory.md, or " +
-                "protected-file when the fix is in .github/ or .sandcastle/. null for a fixed finding."
+              'For a finding you left unfixed, why: its stop reason, from docs/agents/software-factory.md, "Stop ' +
+                'reasons", or protected-file, which is not a stop reason, when its fix is in files the prompt says ' +
+                "to leave untouched. null for a fixed finding."
             ),
           path: z
             .string()

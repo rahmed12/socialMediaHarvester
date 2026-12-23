@@ -1056,7 +1056,7 @@ jobs:
             echo ""
             echo "---"
             echo ""
-            echo "Opened by [this run](${RUN_URL}). The reviewer has been asked to read it. It stays a draft until the verdict is posted."
+            echo "Opened by [this run](${RUN_URL}). The reviewer has been asked to read it. It stays a draft until its review and CI both pass for the same commit."
           } > "$RUNNER_TEMP/pr-body.md"
 
           url="$(gh pr create \

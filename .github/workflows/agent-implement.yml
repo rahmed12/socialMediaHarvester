@@ -13,8 +13,8 @@ name: Agent — Implement A Ticket
 #   *build* has not been removed from the *merge*.
 #
 #   Then it hands that pull request to the reviewer: it adds `agent:review`,
-#   which starts agent-review.yml. The reviewer marks the PR ready once its
-#   verdict is posted. The merge stays a human's.
+#   which starts agent-review.yml. The PR goes ready once its review and
+#   CI have both passed for the same commit. The merge stays a human's.
 #
 #   Every run pushes to a branch of its own, `agent/issue-<n>-<run id>`. A
 #   retry never pushes onto the branch an earlier run left behind, so nothing
@@ -290,7 +290,7 @@ jobs:
             echo "---"
             echo ""
             echo "Closes #${ISSUE_NUMBER}. Built unattended by [this run](${RUN_URL})."
-            echo "The reviewer has been asked to read it. It stays a draft until the verdict is posted."
+            echo "The reviewer has been asked to read it. It stays a draft until its review and CI both pass for the same commit."
           } >> "$body_file"
 
           # nullglob: no screenshots means no --attach, and the PR still opens.
