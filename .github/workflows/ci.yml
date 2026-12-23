@@ -101,15 +101,16 @@ jobs:
           cache: npm
           cache-dependency-path: .sandcastle/package-lock.json
 
+      # Before the install, on Node's own test runner and without tsx: the way a workflow runs the decision module,
+      # so an import of a package fails here.
+      - name: Decision module tests
+        run: npm test --prefix .sandcastle
+
       - name: Install the factory's packages
         run: npm ci --prefix .sandcastle
 
       - name: Type-check
         run: npm run typecheck --prefix .sandcastle
-
-      # Node's own test runner on the .ts files, without tsx: the way a workflow runs the decision module.
-      - name: Decision module tests
-        run: npm test --prefix .sandcastle
 
   changes:
     name: Detect changes the smoke tests and the verdict test cover
