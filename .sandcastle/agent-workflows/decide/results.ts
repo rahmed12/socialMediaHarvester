@@ -35,6 +35,7 @@ export interface ResultFacts {
  * `nothing`: not the factory's to act on. `wait`: a result is still to come,
  * and whatever brings it asks again; the pull request is not ready meanwhile.
  * `pass`: a passing review and a green CI are both for `commit`, the head.
+ * `retry`: take `label` off and put it on again, since its run never started.
  */
 export type ResultStep =
   | { action: "nothing"; reason: string }
@@ -42,6 +43,7 @@ export type ResultStep =
   | { action: "pass"; commit: string; reason: string }
   | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
   | { action: "review-again"; label: string; marker: string; reason: string }
+  | { action: "retry"; label: string; marker: string; reason: string }
   | { action: "stop"; reason: string };
 
 /** GitHub's conclusions that say the code fails; `cancelled` is a newer push's or a person's. */
@@ -59,14 +61,28 @@ export function afterResults(facts: ResultFacts): ResultStep {
   if (pr.labels.includes("needs-a-human")) {
     return { action: "nothing", reason: "It has `needs-a-human`: a person decides what happens next." };
   }
-  const busy = ["agent:in-progress", ...LOOP_LABELS].filter((label) => pr.labels.includes(label));
-  if (busy.length > 0) {
+  const head = short(pr.head);
+  const waiting = waitingLabels(facts);
+  if (waiting.length > 0) {
+    const coming = waiting.find(({ orphaned }) => !orphaned);
+    if (coming) {
+      return {
+        action: "wait",
+        reason: `It has \`${coming.label}\`: an agent's run on it is going or about to start, and asks again when it ends.`,
+      };
+    }
+    if (pr.mergeable === "CONFLICTING") return conflicting(head);
+    const { label } = waiting[0];
     return {
-      action: "wait",
-      reason: `It has \`${busy[0]}\`: an agent's run on it is going or about to start, and asks again when it ends.`,
+      action: "retry",
+      label,
+      marker: roundMarker("retry", label),
+      reason:
+        `\`${label}\` went on before the last agent's run on the pull request started, and is still on, so its own ` +
+        "run never started: GitHub starts none on a pull request with conflicts, and drops a waiting run when " +
+        "another queues behind it. It goes on again.",
     };
   }
-  const head = short(pr.head);
   if (!ci || ci.commit !== pr.head) {
     return { action: "wait", reason: `CI has no result for ${head}, the head, yet; its run asks again when it ends.` };
   }
@@ -135,6 +151,24 @@ const conflicting = (head: string): ResultStep => ({
 });
 
 const short = (sha: string) => sha.slice(0, 7);
+
+/**
+ * The agent's label on the pull request, and the loop labels still waiting
+ * for their runs. A run takes its loop label off as it puts
+ * `agent:in-progress` on, so a loop label that went on before the last
+ * `agent:in-progress` did, and is still on, has lost its run.
+ */
+function waitingLabels(facts: ResultFacts): { label: string; orphaned: boolean }[] {
+  const { labels } = facts.pullRequest;
+  if (labels.includes("agent:in-progress")) return [{ label: "agent:in-progress", orphaned: false }];
+  const lastAdded = (label: string) =>
+    Math.max(-Infinity, ...facts.labelsAdded.filter((added) => added.label === label).map(({ at }) => Date.parse(at)));
+  const lastStart = lastAdded("agent:in-progress");
+  return LOOP_LABELS.filter((label) => labels.includes(label))
+    .map((label) => ({ label, at: lastAdded(label) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ label, at }) => ({ label, orphaned: at < lastStart }));
+}
 
 /** A marker ending its comment, not one quoted inside it. */
 const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40}) -->\s*$/;

@@ -197,7 +197,7 @@ jobs:
               gh pr ready "$PR_NUMBER"
               exit 0
               ;;
-            wait | fix-ci | review-again | stop) ;;
+            wait | fix-ci | review-again | retry | stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
@@ -232,6 +232,18 @@ jobs:
                 printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
               } > /tmp/round.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
+              gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+              ;;
+            retry)
+              # Taken off first, since a label already on starts nothing.
+              {
+                jq -r .reason "$answer"
+                echo ""
+                printf '[Logs](%s).\n' "$RUN_URL"
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+              } > /tmp/retry.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/retry.md
+              gh pr edit "$PR_NUMBER" --remove-label "$(jq -r .label "$answer")"
               gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
               ;;
             stop)

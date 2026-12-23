@@ -145,6 +145,72 @@ describe("waiting for a result", () => {
     assert.equal(afterResults(facts({}, { labels: ["agent:implement"] })).action, "wait");
   });
 
+  test("a loop label added after the last agent's run started waits for its own run", () => {
+    const step = afterResults(
+      facts(
+        {
+          labelsAdded: [
+            { label: "agent:in-progress", at: "2026-12-23T10:00:00Z" },
+            { label: "agent:implement", at: "2026-12-23T10:30:00Z" },
+          ],
+        },
+        { labels: ["agent:implement"] },
+      ),
+    );
+
+    assert.equal(step.action, "wait");
+  });
+});
+
+describe("a loop label whose run never started", () => {
+  // CI failed on a head GitHub had not yet found conflicting, so the label started nothing;
+  // update-branch then ran, and ended.
+  const ciRound = factoryRound("Round 1 of 2: CI failed on c0ffee0.", "ci", "agent:implement", "2026-12-23T10:30:00Z");
+  const updateStarted = { label: "agent:in-progress", at: "2026-12-23T10:40:00Z" };
+  const orphaned = facts(
+    { labelsAdded: [ciRound.label, updateStarted], comments: [ciRound.comment] },
+    { labels: ["agent:implement"] },
+  );
+
+  test("is put back, announced as the factory's, once another run has started since it went on", () => {
+    assert.deepEqual(afterResults(orphaned), {
+      action: "retry",
+      label: "agent:implement",
+      marker: "<!-- factory:round retry agent:implement -->",
+      reason:
+        "`agent:implement` went on before the last agent's run on the pull request started, and is still on, so its own run never started: GitHub starts none on a pull request with conflicts, and drops a waiting run when another queues behind it. It goes on again.",
+    });
+  });
+
+  test("putting it back is no round, so the CI failure after it is still the second", () => {
+    const retry = factoryRound("`agent:implement` goes on again.", "retry", "agent:implement", "2026-12-23T10:50:00Z");
+    const step = afterResults(
+      facts({
+        labelsAdded: [ciRound.label, updateStarted, retry.label],
+        comments: [ciRound.comment, retry.comment],
+      }),
+    );
+
+    assert.equal(step.action === "fix-ci" && step.round, 2);
+  });
+
+  test("waits while the pull request conflicts with its base, since the label would start nothing", () => {
+    assert.equal(afterResults({ ...orphaned, pullRequest: { ...orphaned.pullRequest, mergeable: "CONFLICTING" } }).action, "wait");
+  });
+
+  test("waits while another loop label's run is still to start, which asks again when it ends", () => {
+    const review = { label: "agent:review", at: "2026-12-23T10:45:00Z" };
+    const step = afterResults({
+      ...orphaned,
+      pullRequest: { ...orphaned.pullRequest, labels: ["agent:implement", "agent:review"] },
+      labelsAdded: [...orphaned.labelsAdded, review],
+    });
+
+    assert.equal(step.action, "wait");
+  });
+});
+
+describe("waiting for a result, continued", () => {
   test("a failure for an older commit does not count for the head", () => {
     assert.deepEqual(afterResults(facts({ ci: { commit: REVIEWED, conclusion: "failure", url: CI_URL } })), {
       action: "wait",

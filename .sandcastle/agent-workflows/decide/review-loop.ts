@@ -64,15 +64,10 @@ export const LOOP_LABELS = [REVIEW, IMPLEMENT];
 export const EXTRA_ROUNDS = 2;
 
 /**
- * Why the factory adds a loop label itself. `review`: a fresh review after
- * serious fixes, one of the extra rounds. `ci`: the implementer fixing a CI
- * failure, a round too, counted with the reviews. `update`: a fresh review
- * after update-branch resolved conflicts, which `main` moving caused, so it is
- * the factory's label but not a round. `unreviewed`: a fresh review of commits
- * that passed CI but that no passing review is for, such as a CI fix's; not a
- * round, since what made the commits was one, or was a person's.
+ * Why the factory adds a loop label itself: docs/agents/software-factory.md,
+ * "The review loop", says what each kind is for. Only the COUNTED kinds are rounds.
  */
-export type RoundKind = "review" | "ci" | "update" | "unreviewed";
+export type RoundKind = "review" | "ci" | "update" | "unreviewed" | "retry";
 
 const COUNTED: RoundKind[] = ["review", "ci"];
 
