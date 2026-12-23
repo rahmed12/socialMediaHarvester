@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { afterResults, type ResultFacts } from "./results.ts";
+import { afterResults, whyLeftAlone, type ResultFacts } from "./results.ts";
 import { factoryRound } from "./test-facts.ts";
 
 const HEAD = "c0ffee0000000000000000000000000000000000";
@@ -123,6 +123,20 @@ describe("pull requests the factory leaves alone", () => {
 
   test("a closed one", () => {
     assert.equal(afterResults(facts({}, { state: "MERGED" })).action, "nothing");
+  });
+});
+
+describe("whether the pull request is the factory's, asked on its own when gathering the other facts failed", () => {
+  test("an open factory pull request is", () => {
+    assert.equal(whyLeftAlone(facts().pullRequest), null);
+  });
+
+  test("one with needs-a-human is not, nor a closed one", () => {
+    assert.equal(
+      whyLeftAlone(facts({}, { labels: ["needs-a-human"] }).pullRequest),
+      "It has `needs-a-human`: a person decides what happens next.",
+    );
+    assert.equal(whyLeftAlone(facts({}, { state: "CLOSED" }).pullRequest), "The pull request is closed.");
   });
 });
 

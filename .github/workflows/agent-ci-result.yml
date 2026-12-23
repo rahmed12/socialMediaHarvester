@@ -91,6 +91,22 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Read the pull request
+        id: pr
+        # On its own and first, so a later step that fails still knows
+        # whether the pull request is the factory's to stop for a person.
+        if: env.PR_NUMBER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh pr view "$PR_NUMBER" \
+            --json state,headRefOid,headRefName,isCrossRepository,mergeable,labels \
+            --jq '{state, head: .headRefOid, headRefName, isCrossRepository, mergeable, labels: [.labels[].name]}' \
+            > "$RUNNER_TEMP/pr.json"
+          node .sandcastle/agent-workflows/decide/cli.ts left-alone < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/left-alone.json"
+          echo "factorys=$(jq '.reason == null' "$RUNNER_TEMP/left-alone.json")" >> "$GITHUB_OUTPUT"
+
       - name: Read the pull request's history, which the round count is read from
         if: env.PR_NUMBER != ''
         uses: ./.github/actions/pull-request-history
@@ -110,10 +126,6 @@ jobs:
             echo "action=nothing" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          gh pr view "$PR_NUMBER" \
-            --json state,headRefOid,headRefName,isCrossRepository,mergeable,labels \
-            --jq '{state, head: .headRefOid, headRefName, isCrossRepository, mergeable, labels: [.labels[].name]}' \
-            > "$RUNNER_TEMP/pr.json"
           head="$(jq -r .head "$RUNNER_TEMP/pr.json")"
           # CI's latest run on the head, a re-run included; none yet is null.
           gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
@@ -265,14 +277,14 @@ jobs:
               ;;
           esac
 
-      - name: Stop for a person when acting failed
-        # Only on a factory pull request the module answered for, so nobody
-        # is left thinking a fix or a review is under way.
-        if: failure() && steps.act.outcome == 'failure'
+      - name: Stop for a person when deciding or acting failed
+        # Only on a factory pull request, so nobody is left thinking a fix or
+        # a review is under way, and the loop does not stall without a word.
+        if: failure() && steps.pr.outputs.factorys == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
-          printf 'Acting on the CI result failed — [logs](%s). The logs say what happened. <!-- factory:status -->\n' \
+          printf 'Deciding or acting on the CI result failed — [logs](%s). The logs say what happened. <!-- factory:status -->\n' \
             "$RUN_URL" > /tmp/report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/report.md
