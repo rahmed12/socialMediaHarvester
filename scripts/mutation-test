@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: [MUTATION_TEST_SPEEDUPS=off] scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…] (skill mutation-testing).
-# Without files it mutates the classes changed since main, changed lines only; prints surviving mutants, then score.
+# Without files: lines changed since main, and whole classes whose tests alone changed; prints survivors, then score.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -38,14 +38,19 @@ lines=target/mutation-test.lines
 # The base is where the branch left main: one diff from it holds the committed, staged and unstaged changes
 base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
 
+# changed_test_files <git diff option>…: the test class files changed since the base, one per line
+changed_test_files() {
+	{ git diff --name-only "$@" "$base" -- 'src/test/java/*Test.java'
+		git ls-files --others --exclude-standard -- 'src/test/java/*Test.java'; } | sort -u
+}
+
 # The test classes changed since the base, comma-separated; empty when there are none
 changed_tests() {
 	local file class list=''
 	while IFS= read -r file; do
 		class=${file#src/test/java/}; class=${class%.java}
 		list+="${list:+,}${class//\//.}"
-	done < <({ git diff --name-only --diff-filter=d "$base" -- 'src/test/java/*Test.java'
-		git ls-files --others --exclude-standard -- 'src/test/java/*Test.java'; } | sort -u)
+	done < <(changed_test_files --diff-filter=d)
 	echo "$list"
 }
 
@@ -75,9 +80,35 @@ else
 			for (line = start; line < start + count; line++) print path, line
 		}' >"$lines"
 	git ls-files --others --exclude-standard -- 'src/main/java/*.java' | sed 's/$/ */' >>"$lines"
+	declare -A at_base=() changed_tests_of_class_without_lines=()
+	while IFS= read -r main_file; do at_base[$main_file]=1; done < <(git ls-tree -r --name-only "$base" -- src/main/java)
+	while IFS= read -r test_file; do
+		package=${test_file#src/test/java/}; package=${package%"${package##*/}"}
+		test_class=${test_file##*/}; test_class=${test_class%.java}
+		# The longest <Class> of <Class>*Test that exists, or did at the base: a class the branch moved or deleted is
+		# still its class, not a shorter one sharing its prefix
+		main_file=''
+		for ((length = ${#test_class} - 4; length > 0; length--)); do
+			candidate=src/main/java/$package${test_class:0:length}.java
+			if [ -f "$candidate" ] || [ -n "${at_base[$candidate]:-}" ]; then main_file=$candidate; break; fi
+		done
+		if [ -f "$main_file" ] && ! awk -v main="$main_file" '$1 == main { found = 1; exit } END { exit !found }' "$lines"
+		then
+			tests_so_far=${changed_tests_of_class_without_lines[$main_file]:-}
+			changed_tests_of_class_without_lines[$main_file]=${tests_so_far:+$tests_so_far, }$test_class
+		fi
+	done < <(changed_test_files --no-renames)
+	if [ ${#changed_tests_of_class_without_lines[@]} -gt 0 ]; then
+		while IFS= read -r main_file; do
+			echo "Mutating whole, as its tests changed and it has no changed lines: $main_file" \
+				"(${changed_tests_of_class_without_lines[$main_file]})"
+			echo "$main_file *" >>"$lines"
+		done < <(printf '%s\n' "${!changed_tests_of_class_without_lines[@]}" | sort)
+	fi
 	mapfile -t files < <(cut -d' ' -f1 "$lines" | sort -u)
 	if [ ${#files[@]} -eq 0 ]; then
-		echo "No changed lines under src/main/java since main: nothing to mutate. Name the files to mutate whole ones."
+		echo "No changed lines under src/main/java since main, nor changed tests named after a class there: nothing to" \
+			"mutate. Name the files to mutate whole ones."
 		exit 0
 	fi
 fi

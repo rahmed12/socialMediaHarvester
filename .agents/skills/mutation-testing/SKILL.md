@@ -8,7 +8,7 @@ description: "Mutation-test Java changes with PIT, then read the report: list th
 PIT lives in the `mutation` Maven profile, so `./mvnw verify` and CI never run it. Run it through the script:
 
 ```bash
-scripts/mutation-test                       # the classes changed since main; reports changed lines only
+scripts/mutation-test                       # the changed lines since main; whole classes whose tests alone changed
 scripts/mutation-test src/main/java/com/harvester/socialmediaharvester/model/CountedRateLimit.java   # whole class
 scripts/mutation-test --tests 'com.harvester.socialmediaharvester.service.RateLimitServiceTest'      # other tests
 scripts/mutation-test --tests changed       # the test classes changed since main
@@ -17,7 +17,7 @@ MUTATION_TEST_SPEEDUPS=off scripts/mutation-test   # plain PIT, every speed-up o
 
 **A verdict you doubt: rerun with `MUTATION_TEST_SPEEDUPS=off`.** That run is plain PIT on the version in `pom.xml`, the reference the [speed-ups](#speed-ups) must match.
 
-With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. It writes the lines to test to `target/mutation-test.lines` (`path line`, or `path *` for an untracked file or one named on the command line, which is mutated whole) and reports only the mutants on those lines. By default each class is tested by `<Class>*Test` and by the test classes changed since main, such as a controller test covering a DTO. When every mutant is `NO_COVERAGE`, its real tests have other names and didn't change, so pass them with `--tests` (comma-separated globs).
+With no files, it diffs against where the branch left `main`, so committed, staged, unstaged and untracked changes all count. It writes the lines to test to `target/mutation-test.lines` (`path line`, or `path *` for a class mutated whole: one untracked, named on the command line, or whose tests changed when it didn't) and reports only the mutants on those lines. A test class maps to the class it is named after, `<Class>Test` or `<Class><Anything>Test` in the same package, the longest such class that exists. By default each class is tested by `<Class>*Test` and by the test classes changed since main, such as a controller test covering a DTO. When every mutant is `NO_COVERAGE`, its real tests have other names and didn't change, so pass them with `--tests` (comma-separated globs).
 
 Each run replaces these files below `target/`, and `clean` deletes them:
 
@@ -25,6 +25,16 @@ Each run replaces these files below `target/`, and `clean` deletes them:
 - `target/pit-reports/index.html`: the same data, line by line, for a human to open in a browser.
 - `target/mutation-test.log`: PIT's output, for when the run fails.
 - `target/mutation-test-install.log`: the last install of the speed-up plugins, for when it failed.
+
+## Mutate whole classes when
+
+Changed lines can miss what a change breaks. Name the files to mutate them whole when:
+
+- the change alters something other code in the class relies on: a field, a constant, a shared private helper, or a condition or return value other methods use;
+- the class is code where a missed bug is costly: sign-in, encryption, tokens and secrets, code that writes stored data, code that publishes to a Platform, and Rate Limits;
+- the changed lines yield too few mutants, about three or fewer, for the score to say much.
+
+In any whole-class run, named or because only its tests changed, survivors on changed lines are accounted for as in [Acting on a survivor](#acting-on-a-survivor). Survivors on unchanged lines are existing gaps: listing them in the PR accounts for them, and fix only those the change made reachable.
 
 ## Speed-ups
 
@@ -42,7 +52,7 @@ Speed-ups on: lighter JIT, grouping; off: changed-lines filter (install failed; 
 
 **When the speed-ups line says `PIT patch does not apply`, or a speed-up needs PIT's source**, see [pit-patch.md](pit-patch.md).
 
-After changing PIT's version, the `mutation` profile or a speed-up, run `scripts/mutation-test-verdicts`: it compares every mutant's verdict with and without the speed-ups and checks each way one turns off. It takes about 7 minutes on CI. Its runs with the speed-ups and the off switch leave their reports in this checkout's `target/`; the others run in a copy and keep each one's logs and reports in `target/mutation-test-verdicts/<run>/`. CI runs it on a pull request that changes one of them. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
+After changing PIT's version, the `mutation` profile, a speed-up or `scripts/mutation-test`, run `scripts/mutation-test-verdicts`: it compares every mutant's verdict with and without the speed-ups, checks each way one turns off, and checks which classes a test-only change mutates whole. It takes about 7 minutes on CI. Its runs with the speed-ups and the off switch leave their reports in this checkout's `target/`; the others run in a copy and keep each one's logs and reports in `target/mutation-test-verdicts/<run>/`. CI runs it on a pull request that changes one of them. A new speed-up, or a new way for one to be off, is a new entry in its `RUNS`.
 
 ## The survivors
 

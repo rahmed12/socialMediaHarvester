@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Tests for scripts/mutation-test: its speed-ups never change a verdict (#198). Run: scripts/mutation-test-verdicts
-# Real PIT runs, so CI runs it only when PIT or a speed-up changes.
+# Tests for scripts/mutation-test: speed-ups keep every verdict (#198); test-only changes mutate classes whole (#208).
+# Real PIT runs, so CI runs it only when PIT, a speed-up or the script changes. Run: scripts/mutation-test-verdicts
 import collections
 import contextlib
 import csv
@@ -34,6 +34,7 @@ PATCH_NOT_APPLYING = "with a PIT patch that doesn't apply"
 CHANGED_LINES = "on changed lines with the speed-ups"
 CHANGED_LINES_OFF = "on changed lines with the off switch"
 NO_MUTANTS_ON_CHANGED_LINES = "on a changed line without mutants"
+TESTS_CHANGED = "with tests changed since main"
 FILTER = "changed-lines filter"
 # On when PIT runs patched with the grouper and reset plugins: several classes per test JVM
 GROUPING = "grouping"
@@ -144,15 +145,47 @@ def changing(lines_of):
                         lines[line - 1] = LINE_ON_MAIN
                 with open(source, "w", encoding="utf-8") as java:
                     java.write("\n".join(lines))
-            commit_in_copy("main before the changed lines", "-a")
-            git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
-            git(COPY, "checkout", "HEAD~", "--", *CLASSES)
+            commit_as_main("main before the changed lines", CLASSES)
             yield
     return setup
 
 
-# Each run's environment, the checkout it runs in, the classes it names (none: those changed since main) and its
-# setup, which gets the runs before it. In the order they run; every run must give the off switch's verdicts.
+def commit_as_main(message, paths):
+    commit_in_copy(message, "--", *paths)
+    git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(COPY, "checkout", "HEAD~", "--", *paths)
+
+
+TESTS_ONLY, CODE_AND_TESTS, TESTS_DELETED = CLASSES[3], CLASSES[2], CLASSES[5]
+
+
+def test_of(main_class, suffix="Test"):
+    return main_class.replace("src/main/", "src/test/").replace(".java", suffix + ".java")
+
+
+def tests_changing(runs):
+    code_lines = {line for line in changed_lines(runs[OFF_SWITCH].verdicts)
+                  if line[0] == os.path.basename(CODE_AND_TESTS)}
+
+    @contextlib.contextmanager
+    def setup():
+        with changing(lambda _: code_lines)(runs):
+            with open(os.path.join(COPY, test_of(CODE_AND_TESTS)), "a", encoding="utf-8") as java:
+                java.write(LINE_ON_MAIN + "\n")
+            commit_as_main("main before the changed test", [test_of(CODE_AND_TESTS)])
+            os.remove(os.path.join(COPY, test_of(TESTS_DELETED)))
+            # <Class><Anything>Test maps to the longest class: PlatformErrorText, not Platform
+            with open(os.path.join(COPY, test_of(TESTS_ONLY)), encoding="utf-8") as java:
+                test = java.read()
+            with open(os.path.join(COPY, test_of(TESTS_ONLY, "AddedTest")), "x", encoding="utf-8") as java:
+                name = os.path.basename(TESTS_ONLY).removesuffix(".java")
+                java.write(test.replace(f"class {name}Test", f"class {name}AddedTest"))
+            yield
+    return setup()
+
+
+# Each run's environment, checkout, classes named (none: those changed since main) and setup, which gets the runs
+# before it. In order; all but TESTS_CHANGED, which deletes a test, must give the off switch's verdicts.
 RUNS = {
     WITH_SPEEDUPS: ({"MUTATION_TEST_SPEEDUPS": "on"}, ROOT, CLASSES, nothing_to_set_up),
     OFF_SWITCH: ({"MUTATION_TEST_SPEEDUPS": "off"}, ROOT, CLASSES, nothing_to_set_up),
@@ -163,8 +196,10 @@ RUNS = {
     CHANGED_LINES_OFF: ({"MUTATION_TEST_SPEEDUPS": "off"}, COPY, [],
                         changing(lambda runs: changed_lines(runs[OFF_SWITCH].verdicts))),
     NO_MUTANTS_ON_CHANGED_LINES: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], changing(lambda runs: {NO_MUTANTS_LINE})),
+    TESTS_CHANGED: ({"MUTATION_TEST_SPEEDUPS": "on"}, COPY, [], tests_changing),
 }
 SPEEDUPS_LINE = re.compile(r"^Speed-ups on: (?P<on>.*?)(?:; off: (?P<off>.*))?$", re.MULTILINE)
+WHOLE_CLASS_LINE = re.compile(r"^Mutating whole, as its tests changed and it has no changed lines: (\S+) \(", re.M)
 # The script's report: each surviving mutant, then the counts; the time in brackets differs between runs
 REPORT_LINE = re.compile(r"^(src/main/java/\S+:\d+  .*|Mutants: [^(]*)", re.MULTILINE)
 
@@ -300,6 +335,25 @@ class MutationVerdictsTest(unittest.TestCase):
         self.assertNotIn(NO_MUTANTS_LINE, mutated)
         self.assertIn(f"Mutants: none (PIT found nothing to mutate on the changed lines of {CLASSES[-1]})\n",
                       run.output)
+
+    def test_a_class_whose_tests_changed_and_code_didnt_is_mutated_whole_and_the_script_says_so(self):
+        run = self.run_named(TESTS_CHANGED)
+        self.assertEqual(set(WHOLE_CLASS_LINE.findall(run.output)), {TESTS_ONLY, TESTS_DELETED}, run.output)
+        plain = self.run_named(OFF_SWITCH).verdicts
+        changed = changed_lines(plain)
+
+        def mutants(verdicts, main_class, on_line=lambda line: True):
+            return {mutant[:5] for mutant in verdicts
+                    if mutant[0] == os.path.basename(main_class) and on_line((mutant[0], int(mutant[4])))}
+
+        for main_class in (TESTS_ONLY, TESTS_DELETED):
+            with self.subTest(main_class):
+                self.assertTrue(mutants(plain, main_class), f"no mutants of {main_class} {OFF_SWITCH}")
+                self.assertEqual(mutants(run.verdicts, main_class), mutants(plain, main_class))
+        on_changed_lines = mutants(plain, CODE_AND_TESTS, lambda line: line in changed)
+        self.assertTrue(on_changed_lines, f"no mutants on the changed lines of {CODE_AND_TESTS}")
+        self.assertLess(len(on_changed_lines), len(mutants(plain, CODE_AND_TESTS)))
+        self.assertEqual(mutants(run.verdicts, CODE_AND_TESTS), on_changed_lines)
 
     def speedups_of(self, name):
         line = speedups(self.run_named(name).output)
