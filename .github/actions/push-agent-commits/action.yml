@@ -1,0 +1,133 @@
+# The push job's half: checks the agent's commits from hand-over-commits and pushes them, never forced, running no
+# code from them. Use it from a checkout of the default branch, so this file and the decision module are main's.
+name: Push the agent's commits
+description: >-
+  Takes the hand-over from the agent's job, asks the decision module whether the files the commits change may be
+  pushed, and pushes them if so.
+
+inputs:
+  base:
+    description: >-
+      The commit the agent started from, taken from the event, never from the agent's job. The commits must start
+      there.
+    required: true
+  branch:
+    description: The branch to push the commits to.
+    required: true
+  fallback-branch:
+    description: >-
+      Where the commits go when the push to branch is rejected because the branch moved. Empty: a rejected push
+      fails the step.
+    required: false
+    default: ""
+  token:
+    description: FACTORY_PAT. Used only for the fetch of base and the push, with hooks off.
+    required: true
+  results-path:
+    description: Where the hand-over's result files land, each under its own name.
+    required: false
+    default: /tmp
+  name:
+    description: The artifact's name, as given to hand-over-commits.
+    required: false
+    default: agent-handover
+
+outputs:
+  decision:
+    description: "push (and it was pushed), refuse (nothing pushed), or nothing (the agent made no commits)."
+    value: ${{ steps.push.outputs.decision }}
+  reason:
+    description: Why, in a sentence. A refusal names the files.
+    value: ${{ steps.push.outputs.reason }}
+  pushed-to:
+    description: The branch the commits reached, or empty.
+    value: ${{ steps.push.outputs.pushed-to }}
+  fallback:
+    description: "'true' when the commits went to fallback-branch."
+    value: ${{ steps.push.outputs.fallback }}
+
+runs:
+  using: composite
+  steps:
+    - name: Take the hand-over from the agent's job
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ runner.temp }}/handover
+
+    # The decision module needs Node 22.18 or later, and none of the factory's packages.
+    - name: Setup Node.js 22
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "22"
+
+    - name: Check and push the commits
+      id: push
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        BRANCH: ${{ inputs.branch }}
+        FALLBACK_BRANCH: ${{ inputs.fallback-branch }}
+        TOKEN: ${{ inputs.token }}
+        RESULTS_PATH: ${{ inputs.results-path }}
+        DECIDE: ${{ github.action_path }}/../../../.sandcastle/agent-workflows/decide/cli.ts
+      run: |
+        set -euo pipefail
+        handover="$RUNNER_TEMP/handover"
+        mkdir -p "$RESULTS_PATH"
+        # An artifact keeps no empty folder, so with no results there is no results/ either.
+        if [ -d "$handover/results" ]; then cp -R "$handover/results/." "$RESULTS_PATH/"; fi
+        # A random delimiter, so no file name in the reason can end the value early.
+        answer() {
+          delimiter="EOF_$(openssl rand -hex 16)"
+          { echo "decision=$1"; echo "reason<<$delimiter"; echo "$2"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
+        }
+        if [ ! -f "$handover/commits.bundle" ]; then
+          answer nothing "The agent made no commits, so there is nothing to push."
+          exit 0
+        fi
+
+        # The commits are data in a repository of their own. Every git call has hooks off, and none checks files out.
+        auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+        repo="$RUNNER_TEMP/agent-commits"
+        git init -q "$repo"
+        g() {
+          git -C "$repo" -c core.hooksPath=/dev/null \
+            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"
+        }
+        g fetch -q --depth=1 --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE"
+        # Fails unless the bundle builds on base: base is the only commit this repository has.
+        g fetch -q "$handover/commits.bundle" "HEAD:refs/agent/head"
+        head="$(g rev-parse refs/agent/head)"
+        if ! g merge-base --is-ancestor "$BASE" "$head"; then
+          echo "::error::The agent's commits do not start from $BASE."
+          exit 1
+        fi
+        g log --oneline "$BASE..$head"
+
+        # Every file any commit touches, a merge's as against its first parent; renames as both paths.
+        g log -z --format= --name-only --no-renames --diff-merges=first-parent "$BASE..$head" \
+          | jq -Rs '{changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' > "$RUNNER_TEMP/push-facts.json"
+        node "$DECIDE" push < "$RUNNER_TEMP/push-facts.json" > "$RUNNER_TEMP/push-answer.json"
+        decision="$(jq -r .action "$RUNNER_TEMP/push-answer.json")"
+        reason="$(jq -r .reason "$RUNNER_TEMP/push-answer.json")"
+        if [ "$decision" != "push" ]; then
+          answer "$decision" "$reason"
+          exit 0
+        fi
+
+        # Never forced: if someone pushed to the branch during the run, this is rejected.
+        push_to() { g push "https://github.com/${GITHUB_REPOSITORY}.git" "$head:refs/heads/$1"; }
+        if push_to "$BRANCH"; then
+          answer push "$reason"
+          echo "pushed-to=$BRANCH" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ -z "$FALLBACK_BRANCH" ]; then
+          echo "::error::The push to $BRANCH was rejected."
+          exit 1
+        fi
+        echo "::warning::The push to $BRANCH was rejected. Pushing the commits to $FALLBACK_BRANCH instead."
+        push_to "$FALLBACK_BRANCH"
+        answer push "$reason"
+        { echo "pushed-to=$FALLBACK_BRANCH"; echo "fallback=true"; } >> "$GITHUB_OUTPUT"
