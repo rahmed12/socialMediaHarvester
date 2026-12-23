@@ -43,11 +43,8 @@ name: Agent — Explore The Tickets
 #   branches on it:
 #
 #     easy-call       →  `agent:implement`, which starts agent-implement.yml.
-#                        No stop reason applies; the choices the agent made
-#                        are listed under Assumptions in its comment. The
-#                        factory keeps going without being asked.
-#     anything else   →  `needs-a-human`, and it stops. The comment names the
-#                        stop reason and the option the agent would take
+#                        The factory keeps going without being asked.
+#     anything else   →  `needs-a-human`, and it stops for a person
 #                        (docs/agents/software-factory.md, "Stop reasons").
 #                        You answer it, and label `agent:implement`
 #                        yourself, or leave it.
@@ -175,8 +172,7 @@ jobs:
             gh label create "needs-a-human" --color FF69B4 \
               --description "The factory stopped here. Its comment says why" || true
           fi
-          # A retry clears the last run's stop or failure. `agent:blocked`
-          # comes off too: older runs used it for a failure.
+          # Older runs marked a failure `agent:blocked`, so a retry takes it off too.
           for n in $(jq -r '.[]' <<< "$numbers"); do
             gh issue edit "$n" --remove-label "agent:explore" || true
             gh issue edit "$n" --remove-label "agent:blocked" || true
@@ -234,8 +230,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
-    # Why a refused plan was refused, for the finish job's comment.
+    # How far apply got and why a plan was refused, for the finish job's comment.
     outputs:
+      checked: ${{ steps.check.outcome }}
       problems: ${{ steps.check.outputs.problems }}
 
     # No checkout and no agent, so the GITHUB_TOKEN gets nothing. This job
@@ -269,11 +266,28 @@ jobs:
           PLAN: ${{ needs.explore.outputs.plan }}
         run: |
           set -euo pipefail
+          refuse() {
+            echo "Refusing the plan. Nothing was written, and the finish job marks the batch needs-a-human." >&2
+            cat /tmp/problems.txt >&2
+            # Before the exit: a failed step's outputs still reach the job's.
+            # A random delimiter, so no line of the problems can end the value.
+            delimiter="PROBLEMS_$(openssl rand -hex 16)"
+            {
+              echo "problems<<$delimiter"
+              cat /tmp/problems.txt
+              echo "$delimiter"
+            } >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+
           printf '%s' "$PLAN" > /tmp/plan.json
-          [ -s /tmp/plan.json ] || { echo "The explore run returned no plan." >&2; exit 1; }
+          if [ ! -s /tmp/plan.json ]; then
+            echo "The explore run returned no plan." > /tmp/problems.txt
+            refuse
+          fi
 
           # Every rule, written as "what is wrong". An empty list means apply.
-          jq -r --argjson batch "$BATCH" '
+          if ! jq -r --argjson batch "$BATCH" '
             .issues as $plan
             | [
                 # Every issue in the batch, exactly once.
@@ -295,18 +309,12 @@ jobs:
                  | "#\(.number) is a duplicate of #\(.duplicate_of), which is not a surviving issue in this batch.")
               ]
             | .[]
-          ' /tmp/plan.json > /tmp/problems.txt
+          ' /tmp/plan.json > /tmp/problems.txt; then
+            echo "The plan is not in the shape this workflow reads." > /tmp/problems.txt
+          fi
 
           if [ -s /tmp/problems.txt ]; then
-            echo "Refusing the plan. Nothing was written, and the finish job marks the batch needs-a-human." >&2
-            cat /tmp/problems.txt >&2
-            # Before the exit: a failed step's outputs still reach the job's.
-            {
-              echo "problems<<PROBLEMS_EOF"
-              cat /tmp/problems.txt
-              echo "PROBLEMS_EOF"
-            } >> "$GITHUB_OUTPUT"
-            exit 1
+            refuse
           fi
 
       - name: Apply the plan
@@ -379,11 +387,11 @@ jobs:
 
     steps:
       - name: Stop for a person on failure
-        # Every failure in the factory ends at `needs-a-human`, with a
-        # comment saying why.
+        # The same label as a stop: either way a person decides what happens next.
         if: contains(needs.*.result, 'failure')
         env:
           EXPLORE_RESULT: ${{ needs.explore.result }}
+          CHECKED: ${{ needs.apply.outputs.checked }}
           # Written from the agent's plan, so it goes through env and into
           # the comment as text, never into the script.
           PROBLEMS: ${{ needs.apply.outputs.problems }}
@@ -394,8 +402,10 @@ jobs:
           elif [ -n "$PROBLEMS" ]; then
             mapfile -t problems <<< "$PROBLEMS"
             why="The plan the explore run handed back was refused, so nothing was written:"$'\n\n'"$(printf -- '- %s\n' "${problems[@]}")"
-          else
+          elif [ "$CHECKED" = "success" ]; then
             why="Posting the plan failed partway. This issue was not reached."
+          else
+            why="The apply job failed before it checked the plan, so nothing was written."
           fi
           # Only the issues apply did not get to. One it did is already moved on.
           for n in $(jq -r '.[]' <<< "$BATCH"); do

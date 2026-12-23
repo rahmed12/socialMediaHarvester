@@ -147,10 +147,8 @@ jobs:
           #    which is the one thing here we do read from the PR. If there is
           #    no `Closes #n`, the Spec axis reports "no spec available"
           #    rather than inventing one.
-          #    Its comments come too, filtered as agent-implement.yml filters
-          #    the implementer's: only from people with write access, and not
-          #    the factory's status lines (a hidden `<!-- factory:status -->`).
-          #    Explore's findings pass: the factory posts as the maintainer.
+          #    Explore's findings pass the comment filter: the factory posts as
+          #    the maintainer.
           gh pr view "$PR_NUMBER" --json body --jq .body > /tmp/pr-body.md
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /tmp/pr-body.md \
             | head -n1 | grep -oE '[0-9]+' || true)

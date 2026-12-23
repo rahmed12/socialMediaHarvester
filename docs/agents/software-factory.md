@@ -15,14 +15,14 @@ The agents are Sandcastle scripts in `.sandcastle/agent-workflows/`, each with i
 
 ## Stop reasons
 
-Explore and review read this list; it is written here once. When a ticket or spec leaves something open, they take the smallest reversible option themselves and list it under **Assumptions** in their comment or verdict, where you can correct it. They stop for a person only for one of these four:
+Explore and review read this section; it is written here once. When a ticket or spec leaves something open, they take the smallest fix that meets its goal (AGENTS.md, "Choosing a fix") themselves, and list it under **Assumptions** in their comment or verdict, where you can correct it: one line each, the choice, the option taken and why it is the smallest. An option that cannot be undone is a one-way door, below. They stop for a person only for one of these reasons:
 
-1. **A one-way door**: a choice that is expensive to undo once it ships, such as a Flyway migration, a public URL or API shape, or data written in a new format.
-2. **A contradiction in the ticket or spec**: two parts of it ask for different things, or a claim it rests on does not hold up against the code.
+1. **A one-way door**: a choice that is expensive to undo once it ships, such as a Flyway migration, a URL or API that clients outside this repository rely on, or data written in a new format.
+2. **A contradiction in the ticket or spec**: two parts of it ask for different things.
 3. **A security or data-loss decision**: who may see or change what, a secret, or deleting or overwriting data.
 4. **Something outside the repository**: an account, a token, a third party, or information only the reporter has.
 
-A stop names its reason by its name above and the option the agent would take, so you can answer it in one line. Anything else is an assumption, and a ticket or spec with no stop reason in it is a normal result, however many assumptions it carries and whatever its size. Explore tags a stop `needs-a-human` for the first three and `blocked` for the fourth; both end at the `needs-a-human` label.
+A stop names its reason by its name above, what it is about, and the option the agent would take, so you can answer it in one line. Anything else is an assumption, and a ticket or spec with no stop reason in it is a normal result, however many assumptions it carries and whatever its size. Every stop ends at the `needs-a-human` label.
 
 ## Setting it up
 

@@ -10,14 +10,13 @@ Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
   FRONTEND_CODING_STANDARDS.md, AGENTS.md and docs/adr/
 
 The ticket's comments are settled ground. An answer in them, or a choice
-listed under Assumptions in explore's comment, is part of the spec: build your
-findings on it, and don't raise it again.
+listed under Assumptions in explore's comment, is part of the spec, and your
+findings build on it.
 
-Where the spec leaves a gap, settle it yourself: take the smallest reversible
-option (AGENTS.md, "Choosing a fix"), hold the diff to it, and list it under
-Assumptions in your verdict. Leave the human reviewer a decision only for one
-of the four stop reasons in docs/agents/software-factory.md, "Stop reasons",
-naming the reason and the option you would take. Fix every other finding on
+Where the spec leaves a gap, settle it yourself as
+docs/agents/software-factory.md, "Stop reasons", says, hold the diff to it, and
+list it under Assumptions in your verdict. Leave the human reviewer a decision
+only for a stop reason in that section. Fix every other finding on
 `{{BRANCH}}`, judgement calls and mild smells included, at its root: the
 deepest change the diff's code allows (skill `codebase-design`). Commit each
 fix through the pre-commit hook (no `--no-verify`).
@@ -35,19 +34,19 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
     ## Standards: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, worst first: each one fixed
-    (its commit) or left (its file and line, and its stop reason or why
-    you could not fix it), citing the rule by heading.
+    (its commit) or left (its file and line, and why: a stop, listed under
+    Stops, or a fix outside what you may change), citing the rule by heading.
 
     ## Spec: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, fixed or left.
 
     ## Assumptions
-    Each gap in the spec you settled: the option you took, and why it is the
-    smallest reversible one. "None" when the spec left none.
+    Each gap in the spec you settled, as "Stop reasons" says. "None" when the
+    spec left none.
 
     ## Stops
-    Each decision left to the person: its stop reason by name, what it is
-    about, and the option you would take. "None" when there are none.
+    Each decision left to the person, as "Stop reasons" says. "None" when
+    there are none.
 
     ## Rules this review wanted and could not find
     Anything you wanted to fail the change for that no standard covers.
