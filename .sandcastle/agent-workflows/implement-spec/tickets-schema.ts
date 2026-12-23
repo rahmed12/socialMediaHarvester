@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SUB_ISSUE_LIMIT } from "../decide/spec-step.ts";
 
 // The ticket writer's answer: one spec's tickets, in the order they are
 // created. agent-implement-spec.yml checks it again by the same rules, then
@@ -27,8 +28,8 @@ export const specTicketsSchema = z
         })
       )
       .min(1)
-      // survey reads the first 50 sub-issues of a spec.
-      .max(50)
+      // A spec with more sub-issues than survey reads stalls.
+      .max(SUB_ISSUE_LIMIT)
       .superRefine((tickets, ctx) =>
         tickets.forEach(({ blocked_by }, i) =>
           blocked_by

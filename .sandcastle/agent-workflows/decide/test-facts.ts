@@ -3,13 +3,15 @@
 import type { SpecFacts, Ticket } from "./spec-step.ts";
 
 export function ticket(number: number, overrides: Partial<Ticket> = {}): Ticket {
-  return { number, state: "OPEN", labels: [], blockedBy: [], ...overrides };
+  return { number, state: "OPEN", labels: [], blockedBy: [], closedBefore: false, ...overrides };
 }
 
 export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
+  const tickets = overrides.tickets ?? [];
   return {
-    spec: { number: 206, labels: ["agent:implement-spec"] },
-    tickets: [],
+    spec: spec(206),
+    tickets,
+    subIssueCount: tickets.length,
     stallNotice: null,
     builtByHandNotice: null,
     pullRequest: null,
@@ -19,6 +21,6 @@ export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
   };
 }
 
-export function spec(number: number, labels: string[] = []) {
-  return { number, labels: ["agent:implement-spec", ...labels] };
+export function spec(number: number, labels: string[] = []): SpecFacts["spec"] {
+  return { number, state: "OPEN", labels: ["agent:implement-spec", ...labels] };
 }

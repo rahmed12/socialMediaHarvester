@@ -165,7 +165,11 @@ jobs:
       # 'create-tickets' | 'build' | 'close' | 'open-pr' | 'nothing' | 'no-spec'
       mode: ${{ steps.decide.outputs.mode || steps.read.outputs.mode }}
       spec: ${{ steps.decide.outputs.spec }}
+      # The spec's one branch, as the decision module names it
+      branch: ${{ steps.decide.outputs.branch }}
       ticket: ${{ steps.decide.outputs.ticket }}
+      # The most sub-issues of a spec the factory reads: SUB_ISSUE_LIMIT
+      sub_issue_limit: ${{ steps.read.outputs.sub_issue_limit }}
       # The stalled specs still to be told, as JSON: [{ spec, reason }]
       stops: ${{ steps.decide.outputs.stops }}
       # The specs being built by hand, the same shape
@@ -177,12 +181,29 @@ jobs:
       REQUESTED_SPEC: ${{ github.event.issue.number || inputs.spec_issue }}
 
     steps:
+      # The decision module, from this run's own ref like the rest of this
+      # file. It names the spec's branch and how many sub-issues to read
+      # before the facts are read, and answers from them after.
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
       - name: Read the specs' tickets
         id: read
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
+          decide() { node .sandcastle/agent-workflows/decide/cli.ts "$@"; }
+          limit=$(decide sub-issue-limit)
+          echo "sub_issue_limit=${limit}" >> "$GITHUB_OUTPUT"
 
           specs="${REQUESTED_SPEC:-}"
           if [ -z "$specs" ]; then
@@ -200,13 +221,14 @@ jobs:
           # label search: the search index can lag behind.
           echo "[]" > "$RUNNER_TEMP/specs-facts.json"
           for spec in $specs; do
-            branch="agent/spec-${spec}"
-            # shellcheck disable=SC2016 # $owner, $repo, $n and $branch are GraphQL variables
+            branch=$(decide branch "$spec")
+            # Past the limit only the count is read: the module stalls the spec.
+            # shellcheck disable=SC2016 # $owner, $repo, $n, $branch, $ref and $limit are GraphQL variables
             gh api graphql \
               -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$spec" \
-              -f branch="$branch" -f ref="refs/heads/${branch}" \
+              -f branch="$branch" -f ref="refs/heads/${branch}" -F limit="$limit" \
               -f query='
-                query($owner: String!, $repo: String!, $n: Int!, $branch: String!, $ref: String!) {
+                query($owner: String!, $repo: String!, $n: Int!, $branch: String!, $ref: String!, $limit: Int!) {
                   repository(owner: $owner, name: $repo) {
                     defaultBranchRef { name }
                     ref(qualifiedName: $ref) { name }
@@ -216,14 +238,18 @@ jobs:
                     }
                     issue(number: $n) {
                       number
+                      state
                       labels(first: 50) { nodes { name } }
                       comments(last: 100) { nodes { body authorAssociation } }
-                      subIssues(first: 50) {
+                      subIssues(first: $limit) {
+                        totalCount
                         nodes {
                           number
                           state
                           labels(first: 50) { nodes { name } }
                           blockedBy(first: 50) { nodes { number state } }
+                          # Any past close: an open ticket with one was reopened.
+                          timelineItems(itemTypes: [CLOSED_EVENT], first: 0) { totalCount }
                         }
                       }
                     }
@@ -233,28 +259,35 @@ jobs:
             # The spec's branch is compared with the default branch only when
             # it exists; GitHub answers 404 otherwise.
             # The implement job ends each ticket's commits with one carrying
-            # `Factory-Built: #<ticket>`, pushed with them.
+            # the git trailer `Factory-Built: #<ticket>`, pushed with them.
+            # git's own parser reads it, so only a message's closing trailer
+            # block counts, not a line anywhere in its body.
             commits=0
             on_branch='[]'
             if [ "$(jq -r '.data.repository.ref != null' "$RUNNER_TEMP/spec.json")" = true ]; then
               default=$(jq -r .data.repository.defaultBranchRef.name "$RUNNER_TEMP/spec.json")
               gh api --paginate "repos/${GH_REPO}/compare/${default}...${branch}?per_page=100" \
-                --jq '{ ahead: .ahead_by, built: [.commits[].commit.message | split("\n")[]
-                        | capture("^Factory-Built: #(?<n>[0-9]+)$") | .n | tonumber] }' \
+                --jq '{ ahead: .ahead_by, messages: [.commits[].commit.message] }' \
                 > "$RUNNER_TEMP/compare.jsonl"
               commits=$(jq -s 'first.ahead' "$RUNNER_TEMP/compare.jsonl")
-              on_branch=$(jq -sc 'map(.built[]) | unique' "$RUNNER_TEMP/compare.jsonl")
+              on_branch=$(jq -r '.messages[] | @json' "$RUNNER_TEMP/compare.jsonl" \
+                | while IFS= read -r message; do
+                    jq -r . <<< "$message" | git interpret-trailers --parse
+                  done \
+                | sed -nE 's/^Factory-Built: #([0-9]+)$/\1/p' | jq -sc unique)
             fi
 
             # A stall notice counts only when the factory, which posts as a
             # collaborator, wrote it; a pull request only from this repository.
             jq --arg repo "$GH_REPO" --argjson commits "$commits" --argjson on_branch "$on_branch" '
                 .data.repository as $r | $r.issue | {
-                  spec: { number, labels: [.labels.nodes[].name] },
+                  spec: { number, state, labels: [.labels.nodes[].name] },
                   tickets: [ .subIssues.nodes[] | {
                     number, state,
                     labels: [.labels.nodes[].name],
-                    blockedBy: .blockedBy.nodes } ],
+                    blockedBy: .blockedBy.nodes,
+                    closedBefore: (.timelineItems.totalCount > 0) } ],
+                  subIssueCount: .subIssues.totalCount,
                   stallNotice: ([ .comments.nodes[]
                     | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
                     | select(.body | contains("<!-- factory:spec-stalled -->")) ]
@@ -275,21 +308,6 @@ jobs:
           done
           jq . "$RUNNER_TEMP/specs-facts.json"
 
-      # The decision module, from this run's own ref like the rest of this
-      # file.
-      - name: Checkout the decision module
-        if: steps.read.outputs.specs != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
-
-      - name: Setup Node.js 22
-        if: steps.read.outputs.specs != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-
       - name: Decide the next step
         id: decide
         if: steps.read.outputs.specs != ''
@@ -300,6 +318,7 @@ jobs:
           {
             echo "mode=$(jq -r '.work.step.action // "nothing"' "$RUNNER_TEMP/survey.json")"
             echo "spec=$(jq -r '.work.spec // empty' "$RUNNER_TEMP/survey.json")"
+            echo "branch=$(jq -r '.work.branch // empty' "$RUNNER_TEMP/survey.json")"
             echo "ticket=$(jq -r '.work.step.ticket // empty' "$RUNNER_TEMP/survey.json")"
             echo "stops=$(jq -c .stops "$RUNNER_TEMP/survey.json")"
             echo "by_hand=$(jq -c .byHand "$RUNNER_TEMP/survey.json")"
@@ -308,8 +327,9 @@ jobs:
           jq -r '.steps[] | "::notice title=Spec #\(.spec)::\(.step.reason)"' "$RUNNER_TEMP/survey.json"
 
   # ── A stalled spec ────────────────────────────────────────────────────────
-  # Open tickets remain and none can be built: one comment on the spec says
-  # which and why. The decision module leaves out a stall the spec's last
+  # Open tickets remain and none can be built, or the spec is at a dead end
+  # (too many sub-issues, its pull request closed, an empty branch): one
+  # comment on the spec says which and why, and what a person can do. The decision module leaves out a stall the spec's last
   # notice already describes, so the timer does not repeat it every run.
   stall:
     needs: survey
@@ -327,11 +347,12 @@ jobs:
         run: |
           set -euo pipefail
           # The reason stays the first line: the next survey looks for it.
+          # What a person can do about it follows, from the module too.
           jq -c '.[]' <<< "$STOPS" | while IFS= read -r stop; do
             {
               jq -r .reason <<< "$stop"
               echo ""
-              echo "The chain waits here until one of them can be built: take \`needs-a-human\` off a ticket to rebuild it, or settle what holds it back. [Logs](${RUN_URL})."
+              echo "$(jq -r .todo <<< "$stop") [Logs](${RUN_URL})."
               echo "<!-- factory:status --><!-- factory:spec-stalled -->"
             } > "$RUNNER_TEMP/stall.md"
             gh issue comment "$(jq -r .spec <<< "$stop")" --body-file "$RUNNER_TEMP/stall.md"
@@ -473,6 +494,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
       SPEC: ${{ needs.survey.outputs.spec }}
+      SUB_ISSUE_LIMIT: ${{ needs.survey.outputs.sub_issue_limit }}
 
     steps:
       - name: Check the tickets
@@ -500,12 +522,12 @@ jobs:
           # whatever it left behind, `$GITHUB_ENV` included. So they are
           # checked again here, where no agent ran, by the same rules: change
           # both together. Each rule says what is wrong; none means publish.
-          if ! jq -r '
+          if ! jq -r --argjson limit "$SUB_ISSUE_LIMIT" '
             [
               (if (.tickets | type) != "array" or (.tickets | length) == 0
                then "The ticket writer returned no tickets." else empty end),
-              (if (.tickets | type) == "array" and (.tickets | length) > 50
-               then "The ticket writer returned \(.tickets | length) tickets; survey reads at most 50." else empty end),
+              (if (.tickets | type) == "array" and (.tickets | length) > $limit
+               then "The ticket writer returned \(.tickets | length) tickets; survey reads at most \($limit)." else empty end),
               (.tickets // [] | to_entries[] | .key as $i | .value
                | (select((.title | type) != "string" or (.title | test("\\S") | not))
                   | "Ticket \($i) has no title."),
@@ -627,6 +649,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
       SPEC: ${{ needs.survey.outputs.spec }}
+      SUB_ISSUE_LIMIT: ${{ needs.survey.outputs.sub_issue_limit }}
 
     steps:
       - name: Comment what was created
@@ -634,8 +657,22 @@ jobs:
           # Partly an agent's words, so they go through env into a file.
           PROBLEMS: ${{ needs.publish-tickets.outputs.problems }}
           CREATED: ${{ needs.publish-tickets.outputs.created }}
+          PUBLISH: ${{ needs.publish-tickets.result }}
         run: |
           set -euo pipefail
+          # What exists is read from GitHub, not from the publish job's list:
+          # a runner that died takes that list with it.
+          # shellcheck disable=SC2016 # $owner, $repo, $n and $limit are GraphQL variables
+          gh api graphql \
+            -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$SPEC" -F limit="$SUB_ISSUE_LIMIT" \
+            -f query='
+              query($owner: String!, $repo: String!, $n: Int!, $limit: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  issue(number: $n) {
+                    subIssues(first: $limit) { totalCount nodes { number title } }
+                  }
+                }
+              }' > /tmp/sub-issues.json
           {
             echo "Writing this spec's tickets failed — [logs](${RUN_URL}). \`agent:creating-tickets\` stays on, so nothing of this spec is built and no second set is written."
             if [ -n "$PROBLEMS" ]; then
@@ -645,14 +682,49 @@ jobs:
               printf '%s\n' "$PROBLEMS"
             fi
             echo ""
-            echo "Tickets created:"
-            echo ""
-            if [ -n "$CREATED" ]; then
-              printf '%s\n' "$CREATED"
-              echo ""
-              echo "The last one may be missing its sub-issue or \"blocked by\" links."
+            if [ "$PUBLISH" = skipped ] || [ -n "$PROBLEMS" ]; then
+              # The publish job never ran, or its check, which runs before any
+              # ticket is created, refused the set.
+              echo "Tickets created: none."
             else
-              echo "None."
+              echo "The spec's sub-issues now:"
+              echo ""
+              total=$(jq .data.repository.issue.subIssues.totalCount /tmp/sub-issues.json)
+              if [ "$total" -eq 0 ]; then
+                echo "None."
+              else
+                jq -r '.data.repository.issue.subIssues.nodes[] | "- #\(.number) \(.title)"' /tmp/sub-issues.json
+                shown=$(jq '.data.repository.issue.subIssues.nodes | length' /tmp/sub-issues.json)
+                if [ "$total" -gt "$shown" ]; then
+                  echo "- and $((total - shown)) more"
+                fi
+              fi
+              # A ticket created just before the failure may not be a
+              # sub-issue yet. When the publish job's list arrived, it names
+              # those; when it did not, only a look at the newest issues does.
+              if [ -n "$CREATED" ]; then
+                missing=$(printf '%s\n' "$CREATED" | while IFS= read -r line; do
+                  n=$(sed -nE 's/^- #([0-9]+) .*/\1/p' <<< "$line")
+                  if [ -n "$n" ] && ! jq -e --argjson n "$n" \
+                      'any(.data.repository.issue.subIssues.nodes[]; .number == $n)' \
+                      /tmp/sub-issues.json > /dev/null; then
+                    printf '%s\n' "$line"
+                  fi
+                done)
+                if [ -n "$missing" ]; then
+                  echo ""
+                  echo "Created, but not made a sub-issue of the spec:"
+                  echo ""
+                  printf '%s\n' "$missing"
+                fi
+              else
+                echo ""
+                echo "The run's own list of what it created never arrived, so a ticket created just before the failure may be missing above: check the newest issues."
+              fi
+              if [ "$total" -gt 0 ] || [ -n "$CREATED" ]; then
+                echo ""
+                echo "The last one created may be missing its sub-issue or \"blocked by\" links."
+              fi
             fi
             echo ""
             echo "Tidy up, then take \`agent:creating-tickets\` off: a spec with sub-issues has them built, one with none gets its tickets written again. <!-- factory:status -->"
@@ -678,7 +750,7 @@ jobs:
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
       TICKET: ${{ needs.survey.outputs.ticket }}
-      BRANCH: agent/spec-${{ needs.survey.outputs.spec }}
+      BRANCH: ${{ needs.survey.outputs.branch }}
 
     steps:
       - name: Checkout
@@ -800,7 +872,7 @@ jobs:
         run: |
           set -euo pipefail
           git -c core.hooksPath=/dev/null commit --allow-empty --quiet \
-            -m "Built #${TICKET}" -m "Factory-Built: #${TICKET}"
+            -m "Built #${TICKET}" --trailer "Factory-Built: #${TICKET}"
 
       - name: Push to the spec's branch
         id: push
@@ -884,10 +956,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           TICKET: ${{ needs.survey.outputs.ticket }}
-          BRANCH: agent/spec-${{ needs.survey.outputs.spec }}
+          BRANCH: ${{ needs.survey.outputs.branch }}
         run: |
           set -euo pipefail
-          gh issue edit "$TICKET" --remove-label "agent:in-progress" --remove-label "needs-a-human" || true
+          # Never `needs-a-human`: survey closes no ticket that carries it.
+          gh issue edit "$TICKET" --remove-label "agent:in-progress" || true
           gh issue close "$TICKET" --comment "Closed: its commits are already on \`${BRANCH}\`, pushed by an earlier run that ended before closing it. [Logs](${RUN_URL}). <!-- factory:status -->"
 
   # ── The spec's pull request ───────────────────────────────────────────────
@@ -904,7 +977,8 @@ jobs:
 
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
-      BRANCH: agent/spec-${{ needs.survey.outputs.spec }}
+      BRANCH: ${{ needs.survey.outputs.branch }}
+      SUB_ISSUE_LIMIT: ${{ needs.survey.outputs.sub_issue_limit }}
 
     steps:
       - name: Open the draft pull request and hand it to the reviewer
@@ -915,16 +989,16 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+          # shellcheck disable=SC2016 # $owner, $repo, $n and $limit are GraphQL variables
           gh api graphql \
-            -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$SPEC" \
+            -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$SPEC" -F limit="$SUB_ISSUE_LIMIT" \
             -f query='
-              query($owner: String!, $repo: String!, $n: Int!) {
+              query($owner: String!, $repo: String!, $n: Int!, $limit: Int!) {
                 repository(owner: $owner, name: $repo) {
                   defaultBranchRef { name }
                   issue(number: $n) {
                     title
-                    subIssues(first: 50) { nodes { number title } }
+                    subIssues(first: $limit) { nodes { number title } }
                   }
                 }
               }' > "$RUNNER_TEMP/spec.json"

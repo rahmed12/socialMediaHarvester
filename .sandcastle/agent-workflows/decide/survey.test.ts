@@ -2,6 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { SUB_ISSUE_LIMIT } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
 import { spec, specFacts, ticket } from "./test-facts.ts";
 
@@ -19,6 +20,7 @@ describe("the timer, looking at every open labelled spec", () => {
 
     assert.deepEqual(survey.work, {
       spec: 240,
+      branch: "agent/spec-240",
       step: {
         action: "build",
         ticket: 241,
@@ -43,16 +45,20 @@ describe("the timer, looking at every open labelled spec", () => {
     ]);
 
     assert.equal(survey.work?.spec, 240);
+    const todo =
+      "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or settle what holds it back.";
     assert.deepEqual(survey.stops, [
       {
         spec: 206,
         reason:
           "Spec #206 has 1 open ticket and none can be built: #219 is parked with needs-a-human.",
+        todo,
       },
       {
         spec: 250,
         reason:
           "Spec #250 has 1 open ticket and none can be built: #251 is labelled ready-for-human.",
+        todo,
       },
     ]);
   });
@@ -96,15 +102,30 @@ describe("the timer, looking at every open labelled spec", () => {
   });
 });
 
-test("the workflow's command answers the survey from facts on stdin, as JSON", () => {
+describe("the workflow's command", () => {
   const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
-  const answer = execFileSync(process.execPath, [cli, "survey"], {
-    input: JSON.stringify([specFacts({ tickets: [ticket(219)] })]),
-    encoding: "utf8",
+  const ask = (args: string[], input = "") =>
+    execFileSync(process.execPath, [cli, ...args], { input, encoding: "utf8", stdio: "pipe" });
+
+  test("answers the survey from facts on stdin, as JSON", () => {
+    const answer = ask(["survey"], JSON.stringify([specFacts({ tickets: [ticket(219)] })]));
+
+    assert.deepEqual(JSON.parse(answer).work, {
+      spec: 206,
+      branch: "agent/spec-206",
+      step: { action: "build", ticket: 219, reason: "#219 is the first open ticket with no open blocker." },
+    });
   });
 
-  assert.deepEqual(JSON.parse(answer).work, {
-    spec: 206,
-    step: { action: "build", ticket: 219, reason: "#219 is the first open ticket with no open blocker." },
+  test("names a spec's branch, for the facts read before the survey", () => {
+    assert.equal(ask(["branch", "206"]), "agent/spec-206\n");
+  });
+
+  test("refuses a branch for something that is not a spec number", () => {
+    assert.throws(() => ask(["branch", "206;x"]), /needs a spec number/);
+  });
+
+  test("gives the sub-issue limit, which the workflow's queries read", () => {
+    assert.equal(ask(["sub-issue-limit"]), `${SUB_ISSUE_LIMIT}\n`);
   });
 });
