@@ -51,6 +51,11 @@ outputs:
   fallback:
     description: "'true' when the commits went to fallback-branch."
     value: ${{ steps.push.outputs.fallback }}
+  changed-files:
+    description: >-
+      The files the commits change, as judged, as a JSON array; with merged-branch, the conflicts the agent resolved,
+      so "[]" for a clean merge. Empty when there were no commits.
+    value: ${{ steps.push.outputs.changed-files }}
 
 runs:
   using: composite
@@ -133,6 +138,7 @@ runs:
             g diff-tree -z --name-only --no-renames -r "${parents[0]}" "$commit"
           fi
         done | jq -Rs '{changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' > "$RUNNER_TEMP/push-facts.json"
+        echo "changed-files=$(jq -c .changedFiles "$RUNNER_TEMP/push-facts.json")" >> "$GITHUB_OUTPUT"
         node "$DECIDE" push < "$RUNNER_TEMP/push-facts.json" > "$RUNNER_TEMP/push-answer.json"
         decision="$(jq -r .action "$RUNNER_TEMP/push-answer.json")"
         reason="$(jq -r .reason "$RUNNER_TEMP/push-answer.json")"

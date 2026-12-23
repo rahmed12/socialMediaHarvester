@@ -3,45 +3,56 @@ name: Agent — Bring A Pull Request Up To Date
 # Merges the base branch into a pull request, and resolves the conflicts.
 #
 # WHAT TRIGGERS IT
-#   Someone puts the `agent:update-branch` label on a pull request.
+#   A run started for one pull request, by its number. After every change to
+#   `main`, agent-check-conflicts.yml starts one for each of the factory's
+#   pull requests that conflicts with its base. You can start one by hand for
+#   any pull request whose branch is in this repository:
+#     gh workflow run agent-update-branch.yml --ref main -f pr=<number>
+#   or Run workflow on this workflow's page in the Actions tab.
+#
+# ALWAYS MAIN'S COPY
+#   `workflow_dispatch` runs the copy on the branch it is started from, and
+#   the Run workflow button lets you pick any. Every job here runs only when
+#   that branch is the default branch, so a pull request cannot hand this
+#   workflow, with its secrets, a copy of its own.
 #
 # WHAT IT DOES
-#   Merges `origin/<base>` into the PR's branch. If the merge is clean, the
-#   workflow pushes it with no agent at all, and CI on the push checks it.
-#   If it conflicts, an agent resolves every conflict, keeping both sides'
-#   intent where it can, runs `./mvnw clean verify`, and commits the merge
-#   through the pre-commit hook. The workflow checks the merge really is
-#   finished and contains the base, pushes it, and posts the agent's report:
-#   each conflict, how it was resolved, and anything it was unsure of.
+#   `check` reads the pull request and asks the decision module
+#   (.sandcastle/agent-workflows/decide/update-branch.ts) whether to go on:
+#   a closed or merged pull request, or one whose branch is in another
+#   repository, is refused, and nothing else runs.
 #
-#   The script that decides all this is
+#   `update-branch` merges `origin/<base>` into the PR's branch. If the merge
+#   is clean, no agent runs at all, and CI on the push checks it. If it
+#   conflicts, an agent resolves every conflict, keeping both sides' intent
+#   where it can, runs `./mvnw clean verify`, and commits the merge through
+#   the pre-commit hook. The script checks the merge really is finished and
+#   contains the base. The script that decides all this is
 #   .sandcastle/agent-workflows/update-branch/update-branch.ts, with the
-#   agent's prompt next to it in prompt.md.
+#   agent's prompt next to it in prompt.md. It hands the merge over as an
+#   artifact (.github/actions/hand-over-commits).
 #
-#   Three jobs, as in agent-implement.yml. `update-branch` merges, and hands
-#   the merge over as an artifact (.github/actions/hand-over-commits). `push`,
-#   on a fresh runner, pushes it through .github/actions/push-agent-commits,
-#   which judges only what the agent changed, not what the base brought in:
-#   the base's own commits are left out, and the merge counts only where it
-#   differs from git's own merge of the two sides. So a clean merge is always
-#   pushed, workflow changes from the base included, while a conflict the
-#   agent resolved in a workflow or an agent script (.github/, .sandcastle/)
-#   is refused and left to you. `finish` reports on the pull request; a
-#   refused or failed run gets `needs-a-human` and a comment saying why.
+#   `push`, on a fresh runner, pushes it through
+#   .github/actions/push-agent-commits, which judges only what the agent
+#   changed, not what the base brought in: the base's own commits are left
+#   out, and the merge counts only where it differs from git's own merge of
+#   the two sides. So a clean merge is always pushed, workflow changes from
+#   the base included, while a conflict the agent resolved in a workflow or
+#   an agent script (.github/, .sandcastle/) is refused and left to you.
 #
-# WHY pull_request_target
-#   GitHub sends no `pull_request` event for a PR with merge conflicts: it
-#   cannot build the merge commit that event needs. That PR is exactly the
-#   one this workflow is for. `pull_request_target` runs in the base
-#   branch's context and fires anyway.
+#   `finish` reports on the pull request; a refused or failed run gets
+#   `needs-a-human` and a comment saying why. A conflict the agent resolved
+#   is new code, so `finish` puts `agent:review` on the pull request for a
+#   fresh review; a clean merge gets none, as CI on the push checks it. A
+#   review that was asked for while the conflicts kept it from starting
+#   starts now too.
 #
-# A CAUTION THAT COMES WITH IT — READ THIS BEFORE YOU EDIT THE `if:`
-#   `pull_request_target` runs with this repository's secrets, and the
-#   update-branch job checks out the PR's code and runs it: its .sandcastle
-#   scripts, its Maven build, its pre-commit hook. From a fork, that hands a
-#   stranger the secrets. So the run happens only when the PR's branch is in
-#   this same repository, which only people with write access can push to.
-#   Never loosen that condition.
+# A CAUTION — READ THIS BEFORE YOU EDIT `check`
+#   The update-branch job checks out the PR's code and runs it with this
+#   repository's secrets: its .sandcastle scripts, its Maven build, its
+#   pre-commit hook. From a fork, that hands a stranger the secrets. So the
+#   run goes on only when the PR's branch is in this same repository, which
+#   only people with write access can push to. Never loosen that check.
 #
 #   In that job FACTORY_PAT is used only before any of the PR's code runs: to
 #   move the labels and read the PR and its ticket. Everything that writes
@@ -52,62 +63,113 @@ name: Agent — Bring A Pull Request Up To Date
 # THE PUSH IS NEVER FORCED
 #   A merge only adds a commit on top of the branch. If someone pushed to the
 #   branch during the run, GitHub rejects the push, the run fails and the PR
-#   gets `needs-a-human`. Nothing is lost: re-add the label to merge again on
-#   top of the new commits.
+#   gets `needs-a-human`. Nothing is lost: start a run again to merge on top
+#   of the new commits.
 #
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
 #   secrets.FACTORY_PAT — the factory's one token. Only the steps that call
 #     GitHub get it; the agent's step does not. Pushes made with it start CI
-#     on the PR, which a GITHUB_TOKEN push would not.
-#   secrets.GITHUB_TOKEN — supplied by Actions, used only for the checkouts.
-#   The `agent:update-branch` label. A fresh clone of this repository does
-#     not have it, and no workflow can create the label that starts it.
-#     Create it once:
-#       gh label create "agent:update-branch" --color 5319E7 \
-#         --description "Merge the base into this pull request and resolve conflicts"
+#     on the PR, which a GITHUB_TOKEN push would not, and the `agent:review`
+#     it adds starts the review, which a GITHUB_TOKEN label would not.
+#   secrets.GITHUB_TOKEN — supplied by Actions, used for the checkouts and
+#     for reading the pull request in `check`.
 
 on:
-  pull_request_target:
-    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request to bring up to date, by number
+        required: true
+        type: number
 
-# A ceiling on the GITHUB_TOKEN, which only checks the code out. Everything
-# that writes goes through FACTORY_PAT.
+# A ceiling on the GITHUB_TOKEN, which only checks the code out and reads the
+# pull request. Everything that writes goes through FACTORY_PAT.
 permissions:
   contents: read # the checkouts
 
 # One agent per PR at a time, never cancelled: a cancelled run would lose its
 # merge. agent-implement-pr.yml and agent-review.yml share the group, since
-# all three push to the PR's branch. Every other label gets a throwaway
-# group of its own.
+# all three push to the PR's branch.
 concurrency:
-  group: ${{ github.event.label.name == 'agent:update-branch' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
+  group: agent-pr-${{ inputs.pr }}
   cancel-in-progress: false
 
-# The same in all three jobs, all from the event. No token here.
+# The same in all four jobs. No token here. The branch, the base and the head
+# come from `check`, on each job.
 env:
   GH_REPO: ${{ github.repository }}
-  PR_NUMBER: ${{ github.event.pull_request.number }}
-  BRANCH: ${{ github.event.pull_request.head.ref }}
-  BASE_REF: ${{ github.event.pull_request.base.ref }}
-  # Where the merge starts. The push job takes it from here too, never from the agent's job.
-  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  PR_NUMBER: ${{ inputs.pr }}
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
+  check:
+    # Main's copy only. See ALWAYS MAIN'S COPY above.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the decision module
+      pull-requests: read # reading the pull request
+
+    outputs:
+      branch: ${{ steps.pr.outputs.branch }}
+      base-ref: ${{ steps.pr.outputs.base-ref }}
+      head-sha: ${{ steps.pr.outputs.head-sha }}
+      labels: ${{ steps.pr.outputs.labels }}
+
+    steps:
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Read the pull request, and refuse a closed one or a fork's
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh pr view "$PR_NUMBER" \
+            --json state,isCrossRepository,headRefName,headRefOid,baseRefName,labels \
+            --jq '.labels |= map(.name)' > "$RUNNER_TEMP/pr.json"
+          node .sandcastle/agent-workflows/decide/cli.ts update-branch \
+            < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/answer.json"
+          if [ "$(jq -r .action "$RUNNER_TEMP/answer.json")" != "update" ]; then
+            echo "::error::Not updating #$PR_NUMBER. $(jq -r .reason "$RUNNER_TEMP/answer.json")"
+            exit 1
+          fi
+          # Git refuses newlines in a branch name, so each value is one line.
+          {
+            echo "branch=$(jq -r .headRefName "$RUNNER_TEMP/pr.json")"
+            echo "base-ref=$(jq -r .baseRefName "$RUNNER_TEMP/pr.json")"
+            echo "head-sha=$(jq -r .headRefOid "$RUNNER_TEMP/pr.json")"
+            echo "labels=$(jq -c .labels "$RUNNER_TEMP/pr.json")"
+          } >> "$GITHUB_OUTPUT"
+
   update-branch:
-    # Same-repository PRs only. See A CAUTION above.
-    if: >-
-      github.event.label.name == 'agent:update-branch' &&
-      github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    needs: check
     runs-on: ubuntu-24.04
     # A conflicted merge ends with `./mvnw clean verify`.
     timeout-minutes: 60
 
+    env:
+      BRANCH: ${{ needs.check.outputs.branch }}
+      BASE_REF: ${{ needs.check.outputs.base-ref }}
+      # Where the merge starts. The push job takes it from `check` too, never from this job.
+      HEAD_SHA: ${{ needs.check.outputs.head-sha }}
+
     steps:
       - name: Transition labels
-        # The trigger comes off, so putting it back on is how you retry.
+        # `needs-a-human` comes off, since starting a run is how you retry.
         # `agent:in-progress` goes on until the run ends, however it ends.
         # This and "Collect the pull request" are the PAT's only steps in this
         # job, and both run before any of the PR's code.
@@ -119,7 +181,6 @@ jobs:
             --description "An agent is working on this right now" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
-          gh pr edit "$PR_NUMBER" --remove-label "agent:update-branch" || true
           # Older runs marked a failure `agent:blocked`, so a retry takes it off too.
           gh pr edit "$PR_NUMBER" --remove-label "agent:blocked" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
@@ -130,7 +191,7 @@ jobs:
         with:
           # The PR's head, not the base that pull_request_target checks out
           # by default. Full history, so `origin/<base>` is there to merge.
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -209,9 +270,14 @@ jobs:
   # is here. It runs the default branch's copy of the push action and the
   # decision module, and only reads the merge as data: it never checks it out.
   push:
-    needs: update-branch
+    needs: [check, update-branch]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+
+    env:
+      BRANCH: ${{ needs.check.outputs.branch }}
+      BASE_REF: ${{ needs.check.outputs.base-ref }}
+      HEAD_SHA: ${{ needs.check.outputs.head-sha }}
 
     permissions:
       contents: read # the checkout of the push action and the decision module
@@ -219,6 +285,8 @@ jobs:
     outputs:
       decision: ${{ steps.push.outputs.decision }}
       reason: ${{ steps.push.outputs.reason }}
+      review: ${{ steps.after.outputs.review }}
+      review-reason: ${{ steps.after.outputs.reason }}
 
     steps:
       - name: Checkout the push action and the decision module
@@ -233,7 +301,7 @@ jobs:
 
       - name: Check and push the merge
         id: push
-        # The commits must start at the PR's head from the event. The base's
+        # The commits must start at the PR's head as `check` read it. The base's
         # own commits are not judged, only what the merge and any commit after
         # it change. No fallback branch: a rejected push fails the run.
         uses: ./.github/actions/push-agent-commits
@@ -243,6 +311,24 @@ jobs:
           merged-branch: ${{ env.BASE_REF }}
           token: ${{ secrets.FACTORY_PAT }}
 
+      - name: Decide whether a review follows
+        id: after
+        # From what the push action judged, not from the agent's report: the
+        # files the merge changes beyond git's own merge are the conflicts the
+        # agent resolved, and a clean merge has none.
+        env:
+          DECISION: ${{ steps.push.outputs.decision }}
+          CHANGED_FILES: ${{ steps.push.outputs.changed-files }}
+          LABELS: ${{ needs.check.outputs.labels }}
+        run: |
+          set -euo pipefail
+          jq -n --arg decision "$DECISION" --argjson changed "${CHANGED_FILES:-[]}" --argjson labels "$LABELS" \
+            '{decision: $decision, agentChangedFiles: $changed, labels: $labels}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts after-update > "$RUNNER_TEMP/after.json"
+          cat "$RUNNER_TEMP/after.json"
+          echo "review=$(jq -r .action "$RUNNER_TEMP/after.json")" >> "$GITHUB_OUTPUT"
+          echo "reason=$(jq -r .reason "$RUNNER_TEMP/after.json")" >> "$GITHUB_OUTPUT"
+
       - name: Stop at a refused push
         if: steps.push.outputs.decision == 'refuse'
         env:
@@ -251,15 +337,12 @@ jobs:
           echo "::error::Nothing was pushed. $REASON"
           exit 1
 
-  # The two jobs above are one run, so the run's end is here: the report on
+  # The jobs above are one run, so the run's end is here: the report on
   # the pull request and the label steps, however the run ended.
   finish:
-    needs: [update-branch, push]
-    if: >-
-      always() &&
-      github.event.label.name == 'agent:update-branch' &&
-      github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    needs: [check, update-branch, push]
+    # Not after a refusal in `check`: that pull request is not one to write to.
+    if: always() && needs.check.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -270,6 +353,8 @@ jobs:
       # On the job, which is fine here: nothing in it runs code from the repo
       # or from an agent.
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      BRANCH: ${{ needs.check.outputs.branch }}
+      BASE_REF: ${{ needs.check.outputs.base-ref }}
 
     steps:
       - name: Take the agent's report
@@ -288,6 +373,8 @@ jobs:
           # the comment as text, never into the script.
           DECISION: ${{ needs.push.outputs.decision }}
           REASON: ${{ needs.push.outputs.reason }}
+          REVIEW: ${{ needs.push.outputs.review }}
+          REVIEW_REASON: ${{ needs.push.outputs.review-reason }}
         run: |
           set -uo pipefail
           if [ "$UPDATE_RESULT" = "failure" ] || [ "$PUSH_RESULT" = "failure" ]; then
@@ -299,13 +386,15 @@ jobs:
           fi
 
           why=""
+          # The conflict check leaves a pull request with needs-a-human alone, so a retry is by hand.
+          retry="To retry, run \`gh workflow run agent-update-branch.yml --ref main -f pr=${PR_NUMBER}\`."
           if [ "$status" = "failure" ]; then
             if [ "$DECISION" = "refuse" ]; then
               why="The push job refused the merge, so nothing was pushed. ${REASON} Those files are yours: merge \`${BASE_REF}\` into \`${BRANCH}\` yourself."
             elif [ "$UPDATE_RESULT" = "failure" ]; then
-              why="The merge did not finish, so nothing was pushed; the logs say which check failed. Re-add \`agent:update-branch\` to retry."
+              why="The merge did not finish, so nothing was pushed; the logs say which check failed. ${retry}"
             else
-              why="The push was rejected or failed, so nothing was pushed. If someone pushed to \`${BRANCH}\` during the run, re-add \`agent:update-branch\` to merge again on top of their commits."
+              why="The push was rejected or failed, so nothing was pushed. If someone pushed to \`${BRANCH}\` during the run, start a run again to merge on top of their commits: ${retry}"
             fi
             # The same label as any other stop: a person decides what happens next.
             gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
@@ -318,8 +407,27 @@ jobs:
             # Tagged, so agent-implement-pr.yml leaves it out of the feedback.
             echo "Update-branch run **${status}** — [logs](${RUN_URL}). <!-- factory:status -->"
             [ -n "$why" ] && printf '\n%s\n' "$why"
+            [ "$status" = "success" ] && [ "$REVIEW" = "review" ] && printf '\n%s\n' "$REVIEW_REASON"
           } > /tmp/pr-report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
+
+      - name: Start a fresh review
+        # GitHub starts no pull_request workflow, review's included, on a pull
+        # request it cannot merge, so first wait until it has worked out the
+        # new head's mergeability. Removed and added again, since a label
+        # already on starts nothing. The review waits for this run to end, in
+        # the pull request's concurrency group.
+        if: needs.push.result == 'success' && needs.push.outputs.review == 'review'
+        run: |
+          set -uo pipefail
+          for _ in $(seq 1 12); do
+            mergeable="$(gh pr view "$PR_NUMBER" --json mergeable --jq .mergeable)"
+            [ "$mergeable" != "UNKNOWN" ] && break
+            sleep 10
+          done
+          echo "Mergeable: ${mergeable}"
+          gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
+          gh pr edit "$PR_NUMBER" --add-label "agent:review"
 
       - name: Always remove in-progress
         if: always()

@@ -1,0 +1,124 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { afterUpdate, checkConflicts, mayUpdate, type OpenPullRequest } from "./update-branch.ts";
+
+function pullRequest(number: number, overrides: Partial<OpenPullRequest> = {}): OpenPullRequest {
+  return {
+    number,
+    headRefName: `agent/issue-${number}-12345`,
+    isCrossRepository: false,
+    mergeable: "MERGEABLE",
+    labels: [],
+    ...overrides,
+  };
+}
+
+const numbers = (entries: { number: number }[]) => entries.map(({ number }) => number);
+
+test("updates each factory pull request that conflicts with its base, and leaves the mergeable ones", () => {
+  const check = checkConflicts([
+    pullRequest(301, { mergeable: "CONFLICTING" }),
+    pullRequest(302),
+    pullRequest(303, { headRefName: "agent/spec-206", mergeable: "CONFLICTING" }),
+  ]);
+
+  assert.deepEqual(numbers(check.update), [301, 303]);
+  assert.deepEqual(numbers(check.leave), [302]);
+  assert.deepEqual(check.recheck, []);
+});
+
+test("asks again about a pull request whose mergeability GitHub has not worked out yet", () => {
+  const check = checkConflicts([pullRequest(304, { mergeable: "UNKNOWN" })]);
+
+  assert.deepEqual(numbers(check.recheck), [304]);
+  assert.deepEqual(check.update, []);
+  assert.deepEqual(check.leave, []);
+});
+
+test("never updates a person's pull request, nor one from another repository, whatever its mergeability", () => {
+  const check = checkConflicts([
+    pullRequest(305, { headRefName: "spec-206-part-4", mergeable: "CONFLICTING" }),
+    pullRequest(306, { headRefName: "worktree-agent-a5bd2264", mergeable: "UNKNOWN" }),
+    pullRequest(307, { isCrossRepository: true, mergeable: "CONFLICTING" }),
+  ]);
+
+  assert.deepEqual(check.update, []);
+  assert.deepEqual(check.recheck, []);
+  assert.deepEqual(check.leave, [
+    { number: 305, reason: "Not a factory branch: the factory never updates a person's pull request for them." },
+    { number: 306, reason: "Not a factory branch: the factory never updates a person's pull request for them." },
+    { number: 307, reason: "Its branch is in another repository, which the factory never pushes to." },
+  ]);
+});
+
+test("leaves a conflicting pull request the factory stopped on, or that an agent is working on", () => {
+  const check = checkConflicts([
+    pullRequest(308, { mergeable: "CONFLICTING", labels: ["needs-a-human"] }),
+    pullRequest(309, { mergeable: "CONFLICTING", labels: ["agent:in-progress"] }),
+  ]);
+
+  assert.deepEqual(check.update, []);
+  assert.deepEqual(check.leave, [
+    {
+      number: 308,
+      reason:
+        "It has `needs-a-human`: a person decides what happens next, and can start update-branch on it by hand.",
+    },
+    { number: 309, reason: "An agent is working on it now; the next check looks again." },
+  ]);
+});
+
+test("a run started for an open pull request whose branch is in this repository updates it", () => {
+  assert.equal(mayUpdate({ state: "OPEN", isCrossRepository: false }).action, "update");
+});
+
+test("a run started for a closed or merged pull request, or one from another repository, refuses it", () => {
+  assert.deepEqual(mayUpdate({ state: "CLOSED", isCrossRepository: false }), {
+    action: "refuse",
+    reason: "The pull request is closed, so there is nothing to bring up to date.",
+  });
+  assert.deepEqual(mayUpdate({ state: "MERGED", isCrossRepository: false }), {
+    action: "refuse",
+    reason: "The pull request is merged, so there is nothing to bring up to date.",
+  });
+  assert.deepEqual(mayUpdate({ state: "OPEN", isCrossRepository: true }), {
+    action: "refuse",
+    reason:
+      "The pull request's branch is in another repository. The run checks out the branch's code and runs it with this repository's secrets, so it never runs on one.",
+  });
+});
+
+test("a conflict the agent resolved is followed by a fresh review", () => {
+  const answer = afterUpdate({ decision: "push", agentChangedFiles: ["src/main/java/App.java"], labels: [] });
+
+  assert.equal(answer.action, "review");
+});
+
+test("a clean merge is followed by no review: CI on the push checks it", () => {
+  const answer = afterUpdate({ decision: "push", agentChangedFiles: [], labels: [] });
+
+  assert.deepEqual(answer, {
+    action: "nothing",
+    reason: "A clean merge: nobody's code changed, so CI on the push is its check.",
+  });
+});
+
+test("a refused merge is followed by nothing, since nothing reached the pull request", () => {
+  const answer = afterUpdate({
+    decision: "refuse",
+    agentChangedFiles: [".github/workflows/ci.yml"],
+    labels: ["agent:review"],
+  });
+
+  assert.deepEqual(answer, { action: "nothing", reason: "Nothing was pushed, so nothing on the pull request changed." });
+});
+
+test("a clean merge starts the review the pull request was waiting for, which its conflict kept from starting", () => {
+  const answer = afterUpdate({ decision: "push", agentChangedFiles: [], labels: ["agent:review", "bug"] });
+
+  assert.deepEqual(answer, {
+    action: "review",
+    reason:
+      "Its `agent:review` never started, since GitHub starts no pull request workflow while it has conflicts; with them gone, it starts now.",
+  });
+});
