@@ -7,6 +7,8 @@ export interface SpecSurvey {
   work: { spec: number; step: SpecStep } | null;
   /** Every stalled spec whose notice is still to be posted. */
   stops: { spec: number; reason: string }[];
+  /** Every spec's answer, for the run's log. */
+  steps: { spec: number; step: SpecStep }[];
 }
 
 /** `specs` oldest first: the first with something to do is the one this run works. */
@@ -17,5 +19,5 @@ export function surveySpecs(specs: SpecFacts[]): SpecSurvey {
   const stops = steps.flatMap(({ spec, step }) =>
     step.action === "stop" ? [{ spec, reason: step.reason }] : [],
   );
-  return { work, stops };
+  return { work, stops, steps };
 }

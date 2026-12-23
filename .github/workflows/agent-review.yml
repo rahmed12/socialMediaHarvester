@@ -146,24 +146,48 @@ jobs:
           # 3. The spec. Whatever issue this PR closes — found in the PR body,
           #    which is the one thing here we do read from the PR. If there is
           #    no `Closes #n`, the Spec axis reports "no spec available"
-          #    rather than inventing one.
+          #    rather than inventing one. A spec's pull request closes the
+          #    spec, so the review reads the spec and then each of its
+          #    sub-issues, closed ones included.
           #    Explore's findings pass the comment filter: the factory posts as
           #    the maintainer.
+          render() {
+            gh issue view "$1" --json number,title,body,comments \
+              | jq -r --arg kind "$2" '
+                  .comments |= map(select(
+                    (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                    and (.body | contains("<!-- factory:status -->") | not)))
+                  | "# " + $kind + " #" + (.number|tostring) + ": " + .title + "\n\n" + .body
+                    + (if (.comments | length) > 0
+                       then "\n\n## Comments\n"
+                         + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
+                       else "" end)'
+          }
           gh pr view "$PR_NUMBER" --json body --jq .body > /tmp/pr-body.md
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /tmp/pr-body.md \
             | head -n1 | grep -oE '[0-9]+' || true)
           if [ -n "$issue" ]; then
-            gh issue view "$issue" --json number,title,body,comments \
-              | jq -r '
-                  .comments |= map(select(
-                    (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                    and (.body | contains("<!-- factory:status -->") | not)))
-                  | "# Ticket #" + (.number|tostring) + ": " + .title + "\n\n" + .body
-                    + (if (.comments | length) > 0
-                       then "\n\n## Comments\n"
-                         + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
-                       else "" end)' \
-              > /tmp/review-spec.md
+            # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+            tickets=$(gh api graphql \
+              -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$issue" \
+              -f query='
+                query($owner: String!, $repo: String!, $n: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    issue(number: $n) { subIssues(first: 50) { nodes { number } } }
+                  }
+                }' \
+              --jq '.data.repository.issue.subIssues.nodes[].number')
+            if [ -z "$tickets" ]; then
+              render "$issue" "Ticket" > /tmp/review-spec.md
+            else
+              {
+                render "$issue" "Spec"
+                for ticket in $tickets; do
+                  echo ""
+                  render "$ticket" "Ticket"
+                done
+              } > /tmp/review-spec.md
+            fi
           else
             echo "No spec available: this PR does not say which ticket it closes." \
               > /tmp/review-spec.md

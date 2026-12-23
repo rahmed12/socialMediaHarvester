@@ -31,6 +31,13 @@ describe("the timer, looking at every open labelled spec", () => {
       },
     });
     assert.deepEqual(survey.stops, []);
+    assert.deepEqual(
+      survey.steps.map(({ spec, step }) => [spec, step.reason]),
+      [
+        [206, "Every ticket of spec #206 is closed, and its pull request #230 is open."],
+        [240, "#241 is the first open ticket with no open blocker."],
+      ],
+    );
   });
 
   test("every stalled spec gets its notice, and the run still builds another spec", () => {
