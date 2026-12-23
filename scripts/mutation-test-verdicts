@@ -8,7 +8,7 @@ import re
 import subprocess
 import unittest
 
-from mutation_test_verdicts_runs import COPY, commit_as_main, copy_checkout, in_copy, mutation_test
+from mutation_test_verdicts_runs import COPY, commit_as_main, copy_checkout, in_copy, mutation_test, remove_copy
 
 INSTALL = os.path.join(COPY, "build-tools/install")
 MAIN = "src/main/java/com/harvester/socialmediaharvester/"
@@ -44,6 +44,7 @@ LINE_ON_MAIN = "// scripts/mutation-test-verdicts: changed since main"
 
 
 def setUpModule():
+    unittest.addModuleCleanup(remove_copy)
     copy_checkout()
 
 

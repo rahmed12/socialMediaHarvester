@@ -50,6 +50,11 @@ def copy_checkout():
     git(COPY, "update-ref", "refs/remotes/origin/main", "HEAD")
 
 
+def remove_copy():
+    """Also when a test failed: what a fix needs is in KEPT_RUNS."""
+    shutil.rmtree(COPY, ignore_errors=True)
+
+
 @contextlib.contextmanager
 def in_copy():
     """The copy back as copy_checkout left it afterwards, its target/ kept."""
