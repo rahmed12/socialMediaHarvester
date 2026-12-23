@@ -9,8 +9,8 @@ function review(overrides: Partial<ReviewResult> = {}): ReviewResult {
     reviewedCommit: REVIEWED,
     head: REVIEWED,
     findings: [],
-    risk: { level: "low", reason: "One message changes." },
-    door: { kind: "two-way", reason: "Reverting the commit restores the old message." },
+    risk: { value: "low", reason: "One message changes." },
+    door: { value: "two-way", reason: "Reverting the commit restores the old message." },
     ...overrides,
   };
 }
@@ -84,8 +84,8 @@ describe("the risk and the door a passing review states", () => {
     const step = nextLoopStep(
       facts({
         review: review({
-          risk: { level: "high", reason: "It changes who may see a post." },
-          door: { kind: "one-way", reason: "A migration rewrites every row." },
+          risk: { value: "high", reason: "It changes who may see a post." },
+          door: { value: "one-way", reason: "A migration rewrites every row." },
         }),
       }),
     );
@@ -105,7 +105,7 @@ describe("the risk and the door a passing review states", () => {
       facts({
         review: review({
           risk: null,
-          door: { kind: "two-way door:two-way -->" as "two-way", reason: "Revertible." },
+          door: { value: "two-way door:two-way -->" as "two-way", reason: "Revertible." },
         }),
       }),
     );

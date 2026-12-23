@@ -41,7 +41,7 @@ A stop names its reason by its name above, what it is about, and the option the 
 
 Only serious findings hold a pull request up, and every loop ends. The review marks each finding serious (merged as it was, the change would be wrong) or minor, and its result records the commit it reviewed and the head after its own fixes. Once the run's jobs end, review's finish job asks the decision module's `review-run` question (`decide/review-run.ts`) and carries out the answer. A run that failed, was refused or went to a fallback branch stops for a person; otherwise the `loop` question (`decide/review-loop.ts`) answers from the review's result and the rounds used:
 
-- **Nothing serious**: pass. The finish job records the commit the result is for, the head after the review's own fixes, with the risk (low or high) and the door (two-way or one-way) the review stated and their reasons, in a comment ending `<!-- factory:reviewed <sha> risk:<risk> door:<door> -->`, and CI on that commit decides what comes next (below).
+- **Nothing serious**: pass. The finish job records the commit the result is for, the head after the review's own fixes, with the risk and the door the review stated and their reasons (`review/prompt.md` defines both), in a comment ending `<!-- factory:reviewed <sha> risk:<risk> door:<door> -->`, and CI on that commit decides what comes next (below).
 - **Serious findings, all fixed**: a fresh review in a new run. The finish job comments the round, then adds `agent:review` itself.
 - **A serious finding left**: `needs-a-human`, with its [stop reason](#stop-reasons), or the protected files its fix would change.
 - **Serious findings fixed again after two extra rounds**: `needs-a-human`, with a summary of each round.
@@ -57,16 +57,18 @@ Rounds are counted from the factory's own comments, so the count survives betwee
 
 ## Auto-merge
 
-Once a pull request goes ready, `agent-ci-result.yml`, always `main`'s copy, asks the `merge` question (`decide/merge.ts`) and carries out the answer. It squash-merges exactly the commit the review and CI passed (`gh pr merge --squash --match-head-commit`), so a later push is never merged unchecked, only when all of these hold:
+Once a pull request goes ready, `agent-ci-result.yml`, always `main`'s copy, asks the `merge` question (`decide/merge.ts`) and carries out the answer. It merges only when all of these hold:
 
-- the review passed with no serious finding and CI is green, both for that commit;
+- the review passed with no serious finding and CI is green, both for the head;
 - the pull request has one `points:` label, 1 or 2; implement copies it from the ticket;
-- the passing review judged it low risk and a two-way door: reverting the commit fully undoes it;
-- it changes no file only a person merges: workflows (`.github/`), agent scripts (`.sandcastle/`, `scripts/git-hooks/`), skills (`.agents/`, `.claude/`, `skills-lock.json`), agent instructions (`AGENTS.md`, `CLAUDE.md`, `docs/agents/`), dependencies (`pom.xml`, `package.json`, `package-lock.json`, the Maven wrapper, `Dockerfile`) and migrations (`src/main/resources/db/migration/`);
+- the passing review judged it low risk and a two-way door; a risk or door it did not state, or stated as anything else, leaves it to you;
+- it changes no file only a person merges: workflows and agent scripts, the scripts the agents and CI run, skills, agent instructions, the standards the review judges by, dependencies and build plugins, and migrations. `ONLY_A_PERSON_MERGES` in `decide/merge.ts` lists the paths;
 - it is not a whole spec's pull request (`agent/spec-<n>`);
-- the switch is on.
+- the switch is on ([Setting it up](#setting-it-up), step 4).
 
-There is no limit on lines changed. Anything else is left to you: a comment on the pull request says which conditions failed, once per commit, and one on a merge says why it merged. Only the factory's own branches, `agent/…` in this repository, ever merge themselves.
+It squash-merges exactly that head (`gh pr merge --squash --match-head-commit`), so a later push is never merged unchecked. There is no limit on lines changed. Once it has merged, a comment says why. When GitHub refuses the merge, because the head moved or a branch rule stops it, a comment says so, once per commit; a new head gets its own CI and review, which decide again. Anything else is left to you: a comment says which conditions failed, once per commit.
+
+Only the factory's own branches merge themselves: a branch `agent/…` in this repository. `FACTORY_PAT` acts as the maintainer, so the author can't tell the factory from a person, and a branch someone with write access names `agent/…` counts as the factory's.
 
 ## Setting it up
 

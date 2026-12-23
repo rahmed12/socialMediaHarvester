@@ -1,27 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { afterResults, type ResultFacts } from "./results.ts";
-
-const HEAD = "c0ffee0000000000000000000000000000000000";
-const CI_URL = "https://github.test/runs/1";
-
-function facts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
-  return {
-    pullRequest: {
-      state: "OPEN",
-      head: HEAD,
-      headRefName: "agent/issue-226-1",
-      isCrossRepository: false,
-      mergeable: "MERGEABLE",
-      labels: [],
-      ...pullRequest,
-    },
-    ci: { commit: HEAD, conclusion: "failure", url: CI_URL },
-    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
-    comments: [],
-    ...overrides,
-  };
-}
+import { afterResults } from "./results.ts";
+import { CI_URL, HEAD, passedReview, resultFacts as facts } from "./test-facts.ts";
 
 const REVIEWED = "b0b0000000000000000000000000000000000000";
 
@@ -32,12 +12,6 @@ function factoryRound(summary: string, kind: string, label: string, at: string) 
     label: { label, at: new Date(Date.parse(at) + 5_000).toISOString() },
   };
 }
-
-/** Review's finish job's comment on a passing review. */
-const passedReview = (commit: string) => ({
-  body: `The review of ${commit.slice(0, 7)} found nothing.\n<!-- factory:status --><!-- factory:reviewed ${commit} -->`,
-  at: "2026-12-23T10:20:00Z",
-});
 
 /** Update-branch's report on a clean merge. */
 const cleanMerge = (merge: string, parent: string) => ({

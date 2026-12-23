@@ -3,57 +3,93 @@
 // its review stated, the files it changes, its review and CI results, and the
 // switch. No GitHub calls: plain data in, an action and its reason out. Node
 // runs it with no packages.
-import { afterResults, lastPassingReview, type ResultFacts } from "./results.ts";
+//
+// GitHub's own guards don't fit. Its auto-merge (`gh pr merge --auto`) merges
+// once the required checks and approvals pass, and none of those reads a
+// points label or the risk and door a review recorded. A ruleset or required
+// check that did would hold up every pull request it leaves to a person too,
+// the maintainer's own merge of them included. CODEOWNERS can't guard the
+// protected files: FACTORY_PAT is the maintainer's token, so the code owner
+// would have to approve their own pull request, which GitHub refuses.
+import { afterResults, type ResultFacts } from "./results.ts";
+import { lastPassingReview, short } from "./review-loop.ts";
+import { ONLY_A_PERSON_CHANGES } from "./push.ts";
 
 export interface MergeFacts extends ResultFacts {
   /** GitHub's list of the pull request's files; a rename's old path too. */
   files: { path: string; previousPath: string | null }[];
   /** How many files GitHub says the pull request changes. */
   changedFiles: number;
-  /** The repository variable FACTORY_AUTO_MERGE, the switch; "" when it is not set. */
+  /** The value of AUTO_MERGE_VARIABLE, "" when it is not set. */
   autoMerge: string;
 }
 
 /**
- * `merge`: squash-merge exactly `commit`, the head review and CI passed.
- * `marker` ends the comment that says why, and `alreadyOnRecord` says the
- * same decision on the same commit already has one.
+ * A comment that records a decision on a commit: `marker` ends it, and
+ * `alreadyOnRecord` says one with the same marker is already the last.
+ */
+export interface Decision {
+  reason: string;
+  marker: string;
+  alreadyOnRecord: boolean;
+}
+
+/**
+ * `merge`: squash-merge exactly `commit`, the head review and CI passed, then
+ * post `merged`; or post `refused` when GitHub refuses the merge.
  */
 export type MergeAnswer =
-  | { action: "merge"; commit: string; marker: string; reason: string }
-  | { action: "leave"; marker: string; alreadyOnRecord: boolean; reason: string };
+  | { action: "merge"; commit: string; merged: Decision; refused: Decision }
+  | ({ action: "leave" } & Decision);
 
 /** The repository variable that turns auto-merge on, with the value `true`. */
-export const SWITCH = "FACTORY_AUTO_MERGE";
+const AUTO_MERGE_VARIABLE = "FACTORY_AUTO_MERGE";
 
 /** The branches implement-spec opens a whole spec's pull request from. */
 const SPEC_BRANCH_PREFIX = "agent/spec-";
 
+interface Protected {
+  what: string;
+  /** Directories, and everything in them. */
+  under?: readonly string[];
+  /** Files, by their path from the repository's root. */
+  files?: readonly string[];
+  /** Files by their name, in any directory. */
+  named?: readonly string[];
+}
+
 /**
- * The files only a person merges, whatever the reviewer says. A path ending
- * `/` is a directory, one with a `/` in it a file, and any other a file's
- * name wherever it is. Wider than push.ts, which keeps agents out of the
- * workflows and agent scripts altogether.
+ * The files only a person merges, whatever the reviewer says: what changes
+ * how the agents work or judge, or what the build pulls in, or what a revert
+ * cannot undo.
  */
-const ONLY_A_PERSON_MERGES: { what: string; paths: string[] }[] = [
-  { what: "a workflow", paths: [".github/"] },
-  { what: "an agent script", paths: [".sandcastle/", "scripts/git-hooks/"] },
-  { what: "a skill", paths: [".agents/", ".claude/", "skills-lock.json"] },
-  { what: "agent instructions", paths: ["AGENTS.md", "CLAUDE.md", "docs/agents/"] },
+const ONLY_A_PERSON_MERGES: Protected[] = [
+  { what: "a workflow or an agent script", under: ONLY_A_PERSON_CHANGES },
+  // The agents' own checks: verify-branch, the mutation scripts it runs and
+  // test-summary; and the git and Claude Code hooks.
+  { what: "a script the agents or CI run", under: ["scripts/"] },
+  { what: "a skill", under: [".agents/", ".claude/"], files: ["skills-lock.json"] },
+  { what: "agent instructions", under: ["docs/agents/"], named: ["AGENTS.md", "CLAUDE.md"] },
+  // The review prompt's standards.
   {
-    what: "a dependency",
-    paths: ["pom.xml", "package.json", "package-lock.json", "mvnw", "mvnw.cmd", ".mvn/", "Dockerfile"],
+    what: "a standard the review judges by",
+    under: ["docs/adr/"],
+    files: ["CODING_STANDARDS.md", "BACKEND_CODING_STANDARDS.md", "FRONTEND_CODING_STANDARDS.md"],
   },
-  { what: "a migration", paths: ["src/main/resources/db/migration/"] },
+  {
+    what: "a dependency or build plugin",
+    under: [".mvn/", "build-tools/"],
+    named: ["pom.xml", "package.json", "package-lock.json", "mvnw", "mvnw.cmd", "Dockerfile"],
+  },
+  { what: "a migration", under: ["src/main/resources/db/migration/"] },
 ];
 
 export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   const head = facts.pullRequest.head;
-  const leave = (reason: string): MergeAnswer => {
-    const marker = mergeMarker("leave", head);
-    const alreadyOnRecord = lastDecision(facts) === marker;
-    return { action: "leave", marker, alreadyOnRecord, reason: `Left to a person: ${reason}` };
-  };
+  const leave = (reason: string): MergeAnswer => ({
+    action: "leave",
+    ...decision(facts, "leave", head, `Left to a person: ${reason}`),
+  });
   const results = afterResults(facts);
   if (results.action !== "pass") {
     return leave(`review and CI have not both passed for ${short(head)}. ${results.reason}`);
@@ -69,29 +105,47 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
     points.length > 1 &&
       `it has more than one points label (${points.map((n) => `\`points:${n}\``).join(", ")}), so its size is unclear.`,
     points.length === 1 && points[0] > 2 && `it is ${points[0]} points; only 1 or 2 merge themselves.`,
-    review?.risk === "none" && "the review stated no risk.",
     review?.risk === "high" && "the review judged it high risk.",
-    review?.door === "none" && "the review stated no door.",
+    !review?.risk && "the review stated no risk, low or high.",
     review?.door === "one-way" && "the review judged it a one-way door.",
+    !review?.door && "the review stated no door, two-way or one-way.",
     facts.files.length < facts.changedFiles &&
       `GitHub listed ${facts.files.length} of its ${facts.changedFiles} files, so the rest are unchecked.`,
     protectedFiles.length > 0 && `it changes files only a person merges: ${protectedFiles.join(", ")}.`,
-    facts.autoMerge !== "true" && `auto-merge is off: the repository variable \`${SWITCH}\` is not \`true\`.`,
+    facts.autoMerge !== "true" &&
+      `auto-merge is off: the repository variable \`${AUTO_MERGE_VARIABLE}\` is not \`true\`.`,
   ].filter((reason): reason is string => typeof reason === "string");
-  if (reasons.length > 0) return leave(`${passed}, but\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}`);
+  if (reasons.length > 0) {
+    return leave(`${passed}, but\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}`);
+  }
+  const commit = short(results.commit);
   return {
     action: "merge",
     commit: results.commit,
-    marker: mergeMarker("merge", results.commit),
-    reason:
-      `This pull request merges itself. The review passed and CI is green, both for ${short(results.commit)}. ` +
-      `It is ${points[0]} points, the review judged it low risk and a two-way door, it changes no file only a ` +
-      `person merges, and auto-merge is on (\`${SWITCH}\`).`,
+    merged: decision(
+      facts,
+      "merge",
+      results.commit,
+      `This pull request merged itself. The review passed and CI is green, both for ${commit}. ` +
+        `It is ${points[0] === 1 ? "1 point" : `${points[0]} points`}, the review judged it low risk and a two-way ` +
+        `door, it changes no file only a person merges, and auto-merge is on (\`${AUTO_MERGE_VARIABLE}\`).`,
+    ),
+    refused: decision(
+      facts,
+      "refused",
+      results.commit,
+      `GitHub refused to merge ${commit}, which passed everything that lets a pull request merge itself; the logs ` +
+        "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
+    ),
   };
 }
 
-/** Ends the comment that records a decision: `<!-- factory:merge <merge|leave> <commit> -->`. */
-const mergeMarker = (action: "merge" | "leave", commit: string) => `<!-- factory:merge ${action} ${commit} -->`;
+type DecisionKind = "merge" | "refused" | "leave";
+
+function decision(facts: MergeFacts, kind: DecisionKind, commit: string, reason: string): Decision {
+  const marker = `<!-- factory:merge ${kind} ${commit} -->`;
+  return { reason, marker, alreadyOnRecord: lastDecision(facts) === marker };
+}
 
 /** A marker ending its comment, not one quoted inside it. */
 const MERGE_MARKER = /(<!-- factory:merge \S+ [0-9a-f]{40} -->)\s*$/;
@@ -112,15 +166,15 @@ function pointsOf(labels: string[]): number[] {
 function touchedProtected(files: MergeFacts["files"]): string[] {
   const paths = [...new Set(files.flatMap(({ path, previousPath }) => (previousPath ? [previousPath, path] : [path])))];
   return paths.flatMap((path) => {
-    const found = ONLY_A_PERSON_MERGES.find(({ paths: patterns }) => patterns.some((pattern) => matches(path, pattern)));
+    const found = ONLY_A_PERSON_MERGES.find((guarded) => isIn(path, guarded));
     return found ? [`\`${path}\` (${found.what})`] : [];
   });
 }
 
-function matches(path: string, pattern: string): boolean {
-  if (pattern.endsWith("/")) return path.startsWith(pattern);
-  if (pattern.includes("/")) return path === pattern;
-  return path === pattern || path.endsWith(`/${pattern}`);
+function isIn(path: string, { under = [], files = [], named = [] }: Protected): boolean {
+  return (
+    under.some((directory) => path.startsWith(directory)) ||
+    files.includes(path) ||
+    named.some((name) => path === name || path.endsWith(`/${name}`))
+  );
 }
-
-const short = (sha: string) => sha.slice(0, 7);

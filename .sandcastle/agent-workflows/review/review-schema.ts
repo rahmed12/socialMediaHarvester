@@ -56,17 +56,15 @@ export const reviewSchema = z
       .describe("One entry per finding, fixed or left, worst first. Empty is fine."),
     risk: z
       .strictObject({
-        level: z.enum(RISKS).describe("low or high, as the prompt defines them, the same as in your verdict."),
+        value: z.enum(RISKS).describe("low or high, as the prompt defines them."),
         reason: z.string().min(1).describe("One or two sentences: why, from what the change touches."),
       })
       .describe("The risk of the change as it is now, after your fixes."),
     door: z
       .strictObject({
-        kind: z
-          .enum(DOORS)
-          .describe("two-way when reverting the commit fully undoes the change, one-way otherwise."),
+        value: z.enum(DOORS).describe("two-way or one-way, as the prompt defines them."),
         reason: z.string().min(1).describe("One or two sentences: why, naming what a revert would leave behind."),
       })
-      .describe("Whether the change as it is now, after your fixes, is a one-way or a two-way door."),
+      .describe("The door of the change as it is now, after your fixes."),
   })
   .describe("The review's findings, and the risk and the door of the change.");

@@ -1,32 +1,17 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeOrLeave, type MergeFacts } from "./merge.ts";
+import { CI_URL, HEAD, passedReview, resultFacts } from "./test-facts.ts";
 
-const HEAD = "c0ffee0000000000000000000000000000000000";
-
-/** Review's finish job's comment on a passing review, with the risk and the door it stated. */
-const passedReview = (commit: string, risk = "low", door = "two-way") => ({
-  body:
-    `The review of ${commit.slice(0, 7)} found nothing.\n\nRisk: ${risk}. A message.\nDoor: ${door}. A revert.\n` +
-    `<!-- factory:status --><!-- factory:reviewed ${commit} risk:${risk} door:${door} -->`,
-  at: "2026-12-23T10:20:00Z",
-});
+const green = { commit: HEAD, conclusion: "success", url: CI_URL };
 
 /** A factory pull request that merges itself; each test changes the one fact it is about. */
 function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
   return {
-    pullRequest: {
-      state: "OPEN",
-      head: HEAD,
-      headRefName: "agent/issue-228-1",
-      isCrossRepository: false,
-      mergeable: "MERGEABLE",
-      labels: ["points:2"],
-      ...pullRequest,
-    },
-    ci: { commit: HEAD, conclusion: "success", url: "https://github.test/runs/1" },
-    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
-    comments: [passedReview(HEAD)],
+    ...resultFacts(
+      { ci: green, comments: [passedReview(HEAD)] },
+      { headRefName: "agent/issue-228-1", labels: ["points:2"], ...pullRequest },
+    ),
     files: [{ path: "src/main/java/App.java", previousPath: null }],
     changedFiles: 1,
     autoMerge: "true",
@@ -34,29 +19,47 @@ function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<Merg
   };
 }
 
-/** The one reason a pull request that differs from eligible() in one fact is left to a person. */
-function onlyReason(facts: MergeFacts): string {
+/** Why the pull request is left to a person; it fails when it would merge. */
+function leftBecause(facts: MergeFacts): string {
   const answer = mergeOrLeave(facts);
   assert.equal(answer.action, "leave");
-  assert.equal(answer.reason.match(/^- /gm)?.length, 1, answer.reason);
-  return answer.reason;
+  return answer.action === "leave" ? answer.reason : "";
+}
+
+/** The one reason a pull request that differs from eligible() in one fact is left to a person. */
+function onlyReason(facts: MergeFacts): string {
+  const reason = leftBecause(facts);
+  assert.equal(reason.match(/^- /gm)?.length, 1, reason);
+  return reason;
 }
 
 describe("a pull request that meets every condition", () => {
-  test("merges itself: exactly the commit review and CI passed, with the reason on record", () => {
+  test("merges itself: exactly the commit review and CI passed, saying why once it merged", () => {
     assert.deepEqual(mergeOrLeave(eligible()), {
       action: "merge",
       commit: HEAD,
-      marker: `<!-- factory:merge merge ${HEAD} -->`,
-      reason:
-        "This pull request merges itself. The review passed and CI is green, both for c0ffee0. " +
-        "It is 2 points, the review judged it low risk and a two-way door, it changes no file only a person " +
-        "merges, and auto-merge is on (`FACTORY_AUTO_MERGE`).",
+      merged: {
+        reason:
+          "This pull request merged itself. The review passed and CI is green, both for c0ffee0. " +
+          "It is 2 points, the review judged it low risk and a two-way door, it changes no file only a person " +
+          "merges, and auto-merge is on (`FACTORY_AUTO_MERGE`).",
+        marker: `<!-- factory:merge merge ${HEAD} -->`,
+        alreadyOnRecord: false,
+      },
+      refused: {
+        reason:
+          "GitHub refused to merge c0ffee0, which passed everything that lets a pull request merge itself; the logs " +
+          "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
+        marker: `<!-- factory:merge refused ${HEAD} -->`,
+        alreadyOnRecord: false,
+      },
     });
   });
 
-  test("of 1 point merges too", () => {
-    assert.equal(mergeOrLeave(eligible({}, { labels: ["points:1"] })).action, "merge");
+  test("of 1 point merges too, saying 1 point", () => {
+    const answer = mergeOrLeave(eligible({}, { labels: ["points:1"] }));
+
+    assert.match(answer.action === "merge" ? answer.merged.reason : "", /It is 1 point, /);
   });
 
   test("however many files it changes", () => {
@@ -70,11 +73,11 @@ describe("each single reason that leaves the merge to a person", () => {
   test("the switch is off: the variable is not set", () => {
     assert.deepEqual(mergeOrLeave(eligible({ autoMerge: "" })), {
       action: "leave",
-      marker: `<!-- factory:merge leave ${HEAD} -->`,
-      alreadyOnRecord: false,
       reason:
         "Left to a person: the review passed and CI is green, both for c0ffee0, but\n\n" +
         "- auto-merge is off: the repository variable `FACTORY_AUTO_MERGE` is not `true`.",
+      marker: `<!-- factory:merge leave ${HEAD} -->`,
+      alreadyOnRecord: false,
     });
   });
 
@@ -122,7 +125,14 @@ describe("each single reason that leaves the merge to a person", () => {
   test("a review that stated no risk or door, such as one from before they were asked for", () => {
     const old = { body: `Passed.\n<!-- factory:status --><!-- factory:reviewed ${HEAD} -->`, at: "2026-12-23T10:20:00Z" };
 
-    assert.match(mergeOrLeave(eligible({ comments: [old] })).reason, /- the review stated no risk\.\n- the review stated no door\.$/);
+    assert.match(leftBecause(eligible({ comments: [old] })), /- the review stated no risk, low or high\.\n- the review stated no door, two-way or one-way\.$/);
+  });
+
+  test("a risk or door the review recorded as anything but low or two-way, such as one hand-typed", () => {
+    assert.match(
+      leftBecause(eligible({ comments: [passedReview(HEAD, "medium", "maybe")] })),
+      /- the review stated no risk, low or high\.\n- the review stated no door, two-way or one-way\.$/,
+    );
   });
 
   test("a whole spec's pull request", () => {
@@ -139,10 +149,13 @@ describe("each single reason that leaves the merge to a person", () => {
 
 describe("protected files, whatever the reviewer says", () => {
   const cases: [string, string][] = [
-    [".github/workflows/ci.yml", "a workflow"],
-    [".github/actions/prepare-build/action.yml", "a workflow"],
-    [".sandcastle/agent-workflows/review/prompt.md", "an agent script"],
-    ["scripts/git-hooks/pre-commit", "an agent script"],
+    [".github/workflows/ci.yml", "a workflow or an agent script"],
+    [".github/actions/prepare-build/action.yml", "a workflow or an agent script"],
+    [".sandcastle/agent-workflows/review/prompt.md", "a workflow or an agent script"],
+    ["scripts/verify-branch", "a script the agents or CI run"],
+    ["scripts/mutation-test", "a script the agents or CI run"],
+    ["scripts/mutation_test_verdicts_runs.py", "a script the agents or CI run"],
+    ["scripts/git-hooks/pre-commit", "a script the agents or CI run"],
     [".agents/skills/tdd/SKILL.md", "a skill"],
     [".claude/settings.json", "a skill"],
     ["skills-lock.json", "a skill"],
@@ -150,14 +163,19 @@ describe("protected files, whatever the reviewer says", () => {
     ["CLAUDE.md", "agent instructions"],
     ["frontend/AGENTS.md", "agent instructions"],
     ["docs/agents/issue-tracker.md", "agent instructions"],
-    ["pom.xml", "a dependency"],
-    ["build-tools/grouping/pom.xml", "a dependency"],
-    ["frontend/package.json", "a dependency"],
-    ["smoke/package-lock.json", "a dependency"],
-    ["mvnw", "a dependency"],
-    ["mvnw.cmd", "a dependency"],
-    [".mvn/wrapper/maven-wrapper.properties", "a dependency"],
-    ["Dockerfile", "a dependency"],
+    ["CODING_STANDARDS.md", "a standard the review judges by"],
+    ["BACKEND_CODING_STANDARDS.md", "a standard the review judges by"],
+    ["FRONTEND_CODING_STANDARDS.md", "a standard the review judges by"],
+    ["docs/adr/0012-posts.md", "a standard the review judges by"],
+    ["pom.xml", "a dependency or build plugin"],
+    ["build-tools/patched-pitest-entry/grouper-plugin.diff", "a dependency or build plugin"],
+    ["build-tools/install", "a dependency or build plugin"],
+    ["frontend/package.json", "a dependency or build plugin"],
+    ["smoke/package-lock.json", "a dependency or build plugin"],
+    ["mvnw", "a dependency or build plugin"],
+    ["mvnw.cmd", "a dependency or build plugin"],
+    [".mvn/wrapper/maven-wrapper.properties", "a dependency or build plugin"],
+    ["Dockerfile", "a dependency or build plugin"],
     ["src/main/resources/db/migration/V26__posts.sql", "a migration"],
   ];
 
@@ -173,23 +191,28 @@ describe("protected files, whatever the reviewer says", () => {
   test("a file renamed out of a protected path counts", () => {
     assert.match(
       onlyReason(eligible({ files: [{ path: "docs/old-pom.xml", previousPath: "pom.xml" }] })),
-      /`pom\.xml` \(a dependency\)/,
+      /`pom\.xml` \(a dependency or build plugin\)/,
     );
   });
 
   test("a file that only looks like one is not", () => {
-    const files = ["docs/agents-guide.md", "src/main/java/PomXml.java", "src/main/resources/db/seed.sql"].map((path) => ({
+    const files = [
+      "docs/agents-guide.md",
+      "docs/CODING_STANDARDS.md",
+      "src/main/java/PomXml.java",
+      "src/main/resources/db/seed.sql",
+    ].map((path) => ({
       path,
       previousPath: null,
     }));
 
-    assert.equal(mergeOrLeave(eligible({ files, changedFiles: 3 })).action, "merge");
+    assert.equal(mergeOrLeave(eligible({ files, changedFiles: 4 })).action, "merge");
   });
 });
 
 describe("every reason at once", () => {
   test("lists each, so the comment says all that a person would change", () => {
-    const answer = mergeOrLeave(
+    const reason = leftBecause(
       eligible(
         { autoMerge: "", comments: [passedReview(HEAD, "high", "one-way")], files: [{ path: "pom.xml", previousPath: null }] },
         { labels: [] },
@@ -197,12 +220,12 @@ describe("every reason at once", () => {
     );
 
     assert.equal(
-      answer.reason,
+      reason,
       "Left to a person: the review passed and CI is green, both for c0ffee0, but\n\n" +
         "- it has no `points:` label, so its size is unknown.\n" +
         "- the review judged it high risk.\n" +
         "- the review judged it a one-way door.\n" +
-        "- it changes files only a person merges: `pom.xml` (a dependency).\n" +
+        "- it changes files only a person merges: `pom.xml` (a dependency or build plugin).\n" +
         "- auto-merge is off: the repository variable `FACTORY_AUTO_MERGE` is not `true`.",
     );
   });
@@ -214,16 +237,19 @@ describe("a pull request whose review and CI have not both passed for the head",
 
     assert.deepEqual(answer, {
       action: "leave",
-      marker: `<!-- factory:merge leave ${HEAD} -->`,
-      alreadyOnRecord: false,
       reason:
         "Left to a person: review and CI have not both passed for c0ffee0. " +
         "Not a factory branch: the factory never fixes a person's pull request for them.",
+      marker: `<!-- factory:merge leave ${HEAD} -->`,
+      alreadyOnRecord: false,
     });
   });
 
-  test("a fork's pull request never merges itself", () => {
-    assert.equal(mergeOrLeave(eligible({}, { isCrossRepository: true })).action, "leave");
+  test("a branch named agent/ in another repository never merges itself", () => {
+    assert.match(
+      leftBecause(eligible({}, { isCrossRepository: true })),
+      /^Left to a person: .*Its branch is in another repository/,
+    );
   });
 
   test("a passing review of an older commit leaves it", () => {
@@ -234,7 +260,7 @@ describe("a pull request whose review and CI have not both passed for the head",
 
   test("CI red on the head leaves it", () => {
     assert.equal(
-      mergeOrLeave(eligible({ ci: { commit: HEAD, conclusion: "failure", url: "https://github.test/runs/1" } })).action,
+      mergeOrLeave(eligible({ ci: { ...green, conclusion: "failure" } })).action,
       "leave",
     );
   });
@@ -243,7 +269,7 @@ describe("a pull request whose review and CI have not both passed for the head",
     const older = "b0b0000000000000000000000000000000000000";
 
     assert.equal(
-      mergeOrLeave(eligible({ ci: { commit: older, conclusion: "success", url: "https://github.test/runs/1" } })).action,
+      mergeOrLeave(eligible({ ci: { ...green, commit: older } })).action,
       "leave",
     );
   });
@@ -258,6 +284,16 @@ describe("a decision already on record", () => {
     const answer = mergeOrLeave(eligible({ autoMerge: "", comments: [passedReview(HEAD), recorded] }));
 
     assert.equal(answer.action === "leave" && answer.alreadyOnRecord, true);
+  });
+
+  test("a refused merge of the same commit is tried again, but not commented twice", () => {
+    const refused = {
+      body: `GitHub refused to merge c0ffee0 …\n<!-- factory:status --><!-- factory:merge refused ${HEAD} -->`,
+      at: "2026-12-23T10:30:00Z",
+    };
+    const answer = mergeOrLeave(eligible({ comments: [passedReview(HEAD), refused] }));
+
+    assert.equal(answer.action === "merge" && answer.refused.alreadyOnRecord, true);
   });
 
   test("a decision on an older commit is not this one's", () => {

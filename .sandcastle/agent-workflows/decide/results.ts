@@ -2,7 +2,16 @@
 // it ends, or an agent's run on it does: from the review's result, CI's, the
 // commit each is for and the rounds used. No GitHub calls: plain data in, an
 // action and its reason out. Node runs it with no packages.
-import { EXTRA_ROUNDS, IMPLEMENT, LOOP_LABELS, REVIEW, roundMarker, roundsUsed } from "./review-loop.ts";
+import {
+  EXTRA_ROUNDS,
+  IMPLEMENT,
+  LOOP_LABELS,
+  REVIEW,
+  lastPassingReview,
+  roundMarker,
+  roundsUsed,
+  short,
+} from "./review-loop.ts";
 import { FACTORY_BRANCH_PREFIX } from "./update-branch.ts";
 
 export interface CiResult {
@@ -130,34 +139,12 @@ const conflicting = (head: string): ResultStep => ({
     "agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
 });
 
-const short = (sha: string) => sha.slice(0, 7);
-
-/**
- * A marker ending its comment, not one quoted inside it. A review from before
- * risk and door were asked for has neither.
- */
-const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40})(?: risk:(\S+) door:(\S+))? -->\s*$/;
+/** A marker ending its comment, not one quoted inside it. */
 const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
 
 /** The commit the last passing review's result is for. */
 function reviewedCommit(facts: ResultFacts): string | null {
   return lastPassingReview(facts)?.commit ?? null;
-}
-
-export interface PassingReview {
-  commit: string;
-  /** As the review's marker records them: `none`, or absent, when it stated none. */
-  risk: string;
-  door: string;
-}
-
-/** What review's finish job recorded for the last review that passed. */
-export function lastPassingReview(facts: Pick<ResultFacts, "comments">): PassingReview | null {
-  const found = facts.comments.flatMap(({ body }) => {
-    const match = REVIEWED.exec(body);
-    return match ? [{ commit: match[1], risk: match[2] ?? "none", door: match[3] ?? "none" }] : [];
-  });
-  return found.at(-1) ?? null;
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */

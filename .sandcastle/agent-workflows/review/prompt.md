@@ -66,9 +66,6 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
     One line of reasoning, then the findings, serious or minor, fixed or
     left.
 
-    ## Risk and door
-    Risk: low | high, and why. Door: two-way | one-way, and why.
-
     ## Assumptions
     Each gap in the spec you settled, as "Stop reasons" says. "None" when the
     spec left none.
