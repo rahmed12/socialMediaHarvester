@@ -1,0 +1,95 @@
+name: Agent — Find Factory Pull Requests With Conflicts
+
+# Keeps the factory's pull requests mergeable without anyone noticing a
+# conflict.
+#
+# WHAT TRIGGERS IT
+#   Every change to `main`, which is what makes a pull request conflict, and
+#   an hourly timer, for a pull request whose mergeability GitHub had still
+#   not worked out by the end of the last run.
+#
+# WHAT IT DOES
+#   Lists the open pull requests and asks the decision module
+#   (.sandcastle/agent-workflows/decide/update-branch.ts) about each. It
+#   starts agent-update-branch.yml, from `main`, for each of the factory's own
+#   pull requests that conflicts with its base. GitHub works mergeability out
+#   lazily, often just after a push to `main`, so a pull request it doesn't
+#   know about yet is asked about again, every 30 seconds for a minute and a
+#   half, then by the next run. No agent runs here.
+#
+#   Only the factory's own branches: the pull request's branch starts
+#   `agent/` and is in this repository. The author cannot tell them apart,
+#   since FACTORY_PAT acts as the maintainer. A person's pull request is never
+#   updated for them; they can start update-branch on it by hand. One with
+#   `needs-a-human`, which a failed or refused update-branch run leaves, is
+#   left to a person too, so the timer does not repeat the failure; one with
+#   `agent:in-progress` is looked at again by the next run.
+#
+# WHAT IT NEEDS
+#   secrets.GITHUB_TOKEN only, supplied by Actions. A run it starts through
+#   `workflow_dispatch` does start, unlike a label or a push it would make.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 * * * *"
+
+permissions:
+  contents: read # the checkout of the decision module
+  pull-requests: read # listing the open pull requests
+  actions: write # starting agent-update-branch.yml
+
+# A newer run looks at every pull request again, so the older one can go.
+# Starting update-branch twice for one pull request is harmless: its runs
+# queue in that pull request's group, and a run with nothing to merge says so.
+concurrency:
+  group: agent-check-conflicts
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Start update-branch for each conflicting factory pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prs="$RUNNER_TEMP/pull-requests.json"
+          answer="$RUNNER_TEMP/conflicts.json"
+          started=" "
+          for attempt in 1 2 3 4; do
+            [ "$attempt" -gt 1 ] && sleep 30
+            gh pr list --state open --limit 500 \
+              --json number,headRefName,isCrossRepository,mergeable,labels \
+              --jq 'map(.labels |= map(.name))' > "$prs"
+            node .sandcastle/agent-workflows/decide/cli.ts conflicts < "$prs" > "$answer"
+            echo "Attempt ${attempt}:"
+            jq -r '(.update[] | "  update  #\(.number): \(.reason)"),
+                   (.recheck[] | "  recheck #\(.number): \(.reason)"),
+                   (.leave[] | "  leave   #\(.number): \(.reason)")' "$answer"
+            for number in $(jq -r '.update[].number' "$answer"); do
+              case "$started" in *" $number "*) continue ;; esac
+              gh workflow run agent-update-branch.yml --ref "$GITHUB_REF_NAME" -f pr="$number"
+              echo "Started update-branch for #${number}."
+              started="${started}${number} "
+            done
+            [ "$(jq '.recheck | length' "$answer")" -eq 0 ] && exit 0
+          done
+          echo "::warning::GitHub has still not worked out whether these merge: $(jq -r '[.recheck[] | "#\(.number)"] | join(", ")' "$answer"). The next run asks again."
