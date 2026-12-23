@@ -1,13 +1,13 @@
 // What agent-review.yml does after a review, decided from the review's result
 // and the rounds the pull request has used: an action and its reason.
 import {
+  LOOP_LABELS,
   type PullRequestHistory,
   readRoundMarker,
   REVIEW,
   reviewedMarker,
   type RoundKind,
   roundMarker,
-  LOOP_LABELS,
   short,
 } from "./factory.ts";
 import { ONLY_A_PERSON_CHANGES } from "./push.ts";
