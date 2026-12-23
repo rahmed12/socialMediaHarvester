@@ -162,7 +162,7 @@ jobs:
     timeout-minutes: 5
 
     outputs:
-      # 'create-tickets' | 'build' | 'open-pr' | 'nothing' | 'no-spec'
+      # 'create-tickets' | 'build' | 'close' | 'open-pr' | 'nothing' | 'no-spec'
       mode: ${{ steps.decide.outputs.mode || steps.read.outputs.mode }}
       spec: ${{ steps.decide.outputs.spec }}
       ticket: ${{ steps.decide.outputs.ticket }}
@@ -232,15 +232,23 @@ jobs:
 
             # The spec's branch is compared with the default branch only when
             # it exists; GitHub answers 404 otherwise.
+            # The implement job ends each ticket's commits with one carrying
+            # `Factory-Built: #<ticket>`, pushed with them.
             commits=0
+            on_branch='[]'
             if [ "$(jq -r '.data.repository.ref != null' "$RUNNER_TEMP/spec.json")" = true ]; then
               default=$(jq -r .data.repository.defaultBranchRef.name "$RUNNER_TEMP/spec.json")
-              commits=$(gh api "repos/${GH_REPO}/compare/${default}...${branch}" --jq .ahead_by)
+              gh api --paginate "repos/${GH_REPO}/compare/${default}...${branch}?per_page=100" \
+                --jq '{ ahead: .ahead_by, built: [.commits[].commit.message | split("\n")[]
+                        | capture("^Factory-Built: #(?<n>[0-9]+)$") | .n | tonumber] }' \
+                > "$RUNNER_TEMP/compare.jsonl"
+              commits=$(jq -s 'first.ahead' "$RUNNER_TEMP/compare.jsonl")
+              on_branch=$(jq -sc 'map(.built[]) | unique' "$RUNNER_TEMP/compare.jsonl")
             fi
 
             # A stall notice counts only when the factory, which posts as a
             # collaborator, wrote it; a pull request only from this repository.
-            jq --arg repo "$GH_REPO" --argjson commits "$commits" '
+            jq --arg repo "$GH_REPO" --argjson commits "$commits" --argjson on_branch "$on_branch" '
                 .data.repository as $r | $r.issue | {
                   spec: { number, labels: [.labels.nodes[].name] },
                   tickets: [ .subIssues.nodes[] | {
@@ -251,10 +259,15 @@ jobs:
                     | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
                     | select(.body | contains("<!-- factory:spec-stalled -->")) ]
                     | last | .body // null),
+                  builtByHandNotice: ([ .comments.nodes[]
+                    | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                    | select(.body | contains("<!-- factory:built-by-hand -->")) ]
+                    | last | .body // null),
                   pullRequest: ([ $r.pullRequests.nodes[]
                     | select(.headRepository.nameWithOwner == $repo) ]
                     | first | if . then { number, state } else null end),
-                  branchCommits: $commits }' \
+                  branchCommits: $commits,
+                  ticketsOnBranch: $on_branch }' \
               "$RUNNER_TEMP/spec.json" > "$RUNNER_TEMP/one-spec.json"
             jq --slurpfile one "$RUNNER_TEMP/one-spec.json" '. + $one' \
               "$RUNNER_TEMP/specs-facts.json" > "$RUNNER_TEMP/specs-facts.next.json"
@@ -289,8 +302,7 @@ jobs:
             echo "spec=$(jq -r '.work.spec // empty' "$RUNNER_TEMP/survey.json")"
             echo "ticket=$(jq -r '.work.step.ticket // empty' "$RUNNER_TEMP/survey.json")"
             echo "stops=$(jq -c .stops "$RUNNER_TEMP/survey.json")"
-            echo "by_hand=$(jq -c '[.steps[] | select(.step.action == "built-by-hand")
-              | { spec, reason: .step.reason }]' "$RUNNER_TEMP/survey.json")"
+            echo "by_hand=$(jq -c .byHand "$RUNNER_TEMP/survey.json")"
           } >> "$GITHUB_OUTPUT"
           # On the run's page too, so a stalled spec does not pass quietly.
           jq -r '.steps[] | "::notice title=Spec #\(.spec)::\(.step.reason)"' "$RUNNER_TEMP/survey.json"
@@ -327,8 +339,8 @@ jobs:
 
   # ── A spec built by hand ──────────────────────────────────────────────────
   # The local /implement-spec puts `agent:in-progress` on a spec while it
-  # builds it by hand, and the module leaves such a spec alone. Said once on
-  # the spec, not on every cron tick: the marker shows it was said.
+  # builds it by hand, and the module leaves such a spec alone. As for a
+  # stall, the module leaves out a spec whose last notice already says so.
   built-by-hand:
     needs: survey
     if: needs.survey.outputs.by_hand != '' && needs.survey.outputs.by_hand != '[]'
@@ -338,27 +350,20 @@ jobs:
     permissions: {}
 
     steps:
-      - name: Say once why the factory leaves each spec alone
+      - name: Say why the factory leaves each spec alone
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           BY_HAND: ${{ needs.survey.outputs.by_hand }}
         run: |
           set -euo pipefail
-          marker='<!-- factory:built-by-hand -->'
+          # The reason stays the first line: the next survey looks for it.
           jq -c '.[]' <<< "$BY_HAND" | while IFS= read -r spec_step; do
-            spec=$(jq -r .spec <<< "$spec_step")
-            # grep without -q reads every page, so gh is not cut off by SIGPIPE.
-            if gh api --paginate "repos/${GH_REPO}/issues/${spec}/comments" --jq '.[].body' \
-                | grep -F "$marker" > /dev/null; then
-              echo "#${spec} already says it is being built by hand."
-              continue
-            fi
             {
               jq -r .reason <<< "$spec_step"
               echo ""
-              echo "If nobody is building it, take \`agent:in-progress\` off and the factory picks it up on its next run. <!-- factory:status --> ${marker}"
+              echo "If nobody is building it, take \`agent:in-progress\` off and the factory picks it up on its next run. <!-- factory:status --> <!-- factory:built-by-hand -->"
             } > "$RUNNER_TEMP/built-by-hand.md"
-            gh issue comment "$spec" --body-file "$RUNNER_TEMP/built-by-hand.md"
+            gh issue comment "$(jq -r .spec <<< "$spec_step")" --body-file "$RUNNER_TEMP/built-by-hand.md"
           done
 
   # ── LOOP ONE: write the tickets ───────────────────────────────────────────
@@ -789,6 +794,14 @@ jobs:
           fi
           git log --oneline "$BASE..HEAD"
 
+      - name: Mark the commits as the ticket's
+        # Pushed with them, so a run lost between the push and the close
+        # leaves a ticket the next survey closes instead of rebuilding it.
+        run: |
+          set -euo pipefail
+          git -c core.hooksPath=/dev/null commit --allow-empty --quiet \
+            -m "Built #${TICKET}" -m "Factory-Built: #${TICKET}"
+
       - name: Push to the spec's branch
         id: push
         env:
@@ -854,6 +867,28 @@ jobs:
             gh issue comment "$TICKET" \
               --body "Not built: ${why} [Logs](${RUN_URL}). Left open with \`needs-a-human\`; the tickets that do not depend on it are still built. Take the label off to put it back in line. <!-- factory:status -->"
           fi
+
+  # ── A ticket built by a lost run ──────────────────────────────────────────
+  # Its commits reached the spec's branch, but its run ended before closing
+  # it: this is the close that run never got to.
+  close:
+    needs: survey
+    if: needs.survey.outputs.mode == 'close'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions: {}
+
+    steps:
+      - name: Close the ticket
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          TICKET: ${{ needs.survey.outputs.ticket }}
+          BRANCH: agent/spec-${{ needs.survey.outputs.spec }}
+        run: |
+          set -euo pipefail
+          gh issue edit "$TICKET" --remove-label "agent:in-progress" --remove-label "needs-a-human" || true
+          gh issue close "$TICKET" --comment "Closed: its commits are already on \`${BRANCH}\`, pushed by an earlier run that ended before closing it. [Logs](${RUN_URL}). <!-- factory:status -->"
 
   # ── The spec's pull request ───────────────────────────────────────────────
   # Every ticket is closed: one pull request from the spec's branch to the
@@ -924,9 +959,9 @@ jobs:
   # it in memory. Each run ends by asking for the next.
   #
   # It runs after either loop: after `publish-tickets`, to start building what
-  # was just written; after `implement`, to take the next ticket. A failed
-  # ticket-writing run does not chain: `agent:creating-tickets` stays on, and
-  # the next run would find nothing to do.
+  # was just written; after `implement` or `close`, to take the next ticket. A
+  # failed ticket-writing run does not chain: `agent:creating-tickets` stays
+  # on, and the next run would find nothing to do.
   #
   # It stops when `survey` reports anything else — the final pull request, a
   # stall, `nothing` or `no-spec` — that is, when a run looks at the queue and
@@ -940,11 +975,12 @@ jobs:
   # instead of rebuilding the failure. Without that filter this `always()` would
   # be an infinite retry of the same broken ticket, with a cron on top of it.
   chain:
-    needs: [survey, publish-tickets, implement]
+    needs: [survey, publish-tickets, implement, close]
     if: |
       always() &&
       needs.survey.result == 'success' &&
       (needs.survey.outputs.mode == 'build' ||
+       (needs.survey.outputs.mode == 'close' && needs.close.result == 'success') ||
        (needs.survey.outputs.mode == 'create-tickets' && needs.publish-tickets.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
