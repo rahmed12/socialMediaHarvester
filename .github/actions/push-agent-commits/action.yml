@@ -20,8 +20,14 @@ inputs:
       fails the step.
     required: false
     default: ""
+  merged-branch:
+    description: >-
+      The branch the agent merged in, such as the pull request's base. Its commits are not the agent's and are not
+      judged; a merge of two parents is judged by what it changes beyond git's own merge of them. Empty: none.
+    required: false
+    default: ""
   token:
-    description: FACTORY_PAT. Used only for the fetch of base and the push, with hooks off.
+    description: FACTORY_PAT. Used only for the fetches from GitHub and the push, with hooks off.
     required: true
   results-path:
     description: Where the hand-over's result files land, each under its own name.
@@ -68,6 +74,7 @@ runs:
         BASE: ${{ inputs.base }}
         BRANCH: ${{ inputs.branch }}
         FALLBACK_BRANCH: ${{ inputs.fallback-branch }}
+        MERGED_BRANCH: ${{ inputs.merged-branch }}
         TOKEN: ${{ inputs.token }}
         RESULTS_PATH: ${{ inputs.results-path }}
         DECIDE: ${{ github.action_path }}/../../../.sandcastle/agent-workflows/decide/cli.ts
@@ -95,8 +102,16 @@ runs:
           git -C "$repo" -c core.hooksPath=/dev/null \
             -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"
         }
-        g fetch -q --depth=1 --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE"
-        # Fails unless the bundle builds on base: base is the only commit this repository has.
+        # A merge needs the history down to where the branches met, both for the bundle and for git's own merge.
+        if [ -n "$MERGED_BRANCH" ]; then
+          g fetch -q --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE" \
+            "refs/heads/$MERGED_BRANCH:refs/merged/tip"
+          exclude=(^refs/merged/tip)
+        else
+          g fetch -q --depth=1 --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE"
+          exclude=()
+        fi
+        # Fails unless the bundle builds on what was fetched: base, and with merged-branch that branch's history.
         g fetch -q "$handover/commits.bundle" "HEAD:refs/agent/head"
         head="$(g rev-parse refs/agent/head)"
         if ! g merge-base --is-ancestor "$BASE" "$head"; then
@@ -105,9 +120,19 @@ runs:
         fi
         g log --oneline "$BASE..$head"
 
-        # Every file any commit touches, a merge's as against its first parent; renames as both paths.
-        g log -z --format= --name-only --no-renames --diff-merges=first-parent "$BASE..$head" \
-          | jq -Rs '{changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' > "$RUNNER_TEMP/push-facts.json"
+        # Every file each of the agent's commits touches, renames as both paths. A merge counts against its first
+        # parent, or, with merged-branch, as what it changes beyond git's own merge: its conflict resolutions.
+        commits="$(g rev-list "$head" "^$BASE" "${exclude[@]}")"
+        for commit in $commits; do
+          read -r -a parents <<< "$(g rev-parse "$commit^@" | tr '\n' ' ')"
+          if [ -n "$MERGED_BRANCH" ] && [ "${#parents[@]}" -eq 2 ]; then
+            # Exit 1 is a conflict: the tree, on the first line, holds git's markers, so the resolution is a change.
+            by_git="$(g merge-tree --write-tree --no-messages "${parents[@]}")" || [ $? -eq 1 ]
+            g diff -z --name-only --no-renames "${by_git%%$'\n'*}" "$commit"
+          else
+            g diff-tree -z --name-only --no-renames -r "${parents[0]}" "$commit"
+          fi
+        done | jq -Rs '{changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' > "$RUNNER_TEMP/push-facts.json"
         node "$DECIDE" push < "$RUNNER_TEMP/push-facts.json" > "$RUNNER_TEMP/push-answer.json"
         decision="$(jq -r .action "$RUNNER_TEMP/push-answer.json")"
         reason="$(jq -r .reason "$RUNNER_TEMP/push-answer.json")"
