@@ -21,10 +21,14 @@ export interface SpecFacts {
 export type SpecStep =
   | { action: "build"; ticket: number; reason: string }
   | { action: "nothing"; reason: string }
+  | { action: "built-by-hand"; reason: string }
   | { action: "create-tickets"; reason: string };
 
 /** The label a failed build leaves on its ticket; a person takes it off to retry. */
 export const PARKED = "agent:blocked";
+
+/** The label the local /implement-spec puts on a spec while it builds it by hand. */
+export const BUILT_BY_HAND = "agent:in-progress";
 
 /**
  * On the spec while the factory writes its tickets: the set is unfinished, so
@@ -34,6 +38,12 @@ export const CREATING_TICKETS = "agent:creating-tickets";
 
 export function nextSpecStep(facts: SpecFacts): SpecStep {
   const spec = `Spec #${facts.spec.number}`;
+  if (facts.spec.labels.includes(BUILT_BY_HAND)) {
+    return {
+      action: "built-by-hand",
+      reason: `${spec} carries ${BUILT_BY_HAND}: it is being built by hand with /implement-spec, so the factory leaves it alone.`,
+    };
+  }
   if (facts.spec.labels.includes(CREATING_TICKETS)) {
     return {
       action: "nothing",
