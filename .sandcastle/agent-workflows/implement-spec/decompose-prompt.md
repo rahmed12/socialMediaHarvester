@@ -21,6 +21,8 @@ Cut the spec into tickets on these lines:
   glossary has no word for, the first ticket names it.
 - **Order by dependency, not by layer.** Somebody decides from the empty
   `depends_on` entries what to run at once, so make them honest.
+- **Give each ticket its points**, 1, 2, 3, 5, 8 or 13, sized against the
+  other tickets in the queue. A ticket worth 13 is too big: split it.
 
 When a ticket changes something in the UI, save a screenshot of it as it is
 now, as /tmp/evidence/<position>-<name>.png: start the app as AGENTS.md's

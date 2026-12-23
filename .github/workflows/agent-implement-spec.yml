@@ -319,6 +319,10 @@ jobs:
             --description "A ticket in the queue for spec #${SPEC}" || true
           gh label create "agent:queued" --color FEF2C0 \
             --description "Waiting for the implement-spec chain" || true
+          for points in $(jq -r '[.tickets[].points] | unique[]' /tmp/queue.json); do
+            gh label create "points:${points}" --color C5DEF5 \
+              --description "Story points (effort estimate)" || true
+          done
 
           total=$(jq '.tickets | length' /tmp/queue.json)
           echo "Writing $total tickets for spec #${SPEC}."
@@ -333,6 +337,7 @@ jobs:
             position=$(jq -r ".tickets[$i].position" /tmp/queue.json)
             shape=$(jq -r ".tickets[$i].shape" /tmp/queue.json)
             depends=$(jq -r ".tickets[$i].depends_on | join(\", \")" /tmp/queue.json)
+            points=$(jq -r ".tickets[$i].points" /tmp/queue.json)
 
             # The two machine-read lines. `survey` parses these out of the
             # body on every single run — they are the queue's real state, and
@@ -357,6 +362,7 @@ jobs:
               --body-file /tmp/ticket-body.md \
               --label "spec:${SPEC}" \
               --label "agent:queued" \
+              --label "points:${points}" \
               "${attach[@]}"
           done
 
