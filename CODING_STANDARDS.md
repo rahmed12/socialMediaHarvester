@@ -11,6 +11,8 @@ The judgement calls every change follows, checked in review. Read this file, the
 
 Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of its _Avoid_ words.
 
+A name says what the thing does or holds and how far it reaches, so a reader understands it without opening the code or the docs. This holds for code, workflows, variables, labels and messages alike. A name that promises more than the thing does misleads: a switch named `FACTORY_AUTO_MERGE` read as "the factory merges everything" when it merges only small, safe pull requests, so it became `FACTORY_MERGES_SMALL_SAFE_PRS`. This is "Meaningful Names" in Robert C. Martin's _Clean Code_, ch. 2: reveal intent, and avoid disinformation.
+
 ## Frameworks
 
 Use the documented mechanism of the framework or library, or what most projects do for the problem, before designing your own; this holds for workflows and tooling as much as for code. A custom one carries a comment naming the standard one and why it doesn't fit.
