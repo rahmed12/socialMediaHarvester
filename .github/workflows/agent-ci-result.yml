@@ -1,8 +1,9 @@
 name: Agent — Act On A Pull Request's CI Result
 
-# Gets a failed CI run on a factory pull request fixed without anyone, and
-# marks the pull request ready once its review and CI have both passed for
-# the same commit. No agent runs here.
+# Gets a failed CI run on a factory pull request fixed without anyone, marks
+# the pull request ready once its review and CI have both passed for the
+# same commit, and then merges it, if it is small and safe, or leaves it to
+# a person, saying why. No agent runs here.
 #
 # WHAT TRIGGERS IT
 #   Every CI run on a pull request, when it ends. Also a run started for one
@@ -32,7 +33,11 @@ name: Agent — Act On A Pull Request's CI Result
 #     - CI green, but no passing review is for the head (a CI fix's commits,
 #       say): `agent:review`, a fresh review, which is not a round.
 #     - CI green and a passing review for the head: the pull request goes
-#       ready.
+#       ready. The `merge` question (decide/merge.ts) then answers from its
+#       points label, the risk and door the review recorded, the files it
+#       changes and the switch: squash-merge exactly that commit
+#       (`--match-head-commit`), or leave it to a person. A comment says
+#       which and why, once per commit.
 #     - an agent on it, CI still running, or conflicts with the base: wait;
 #       what is going on asks again when it ends.
 #   Anything but a pass leaves the pull request a draft, or makes it one
@@ -44,8 +49,13 @@ name: Agent — Act On A Pull Request's CI Result
 #   `agent/` and is in this repository. A person's pull request, a fork's,
 #   and one with `needs-a-human` are left alone.
 #
+# THE SWITCH
+#   Auto-merge is off unless the repository variable FACTORY_AUTO_MERGE is
+#   `true`. Unset, it is off. To turn it on or off:
+#     gh variable set FACTORY_AUTO_MERGE --body true    # or false
+#
 # WHAT IT NEEDS
-#   secrets.FACTORY_PAT — every comment and label. A label added with
+#   secrets.FACTORY_PAT — every comment and label, and the merge. A label added with
 #     GITHUB_TOKEN would start no workflow, and a comment from it would not be
 #     one of the factory's, which the round count reads.
 #   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
@@ -144,6 +154,26 @@ jobs:
             echo "ci-run=$(jq -r '.id // ""' "$RUNNER_TEMP/ci.json")"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Decide whether it merges itself
+        # Only on a pass: the files it changes and the switch join the facts.
+        # The files are read after the head, so a push in between changes
+        # the head, and the merge of the old one is refused.
+        if: steps.decide.outputs.action == 'pass'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Unset is "", which is off, as is anything but `true`.
+          AUTO_MERGE: ${{ vars.FACTORY_AUTO_MERGE }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' \
+            | jq -s . > "$RUNNER_TEMP/files.json"
+          changed="$(gh pr view "$PR_NUMBER" --json changedFiles --jq .changedFiles)"
+          jq --slurpfile files "$RUNNER_TEMP/files.json" --argjson changedFiles "$changed" --arg autoMerge "$AUTO_MERGE" \
+            '. + {files: $files[0], $changedFiles, $autoMerge}' "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
+          node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
+          jq . "$RUNNER_TEMP/merge.json"
+
       - name: Take the failing part of CI's log
         # The last lines of each failed step, where Maven and the test runner
         # sum up. Timestamps and colour codes go; a fence of five tildes holds
@@ -208,6 +238,22 @@ jobs:
             pass)
               jq -r .reason "$answer"
               gh pr ready "$PR_NUMBER"
+              merge="$RUNNER_TEMP/merge.json"
+              if [ "$(jq -r .action "$merge")" = "leave" ] && [ "$(jq -r .alreadyOnRecord "$merge")" = "true" ]; then
+                echo "This decision on this commit is already on record."
+                exit 0
+              fi
+              {
+                jq -r .reason "$merge"
+                echo ""
+                printf '[Logs](%s).\n' "$RUN_URL"
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$merge")"
+              } > /tmp/merge.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md
+              # Exactly the commit review and CI passed: GitHub refuses it if the head has moved since.
+              if [ "$(jq -r .action "$merge")" = "merge" ]; then
+                gh pr merge "$PR_NUMBER" --squash --match-head-commit "$(jq -r .commit "$merge")"
+              fi
               exit 0
               ;;
             fix-ci | review-again | stop) ;;

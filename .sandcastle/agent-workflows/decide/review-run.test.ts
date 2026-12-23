@@ -8,7 +8,7 @@ function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
     push: { decision: "push", reason: "No file is protected.", fallback: false, fallbackUrl: "" },
     branch: "agent/issue-150-1",
     fallbackBranch: "agent/issue-150-1-99",
-    review: { reviewedCommit: "a1b2c3d4e5", head: "a1b2c3d4e5", findings: [] },
+    review: { reviewedCommit: "a1b2c3d4e5", head: "a1b2c3d4e5", findings: [], risk: null, door: null },
     labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
     comments: [],
     ...overrides,
@@ -111,6 +111,8 @@ describe("a run that got as far as the review's outcome", () => {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
           findings: [{ summary: "A null id throws", severity: "serious", fixed: false, stop: "contradiction" }],
+          risk: null,
+          door: null,
         },
       }),
     );

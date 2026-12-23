@@ -34,8 +34,25 @@ data-loss risk, a failing build or test, or a rule a test or check enforces.
 **Minor**: everything else, such as naming, structure, comments or a clearer
 test. Judge it by what the finding is, not by how easy it was to fix.
 
-You will be asked for every finding, fixed or left, as structured output.
-Each one you leave unfixed becomes an inline comment on its file and line.
+Then judge the change as a whole, as it is after your fixes, and give each
+judgement a reason:
+
+- **Risk**: low or high. **Low**: a mistake would be small and easy to
+  see, such as a message, a test, a contained bug fix or a change behind
+  checks that cover it. **High**: anything else, such as who may see or
+  change what, data written or deleted, money, a shared module many
+  callers rely on, or behaviour no test covers.
+- **Door**: two-way or one-way. **Two-way**: reverting the commit fully
+  undoes the change. **One-way**: a revert leaves something behind, such as
+  a migration that ran, data written in a new format, a message sent, or a
+  URL or API that clients outside this repository start to rely on.
+
+A pull request that passes with low risk and a two-way door may merge
+without a person, so when in doubt, say high or one-way.
+
+You will be asked for every finding, fixed or left, and for the risk and the
+door, as structured output. Each finding you leave unfixed becomes an inline
+comment on its file and line.
 
 Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
@@ -48,6 +65,9 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
     ## Spec: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, serious or minor, fixed or
     left.
+
+    ## Risk and door
+    Risk: low | high, and why. Door: two-way | one-way, and why.
 
     ## Assumptions
     Each gap in the spec you settled, as "Stop reasons" says. "None" when the

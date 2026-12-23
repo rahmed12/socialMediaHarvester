@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { STOP_REASONS, type StopReason } from "../decide/review-loop.ts";
+import { DOORS, RISKS, STOP_REASONS, type StopReason } from "../decide/review-loop.ts";
 
 const stopReasons = Object.keys(STOP_REASONS) as [StopReason, ...StopReason[]];
 
-// Every finding the review made, fixed or left. The decision module decides
-// from their severities whether the pull request passes, gets a fresh
-// review or stops for a person; the workflow posts each finding left on a
-// line of the diff as an inline comment there.
+// Every finding the review made, fixed or left, and its judgement of the
+// change as a whole. The decision module decides from the severities whether
+// the pull request passes, gets a fresh review or stops for a person, and
+// from the risk and the door whether a passing one may merge itself; the
+// workflow posts each finding left on a line of the diff as an inline
+// comment there.
 export const reviewSchema = z
   .strictObject({
     findings: z
@@ -52,5 +54,19 @@ export const reviewSchema = z
         })
       )
       .describe("One entry per finding, fixed or left, worst first. Empty is fine."),
+    risk: z
+      .strictObject({
+        level: z.enum(RISKS).describe("low or high, as the prompt defines them, the same as in your verdict."),
+        reason: z.string().min(1).describe("One or two sentences: why, from what the change touches."),
+      })
+      .describe("The risk of the change as it is now, after your fixes."),
+    door: z
+      .strictObject({
+        kind: z
+          .enum(DOORS)
+          .describe("two-way when reverting the commit fully undoes the change, one-way otherwise."),
+        reason: z.string().min(1).describe("One or two sentences: why, naming what a revert would leave behind."),
+      })
+      .describe("Whether the change as it is now, after your fixes, is a one-way or a two-way door."),
   })
-  .describe("The review's findings.");
+  .describe("The review's findings, and the risk and the door of the change.");

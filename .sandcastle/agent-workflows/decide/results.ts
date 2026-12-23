@@ -132,13 +132,31 @@ const conflicting = (head: string): ResultStep => ({
 
 const short = (sha: string) => sha.slice(0, 7);
 
-/** A marker ending its comment, not one quoted inside it. */
-const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40}) -->\s*$/;
+/**
+ * A marker ending its comment, not one quoted inside it. A review from before
+ * risk and door were asked for has neither.
+ */
+const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40})(?: risk:(\S+) door:(\S+))? -->\s*$/;
 const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
 
 /** The commit the last passing review's result is for. */
 function reviewedCommit(facts: ResultFacts): string | null {
-  const found = facts.comments.flatMap(({ body }) => REVIEWED.exec(body)?.[1] ?? []);
+  return lastPassingReview(facts)?.commit ?? null;
+}
+
+export interface PassingReview {
+  commit: string;
+  /** As the review's marker records them: `none`, or absent, when it stated none. */
+  risk: string;
+  door: string;
+}
+
+/** What review's finish job recorded for the last review that passed. */
+export function lastPassingReview(facts: Pick<ResultFacts, "comments">): PassingReview | null {
+  const found = facts.comments.flatMap(({ body }) => {
+    const match = REVIEWED.exec(body);
+    return match ? [{ commit: match[1], risk: match[2] ?? "none", door: match[3] ?? "none" }] : [];
+  });
   return found.at(-1) ?? null;
 }
 

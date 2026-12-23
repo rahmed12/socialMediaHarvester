@@ -2,6 +2,7 @@
 // imports only Node's own modules, so the survey job and the push action
 // install no packages.
 import { readFileSync } from "node:fs";
+import { mergeOrLeave } from "./merge.ts";
 import { pushOrRefuse } from "./push.ts";
 import { nextLoopStep } from "./review-loop.ts";
 import { afterResults } from "./results.ts";
@@ -25,6 +26,9 @@ switch (question) {
   case "results":
     console.log(JSON.stringify(afterResults(facts)));
     break;
+  case "merge":
+    console.log(JSON.stringify(mergeOrLeave(facts)));
+    break;
   case "review-run":
     console.log(JSON.stringify(afterReviewRun(facts)));
     break;
@@ -39,7 +43,7 @@ switch (question) {
     break;
   default:
     console.error(
-      `Unknown question "${question}". Known: survey, push, loop, results, review-run, conflicts, update-branch, after-update.`,
+      `Unknown question "${question}". Known: survey, push, loop, results, merge, review-run, conflicts, update-branch, after-update.`,
     );
     process.exit(2);
 }

@@ -53,15 +53,19 @@ name: Agent — Review A Pull Request
 #   branch, and otherwise what the review means (below).
 #
 # HOW IT ENDS: ONLY SERIOUS FINDINGS HOLD IT UP
-#   The review marks every finding serious or minor, and its result records
-#   the commit it reviewed and the head after its own fixes. The decision
+#   The review marks every finding serious or minor, and states the risk
+#   (low or high) and the door (two-way or one-way) of the change, each with
+#   a reason. Its result records the commit it reviewed and the head after
+#   its own fixes. The decision
 #   module (.sandcastle/agent-workflows/decide/review-loop.ts) answers from
 #   that and the rounds the PR has used:
 #     - nothing serious: pass. `finish` records the commit the result is
-#       for, the head after the review's own fixes, in a comment ending
-#       `<!-- factory:reviewed <sha> -->`. The PR goes ready only once CI is
-#       green on that same commit too, which agent-ci-result.yml decides.
-#       Ready means reviewed and passed; the merge is still a human's.
+#       for, the head after the review's own fixes, with the risk and the
+#       door and their reasons, in a comment ending
+#       `<!-- factory:reviewed <sha> risk:<risk> door:<door> -->`. The PR
+#       goes ready only once CI is green on that same commit too, which
+#       agent-ci-result.yml decides, and which then merges it or leaves it
+#       to a person.
 #     - serious findings, all fixed: a fresh review in a new run, which sees
 #       none of this one. `finish` comments the round, then adds
 #       `agent:review` itself.

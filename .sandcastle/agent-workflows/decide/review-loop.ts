@@ -26,12 +26,23 @@ export interface Finding {
   stop: StopReason | null;
 }
 
+/** How likely the change is to break something: low, or not (high). */
+export const RISKS = ["low", "high"] as const;
+export type Risk = (typeof RISKS)[number];
+
+/** Two-way: reverting the commit fully undoes the change. One-way: it does not. */
+export const DOORS = ["two-way", "one-way"] as const;
+export type Door = (typeof DOORS)[number];
+
 export interface ReviewResult {
   /** The pull request's head the review started from. */
   reviewedCommit: string;
   /** The head after the review's own fixes: reviewedCommit when it made none. */
   head: string;
   findings: Finding[];
+  /** The review's judgement of the change as a whole; null when it gave none. */
+  risk: { level: Risk; reason: string } | null;
+  door: { kind: Door; reason: string } | null;
 }
 
 export interface LoopFacts {
@@ -85,9 +96,11 @@ export const roundMarker = (kind: RoundKind, label: string) => `<!-- factory:rou
 
 /**
  * Ends the comment review's finish job posts on a passing review: the commit
- * its result is for, the head after its own fixes (results.ts).
+ * its result is for, the head after its own fixes, and the risk and door the
+ * review stated, `none` for either it did not (results.ts, merge.ts).
  */
-export const reviewedMarker = (commit: string) => `<!-- factory:reviewed ${commit} -->`;
+export const reviewedMarker = (commit: string, risk: Risk | "none", door: Door | "none") =>
+  `<!-- factory:reviewed ${commit} risk:${risk} door:${door} -->`;
 
 /**
  * Ends update-branch's report on a clean merge of the base: the merge, and the
@@ -135,16 +148,21 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
     };
   }
   // The reviewer's own minor fixes are in the result, so it is for the head after them.
-  const marker = reviewedMarker(review.head);
-  if (review.findings.length === 0) return { action: "pass", marker, reason: `The ${reviewOf} found nothing.` };
+  // The result comes from the agent's job, so only a known risk or door counts.
+  const risk = review.risk && (RISKS as readonly string[]).includes(review.risk.level) ? review.risk : null;
+  const door = review.door && (DOORS as readonly string[]).includes(review.door.kind) ? review.door : null;
+  const marker = reviewedMarker(review.head, risk?.level ?? "none", door?.kind ?? "none");
+  const judged = [
+    risk ? `Risk: ${risk.level}. ${risk.reason}` : "Risk: not stated, so the review cannot count as low risk.",
+    door ? `Door: ${door.kind}. ${door.reason}` : "Door: not stated, so the review cannot count as a two-way door.",
+  ].join("\n");
   const fixedMinor = review.findings.filter((finding) => finding.fixed).length;
-  return {
-    action: "pass",
-    marker,
-    reason:
-      `The ${reviewOf} found nothing serious: ` +
-      `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`,
-  };
+  const found =
+    review.findings.length === 0
+      ? `The ${reviewOf} found nothing.`
+      : `The ${reviewOf} found nothing serious: ` +
+        `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`;
+  return { action: "pass", marker, reason: `${found}\n\n${judged}` };
 }
 
 const short = (sha: string) => sha.slice(0, 7);
