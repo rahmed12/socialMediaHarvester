@@ -16,14 +16,25 @@ export interface SpecFacts {
   spec: { number: number; labels: string[] };
   /** The spec's sub-issues, in sub-issue order. */
   tickets: Ticket[];
+  /** The body of the last stall notice the factory posted on the spec, if any. */
+  stallNotice?: string | null;
+  /** The newest pull request from the spec's branch, whatever its state. */
+  pullRequest?: { number: number; state: "OPEN" | "CLOSED" | "MERGED" } | null;
+  /** Commits on agent/spec-<n> that the default branch lacks: 0 with no branch. */
+  branchCommits?: number;
 }
 
 export type SpecStep =
   | { action: "build"; ticket: number; reason: string }
-  | { action: "nothing"; reason: string };
+  | { action: "nothing"; reason: string }
+  | { action: "stop"; reason: string }
+  | { action: "open-pr"; reason: string };
 
 /** The label a failed build leaves on its ticket; a person takes it off to retry. */
-export const PARKED = "agent:blocked";
+export const PARKED = "needs-a-human";
+
+/** The triage label for work meant for the person, which the factory never builds. */
+export const FOR_A_PERSON = "ready-for-human";
 
 export function nextSpecStep(facts: SpecFacts): SpecStep {
   const spec = `Spec #${facts.spec.number}`;
@@ -32,7 +43,10 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   }
   const open = facts.tickets.filter((t) => t.state === "OPEN");
   const next = open.find(
-    (t) => !t.labels.includes(PARKED) && t.blockedBy.every((b) => b.state === "CLOSED"),
+    (t) =>
+      !t.labels.includes(PARKED) &&
+      !t.labels.includes(FOR_A_PERSON) &&
+      t.blockedBy.every((b) => b.state === "CLOSED"),
   );
   if (next) {
     return {
@@ -42,17 +56,38 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     };
   }
   if (open.length > 0) {
+    const reason = `${spec} has ${open.length} open tickets and none can be built: ${open.map(whyNotBuilt).join("; ")}.`;
+    // Said once: a timer run that finds the same stall leaves the spec alone.
+    if (facts.stallNotice?.includes(reason)) {
+      return { action: "nothing", reason: `${reason} The spec already says so.` };
+    }
+    return { action: "stop", reason };
+  }
+  const finished = `Every ticket of spec #${facts.spec.number} is closed`;
+  // Once opened, the spec's one pull request is the person's: a closed one
+  // stays closed until they reopen it.
+  if (facts.pullRequest) {
+    const { number, state } = facts.pullRequest;
     return {
       action: "nothing",
-      reason: `${spec} has ${open.length} open tickets and none can be built: ${open.map(whyNotBuilt).join("; ")}.`,
+      reason: `${finished}, and its pull request #${number} is ${state.toLowerCase()}.`,
     };
   }
-  return { action: "nothing", reason: `Every ticket of spec #${facts.spec.number} is closed.` };
+  if (facts.branchCommits === 0) {
+    return {
+      action: "nothing",
+      reason: `${finished}, and agent/spec-${facts.spec.number} has no commits to open a pull request with.`,
+    };
+  }
+  return { action: "open-pr", reason: `${finished}.` };
 }
 
 function whyNotBuilt(ticket: Ticket): string {
   if (ticket.labels.includes(PARKED)) {
     return `#${ticket.number} is parked with ${PARKED}`;
+  }
+  if (ticket.labels.includes(FOR_A_PERSON)) {
+    return `#${ticket.number} is labelled ${FOR_A_PERSON}`;
   }
   const blockers = ticket.blockedBy.filter((b) => b.state === "OPEN");
   return `#${ticket.number} is blocked by ${blockers.map((b) => `#${b.number}`).join(", ")}`;

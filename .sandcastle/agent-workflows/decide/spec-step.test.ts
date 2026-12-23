@@ -38,41 +38,41 @@ test("an open blocker outside the spec holds its ticket back", () => {
   });
 });
 
-test("does nothing once every ticket is closed", () => {
+test("opens the spec's pull request once every ticket is closed", () => {
   const step = nextSpecStep({
     spec: { number: 206, labels: ["agent:implement-spec"] },
     tickets: [ticket(219, { state: "CLOSED" }), ticket(220, { state: "CLOSED" })],
   });
 
   assert.deepEqual(step, {
-    action: "nothing",
+    action: "open-pr",
     reason: "Every ticket of spec #206 is closed.",
   });
 });
 
-test("skips a ticket parked with agent:blocked after a failed build", () => {
+test("skips a ticket parked with needs-a-human after a failed build", () => {
   const step = nextSpecStep({
     spec: { number: 206, labels: ["agent:implement-spec"] },
-    tickets: [ticket(219, { labels: ["agent:blocked"] }), ticket(220)],
+    tickets: [ticket(219, { labels: ["needs-a-human"] }), ticket(220)],
   });
 
   assert.equal(step.action === "build" && step.ticket, 220);
 });
 
-test("does nothing when open tickets remain and none can be built", () => {
+test("stops for a person when open tickets remain and none can be built", () => {
   const step = nextSpecStep({
     spec: { number: 206, labels: ["agent:implement-spec"] },
     tickets: [
-      ticket(219, { labels: ["agent:blocked"] }),
+      ticket(219, { labels: ["needs-a-human"] }),
       ticket(220, { blockedBy: [{ number: 219, state: "OPEN" }] }),
       ticket(221, { state: "CLOSED" }),
     ],
   });
 
   assert.deepEqual(step, {
-    action: "nothing",
+    action: "stop",
     reason:
-      "Spec #206 has 2 open tickets and none can be built: #219 is parked with agent:blocked; #220 is blocked by #219.",
+      "Spec #206 has 2 open tickets and none can be built: #219 is parked with needs-a-human; #220 is blocked by #219.",
   });
 });
 
