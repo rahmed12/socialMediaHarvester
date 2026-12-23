@@ -17,7 +17,10 @@ name: Agent — Review A Pull Request
 #     1. the diff              — what actually changed
 #     2. CODING_STANDARDS.md   — the rules, at the repo root
 #     3. the originating issue — what was asked for, read from the ticket the
-#                                PR closes, not from the PR description
+#                                PR closes, not from the PR description, with
+#                                its comments from people with write access:
+#                                explore's findings and assumptions, and your
+#                                answers, so it does not ask again
 #
 #   That independence is the whole value. An implementer that has argued
 #   itself into a shortcut will argue a reviewer that shares its context into
@@ -144,12 +147,24 @@ jobs:
           #    which is the one thing here we do read from the PR. If there is
           #    no `Closes #n`, the Spec axis reports "no spec available"
           #    rather than inventing one.
+          #    Its comments come too, filtered as agent-implement.yml filters
+          #    the implementer's: only from people with write access, and not
+          #    the factory's status lines (a hidden `<!-- factory:status -->`).
+          #    Explore's findings pass: the factory posts as the maintainer.
           gh pr view "$PR_NUMBER" --json body --jq .body > /tmp/pr-body.md
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /tmp/pr-body.md \
             | head -n1 | grep -oE '[0-9]+' || true)
           if [ -n "$issue" ]; then
-            gh issue view "$issue" --json number,title,body \
-              --jq '"# Ticket #" + (.number|tostring) + ": " + .title + "\n\n" + .body' \
+            gh issue view "$issue" --json number,title,body,comments \
+              | jq -r '
+                  .comments |= map(select(
+                    (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                    and (.body | contains("<!-- factory:status -->") | not)))
+                  | "# Ticket #" + (.number|tostring) + ": " + .title + "\n\n" + .body
+                    + (if (.comments | length) > 0
+                       then "\n\n## Comments\n"
+                         + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
+                       else "" end)' \
               > /tmp/review-spec.md
           else
             echo "No spec available: this PR does not say which ticket it closes." \
@@ -275,7 +290,7 @@ jobs:
             echo "---"
             echo ""
             echo "Reviewed by the review workflow — [logs](${RUN_URL}). This run"
-            echo "saw the diff, the standards and the ticket, and nothing else."
+            echo "saw the diff, the standards, the ticket and its comments, and nothing else."
           } >> /tmp/review-verdict.md
           # Uploads the agent's screenshots and swaps each /tmp/evidence path
           # in the body for its URL. nullglob: none means no --attach.

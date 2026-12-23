@@ -23,7 +23,7 @@ label agent:update-branch 006B75 "Merge the base into this pull request and reso
 label agent:in-progress FBCA04 "An agent is working on this right now"
 label agent:queued FEF2C0 "Waiting for the implement-spec chain"
 label agent:blocked B60205 "An agent run failed here. Its comment says how to retry"
-label needs-a-human FF69B4 "The factory stopped here"
+label needs-a-human FF69B4 "The factory stopped here. Its comment says why"
 
 # Triage: docs/agents/triage-labels.md, and the triage skill's two categories
 label needs-triage D93F0B "Maintainer needs to evaluate this issue"

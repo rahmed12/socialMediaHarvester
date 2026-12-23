@@ -17,12 +17,10 @@ Include filenames, and lines of code. Remember that the agent that implements wi
 
 3. DUPLICATES. Confirm a group from the code, not the wording. An issue that is the same bug, root cause or request as an older one gets `duplicate_of` set to the OLDEST (lowest number), which survives. Issues that need separate changes are related, not duplicates: both survive.
 
-4. VERDICT. Give each issue one `tag`. The workflow branches on it.
-   - `easy-call`: the right change is clear, nobody would disagree with any decision in it, and you would be happy for the pull request to land without you. It goes straight to the implementer.
-   - `needs-a-human`: somebody has to decide something first (a migration, a name, a policy, a trade), or the issue's claims did not hold up.
-   - `blocked`: waiting on something outside this repository, or on information only the reporter has.
-
-   A one-way door takes `needs-a-human` or `blocked`. If you are weighing it up, that weighing is the answer: it is not an easy call.
+4. VERDICT. Read "Stop reasons" in docs/agents/software-factory.md: the four reasons the factory stops for a person. Wherever an issue leaves something open, take the smallest reversible option (AGENTS.md, "Choosing a fix") and record it as an assumption, unless one of those four applies. Then give each issue one `tag`. The workflow branches on it.
+   - `easy-call`: no stop reason applies. The issue's assumptions are recorded, and the implementer builds what they say. Size does not matter here. It goes straight to the implementer.
+   - `needs-a-human`: a one-way door, a contradiction in the ticket or spec, or a security or data-loss decision.
+   - `blocked`: something outside the repository.
 
 5. COMMENT. Write one Markdown `comment` per issue.
    - A duplicate's comment is ONE line: why it is the same issue. The workflow adds "Closed as duplicate of #N." under it.
@@ -33,7 +31,8 @@ Include filenames, and lines of code. Remember that the agent that implements wi
      - the blast radius, in prose: the 2–3 places that matter (packages under src/main/java, endpoints, screens under frontend/, tables). A new Flyway migration goes first, and loudly;
      - whether it's a one-way or a two-way door
      - the duplicates closed onto it, crediting by number any detail only they had;
-     - last, the open questions a human has to settle. An empty list is a claim, and usually a wrong one.
+     - an **Assumptions** section: each choice you made where the issue left something open, one line each, with the option you took and why it is the smallest reversible one. None is a normal result: say "None".
+     - last, on `needs-a-human` or `blocked` only, a **Stop** section: the stop reason, by its name in docs/agents/software-factory.md, what it is about, and the option you would take, so a person can answer in one line.
    - When an issue shows in the UI, save a screenshot of it as /tmp/evidence/<issue-number>-<name>.png. Reference it in that issue's comment by its absolute path, e.g. `![now](/tmp/evidence/12-now.png)`. The workflow uploads them.
 
 You and every subagent are read-only, apart from /tmp/evidence/ and the build output the running app needs. The plan is your only output, and you will be asked for it as structured output. The workflow checks it, posts every comment and closes every duplicate.
