@@ -239,7 +239,7 @@ describe("a pull request whose review and CI have not both passed for the head",
       action: "leave",
       reason:
         "Left to a person: review and CI have not both passed for c0ffee0. " +
-        "Not a factory branch: the factory never fixes a person's pull request for them.",
+        "Not a factory branch: the factory never changes a person's pull request for them.",
       marker: `<!-- factory:merge leave ${HEAD} -->`,
       alreadyOnRecord: false,
     });
