@@ -4,6 +4,10 @@ Your ticket is /tmp/ticket.md: the issue, then comments from people with write
 access. Read them before you open any code. Build the ticket, and only the
 ticket.
 
+When /tmp/spec.md exists, your ticket is one of that spec's tickets: read the
+spec for context only. Other tickets build the rest of it. You are on the
+spec's branch, which already has the commits of the tickets before yours.
+
 Read AGENTS.md, CODING_STANDARDS.md, and BACKEND_CODING_STANDARDS.md or
 FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
 
@@ -18,15 +22,16 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
   no `--no-verify`, no edits to `scripts/git-hooks/` or `core.hooksPath`.
 - Never edit an applied `src/main/resources/db/migration/V*__*.sql`; add a new
   migration instead.
-- Finish with at least one commit and a clean working tree. The workflow
-  pushes and opens the pull request.
+- Finish with at least one commit and a clean working tree; without one, the
+  ticket is left for a person. The workflow pushes your commits.
 - Leave `.github/` and `.sandcastle/` untouched.
 - When the change shows in the UI, save a before and an after screenshot as
   PNGs in /tmp/evidence/.
 
 Write /tmp/pr-body.md in the voice of the `pr` skill: what the ticket asked
-for, what you built, what you deliberately left out. Its Evidence section
-shows the new test failing before your change, and passing after it, from
-your own `./mvnw test` output. In its Evidence section, reference each
-screenshot by its absolute path, e.g. `![after](/tmp/evidence/after.png)`.
-The workflow uploads them.
+for, what you built, what you deliberately left out. The workflow posts it on
+the pull request it opens, or, for a spec's ticket, on the ticket. Its
+Evidence section shows the new test failing before your change, and passing
+after it, from your own `./mvnw test` output. In its Evidence section,
+reference each screenshot by its absolute path, e.g.
+`![after](/tmp/evidence/after.png)`. The workflow uploads them.
