@@ -88,6 +88,29 @@ jobs:
             if head -n 1 "$file" | grep -qE '^#!.*\b(ba)?sh\b'; then echo "$file"; fi
           done | xargs --no-run-if-empty shellcheck
 
+  factory:
+    name: Factory package (type-check + decision tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: .sandcastle/package-lock.json
+
+      - name: Install the factory's packages
+        run: npm ci --prefix .sandcastle
+
+      - name: Type-check
+        run: npm run typecheck --prefix .sandcastle
+
+      # Node's own test runner on the .ts files, without tsx: the way a workflow runs the decision module.
+      - name: Decision module tests
+        run: npm test --prefix .sandcastle
+
   changes:
     name: Detect changes the smoke tests and the verdict test cover
     runs-on: ubuntu-24.04

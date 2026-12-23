@@ -1,0 +1,59 @@
+// What agent-implement-spec.yml does next with one spec, decided from facts
+// the workflow read from GitHub. No GitHub calls, no environment, no files:
+// plain data in, an action and its reason out. Node runs it with no packages.
+
+export type IssueState = "OPEN" | "CLOSED";
+
+export interface Ticket {
+  number: number;
+  state: IssueState;
+  labels: string[];
+  /** Native "blocked by" links, including issues outside the spec. */
+  blockedBy: { number: number; state: IssueState }[];
+}
+
+export interface SpecFacts {
+  spec: { number: number; labels: string[] };
+  /** The spec's sub-issues, in sub-issue order. */
+  tickets: Ticket[];
+}
+
+export type SpecStep =
+  | { action: "build"; ticket: number; reason: string }
+  | { action: "nothing"; reason: string };
+
+/** The label a failed build leaves on its ticket; a person takes it off to retry. */
+export const PARKED = "agent:blocked";
+
+export function nextSpecStep(facts: SpecFacts): SpecStep {
+  const spec = `Spec #${facts.spec.number}`;
+  if (facts.tickets.length === 0) {
+    return { action: "nothing", reason: `${spec} has no sub-issues to build.` };
+  }
+  const open = facts.tickets.filter((t) => t.state === "OPEN");
+  const next = open.find(
+    (t) => !t.labels.includes(PARKED) && t.blockedBy.every((b) => b.state === "CLOSED"),
+  );
+  if (next) {
+    return {
+      action: "build",
+      ticket: next.number,
+      reason: `#${next.number} is the first open ticket with no open blocker.`,
+    };
+  }
+  if (open.length > 0) {
+    return {
+      action: "nothing",
+      reason: `${spec} has ${open.length} open tickets and none can be built: ${open.map(whyNotBuilt).join("; ")}.`,
+    };
+  }
+  return { action: "nothing", reason: `Every ticket of spec #${facts.spec.number} is closed.` };
+}
+
+function whyNotBuilt(ticket: Ticket): string {
+  if (ticket.labels.includes(PARKED)) {
+    return `#${ticket.number} is parked with ${PARKED}`;
+  }
+  const blockers = ticket.blockedBy.filter((b) => b.state === "OPEN");
+  return `#${ticket.number} is blocked by ${blockers.map((b) => `#${b.number}`).join(", ")}`;
+}

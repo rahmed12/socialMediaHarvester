@@ -13,13 +13,15 @@ name: Agent — Implement A Spec
 #
 #   LOOP ONE — DECOMPOSE.  Runs once per spec. An agent reads the spec issue
 #     and writes the queue: N child issues, ordered, each with a "Done when"
-#     a reviewer can check. Nothing is built. The output is tickets.
+#     a reviewer can check. Nothing is built. The output is tickets. (Not
+#     chosen today; see the job. A spec's tickets come from `/to-tickets`.)
 #
-#   LOOP TWO — CHAIN.  Runs once per ticket. Take the frontier ticket — the
-#     lowest open position whose dependencies are all closed — build it, open
-#     a draft PR, then start this workflow again. Finishing one ticket is what
-#     triggers the next. That is the chain, and it is four lines at the bottom
-#     of this file.
+#   LOOP TWO — CHAIN.  Runs once per ticket. The queue is the spec's native
+#     sub-issues. Take the frontier ticket — the first open one, in sub-issue
+#     order, with no open "blocked by" issue — build it on the spec's one
+#     branch, close it, then start this workflow again. Finishing one ticket
+#     is what triggers the next. That is the chain, and it is four lines at
+#     the bottom of this file.
 #
 # THE SHAPE, AS A PICTURE
 #
@@ -32,7 +34,7 @@ name: Agent — Implement A Spec
 #             │ queue has a frontier ticket           │
 #             ▼                                       │
 #        ┌───────────┐                                │
-#        │ implement │ ──► draft PR ──► agent:review  │
+#        │ implement │ ──► agent/spec-<n> ──► close   │
 #        └─────┬─────┘                                │
 #              │                                      │
 #              ▼                                      ▼
@@ -40,9 +42,12 @@ name: Agent — Implement A Spec
 #        │ chain: gh workflow run (this file, again)     │
 #        └───────────────────────────────────────────────┘
 #
-#   `survey` runs every time and decides which of the two loops this run is.
-#   The workflow has no memory between runs; the queue on GitHub is the state.
-#   That is the trick — the issues are the program counter.
+#   `survey` runs every time and decides which of the two loops this run is:
+#   it reads the spec's sub-issues and hands them, as plain facts, to the
+#   decision module in .sandcastle/agent-workflows/decide/, which answers with
+#   the next step and its reason. The workflow has no memory between runs; the
+#   queue on GitHub is the state. That is the trick — the issues are the
+#   program counter.
 #
 # WHAT IT NEEDS
 #
@@ -63,14 +68,13 @@ name: Agent — Implement A Spec
 #                               collaborator-only issues and comments, and
 #                               labels only a collaborator can apply.
 #
-#                               Why one token for everything? Simplicity, and
-#                               because two hops need it anyway. The draft PR:
-#                               by default the built-in GITHUB_TOKEN may not
-#                               open one. The `agent:review` label: one applied
-#                               with the built-in token lands, and starts no
-#                               workflow, so the reviewer would never wake.
-#                               Once a PAT has to be in the room, every other
-#                               call may as well be the same PAT.
+#                               Why one token for everything? Simplicity: the
+#                               rest of the factory needs a PAT anyway, since
+#                               a label applied with the built-in GITHUB_TOKEN
+#                               starts no workflow and by default it may not
+#                               open a pull request. Once a PAT has to be in
+#                               the room, every call may as well be the same
+#                               PAT.
 #   secrets.GITHUB_TOKEN      — supplied by Actions, and used for the checkout
 #                               and nothing else. `permissions:` shrinks it to
 #                               match.
@@ -133,9 +137,9 @@ concurrency:
 
 jobs:
   # ── survey ────────────────────────────────────────────────────────────────
-  # Reads the queue and decides what this run is. No agent, no checkout of
-  # consequence — just `gh` and `jq`, so it is cheap enough to run every
-  # fifteen minutes forever.
+  # Reads the spec's tickets and asks the decision module what this run is.
+  # No agent and no build — `gh`, `jq` and plain `node` — so it is cheap enough
+  # to run every fifteen minutes forever.
   survey:
     # Label runs are filtered here; cron and dispatch runs carry no label and
     # fall through.
@@ -146,23 +150,21 @@ jobs:
     timeout-minutes: 5
 
     outputs:
-      # 'decompose' | 'implement' | 'drained' | 'no-spec'
-      mode: ${{ steps.survey.outputs.mode }}
-      spec: ${{ steps.survey.outputs.spec }}
-      ticket: ${{ steps.survey.outputs.ticket }}
-      remaining: ${{ steps.survey.outputs.remaining }}
+      # 'build' | 'nothing' | 'no-spec'
+      mode: ${{ steps.decide.outputs.mode || steps.read.outputs.mode }}
+      spec: ${{ steps.read.outputs.spec }}
+      ticket: ${{ steps.decide.outputs.ticket }}
 
     env:
-      # On the job, which is fine here: this job runs `gh` and `jq` and
-      # nothing else — no checkout, no agent.
-      GH_TOKEN: ${{ secrets.FACTORY_PAT }}
       GH_REPO: ${{ github.repository }}
       # Whichever of the three triggers fired, the spec number ends up here.
       REQUESTED_SPEC: ${{ github.event.issue.number || inputs.spec_issue }}
 
     steps:
-      - name: Find the spec and the frontier ticket
-        id: survey
+      - name: Read the spec's tickets
+        id: read
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
 
@@ -182,76 +184,73 @@ jobs:
           echo "spec=$spec" >> "$GITHUB_OUTPUT"
           echo "Working spec #$spec"
 
-          # 2. Does a queue exist for it yet? Every ticket this workflow
-          #    writes is labelled `spec:<number>`. No such issues, open or
-          #    closed, means the spec has never been decomposed.
-          gh issue list --state all --label "spec:${spec}" --limit 100 \
-            --json number,title,state,labels,body > /tmp/queue.json
-          total=$(jq 'length' /tmp/queue.json)
-          if [ "$total" -eq 0 ]; then
-            echo "No queue for spec #$spec yet. This run decomposes it."
-            echo "mode=decompose" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          # 2. Its tickets are its native sub-issues, in sub-issue order, each
+          #    with its labels and its native "blocked by" links (a blocker
+          #    outside the spec too). Read from the issue itself, not through
+          #    a label search: the search index can lag behind.
+          # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+          gh api graphql \
+            -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$spec" \
+            -f query='
+              query($owner: String!, $repo: String!, $n: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  issue(number: $n) {
+                    number
+                    labels(first: 50) { nodes { name } }
+                    subIssues(first: 50) {
+                      nodes {
+                        number
+                        state
+                        labels(first: 50) { nodes { name } }
+                        blockedBy(first: 50) { nodes { number state } }
+                      }
+                    }
+                  }
+                }
+              }' \
+            --jq '.data.repository.issue | {
+                spec: { number, labels: [.labels.nodes[].name] },
+                tickets: [ .subIssues.nodes[] | {
+                  number, state,
+                  labels: [.labels.nodes[].name],
+                  blockedBy: .blockedBy.nodes } ] }' \
+            > "$RUNNER_TEMP/spec-facts.json"
+          jq . "$RUNNER_TEMP/spec-facts.json"
 
-          # 3. The frontier. The lowest open position whose `Depends on:`
-          #    positions are all closed. Ticket bodies carry both lines,
-          #    written by the decompose loop.
-          jq -r '
-            [ .[]
-              | { number,
-                  state,
-                  labels: [ .labels[].name ],
-                  position: ((.body | capture("Position:\\s*(?<p>[0-9]+)").p // "999") | tonumber),
-                  depends: ((.body | capture("Depends on:\\s*(?<d>[0-9, ]*)").d // "")
-                             | split(",") | map(gsub("\\s";"")) | map(select(length>0) | tonumber)) }
-            ] | sort_by(.position)
-          ' /tmp/queue.json > /tmp/queue-sorted.json
+      # The decision module, from this run's own ref like the rest of this
+      # file. It needs plain Node 22 and none of the factory's packages.
+      - name: Checkout the decision module
+        if: steps.read.outputs.spec != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
 
-          closed_positions=$(jq -c '[ .[] | select(.state=="CLOSED") | .position ]' /tmp/queue-sorted.json)
+      - name: Setup Node.js 22
+        if: steps.read.outputs.spec != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
 
-          # `agent:blocked` is the label the implement job puts on a ticket it
-          # could not finish. Such a ticket stays OPEN on purpose — a failure
-          # must not drain silently out of the queue — so without this filter
-          # every cron tick picks the same broken ticket, forever. Parked means
-          # out of the frontier until a person takes the label off.
-          ticket=$(jq -r --argjson closed "$closed_positions" '
-            [ .[]
-              | select(.state=="OPEN")
-              | select(.labels | index("agent:blocked") | not)
-              | select(all(.depends[]; . as $d | $closed | index($d) != null))
-            ] | .[0].number // empty
-          ' /tmp/queue-sorted.json)
-
-          parked_count=$(jq '[ .[] | select(.state=="OPEN") | select(.labels | index("agent:blocked")) ] | length' /tmp/queue-sorted.json)
-          open_count=$(jq '[ .[] | select(.state=="OPEN") | select(.labels | index("agent:blocked") | not) ] | length' /tmp/queue-sorted.json)
-          echo "remaining=$open_count" >> "$GITHUB_OUTPUT"
-          if [ "$parked_count" -gt 0 ]; then
-            echo "::notice::Spec #$spec has $parked_count ticket(s) parked for a person. Take \`agent:blocked\` off one to put it back in the queue."
-          fi
-
-          if [ -z "$ticket" ]; then
-            if [ "$open_count" -eq 0 ]; then
-              echo "Queue for spec #$spec is drained."
-              echo "mode=drained" >> "$GITHUB_OUTPUT"
-            else
-              # Open tickets exist but every one is blocked. That is a cycle
-              # or a ticket waiting on a human, and either way looping on it
-              # would burn a run every fifteen minutes forever.
-              echo "::warning::Spec #$spec has $open_count open tickets and none are unblocked."
-              echo "mode=drained" >> "$GITHUB_OUTPUT"
-            fi
-            exit 0
-          fi
-
-          echo "Frontier ticket: #$ticket ($open_count open)"
-          echo "ticket=$ticket" >> "$GITHUB_OUTPUT"
-          echo "mode=implement" >> "$GITHUB_OUTPUT"
+      - name: Decide the next step
+        id: decide
+        if: steps.read.outputs.spec != ''
+        run: |
+          set -euo pipefail
+          node .sandcastle/agent-workflows/decide/cli.ts spec-step \
+            < "$RUNNER_TEMP/spec-facts.json" > "$RUNNER_TEMP/spec-step.json"
+          {
+            echo "mode=$(jq -r .action "$RUNNER_TEMP/spec-step.json")"
+            echo "ticket=$(jq -r '.ticket // empty' "$RUNNER_TEMP/spec-step.json")"
+          } >> "$GITHUB_OUTPUT"
+          # On the run's page too, so a stalled spec does not pass quietly.
+          echo "::notice::$(jq -r .reason "$RUNNER_TEMP/spec-step.json")"
 
   # ── LOOP ONE: decompose ───────────────────────────────────────────────────
-  # One spec in, a queue of tickets out. Runs at most once per spec: the
-  # moment it creates the first `spec:<n>` issue, `survey` will never choose
-  # this mode again.
+  # One spec in, a queue of tickets out. `survey` does not choose this mode
+  # today: the tickets it writes are labelled `spec:<n>`, not sub-issues of
+  # the spec, so a spec would get a fresh set on every run. Until it writes
+  # sub-issues, a spec's tickets come from `/to-tickets`.
   decompose:
     needs: survey
     if: needs.survey.outputs.mode == 'decompose'
@@ -370,16 +369,17 @@ jobs:
             "Decomposed into ${total} tickets, labelled \`spec:${SPEC}\`. The chain takes it from here. <!-- factory:status -->"
 
   # ── LOOP TWO: implement one ticket ────────────────────────────────────────
-  # Identical in spirit to agent-implement.yml, with one difference that makes
-  # it a queue rather than a one-off: it closes the ticket it finished, which
-  # is what lets the next run's `survey` step move the frontier forward.
-  #
-  # Like agent-implement.yml, every run pushes to a branch of its own: the run
-  # id is in the name. A parked ticket that a person puts back in the queue is
-  # built on a new branch, not pushed onto the one the failed run left.
+  # The same implementer as agent-implement.yml, with the same prompt, given
+  # the spec as context. Two differences make it a queue rather than a
+  # one-off. Every ticket's commits go on one branch for the spec, so the
+  # next ticket starts from this one's code. And it closes the ticket once its
+  # commits are on that branch, which is what lets the next run's `survey`
+  # move the frontier forward: GitHub unblocks a ticket only when its blocker
+  # closes. No pull request opens per ticket; the spec's own pull request is
+  # where CI and the review happen.
   implement:
     needs: survey
-    if: needs.survey.outputs.mode == 'implement'
+    if: needs.survey.outputs.mode == 'build'
     runs-on: ubuntu-24.04
     # The agent ends with `./mvnw clean verify`, which alone takes a while.
     timeout-minutes: 90
@@ -388,11 +388,12 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SPEC: ${{ needs.survey.outputs.spec }}
       TICKET: ${{ needs.survey.outputs.ticket }}
-      BRANCH: agent/spec-${{ needs.survey.outputs.spec }}-ticket-${{ needs.survey.outputs.ticket }}-${{ github.run_id }}
+      BRANCH: agent/spec-${{ needs.survey.outputs.spec }}
       RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
     steps:
       - name: Checkout
+        # fetch-depth 0 fetches every branch, the spec's branch included.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -417,18 +418,15 @@ jobs:
         uses: ./.github/actions/agent-environment
 
       - name: Claim the ticket
-        # Moving the label first is what stops a cron tick that lands during a
-        # long build from picking the same ticket up again.
+        # Moving the label first shows a person which ticket is being built.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
           gh label create "agent:in-progress" --color FBCA04 \
             --description "An agent is working on this right now" || true
-          gh issue edit "$TICKET" \
-            --remove-label "agent:queued" \
-            --add-label "agent:in-progress"
-          gh issue comment "$TICKET" --body "Building — [logs](${RUN_URL}). <!-- factory:status -->"
+          gh issue edit "$TICKET" --add-label "agent:in-progress"
+          gh issue comment "$TICKET" --body "Building on \`${BRANCH}\` — [logs](${RUN_URL}). <!-- factory:status -->"
 
       - name: Read the ticket and its spec
         env:
@@ -440,29 +438,37 @@ jobs:
           # own comments pass that (FACTORY_PAT posts them as you), so its
           # status lines -- "Building", the failure that parked a ticket --
           # carry a hidden `<!-- factory:status -->` and are dropped here.
-          gh issue view "$TICKET" --json number,title,body,comments \
-            | jq '.comments |= map(select(
-                (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                and (.body | contains("<!-- factory:status -->") | not)))' \
-            > /tmp/ticket.json
-          jq -r '
-            "# " + .title + "\n\n" + .body
-            + (if (.comments | length) > 0
-               then "\n\n## Comments\n"
-                 + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
-               else "" end)
-          ' /tmp/ticket.json > /tmp/ticket.md
-          gh issue view "$SPEC" --json number,title,body \
-            --jq '"# Spec: " + .title + "\n\n" + .body' > /tmp/spec.md
+          render() {
+            gh issue view "$1" --json number,title,body,comments \
+              | jq -r --arg heading "$2" '
+                  .comments |= map(select(
+                    (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                    and (.body | contains("<!-- factory:status -->") | not)))
+                  | "# " + $heading + .title + "\n\n" + .body
+                  + (if (.comments | length) > 0
+                     then "\n\n## Comments\n"
+                       + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
+                     else "" end)'
+          }
+          render "$TICKET" "" > /tmp/ticket.md
+          # The implementer's prompt reads /tmp/spec.md, when it exists, as
+          # the spec this ticket is part of.
+          render "$SPEC" "Spec: " > /tmp/spec.md
           cat /tmp/ticket.md
 
-      - name: Open the branch
+      - name: Open the spec's branch
         id: branch
         run: |
           set -euo pipefail
           git config user.name "agent-factory[bot]"
           git config user.email "agent-factory[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
+          # The first ticket starts the branch from the default branch; every
+          # later one, and a rerun, continues on the commits already there.
+          if git rev-parse --verify --quiet "refs/remotes/origin/${BRANCH}" > /dev/null; then
+            git checkout -B "$BRANCH" "origin/${BRANCH}"
+          else
+            git checkout -b "$BRANCH"
+          fi
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           # The repo's pre-commit hook, installed the way README.md says. If it
           # were missing, the agent's commits would skip it without anyone noticing.
@@ -475,11 +481,11 @@ jobs:
       - name: Build the ticket
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement-spec/build.ts
+        run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement/implement.ts
 
       - name: Check the agent committed
         # A run with no commit fails here, so the ticket is parked with
-        # `agent:blocked` below instead of shipping an empty PR.
+        # `agent:blocked` below instead of closing with nothing built.
         env:
           BASE: ${{ steps.branch.outputs.base }}
         run: |
@@ -491,97 +497,56 @@ jobs:
             exit 1
           fi
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::error::The agent left uncommitted changes on #${TICKET}. The PR would not contain them."
+            echo "::error::The agent left uncommitted changes on #${TICKET}. The branch would not contain them."
             git status --short
             exit 1
           fi
           git log --oneline "$BASE..HEAD"
 
-      - name: Push
+      - name: Push to the spec's branch
+        id: push
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
           # The token reaches git for this one push, with hooks off, so
-          # nothing the agent wrote runs while it holds it.
+          # nothing the agent wrote runs while it holds it. Never forced: if
+          # the branch moved since the checkout, the push is refused and the
+          # ticket is parked below rather than overwriting what is there.
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c core.hooksPath=/dev/null \
             -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push "https://github.com/${GH_REPO}.git" "HEAD:refs/heads/${BRANCH}"
 
-      - name: Open the draft PR
-        id: ship
-        env:
-          # One of the two hops that made FACTORY_PAT necessary: by default
-          # the built-in GITHUB_TOKEN is not allowed to open a pull request,
-          # so `gh pr create` with it fails. This step runs nothing the agent
-          # wrote: it reads the agent's summary as text and hands it to `gh`.
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          title=$(gh issue view "$TICKET" --json title --jq .title)
-          [ -s /tmp/pr-body.md ] || echo "Built by the implement-spec chain." > /tmp/pr-body.md
-          {
-            echo ""
-            echo "---"
-            echo ""
-            echo "Closes #${TICKET}. Part of spec #${SPEC}."
-            echo "Built unattended by [this run](${RUN_URL}); nobody has read it yet."
-          } >> /tmp/pr-body.md
-
-          # Uploads the agent's screenshots and swaps each /tmp/evidence path
-          # in the body for its URL. nullglob: none means no --attach.
-          shopt -s nullglob
-          attach=()
-          for png in /tmp/evidence/*.png; do attach+=(--attach "$png"); done
-
-          url="$(gh pr create \
-            --draft \
-            --base "${{ github.event.repository.default_branch || 'main' }}" \
-            --head "$BRANCH" \
-            --title "$title" \
-            --body-file /tmp/pr-body.md \
-            "${attach[@]}")"
-
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "shipped=true" >> "$GITHUB_OUTPUT"
-
-      - name: Hand the pull request to the reviewer
-        if: steps.ship.outputs.shipped == 'true'
-        env:
-          # The other hop that made FACTORY_PAT necessary, and the line the
-          # whole chain ends on. agent-review.yml triggers on `pull_request: [labeled]`, and
-          # a label applied with the built-in token does not fire a workflow —
-          # GitHub suppresses that so a workflow cannot trigger itself. With
-          # GITHUB_TOKEN the label lands, the run goes green, and the reviewer
-          # never wakes: the last link in the chain breaks and says nothing.
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          gh label create "agent:review" --color 5319E7 \
-            --description "Ask the review workflow to read this pull request" || true
-
-          # No `|| true` and no `::warning` fallback here, on purpose. If this
-          # fails the factory has stopped at its last hop, and a green tick over
-          # a chain that ended is worse than a red one.
-          gh pr edit "$BRANCH" --add-label "agent:review"
-
       - name: Close the ticket and move the queue on
         if: always()
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          PR_URL: ${{ steps.ship.outputs.url }}
+          BASE: ${{ steps.branch.outputs.base }}
+          PUSHED: ${{ steps.push.outcome == 'success' }}
         run: |
           set -euo pipefail
           gh issue edit "$TICKET" --remove-label "agent:in-progress" || true
 
-          if [ "${{ steps.ship.outputs.shipped }}" = "true" ]; then
-            # Closing it is what advances the frontier: the next run's survey
-            # sees this position as satisfied, and whatever depended on it
-            # becomes buildable.
-            gh issue close "$TICKET" \
-              --comment "Built and opened as a draft PR, ${PR_URL}, from \`${BRANCH}\` — [logs](${RUN_URL}). Closing so the queue moves on; the pull request is where the review happens. <!-- factory:status -->"
+          if [ "$PUSHED" = "true" ]; then
+            # Closing it is what advances the frontier: GitHub unblocks the
+            # tickets it blocks, and the next run's survey can pick them.
+            gh issue close "$TICKET"
+
+            # The agent's summary, as the ticket's record of what was built.
+            # Not a status line, so later agents reading the ticket see it.
+            # Uploads the agent's screenshots and swaps each /tmp/evidence
+            # path in it for its URL. nullglob: none means no --attach.
+            {
+              echo "Built on \`${BRANCH}\` as $(git rev-parse --short "$BASE")..$(git rev-parse --short HEAD) — [logs](${RUN_URL})."
+              echo ""
+              if [ -s /tmp/pr-body.md ]; then cat /tmp/pr-body.md; fi
+            } > /tmp/ticket-summary.md
+            shopt -s nullglob
+            attach=()
+            for png in /tmp/evidence/*.png; do attach+=(--attach "$png"); done
+            gh issue comment "$TICKET" --body-file /tmp/ticket-summary.md "${attach[@]}" \
+              || echo "::warning::#${TICKET} is closed, but its summary comment failed."
           else
             # Left open on purpose. A failed ticket must not silently drain
             # out of the queue, and it must not be retried forever either — so
@@ -603,7 +568,7 @@ jobs:
   # It runs after either loop: after `decompose`, to start building what was
   # just written; after `implement`, to take the next ticket.
   #
-  # It stops when `survey` reports `drained` or `no-spec` — that is, when a run
+  # It stops when `survey` reports `nothing` or `no-spec` — that is, when a run
   # looks at the queue and finds nothing to do. The chain has no counter and no
   # limit, so an empty queue is genuinely the only brake on it. That is worth
   # sitting with before you point this at your own repository.
@@ -618,7 +583,7 @@ jobs:
     if: |
       always() &&
       needs.survey.result == 'success' &&
-      contains(fromJSON('["decompose", "implement"]'), needs.survey.outputs.mode)
+      contains(fromJSON('["decompose", "build"]'), needs.survey.outputs.mode)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -629,10 +594,8 @@ jobs:
           # not because this hop needs it. `workflow_dispatch` is the one
           # event the built-in GITHUB_TOKEN *is* allowed to start (with
           # `actions: write`); it is labels and pushes it cannot. One token
-          # for the whole factory is easier to reason about than two, and
-          # the draft PR and the `agent:review` label above need the PAT
-          # anyway. The cost: the PAT
-          # needs Actions: write for this line.
+          # for the whole factory is easier to reason about than two. The
+          # cost: the PAT needs Actions: write for this line.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           GH_REPO: ${{ github.repository }}
           SPEC: ${{ needs.survey.outputs.spec }}
