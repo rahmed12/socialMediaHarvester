@@ -50,14 +50,8 @@ name: Agent — Implement A Ticket
 #         --description "Hand this issue to the implementer agent"
 #
 # WHERE THE TOKENS GO
-#   GH_TOKEN is set on the steps that call GitHub, never on the agent's job.
-#   In that job the PAT is used only before the agent starts: to move the
-#   labels and to read the ticket. The agent's step, and every step after it,
-#   has no GitHub token in its environment, and the checkout does not keep one
-#   either (`persist-credentials: false`).
-#
-#   Everything that writes after the agent runs in the push and finish jobs,
-#   on other runners; "The push job" says why.
+#   The claim, agent, push and finish jobs: docs/agents/software-factory.md,
+#   "The push job".
 #
 #   The other defence is who can reach the agent at all: only a collaborator
 #   can open an issue that gets read, only a collaborator's comments get in,
@@ -89,14 +83,16 @@ on:
 permissions:
   contents: read # the checkout
 
-# One run per ticket. A second label event on the same issue waits for the
-# first to finish rather than building the same ticket twice at once.
+# One run per ticket. A second `agent:implement` on the same issue waits for
+# the first to finish rather than building the same ticket twice at once.
+# Every other label, the factory's own included, gets a throwaway group of
+# its own, so it can never replace the run that waits.
 concurrency:
-  group: agent-implement-${{ github.event.issue.number }}
+  group: ${{ github.event.label.name == 'agent:implement' && format('agent-implement-{0}', github.event.issue.number) || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
 
-# The same in all three jobs. No token here: tokens go on steps, or on a job
-# that runs no code (finish).
+# The same in every job. No token here: tokens go on steps, or on a job that
+# runs no code (finish).
 env:
   GH_REPO: ${{ github.repository }}
   ISSUE_NUMBER: ${{ github.event.issue.number }}
@@ -105,23 +101,20 @@ env:
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  implement:
+  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
+  claim:
     # Every other label on every other issue stops here, for free.
     if: github.event.label.name == 'agent:implement'
     runs-on: ubuntu-24.04
-    # The agent ends with `scripts/verify-branch` (clean verify and mutation tests), which alone takes a while.
-    timeout-minutes: 90
+    timeout-minutes: 5
 
-    # Why the run stopped before the hand-over, for the finish job's comment.
-    outputs:
-      problem: ${{ steps.check.outputs.problem }}
+    permissions:
+      contents: read # the checkout of the renderer
 
     steps:
       - name: Transition labels
         # The trigger comes off, so putting it back on is how you retry.
         # `agent:in-progress` goes on until the run ends, however it ends.
-        # This and "Read the ticket" are the PAT's only steps in this job, and
-        # both run before the agent starts.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
@@ -134,11 +127,57 @@ jobs:
           gh issue edit "$ISSUE_NUMBER" --remove-label "needs-a-human" || true
           gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
 
+      - name: Checkout the renderer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
+
+      # A comment reaches the agent only when the person who wrote it has
+      # write access to this repo. The factory posts with FACTORY_PAT, so its
+      # comments are yours, and they pass. The factory's status lines should
+      # not ("Building", "run failed"), so every one of them carries a hidden
+      # `<!-- factory:status -->` and the renderer drops it.
+      - name: Read the ticket
+        uses: ./.github/actions/render-issue
+        with:
+          issue: ${{ env.ISSUE_NUMBER }}
+          path: /tmp/ticket.md
+          token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Hand the ticket to the agent's job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-input
+          path: /tmp/ticket.md
+          if-no-files-found: error
+          retention-days: 1
+
+  implement:
+    needs: claim
+    runs-on: ubuntu-24.04
+    # The agent ends with `scripts/verify-branch` (clean verify and mutation tests), which alone takes a while.
+    timeout-minutes: 90
+
+    permissions:
+      contents: read # the checkout
+
+    # Why the run stopped before the hand-over, for the finish job's comment.
+    outputs:
+      problem: ${{ steps.check.outputs.problem }}
+
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Take the ticket from the claim job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-input
+          path: /tmp
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -173,18 +212,6 @@ jobs:
             exit 1
           fi
 
-      # A comment reaches the agent only when the person who wrote it has
-      # write access to this repo. The factory posts with FACTORY_PAT, so its
-      # comments are yours, and they pass. The factory's status lines should
-      # not ("Building", "run failed"), so every one of them carries a hidden
-      # `<!-- factory:status -->` and the renderer drops it.
-      - name: Read the ticket
-        uses: ./.github/actions/render-issue
-        with:
-          issue: ${{ env.ISSUE_NUMBER }}
-          path: /tmp/ticket.md
-          token: ${{ secrets.FACTORY_PAT }}
-
       - name: Build the ticket
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -215,7 +242,6 @@ jobs:
           git log --oneline "$BASE..HEAD"
 
       - name: Hand the commits and the results to the push job
-        # No token here, nor in anything this action runs.
         uses: ./.github/actions/hand-over-commits
         with:
           base: ${{ steps.branch.outputs.base }}
@@ -320,10 +346,10 @@ jobs:
           # a chain that stopped says nothing.
           gh pr edit "$PR_URL" --add-label "agent:review"
 
-  # The two jobs above are one run, so the run's end is here: the report on
-  # the ticket and the label steps, however the run ended.
+  # The jobs above are one run, so the run's end is here: the report on the
+  # ticket and the label steps, however the run ended.
   finish:
-    needs: [implement, push]
+    needs: [claim, implement, push]
     if: always() && github.event.label.name == 'agent:implement'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -332,27 +358,23 @@ jobs:
     permissions: {}
 
     env:
-      # On the job, which is fine here: nothing in it runs code from the repo
-      # or from an agent.
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
 
     steps:
       - name: Report back on the ticket
         env:
+          CLAIM_RESULT: ${{ needs.claim.result }}
           IMPLEMENT_RESULT: ${{ needs.implement.result }}
           PUSH_RESULT: ${{ needs.push.result }}
-          # Written after the agent ran, or from the files its commits change,
-          # so they go through env and into the comment as text, never into
-          # the script.
           PROBLEM: ${{ needs.implement.outputs.problem }}
           DECISION: ${{ needs.push.outputs.decision }}
           REASON: ${{ needs.push.outputs.reason }}
           PR_URL: ${{ needs.push.outputs.url }}
         run: |
           set -uo pipefail
-          if [ "$IMPLEMENT_RESULT" = "failure" ] || [ "$PUSH_RESULT" = "failure" ]; then
+          if [[ " $CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT " == *" failure "* ]]; then
             status=failure
-          elif [ "$IMPLEMENT_RESULT" = "success" ] && [ "$PUSH_RESULT" = "success" ]; then
+          elif [ "$CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT" = "success success success" ]; then
             status=success
           else
             status=cancelled
@@ -366,6 +388,8 @@ jobs:
               why="The push job refused the agent's commits, so nothing was pushed. ${REASON} Make those changes yourself, or change the ticket so it needs none, then re-add \`agent:implement\`."
             elif [ "$DECISION" = "nothing" ]; then
               why="${REASON}"
+            elif [ "$CLAIM_RESULT" != "success" ]; then
+              why="Claiming the ticket or reading it failed or was cancelled, so no agent ran."
             elif [ "$IMPLEMENT_RESULT" = "failure" ]; then
               why="$PROBLEM"
               [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed."

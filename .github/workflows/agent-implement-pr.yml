@@ -44,27 +44,23 @@ name: Agent — Work Through A Pull Request's Feedback
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
 #   secrets.FACTORY_PAT — the factory's one token. Only the steps that call
-#     GitHub get it; the agent's step does not. Pushes made with it start CI
+#     GitHub get it; the agent's job does not. Pushes made with it start CI
 #     on the PR, which a GITHUB_TOKEN push would not.
 #   secrets.GITHUB_TOKEN — supplied by Actions, used only for the checkouts.
 #   The `agent:implement` label, which agent-implement.yml already needs.
 #
 # WHERE THE TOKENS GO
-#   In the agent's job the PAT is used only before the agent starts: to move
-#   the labels and to read the feedback. The agent's step, and every step
-#   after it, has no GitHub token in its environment, and the checkout keeps
-#   none (`persist-credentials: false`). Everything that writes after the
-#   agent runs in the push and finish jobs, on other runners; "The push job"
-#   says why. The replies, comments and summary the agent's job hands over
-#   are checked for shape before they are posted.
+#   The claim, agent, push and finish jobs: docs/agents/software-factory.md,
+#   "The push job". The replies, comments and summary the agent's job hands
+#   over are checked for shape before they are posted.
 #
 # A CAUTION THAT COMES WITH IT
 #   `pull_request` (not `pull_request_target`), so a fork's PR runs with no
 #   secrets. The jobs also refuse a fork outright, and a closed PR, before
 #   they start. Reading a stranger's code with a writable token is the one
 #   thing this workflow must never do. `pull_request` runs the PR's own copy
-#   of this file; the push job's action and decision module are still the
-#   default branch's. Why that copy is still no agent's code:
+#   of this file; the renderer, the push action and the decision module are
+#   still the default branch's. Why that copy is still no agent's code:
 #   docs/agents/software-factory.md, "The push job".
 
 on:
@@ -84,8 +80,8 @@ concurrency:
   group: ${{ github.event.label.name == 'agent:implement' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
 
-# The same in all three jobs. No token here: tokens go on steps, or on a job
-# that runs no code (finish).
+# The same in every job. No token here: tokens go on steps, or on a job that
+# runs no code (finish).
 env:
   GH_REPO: ${{ github.repository }}
   PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -97,21 +93,22 @@ env:
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  implement-pr:
+  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
+  claim:
     if: >-
       github.event.label.name == 'agent:implement' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    # The agent ends with `./mvnw clean verify`, which alone takes a while.
-    timeout-minutes: 90
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the renderer
 
     steps:
       - name: Transition labels
         # The trigger comes off, so putting it back on is how you retry.
         # `agent:in-progress` goes on until the run ends, however it ends.
-        # This, "Collect the feedback" and "Read the ticket" are the PAT's only
-        # steps in this job, and all three run before the agent starts.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
@@ -123,15 +120,6 @@ jobs:
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
-
-      - name: Checkout the pull request
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The PR's head, so the fixes are commits on top of it. Full
-          # history: the agent diffs it against the base.
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
 
       - name: Collect the feedback
         env:
@@ -176,13 +164,55 @@ jobs:
               }' /tmp/pr-graphql.json > /tmp/pr-feedback.json
           cat /tmp/pr-feedback.json
 
+      - name: Checkout the renderer
+        # The default branch's, whatever the PR says.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
+
       - name: Read the ticket the pull request closes
-        # The PR's own copy of the action, like this file: `pull_request`.
         uses: ./.github/actions/render-issue
         with:
           pull-request: ${{ env.PR_NUMBER }}
           path: /tmp/pr-spec.md
           token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Hand the feedback and the ticket to the agent's job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-input
+          path: |
+            /tmp/pr-feedback.json
+            /tmp/pr-spec.md
+          if-no-files-found: error
+          retention-days: 1
+
+  implement-pr:
+    needs: claim
+    runs-on: ubuntu-24.04
+    # The agent ends with `./mvnw clean verify`, which alone takes a while.
+    timeout-minutes: 90
+
+    permissions:
+      contents: read # the checkout
+
+    steps:
+      - name: Checkout the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR's head, so the fixes are commits on top of it. Full
+          # history: the agent diffs it against the base.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Take the feedback and the ticket from the claim job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-input
+          path: /tmp
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -238,7 +268,6 @@ jobs:
           git log --oneline "$HEAD_SHA..HEAD"
 
       - name: Hand the commits and the results to the push job
-        # No token here, nor in anything this action runs.
         uses: ./.github/actions/hand-over-commits
         with:
           base: ${{ env.HEAD_SHA }}
@@ -337,10 +366,10 @@ jobs:
           gh api --method POST "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
 
-  # The two jobs above are one run, so the run's end is here: the report on
-  # the pull request and the label steps, however the run ended.
+  # The jobs above are one run, so the run's end is here: the report on the
+  # pull request and the label steps, however the run ended.
   finish:
-    needs: [implement-pr, push]
+    needs: [claim, implement-pr, push]
     if: >-
       always() &&
       github.event.label.name == 'agent:implement' &&
@@ -353,8 +382,6 @@ jobs:
     permissions: {}
 
     env:
-      # On the job, which is fine here: nothing in it runs code from the repo
-      # or from an agent.
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
 
     steps:
@@ -369,18 +396,17 @@ jobs:
 
       - name: Report back on the pull request
         env:
+          CLAIM_RESULT: ${{ needs.claim.result }}
           IMPLEMENT_RESULT: ${{ needs.implement-pr.result }}
           PUSH_RESULT: ${{ needs.push.result }}
-          # Written from the files the agent's commits change, so they go
-          # through env and into the comment as text, never into the script.
           DECISION: ${{ needs.push.outputs.decision }}
           REASON: ${{ needs.push.outputs.reason }}
           FALLBACK: ${{ needs.push.outputs.fallback }}
         run: |
           set -uo pipefail
-          if [ "$IMPLEMENT_RESULT" = "failure" ] || [ "$PUSH_RESULT" = "failure" ]; then
+          if [[ " $CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT " == *" failure "* ]]; then
             status=failure
-          elif [ "$IMPLEMENT_RESULT" = "success" ] && [ "$PUSH_RESULT" = "success" ]; then
+          elif [ "$CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT" = "success success success" ]; then
             status=success
           else
             status=cancelled
@@ -393,7 +419,9 @@ jobs:
             why="The push to \`$BRANCH\` was **rejected**: the branch moved during this run. Nothing was force-pushed. The commits are on \`$FALLBACK_BRANCH\`: merge them in by hand, or re-add \`agent:implement\` to retry."
             [ "$status" != "success" ] && why+=" Posting the thread replies failed or was cancelled after the push."
           elif [ "$status" != "success" ]; then
-            if [ "$IMPLEMENT_RESULT" = "failure" ]; then
+            if [ "$CLAIM_RESULT" != "success" ]; then
+              why="Claiming the pull request or reading its feedback failed or was cancelled, so no agent ran."
+            elif [ "$IMPLEMENT_RESULT" = "failure" ]; then
               why="The agent's job failed before it handed its commits over, so nothing was pushed."
             elif [ "$IMPLEMENT_RESULT" = "cancelled" ]; then
               why="The run was cancelled before the agent's job handed its commits over, so nothing was pushed."

@@ -20,7 +20,7 @@ inputs:
     description: The markdown file to write.
     required: true
   token:
-    description: FACTORY_PAT, to read the issue. Use this before the agent starts.
+    description: FACTORY_PAT, to read the issue. Use it in a claim job, never in a job that runs an agent.
     required: true
   kind:
     description: The heading's first word, as in "# Ticket #7: Title".
