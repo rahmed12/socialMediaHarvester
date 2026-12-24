@@ -29,7 +29,7 @@ export function spec(number: number, labels: string[] = []): SpecFacts["spec"] {
 export function factoryRound(summary: string, kind: RoundKind, label: string, at: string) {
   return {
     comment: {
-      body: `${summary}\n\n[Logs](https://example.test).\n<!-- factory:status --><!-- factory:round ${kind} ${label} -->`,
+      body: `${summary}\n\n[Logs](https://example.test).\n\n\`factory:status\`\n\`factory:round ${kind} ${label}\``,
       at,
     },
     label: { label, at: new Date(Date.parse(at) + 5_000).toISOString() },
@@ -75,19 +75,19 @@ export const REVIEWED = "b0b0000000000000000000000000000000000000";
 
 /** Review's finish job's comment on a passing review. */
 export const passedReview = (commit: string) => ({
-  body: `The review of ${commit.slice(0, 7)} found nothing.\n<!-- factory:status --><!-- factory:reviewed ${commit} -->`,
+  body: `The review of ${commit.slice(0, 7)} found nothing.\n\n\`factory:status\`\n\`factory:reviewed ${commit}\``,
   at: "2026-12-23T10:20:00Z",
 });
 
 /** Update-branch's report on a clean merge. */
 export const cleanMerge = (merge: string, parent: string) => ({
-  body: `Update-branch run **success**. <!-- factory:status -->\n\nA clean merge.\n<!-- factory:clean-merge ${merge} ${parent} -->\n`,
+  body: `Update-branch run **success**.\n\nA clean merge.\n\n\`factory:status\`\n\`factory:clean-merge ${merge} ${parent}\`\n`,
   at: "2026-12-23T10:40:00Z",
 });
 
 /** agent-ci-result.yml's comment when it marks the pull request ready. */
 export const markedReady = (commit: string, at = "2026-12-23T11:50:00Z") => ({
-  body: `The review passed and CI is green.\n\n[Logs](https://example.test).\n<!-- factory:status --><!-- factory:ready ${commit} -->`,
+  body: `The review passed and CI is green.\n\n[Logs](https://example.test).\n\n\`factory:status\`\n\`factory:ready ${commit}\``,
   at,
 });
 

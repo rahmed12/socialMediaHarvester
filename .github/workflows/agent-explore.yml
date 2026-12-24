@@ -20,7 +20,8 @@ name: Agent — Explore The Tickets
 #
 #   It does not even post its own comments. There are three jobs:
 #
-#     claim     lists the batch and moves its labels. No agent, no checkout.
+#     claim     lists the batch and moves its labels. No agent; its checkout
+#               is the renderer's, for the comment filter.
 #     explore   runs the agent. The job holds no GitHub token but a
 #               GITHUB_TOKEN that can read the code.
 #     apply     runs no agent. It checks the plan, and only then writes.
@@ -103,7 +104,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    permissions: {}
+    permissions:
+      contents: read # the checkout of the renderer
 
     # The batch, for the other three jobs.
     outputs:
@@ -113,6 +115,12 @@ jobs:
       GH_REPO: ${{ github.repository }}
 
     steps:
+      - name: Checkout the renderer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
+
       - name: List the batch
         id: batch
         env:
@@ -127,8 +135,8 @@ jobs:
           # go straight into a file. They never pass through the shell or an
           # Actions expression. The agent reads the file. A comment goes in
           # only when the person who wrote it has write access to this repo,
-          # and is not one of the factory's own status lines (they carry a
-          # hidden `<!-- factory:status -->`).
+          # and is not one of the factory's own status lines (they end with a
+          # `factory:status` tag line: closing-tags.jq says which lines count).
           mkdir -p /tmp/explore
           # GraphQL's `repository.issues`, not `gh issue list --label`: with a
           # label, gh asks the search index, which can lag the label by more
@@ -144,9 +152,10 @@ jobs:
                 }
               }
             }' \
-            | jq '.data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
+            | jq -L .github/actions/render-issue 'include "closing-tags";
+                .data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
                 (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                and (.body | contains("<!-- factory:status -->") | not)))))' \
+                and (.body | tagged("factory:status") | not)))))' \
             > /tmp/explore/issues.json
 
           numbers="$(jq -c '[.[].number] | sort' /tmp/explore/issues.json)"
@@ -338,8 +347,9 @@ jobs:
         # workflow, so with it `agent:implement` would land, this run would go
         # green, and agent-implement.yml would never start.
         #
-        # The findings comments are NOT tagged `<!-- factory:status -->`.
-        # They are the one thing the implementer most needs to read.
+        # The findings comments are NOT tagged `factory:status`. They are the
+        # one thing the implementer most needs to read, and the factory's
+        # footer ends each, so the agent's text is never their closing tags.
         run: |
           set -euo pipefail
           # nullglob: an issue with no screenshots gets no --attach.
@@ -433,7 +443,7 @@ jobs:
               | grep -qx "agent:in-progress" || continue
             gh issue edit "$n" --add-label "needs-a-human" || true
             printf '%s\n' "Explore run **${status}** — [logs](${RUN_URL}). ${why}" "" \
-              "Re-add \`agent:explore\` to retry. <!-- factory:status -->" > /tmp/failed.md
+              "Re-add \`agent:explore\` to retry." "" "\`factory:status\`" > /tmp/failed.md
             gh issue comment "$n" --body-file /tmp/failed.md || true
           done
 

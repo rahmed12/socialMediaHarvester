@@ -124,7 +124,7 @@ describe("a run that got as far as the review's outcome", () => {
   test("a pass on a factory branch leaves marking it ready to CI's result", () => {
     assert.deepEqual(afterReviewRun(run()), {
       action: "pass",
-      marker: "<!-- factory:reviewed a1b2c3d4e5 -->",
+      marker: "`factory:reviewed a1b2c3d4e5`",
       ready: false,
       reason: "The review of a1b2c3d found nothing. CI on this commit decides what comes next.",
     });
@@ -135,7 +135,7 @@ describe("a run that got as far as the review's outcome", () => {
 
     assert.deepEqual(step, {
       action: "pass",
-      marker: "<!-- factory:reviewed a1b2c3d4e5 -->",
+      marker: "`factory:reviewed a1b2c3d4e5`",
       ready: true,
       reason: "The review of a1b2c3d found nothing. Not a factory branch, so it goes ready; the merge is yours.",
     });

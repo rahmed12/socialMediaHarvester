@@ -1,6 +1,6 @@
 // What the decision module's questions share about the factory: its labels,
-// its own branches, and the hidden markers that end its comments, each format
-// written and read here. Plain data, no GitHub calls.
+// its own branches, and the tags that end its comments, each format written
+// and read here. Plain data, no GitHub calls.
 
 /** The label that starts a review. */
 export const REVIEW = "agent:review";
@@ -74,34 +74,61 @@ export const ROUND_KINDS = ["review", "ci", "update", "unreviewed", "retry"] as 
 
 export type RoundKind = (typeof ROUND_KINDS)[number];
 
+// Comments, not labels or commit statuses: a label can't name the commit it is
+// for, and commit statuses are GitHub's alone, where comments move to any host.
+const tagLine = (tag: string) => `\`factory:${tag}\``;
+
 /**
  * Ends the comment the factory posts just before it adds a loop label itself,
  * since a label event can't tell the factory from the maintainer:
  * docs/agents/software-factory.md, "The review loop".
  */
-export const roundMarker = (kind: RoundKind, label: string) => `<!-- factory:round ${kind} ${label} -->`;
+export const roundMarker = (kind: RoundKind, label: string) => tagLine(`round ${kind} ${label}`);
 
 /** Ends the comment review's finish job posts on a passing review: the commit its result is for. */
-export const reviewedMarker = (commit: string) => `<!-- factory:reviewed ${commit} -->`;
+export const reviewedMarker = (commit: string) => tagLine(`reviewed ${commit}`);
 
 /**
  * Ends update-branch's report on a clean merge of the base: the merge, and the
  * head it merged into, whose results it keeps.
  */
-export const cleanMergeMarker = (merge: string, startedFrom: string) =>
-  `<!-- factory:clean-merge ${merge} ${startedFrom} -->`;
+export const cleanMergeMarker = (merge: string, startedFrom: string) => tagLine(`clean-merge ${merge} ${startedFrom}`);
 
 /**
  * Ends agent-ci-result.yml's comment when it marks a pull request ready, so
  * it marks each commit ready once and a person's draft stays a draft.
  */
-export const readyMarker = (commit: string) => `<!-- factory:ready ${commit} -->`;
+export const readyMarker = (commit: string) => tagLine(`ready ${commit}`);
 
-// Each marker counts only where it ends its comment, not quoted inside it.
-const ROUND = /<!-- factory:round (\S+) (\S+) -->\s*$/;
-const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40}) -->\s*$/;
-const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
-const READY = /<!-- factory:ready ([0-9a-f]{40}) -->\s*$/;
+const TAG_LINE = /^`(factory:[^`]+)`$/;
+
+/**
+ * The tags in a comment's closing block: its last lines that are each one tag in a code span, trailing
+ * whitespace ignored. The jq filters read it the same way: .github/actions/render-issue/closing-tags.jq.
+ */
+export function closingTags(body: string): string[] {
+  const lines = body.split("\n").map((line) => line.replace(/[ \t\r]+$/, ""));
+  while (lines.at(-1) === "") lines.pop();
+  const tags: string[] = [];
+  for (let line = lines.pop(); line !== undefined; line = lines.pop()) {
+    const tag = TAG_LINE.exec(line)?.[1];
+    if (tag === undefined) break;
+    tags.unshift(tag);
+  }
+  return tags;
+}
+
+const ROUND = /^factory:round (\S+) (\S+)$/;
+const REVIEWED = /^factory:reviewed ([0-9a-f]{40})$/;
+const CLEAN_MERGE = /^factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40})$/;
+const READY = /^factory:ready ([0-9a-f]{40})$/;
+
+/** The last tag of a comment's closing block that matches the pattern. */
+const closingTag = (body: string, pattern: RegExp) =>
+  closingTags(body)
+    .map((tag) => pattern.exec(tag))
+    .filter((match) => match !== null)
+    .at(-1) ?? null;
 
 /** The comments a marker ends, oldest first, each with what `read` found in it and when it was posted. */
 export function markersIn<T>(comments: PullRequestHistory["comments"], read: (body: string) => T | null) {
@@ -112,20 +139,20 @@ export function markersIn<T>(comments: PullRequestHistory["comments"], read: (bo
 }
 
 export function readRoundMarker(body: string): { kind: RoundKind; label: string } | null {
-  const match = ROUND.exec(body);
+  const match = closingTag(body, ROUND);
   const kind = ROUND_KINDS.find((known) => known === match?.[1]);
   return match && kind ? { kind, label: match[2] } : null;
 }
 
 export function readReviewedMarker(body: string): string | null {
-  return REVIEWED.exec(body)?.[1] ?? null;
+  return closingTag(body, REVIEWED)?.[1] ?? null;
 }
 
 export function readCleanMergeMarker(body: string): { merge: string; startedFrom: string } | null {
-  const match = CLEAN_MERGE.exec(body);
+  const match = closingTag(body, CLEAN_MERGE);
   return match ? { merge: match[1], startedFrom: match[2] } : null;
 }
 
 export function readReadyMarker(body: string): string | null {
-  return READY.exec(body)?.[1] ?? null;
+  return closingTag(body, READY)?.[1] ?? null;
 }

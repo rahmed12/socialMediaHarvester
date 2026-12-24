@@ -429,13 +429,17 @@ jobs:
             # A refused merge's report too: it says how the agent resolved the refused files.
             { [ "$status" = "success" ] || [ "$DECISION" = "refuse" ]; } && [ -s "$result" ] \
               && jq -r .comment "$result" && echo ""
-            # Tagged, so agent-implement-pr.yml leaves it out of the feedback.
-            echo "Update-branch run **${status}** — [logs](${RUN_URL}). <!-- factory:status -->"
+            echo "Update-branch run **${status}** — [logs](${RUN_URL})."
             [ -n "$why" ] && printf '\n%s\n' "$why"
-            # The marker ends the comment: before a review's label goes on, so
-            # review's round count reads it as the factory's label, not a
-            # person's; after a clean merge, so its results are kept.
-            [ "$status" = "success" ] && [ -n "$REVIEW_MARKER" ] && printf '\n%s\n%s\n' "$REVIEW_REASON" "$REVIEW_MARKER"
+            marked=""
+            [ "$status" = "success" ] && [ -n "$REVIEW_MARKER" ] && marked=true && printf '\n%s\n' "$REVIEW_REASON"
+            # Tagged, so agent-implement-pr.yml leaves it out of the feedback.
+            echo ""
+            echo "\`factory:status\`"
+            # The marker is among the closing tags: before a review's label
+            # goes on, so review's round count reads it as the factory's label,
+            # not a person's; after a clean merge, so its results are kept.
+            [ -n "$marked" ] && echo "$REVIEW_MARKER"
           } > /tmp/pr-report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
 

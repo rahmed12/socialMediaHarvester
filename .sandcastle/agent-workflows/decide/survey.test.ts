@@ -70,7 +70,7 @@ describe("the timer, looking at every open labelled spec", () => {
       specFacts({
         spec: spec(240, ["agent:in-progress"]),
         tickets: [ticket(241)],
-        lastBuiltByHandNoticeBody: `${byHand}\n\nIf nothing is working on it, take \`agent:in-progress\` off. <!-- factory:status --> <!-- factory:built-by-hand -->`,
+        lastBuiltByHandNoticeBody: `${byHand}\n\nIf nothing is working on it, take \`agent:in-progress\` off.\n\n\`factory:status\`\n\`factory:built-by-hand\``,
       }),
     ]);
 
