@@ -8,6 +8,7 @@ import { claudeAgent, required, writeJson } from "../shared/common";
 import { diffLines } from "../shared/diff-lines";
 import { extractionPrompt } from "../shared/extraction-prompt";
 import { runWithExtraction } from "../shared/run-with-extraction";
+import { IMPLEMENT } from "../decide/factory";
 import { feedbackReplySchema } from "./feedback-schema";
 
 const BASE_REF = required("BASE_REF");
@@ -60,7 +61,7 @@ writeJson("implement-pr-replies.json", replies);
 writeJson("implement-pr-review.json", {
   commit_id: git("rev-parse", "HEAD").trim(),
   event: "COMMENT",
-  body: "Notes from the `agent:implement` run, on their lines.",
+  body: `Notes from the \`${IMPLEMENT}\` run, on their lines.`,
   comments: comments.map((comment) => ({ ...comment, side: "RIGHT" })),
 });
 writeJson("implement-pr-summary.json", { body: answer.summary });

@@ -1,5 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import { afterResults, whyLeftAlone } from "./results.ts";
 import {
   CI_URL,
@@ -27,8 +28,8 @@ describe("CI failing on the head", () => {
 });
 
 describe("CI failing on the head, continued", () => {
-  const ciRound = factoryRound("Round 1 of 2: CI failed on 1111111.", "ci", "agent:implement", "2026-12-23T10:30:00Z");
-  const reviewRound = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", "agent:review", "2026-12-23T11:00:00Z");
+  const ciRound = factoryRound("Round 1 of 2: CI failed on 1111111.", "ci", IMPLEMENT, "2026-12-23T10:30:00Z");
+  const reviewRound = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", REVIEW, "2026-12-23T11:00:00Z");
 
   test("a CI round the factory started counts, so the next one is the second", () => {
     const step = afterResults(facts({ labelsAdded: [ciRound.label], comments: [ciRound.comment] }));
@@ -55,7 +56,7 @@ describe("CI failing on the head, continued", () => {
   });
 
   test("a loop label a person adds restarts the count", () => {
-    const person = { label: "agent:implement", at: "2026-12-23T12:00:00Z" };
+    const person = { label: IMPLEMENT, at: "2026-12-23T12:00:00Z" };
     const step = afterResults(
       facts({ labelsAdded: [ciRound.label, reviewRound.label, person], comments: [ciRound.comment, reviewRound.comment] }),
     );
@@ -91,7 +92,7 @@ describe("pull requests the factory leaves alone", () => {
   });
 
   test("one that has needs-a-human", () => {
-    assert.equal(afterResults(facts({}, { labels: ["needs-a-human"] })).action, "nothing");
+    assert.equal(afterResults(facts({}, { labels: [PARKED] })).action, "nothing");
   });
 
   test("a closed one", () => {
@@ -106,7 +107,7 @@ describe("whether the pull request is the factory's, asked on its own when gathe
 
   test("one with needs-a-human is not, nor a closed one", () => {
     assert.equal(
-      whyLeftAlone(facts({}, { labels: ["needs-a-human"] }).pullRequest),
+      whyLeftAlone(facts({}, { labels: [PARKED] }).pullRequest),
       "It has `needs-a-human`: a person decides what happens next.",
     );
     assert.equal(whyLeftAlone(facts({}, { state: "CLOSED" }).pullRequest), "The pull request is closed.");
@@ -115,16 +116,16 @@ describe("whether the pull request is the factory's, asked on its own when gathe
 
 describe("waiting for a result", () => {
   test("while an agent's run is going, which asks again when it ends", () => {
-    const started = { label: "agent:in-progress", at: "2026-12-23T11:00:00Z" };
-    assert.deepEqual(afterResults(facts({ labelsAdded: [started] }, { labels: ["agent:in-progress"] })), {
+    const started = { label: IN_PROGRESS, at: "2026-12-23T11:00:00Z" };
+    assert.deepEqual(afterResults(facts({ labelsAdded: [started] }, { labels: [IN_PROGRESS] })), {
       action: "wait",
       reason: "It has `agent:in-progress`: an agent's run on it is going or about to start, and asks again when it ends.",
     });
   });
 
   test("while a loop label waits for its run to start", () => {
-    const added = { label: "agent:implement", at: "2026-12-23T11:00:00Z" };
-    assert.equal(afterResults(facts({ labelsAdded: [added] }, { labels: ["agent:implement"] })).action, "wait");
+    const added = { label: IMPLEMENT, at: "2026-12-23T11:00:00Z" };
+    assert.equal(afterResults(facts({ labelsAdded: [added] }, { labels: [IMPLEMENT] })).action, "wait");
   });
 
   test("a loop label added after the last agent's run started waits for its own run", () => {
@@ -132,11 +133,11 @@ describe("waiting for a result", () => {
       facts(
         {
           labelsAdded: [
-            { label: "agent:in-progress", at: "2026-12-23T10:00:00Z" },
-            { label: "agent:implement", at: "2026-12-23T10:30:00Z" },
+            { label: IN_PROGRESS, at: "2026-12-23T10:00:00Z" },
+            { label: IMPLEMENT, at: "2026-12-23T10:30:00Z" },
           ],
         },
-        { labels: ["agent:implement"] },
+        { labels: [IMPLEMENT] },
       ),
     );
 
@@ -147,11 +148,11 @@ describe("waiting for a result", () => {
 describe("a loop label whose run never started", () => {
   // CI failed on a head GitHub had not yet found conflicting, so the label started nothing;
   // update-branch then ran, and ended.
-  const ciRound = factoryRound("Round 1 of 2: CI failed on c0ffee0.", "ci", "agent:implement", "2026-12-23T10:30:00Z");
-  const updateStarted = { label: "agent:in-progress", at: "2026-12-23T10:40:00Z" };
+  const ciRound = factoryRound("Round 1 of 2: CI failed on c0ffee0.", "ci", IMPLEMENT, "2026-12-23T10:30:00Z");
+  const updateStarted = { label: IN_PROGRESS, at: "2026-12-23T10:40:00Z" };
   const orphaned = facts(
     { labelsAdded: [ciRound.label, updateStarted], comments: [ciRound.comment] },
-    { labels: ["agent:implement"] },
+    { labels: [IMPLEMENT] },
   );
 
   test("is put back, announced as the factory's, once another run has started since it went on", () => {
@@ -166,18 +167,18 @@ describe("a loop label whose run never started", () => {
 
   test("a review whose waiting run another run in the pull request's group replaced is put back", () => {
     // Review, implement-pr and update-branch share agent-pr-<n>; a run queued there replaces one already waiting.
-    const running = { label: "agent:in-progress", at: "2026-12-23T10:00:00Z" };
-    const review = { label: "agent:review", at: "2026-12-23T10:10:00Z" };
-    const updateStarted = { label: "agent:in-progress", at: "2026-12-23T10:30:00Z" };
+    const running = { label: IN_PROGRESS, at: "2026-12-23T10:00:00Z" };
+    const review = { label: REVIEW, at: "2026-12-23T10:10:00Z" };
+    const updateStarted = { label: IN_PROGRESS, at: "2026-12-23T10:30:00Z" };
     const step = afterResults(
-      facts({ ci: green, labelsAdded: [running, review, updateStarted] }, { labels: ["agent:review"] }),
+      facts({ ci: green, labelsAdded: [running, review, updateStarted] }, { labels: [REVIEW] }),
     );
 
     assert.equal(step.action === "retry" && step.label, "agent:review");
   });
 
   test("putting it back is no round, so the CI failure after it is still the second", () => {
-    const retry = factoryRound("`agent:implement` goes on again.", "retry", "agent:implement", "2026-12-23T10:50:00Z");
+    const retry = factoryRound("`agent:implement` goes on again.", "retry", IMPLEMENT, "2026-12-23T10:50:00Z");
     const step = afterResults(
       facts({
         labelsAdded: [ciRound.label, updateStarted, retry.label],
@@ -193,10 +194,10 @@ describe("a loop label whose run never started", () => {
   });
 
   test("waits while another loop label's run is still to start, which asks again when it ends", () => {
-    const review = { label: "agent:review", at: "2026-12-23T10:45:00Z" };
+    const review = { label: REVIEW, at: "2026-12-23T10:45:00Z" };
     const step = afterResults({
       ...orphaned,
-      pullRequest: { ...orphaned.pullRequest, labels: ["agent:implement", "agent:review"] },
+      pullRequest: { ...orphaned.pullRequest, labels: [IMPLEMENT, REVIEW] },
       labelsAdded: [...orphaned.labelsAdded, review],
     });
 
@@ -284,7 +285,7 @@ describe("CI green on the head", () => {
   });
 
   test("a review started after the pass, such as one that then stopped for a person, outdates it", () => {
-    const later = { label: "agent:review", at: "2026-12-23T10:30:00Z" };
+    const later = { label: REVIEW, at: "2026-12-23T10:30:00Z" };
     const step = afterResults(facts({ ci: green, labelsAdded: [later], comments: [passedReview(HEAD)] }));
 
     assert.deepEqual(step, {

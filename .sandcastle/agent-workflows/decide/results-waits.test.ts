@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import {
   afterResults,
   factoryPullRequests,
@@ -38,10 +39,10 @@ describe("mergeability GitHub has not worked out yet", () => {
   });
 
   test("puts no lost label back", () => {
-    const lost = { label: "agent:implement", at: "2026-12-23T10:30:00Z" };
-    const updateStarted = { label: "agent:in-progress", at: "2026-12-23T10:40:00Z" };
+    const lost = { label: IMPLEMENT, at: "2026-12-23T10:30:00Z" };
+    const updateStarted = { label: IN_PROGRESS, at: "2026-12-23T10:40:00Z" };
     const step = afterResults(
-      facts({ labelsAdded: [lost, updateStarted] }, { ...unknown, labels: ["agent:implement"] }),
+      facts({ labelsAdded: [lost, updateStarted] }, { ...unknown, labels: [IMPLEMENT] }),
     );
 
     assert.deepEqual(step, {
@@ -58,14 +59,14 @@ describe("a wait that lasts too long stops for a person", () => {
     {
       waitingFor: "the run that put agent:in-progress on, from when it went on",
       facts: (now) =>
-        facts({ now, labelsAdded: [{ label: "agent:in-progress", at: SINCE }] }, { labels: ["agent:in-progress"] }),
+        facts({ now, labelsAdded: [{ label: IN_PROGRESS, at: SINCE }] }, { labels: [IN_PROGRESS] }),
       stop:
         "Waited since 14:02 UTC on 2026-12-23 for the run or session that put `agent:in-progress` on to end. " +
         "If nothing is working on it any more, take `agent:in-progress` off, then take `needs-a-human` off.",
     },
     {
       waitingFor: "a loop label's run, from when the label went on",
-      facts: (now) => facts({ now, labelsAdded: [{ label: "agent:review", at: SINCE }] }, { labels: ["agent:review"] }),
+      facts: (now) => facts({ now, labelsAdded: [{ label: REVIEW, at: SINCE }] }, { labels: [REVIEW] }),
       stop:
         "Waited since 14:02 UTC on 2026-12-23 for `agent:review`'s run, which has not started. " +
         "Take the label off and put it on again to try again, then take `needs-a-human` off.",
@@ -76,7 +77,7 @@ describe("a wait that lasts too long stops for a person", () => {
         facts({ now }, { mergeable: "CONFLICTING", headCommittedAt: "2026-12-23T10:00:00Z", baseCommittedAt: SINCE }),
       stop:
         "Waited since 14:02 UTC on 2026-12-23 for update-branch to merge the base into c0ffee0, which conflicts with it. " +
-        "Start it by hand, `gh workflow run agent-update-branch.yml --ref main -f pr=226`, then take `needs-a-human` off.",
+        "Start it by hand, `gh workflow run agent-update-branch.yml --ref main -f pr=900`, then take `needs-a-human` off.",
     },
     {
       waitingFor: "GitHub's word on whether it merges, from when the head last moved",
@@ -126,11 +127,11 @@ describe("making the pull request a draft again", () => {
   const lost = facts(
     {
       labelsAdded: [
-        { label: "agent:implement", at: "2026-12-23T10:30:00Z" },
-        { label: "agent:in-progress", at: "2026-12-23T10:40:00Z" },
+        { label: IMPLEMENT, at: "2026-12-23T10:30:00Z" },
+        { label: IN_PROGRESS, at: "2026-12-23T10:40:00Z" },
       ],
     },
-    { labels: ["agent:implement"] },
+    { labels: [IMPLEMENT] },
   );
   const answers: [ResultStep["action"], ResultFacts, boolean][] = [
     ["fix-ci", facts(), true],
@@ -169,7 +170,7 @@ describe("marking a commit ready once", () => {
     assert.equal(afterResults(passing([markedReady(REVIEWED)])).action, "mark-ready");
   });
 
-  for (const label of ["agent:implement", "agent:review", "needs-a-human"]) {
+  for (const label of [IMPLEMENT, REVIEW, PARKED]) {
     test(`\`${label}\` going on since, as each answer that makes it a draft again does, marks it ready again`, () => {
       const since = { label, at: "2026-12-23T11:55:00Z" };
       const passedAgain = { ...passedReview(HEAD), at: "2026-12-23T11:58:00Z" };
@@ -199,10 +200,10 @@ describe("the hourly run", () => {
     assert.deepEqual(
       factoryPullRequests([
         pr(1),
-        pr(2, { labels: ["agent:in-progress"] }),
+        pr(2, { labels: [IN_PROGRESS] }),
         pr(3, { headRefName: "fix-login" }),
         pr(4, { isCrossRepository: true }),
-        pr(5, { labels: ["needs-a-human"] }),
+        pr(5, { labels: [PARKED] }),
       ]),
       [1, 2],
     );
