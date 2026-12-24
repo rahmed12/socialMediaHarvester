@@ -44,16 +44,16 @@ name: Agent — Explore The Tickets
 #
 #     easy-call       →  `agent:implement`, which starts agent-implement.yml.
 #                        The factory keeps going without being asked.
-#     anything else   →  `needs-a-human`, and it stops. You read the comment,
-#                        settle the open questions, and label
-#                        `agent:implement` yourself, or leave it.
+#     anything else   →  `needs-a-human`, and it stops for a person
+#                        (docs/agents/software-factory.md, "Stop reasons").
+#                        You answer it, and label `agent:implement`
+#                        yourself, or leave it.
 #     a duplicate     →  closed, whatever its tag.
 #
 #   That is an if/else in the apply job, on a value the agent chose, not a
 #   sentence in a prompt asking it to be careful. A plan the workflow cannot
 #   use, a tag it does not know included, is refused whole: nothing is
-#   written, the run goes red, and every issue in the batch is marked
-#   `agent:blocked`.
+#   written and the run goes red.
 #
 # THE LABELS WHILE IT RUNS
 #   When the batch is listed, each issue swaps `agent:explore` for
@@ -61,7 +61,8 @@ name: Agent — Explore The Tickets
 #   `agent:in-progress` for its next label: `agent:implement` for an easy
 #   call, `needs-a-human` for the rest, none for a duplicate, which it
 #   closes. If the run fails, the `finish` job marks every issue
-#   still in progress `agent:blocked`; re-add `agent:explore` to retry.
+#   still in progress `needs-a-human` and comments which part failed; re-add
+#   `agent:explore` to retry, which takes `needs-a-human` off again.
 #
 # THE AGENT
 #   A Sandcastle script: .sandcastle/agent-workflows/explore/explore.ts, with
@@ -167,12 +168,14 @@ jobs:
             # A fresh clone of this repository does not have these labels yet.
             gh label create "agent:in-progress" --color FBCA04 \
               --description "An agent is working on this right now" || true
-            gh label create "agent:blocked" --color B60205 \
-              --description "An agent run failed here. Its comment says how to retry" || true
+            gh label create "needs-a-human" --color FF69B4 \
+              --description "The factory stopped here. Its comment says why" || true
           fi
+          # Older runs marked a failure `agent:blocked`, so a retry takes it off too.
           for n in $(jq -r '.[]' <<< "$numbers"); do
             gh issue edit "$n" --remove-label "agent:explore" || true
             gh issue edit "$n" --remove-label "agent:blocked" || true
+            gh issue edit "$n" --remove-label "needs-a-human" || true
             gh issue edit "$n" --add-label "agent:in-progress"
           done
 
@@ -226,6 +229,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
+    # For the finish job, whose comment says why the run failed.
+    outputs:
+      check_outcome: ${{ steps.check.outcome }}
+      problems: ${{ steps.check.outputs.problems }}
+
     # No checkout and no agent, so the GITHUB_TOKEN gets nothing. This job
     # writes with FACTORY_PAT, and it is the only job that can.
     permissions: {}
@@ -248,6 +256,7 @@ jobs:
           merge-multiple: true
 
       - name: Check the plan
+        id: check
         env:
           # Through env, never pasted into the script. A `${{ }}` inside
           # `run:` is text bash runs, and the plan was written by an agent
@@ -256,11 +265,28 @@ jobs:
           PLAN: ${{ needs.explore.outputs.plan }}
         run: |
           set -euo pipefail
+          refuse() {
+            echo "Refusing the plan. Nothing was written, and the finish job marks the batch needs-a-human." >&2
+            cat /tmp/problems.txt >&2
+            # Before the exit: a failed step's outputs still reach the job's.
+            # A random delimiter, so no line of the problems can end the value.
+            delimiter="PROBLEMS_$(openssl rand -hex 16)"
+            {
+              echo "problems<<$delimiter"
+              cat /tmp/problems.txt
+              echo "$delimiter"
+            } >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+
           printf '%s' "$PLAN" > /tmp/plan.json
-          [ -s /tmp/plan.json ] || { echo "The explore run returned no plan." >&2; exit 1; }
+          if [ ! -s /tmp/plan.json ]; then
+            echo "The explore run returned no plan." > /tmp/problems.txt
+            refuse
+          fi
 
           # Every rule, written as "what is wrong". An empty list means apply.
-          jq -r --argjson batch "$BATCH" '
+          if ! jq -r --argjson batch "$BATCH" '
             .issues as $plan
             | [
                 # Every issue in the batch, exactly once.
@@ -282,12 +308,12 @@ jobs:
                  | "#\(.number) is a duplicate of #\(.duplicate_of), which is not a surviving issue in this batch.")
               ]
             | .[]
-          ' /tmp/plan.json > /tmp/problems.txt
+          ' /tmp/plan.json > /tmp/problems.txt; then
+            echo "The plan is not in the shape this workflow reads." > /tmp/problems.txt
+          fi
 
           if [ -s /tmp/problems.txt ]; then
-            echo "Refusing the plan. Nothing was written, and the finish job marks the batch agent:blocked." >&2
-            cat /tmp/problems.txt >&2
-            exit 1
+            refuse
           fi
 
       - name: Apply the plan
@@ -315,7 +341,7 @@ jobs:
             elif [ "$tag" = "easy-call" ]; then
               next="Easy call. Handed to the implementer. Nobody is being asked first."
             else
-              next="Stopped at \`$tag\`. Settle the open questions, then label \`agent:implement\` yourself."
+              next="Stopped at \`$tag\` for the reason above. Answer it, then label \`agent:implement\` yourself."
             fi
 
             jq -r '.comment' <<< "$entry" > /tmp/comment.md
@@ -359,16 +385,34 @@ jobs:
       RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
     steps:
-      - name: Mark blocked on failure
+      - name: Stop for a person on failure
+        # The same label as a stop: either way a person decides what happens next.
         if: contains(needs.*.result, 'failure')
+        env:
+          EXPLORE_RESULT: ${{ needs.explore.result }}
+          CHECK_OUTCOME: ${{ needs.apply.outputs.check_outcome }}
+          PROBLEMS: ${{ needs.apply.outputs.problems }}
         run: |
+          set -uo pipefail
+          if [ "$EXPLORE_RESULT" = "failure" ]; then
+            # Apply never runs after a failed explore job, whichever step failed.
+            why="The explore job failed, so no plan was applied and nothing was written."
+          elif [ -n "$PROBLEMS" ]; then
+            mapfile -t problems <<< "$PROBLEMS"
+            why="The plan the explore run handed back was refused, so nothing was written:"$'\n\n'"$(printf -- '- %s\n' "${problems[@]}")"
+          elif [ "$CHECK_OUTCOME" = "success" ]; then
+            why="Posting the plan failed partway, before this issue was moved on. Any findings comment above is from this run."
+          else
+            why="The apply job failed before the plan passed its check, so nothing was written."
+          fi
           # Only the issues apply did not get to. One it did is already moved on.
           for n in $(jq -r '.[]' <<< "$BATCH"); do
             gh issue view "$n" --json labels --jq '.labels[].name' \
               | grep -qx "agent:in-progress" || continue
-            gh issue edit "$n" --add-label "agent:blocked" || true
-            gh issue comment "$n" --body \
-              "Explore run **failed** — [logs](${RUN_URL}). Re-add \`agent:explore\` to retry. <!-- factory:status -->"
+            gh issue edit "$n" --add-label "needs-a-human" || true
+            printf '%s\n' "Explore run **failed** — [logs](${RUN_URL}). ${why}" "" \
+              "Re-add \`agent:explore\` to retry. <!-- factory:status -->" > /tmp/failed.md
+            gh issue comment "$n" --body-file /tmp/failed.md || true
           done
 
       - name: Always remove in-progress

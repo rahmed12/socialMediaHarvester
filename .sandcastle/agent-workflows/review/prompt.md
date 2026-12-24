@@ -4,15 +4,22 @@ pull request #{{PR_NUMBER}}, and you know only what you read.
 Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 
 - fixed point: `origin/{{BASE_REF}}`
-- spec: /tmp/review-spec.md
+- spec: /tmp/review-spec.md, the ticket and then its comments from people
+  with write access
 - standards: CODING_STANDARDS.md, BACKEND_CODING_STANDARDS.md,
   FRONTEND_CODING_STANDARDS.md, AGENTS.md and docs/adr/
 
-Leave the human reviewer only the decisions the spec and the standards don't
-make: a product choice, or a spec line that reads two ways. Fix every other
-finding on `{{BRANCH}}`, judgement calls and mild smells included, at its
-root: the deepest change the diff's code allows (skill `codebase-design`).
-Commit each fix through the pre-commit hook (no `--no-verify`).
+The ticket's comments are settled ground. An answer in them, or a choice
+listed under Assumptions in explore's comment, is part of the spec, and your
+findings build on it.
+
+Where the spec leaves a gap, settle it yourself as
+docs/agents/software-factory.md, "Stop reasons", says, hold the diff to it, and
+list it under Assumptions in your verdict. Leave the human reviewer a decision
+only for a stop reason in that section. Fix every other finding on
+`{{BRANCH}}`, judgement calls and mild smells included, at its root: the
+deepest change the diff's code allows (skill `codebase-design`). Commit each
+fix through the pre-commit hook (no `--no-verify`).
 
 After your last fix, `scripts/verify-branch` must pass, and every mutant it
 prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
@@ -27,11 +34,18 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
     ## Standards: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, worst first: each one fixed
-    (its commit) or left (its file and line, and the decision it needs),
+    (its commit) or left as a stop (its file and line, and its stop reason),
     citing the rule by heading.
 
     ## Spec: PASS | CHANGES REQUESTED
-    One line of reasoning, then the findings, fixed or left.
+    One line of reasoning, then the findings: each one fixed (its commit) or
+    left as a stop (its stop reason).
+
+    ## Assumptions
+    Each gap in the spec you settled, as "Stop reasons" says.
+
+    ## Stops
+    Each decision left to the person, as "Stop reasons" says.
 
     ## Rules this review wanted and could not find
     Anything you wanted to fail the change for that no standard covers.
