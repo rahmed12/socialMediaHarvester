@@ -25,7 +25,8 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
 - Finish with at least one commit and a clean working tree. The workflow
   pushes your commits; a run that ends with none, or with changes left
   uncommitted, counts as failed.
-- Leave `.github/` and `.sandcastle/` untouched.
+- Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
+  `.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
 - When the change shows in the UI, save a before and an after screenshot as
   PNGs in /tmp/evidence/.
 

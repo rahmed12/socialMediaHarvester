@@ -10,8 +10,7 @@ inputs:
   results:
     description: >-
       Files and folders the push job needs, one per line, such as the pull request body and the screenshots.
-      Each lands in push-agent-commits' results-path under its own name, not its path, so no two may share a name.
-      A missing one is skipped.
+      The push job takes each by its name, not its path, so no two may share a name. A missing one is skipped.
     required: false
     default: ""
 

@@ -231,7 +231,6 @@ jobs:
       - name: Review the pull request
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          OUTPUT_DIR: ${{ runner.temp }}
         run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/review/review.ts
 
       - name: List the review's commits
@@ -251,7 +250,7 @@ jobs:
           base: ${{ github.event.pull_request.head.sha }}
           results: |
             /tmp/review-verdict.md
-            ${{ runner.temp }}/review-comments.json
+            /tmp/review-comments.json
             /tmp/evidence
 
   # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
@@ -271,7 +270,7 @@ jobs:
 
     steps:
       - name: Checkout the push action and the decision module
-        # The default branch's, whatever the PR and the agent's commits say.
+        # The default branch's: see push-agent-commits/action.yml's header.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -282,14 +281,17 @@ jobs:
 
       - name: Check and push the review's fixes
         id: push
-        # The PR's head as the event saw it. Every result lands in /tmp under
-        # its own name, review-comments.json too, which the agent wrote to
-        # $RUNNER_TEMP.
+        # The PR's head as the event saw it. A refusal fails this step, and
+        # the verdict is still posted.
         uses: ./.github/actions/push-agent-commits
         with:
           base: ${{ github.event.pull_request.head.sha }}
           branch: ${{ env.BRANCH }}
           fallback-branch: ${{ env.FALLBACK_BRANCH }}
+          results: |
+            review-verdict.md
+            review-comments.json
+            evidence
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Open a pull request for the rejected push
@@ -340,7 +342,7 @@ jobs:
           if [ "$DECISION" = "refuse" ]; then
             {
               echo ""
-              echo "This review's fixes were **not pushed**: they change files the factory's agents may not change. See the status comment below."
+              echo "This review's fixes were **not pushed**. The status comment below says why."
               if [ -f /tmp/review-comments.json ] && [ "$(jq '.comments | length' /tmp/review-comments.json)" -gt 0 ]; then
                 echo ""
                 echo "## Findings left on the refused commits"
@@ -406,14 +408,6 @@ jobs:
             echo "No verdict, so the PR stays a draft."
           fi
 
-      - name: Stop at a refused push
-        if: steps.push.outputs.decision == 'refuse'
-        env:
-          REASON: ${{ steps.push.outputs.reason }}
-        run: |
-          echo "::error::Nothing was pushed. $REASON"
-          exit 1
-
   # The jobs above are one run, so the run's end is here: why it stopped, if
   # it did, and the label steps, however the run ended.
   finish:
@@ -441,7 +435,7 @@ jobs:
         run: |
           set -uo pipefail
           if [ "$DECISION" = "refuse" ]; then
-            why="The push job refused this review's fixes, so nothing was pushed. ${REASON} The verdict lists what the review found. Make those changes yourself, then re-add \`agent:review\` to review again."
+            why="The push job refused this review's fixes, so nothing was pushed. ${REASON} The verdict lists what the review found. If it names files only a person changes, make those changes yourself, then re-add \`agent:review\` to review again."
           elif [ "$CLAIM_RESULT" != "success" ]; then
             why="Claiming the pull request or reading its ticket failed or was cancelled, so no review ran. Re-add \`agent:review\` to retry."
           elif [ "$REVIEW_RESULT" = "failure" ]; then

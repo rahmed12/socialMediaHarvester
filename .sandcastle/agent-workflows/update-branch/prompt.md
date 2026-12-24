@@ -29,9 +29,10 @@ commit anyway and say so plainly in your report.
 - Never edit an applied `src/main/resources/db/migration/V*__*.sql`. If both
   sides added a migration with the same version, say so in your report: the
   hook will not let you rename one.
-- Resolve a conflict in `.github/` or `.sandcastle/` like any other, so the
-  merge finishes, and list those files first in your report, with how you
-  resolved each. The push job hands such a merge to a person, who starts from
+- Resolve a conflict in a path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
+  `.sandcastle/agent-workflows/decide/push.ts`, like any other, so the merge
+  finishes, and list those files first in your report, with how you resolved
+  each. The push job hands such a merge to a person, who starts from
   your report.
 - Leave a clean working tree. The workflow pushes the merge, or hands it to a
   person, and posts your report either way. You have no GitHub access: do

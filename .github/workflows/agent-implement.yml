@@ -265,7 +265,7 @@ jobs:
 
     steps:
       - name: Checkout the push action and the decision module
-        # The default branch's, whatever the agent's commits say.
+        # The default branch's: see push-agent-commits/action.yml's header.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -281,16 +281,12 @@ jobs:
         with:
           base: ${{ github.sha }}
           branch: ${{ env.BRANCH }}
+          results: |
+            pr-body.md
+            evidence
+          # No commits, no pull request.
+          require-commits: "true"
           token: ${{ secrets.FACTORY_PAT }}
-
-      - name: Stop at a refused push
-        # `nothing` stops here too: no commits, no pull request.
-        if: steps.push.outputs.decision != 'push'
-        env:
-          REASON: ${{ steps.push.outputs.reason }}
-        run: |
-          echo "::error::Nothing was pushed. $REASON"
-          exit 1
 
       - name: Open the draft pull request
         id: pr
@@ -385,7 +381,7 @@ jobs:
           why=""
           if [ "$status" != "success" ]; then
             if [ "$DECISION" = "refuse" ]; then
-              why="The push job refused the agent's commits, so nothing was pushed. ${REASON} Make those changes yourself, or change the ticket so it needs none, then re-add \`agent:implement\`."
+              why="The push job refused the agent's commits, so nothing was pushed. ${REASON} If it names files only a person changes, make those changes yourself, or change the ticket so it needs none, then re-add \`agent:implement\`."
             elif [ "$DECISION" = "nothing" ]; then
               why="${REASON}"
             elif [ "$CLAIM_RESULT" != "success" ]; then

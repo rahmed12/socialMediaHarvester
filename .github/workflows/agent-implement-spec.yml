@@ -825,7 +825,7 @@ jobs:
 
     # Why the run stopped before the hand-over, for the finish job's comment.
     outputs:
-      problem: ${{ steps.check.outputs.problem || steps.trailer.outputs.problem }}
+      problem: ${{ steps.check.outputs.problem }}
 
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
@@ -909,21 +909,6 @@ jobs:
           fi
           git log --oneline "$BASE..HEAD"
 
-      - name: Refuse a commit that passes as the factory's
-        id: trailer
-        # survey counts a ticket as built from this trailer, so only the
-        # factory's own commit, made below, may carry it.
-        env:
-          BASE: ${{ needs.survey.outputs.base }}
-        run: |
-          set -euo pipefail
-          claimed=$(git log --format='%(trailers:key=Factory-Built,valueonly,separator=%x2C )' "$BASE..HEAD" | sed '/^$/d')
-          if [ -n "$claimed" ]; then
-            echo "problem=One of the agent's commits ends in a \`Factory-Built\` trailer, which only the factory's own commit may carry, so nothing was pushed." >> "$GITHUB_OUTPUT"
-            echo "::error::An agent commit on #${TICKET} carries a Factory-Built trailer: ${claimed//$'\n'/, }."
-            exit 1
-          fi
-
       - name: Mark the commits as the ticket's
         # In the bundle with them, for a run lost before the close: see
         # decide/spec-step.ts.
@@ -961,9 +946,9 @@ jobs:
 
     steps:
       - name: Checkout the push action and the decision module
-        # The default branch's, whatever the agent's commits say. A cron
-        # run's event names no repository, but a cron run is always on the
-        # default branch.
+        # The default branch's: see push-agent-commits/action.yml's header. A
+        # cron run's event names no repository, but a cron run is always on
+        # the default branch.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch || github.ref_name }}
@@ -980,16 +965,14 @@ jobs:
         with:
           base: ${{ needs.survey.outputs.base }}
           branch: ${{ env.BRANCH }}
+          # Survey counts a ticket as built from its Factory-Built trailer.
+          built-ticket: ${{ env.TICKET }}
+          results: |
+            pr-body.md
+            evidence
+          # A ticket with no commits is not closed.
+          require-commits: "true"
           token: ${{ secrets.FACTORY_PAT }}
-
-      - name: Stop at a refused push
-        # `nothing` stops here too: a ticket with no commits is not closed.
-        if: steps.push.outputs.decision != 'push'
-        env:
-          REASON: ${{ steps.push.outputs.reason }}
-        run: |
-          echo "::error::Nothing was pushed. $REASON"
-          exit 1
 
       - name: Close the ticket and move the queue on
         id: close
@@ -1062,7 +1045,7 @@ jobs:
             what="Built, but not closed"
             why="Its commits are on \`${BRANCH}\`, but closing it failed or was cancelled: close it by hand."
           elif [ "$DECISION" = "refuse" ]; then
-            why="The push job refused the agent's commits, so nothing was pushed. ${REASON} Make those changes yourself, or change the ticket so it needs none."
+            why="The push job refused the agent's commits, so nothing was pushed. ${REASON} If it names files only a person changes, make those changes yourself, or change the ticket so it needs none."
           elif [ "$DECISION" = "nothing" ]; then
             why="$REASON"
           elif [ "$CLAIM_RESULT" != "success" ]; then

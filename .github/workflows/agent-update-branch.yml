@@ -241,7 +241,7 @@ jobs:
 
     steps:
       - name: Checkout the push action and the decision module
-        # The default branch's, whatever the PR's branch says.
+        # The default branch's: see push-agent-commits/action.yml's header.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -259,15 +259,8 @@ jobs:
           base: ${{ env.HEAD_SHA }}
           branch: ${{ env.BRANCH }}
           merged-branch: ${{ env.BASE_REF }}
+          results: update-branch.json
           token: ${{ secrets.FACTORY_PAT }}
-
-      - name: Stop at a refused push
-        if: steps.push.outputs.decision == 'refuse'
-        env:
-          REASON: ${{ steps.push.outputs.reason }}
-        run: |
-          echo "::error::Nothing was pushed. $REASON"
-          exit 1
 
   # The jobs above are one run, so the run's end is here: the report on the
   # pull request and the label steps, however the run ended.

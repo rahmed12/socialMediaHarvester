@@ -32,7 +32,8 @@ some of it is already done. Then:
   migration instead.
 - Leave a clean working tree. The workflow pushes your commits and posts what
   you say. You have no GitHub access: do not push, comment or edit labels.
-- Leave `.github/` and `.sandcastle/` untouched.
+- Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
+  `.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
 
 You will be asked for your replies, any new inline comments and a summary as
 structured output. For each change you make, the summary shows a before and an
