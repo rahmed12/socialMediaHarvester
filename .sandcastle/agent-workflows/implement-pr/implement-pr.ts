@@ -11,6 +11,7 @@ import { runWithExtraction } from "../shared/run-with-extraction";
 import { feedbackReplySchema } from "./feedback-schema";
 
 const BASE_REF = required("BASE_REF");
+const IMPLEMENT = "agent:implement";
 
 // The agent commits its fixes and hands back what it wants to say. The
 // workflow pushes the commits and posts the replies, comments and summary.
@@ -60,7 +61,7 @@ writeJson("implement-pr-replies.json", replies);
 writeJson("implement-pr-review.json", {
   commit_id: git("rev-parse", "HEAD").trim(),
   event: "COMMENT",
-  body: "Notes from the `agent:implement` run, on their lines.",
+  body: `Notes from the \`${IMPLEMENT}\` run, on their lines.`,
   comments: comments.map((comment) => ({ ...comment, side: "RIGHT" })),
 });
 writeJson("implement-pr-summary.json", { body: answer.summary });

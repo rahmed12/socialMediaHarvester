@@ -130,7 +130,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const count = open.length === 1 ? "1 open ticket" : `${open.length} open tickets`;
     const reason = `${specName} has ${count} and none can be built: ${open.map(whyNotBuilt).join("; ")}.`;
     const todo =
-      "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or settle what holds it back.";
+      `The chain waits here until one of them can be built: take \`${PARKED_LABEL}\` off a ticket to rebuild it, or settle what holds it back.`;
     return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
   }
   const allClosedReason = `Every ticket of spec #${facts.spec.number} is closed`;

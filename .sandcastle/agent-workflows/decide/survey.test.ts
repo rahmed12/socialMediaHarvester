@@ -2,74 +2,79 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { SUB_ISSUE_LIMIT } from "./spec-step.ts";
+import { FOR_A_PERSON_LABEL, IN_PROGRESS, PARKED_LABEL, SUB_ISSUE_LIMIT } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
-import { spec, specFacts, ticket } from "./test-facts.ts";
+import { FIRST_TICKET, PULL_REQUEST, SPEC, spec, specFacts, ticket } from "./test-facts.ts";
+
+const OTHER_SPEC = 200;
+const OTHER_SPECS_TICKET = 201;
+const THIRD_SPEC = 300;
+const THIRD_SPECS_TICKET = 301;
 
 const waitingForMerge = specFacts({
-  tickets: [ticket(219, { state: "CLOSED" })],
-  newestPullRequest: { number: 230, state: "OPEN" },
+  tickets: [ticket(FIRST_TICKET, { state: "CLOSED" })],
+  newestPullRequest: { number: PULL_REQUEST, state: "OPEN" },
 });
 
 describe("the timer, looking at every open labelled spec", () => {
   test("a finished spec waiting for its merge does not hide another spec's next ticket", () => {
     const survey = surveySpecs([
       waitingForMerge,
-      specFacts({ spec: spec(240), tickets: [ticket(241)] }),
+      specFacts({ spec: spec(OTHER_SPEC), tickets: [ticket(OTHER_SPECS_TICKET)] }),
     ]);
 
     assert.deepEqual(survey.work, {
-      spec: 240,
-      branch: "agent/spec-240",
+      spec: OTHER_SPEC,
+      branch: "agent/spec-200",
       step: {
         action: "build",
-        ticket: 241,
-        reason: "#241 is the first open ticket with no open blocker.",
+        ticket: OTHER_SPECS_TICKET,
+        reason: "#201 is the first open ticket with no open blocker.",
       },
     });
     assert.deepEqual(survey.stops, []);
     assert.deepEqual(
       survey.steps.map(({ spec, step }) => [spec, step.reason]),
       [
-        [206, "Every ticket of spec #206 is closed, and its pull request #230 is open."],
-        [240, "#241 is the first open ticket with no open blocker."],
+        [SPEC, "Every ticket of spec #100 is closed, and its pull request #900 is open."],
+        [OTHER_SPEC, "#201 is the first open ticket with no open blocker."],
       ],
     );
   });
 
   test("every stalled spec gets its notice, and the run still builds another spec", () => {
     const survey = surveySpecs([
-      specFacts({ tickets: [ticket(219, { labels: ["needs-a-human"] })] }),
-      specFacts({ spec: spec(240), tickets: [ticket(241)] }),
-      specFacts({ spec: spec(250), tickets: [ticket(251, { labels: ["ready-for-human"] })] }),
+      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [PARKED_LABEL] })] }),
+      specFacts({ spec: spec(OTHER_SPEC), tickets: [ticket(OTHER_SPECS_TICKET)] }),
+      specFacts({ spec: spec(THIRD_SPEC), tickets: [ticket(THIRD_SPECS_TICKET, { labels: [FOR_A_PERSON_LABEL] })] }),
     ]);
 
-    assert.equal(survey.work?.spec, 240);
+    assert.equal(survey.work?.spec, OTHER_SPEC);
     const todo =
       "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or settle what holds it back.";
     assert.deepEqual(survey.stops, [
       {
-        spec: 206,
+        spec: SPEC,
         reason:
-          "Spec #206 has 1 open ticket and none can be built: #219 is parked with needs-a-human.",
+          "Spec #100 has 1 open ticket and none can be built: #101 is parked with needs-a-human.",
         todo,
       },
       {
-        spec: 250,
+        spec: THIRD_SPEC,
         reason:
-          "Spec #250 has 1 open ticket and none can be built: #251 is labelled ready-for-human.",
+          "Spec #300 has 1 open ticket and none can be built: #301 is labelled ready-for-human.",
         todo,
       },
     ]);
   });
 
   test("every spec built by hand that does not say so yet gets its notice", () => {
-    const byHand = "Spec #240 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.";
+    const byHand = "Spec #200 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.";
     const survey = surveySpecs([
-      specFacts({ spec: spec(206, ["agent:in-progress"]), tickets: [ticket(219)] }),
+      specFacts({ spec: spec(SPEC, [IN_PROGRESS]), tickets: [ticket(FIRST_TICKET)] }),
       specFacts({
-        spec: spec(240, ["agent:in-progress"]),
-        tickets: [ticket(241)],
+        spec: spec(OTHER_SPEC, [IN_PROGRESS]),
+        tickets: [ticket(OTHER_SPECS_TICKET)],
         lastBuiltByHandNoticeBody: `${byHand}\n\nIf nothing is working on it, take \`agent:in-progress\` off. <!-- factory:status --> <!-- factory:built-by-hand -->`,
       }),
     ]);
@@ -77,9 +82,9 @@ describe("the timer, looking at every open labelled spec", () => {
     assert.equal(survey.work, null);
     assert.deepEqual(survey.byHand, [
       {
-        spec: 206,
+        spec: SPEC,
         reason:
-          "Spec #206 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.",
+          "Spec #100 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.",
       },
     ]);
     assert.deepEqual(survey.steps[1]?.step, {
@@ -97,17 +102,17 @@ describe("the timer, looking at every open labelled spec", () => {
   test("a ticket a lost run built is work too: it gets closed", () => {
     const survey = surveySpecs([
       waitingForMerge,
-      specFacts({ spec: spec(240), tickets: [ticket(241)], ticketsOnBranch: [241] }),
+      specFacts({ spec: spec(OTHER_SPEC), tickets: [ticket(OTHER_SPECS_TICKET)], ticketsOnBranch: [OTHER_SPECS_TICKET] }),
     ]);
 
-    assert.equal(survey.work?.spec, 240);
+    assert.equal(survey.work?.spec, OTHER_SPEC);
     assert.equal(survey.work?.step.action, "close");
   });
 
   test("a spec with no sub-issues is work too: its tickets get written", () => {
-    const survey = surveySpecs([waitingForMerge, specFacts({ spec: spec(240), tickets: [] })]);
+    const survey = surveySpecs([waitingForMerge, specFacts({ spec: spec(OTHER_SPEC), tickets: [] })]);
 
-    assert.equal(survey.work?.spec, 240);
+    assert.equal(survey.work?.spec, OTHER_SPEC);
     assert.equal(survey.work?.step.action, "create-tickets");
   });
 });
@@ -118,21 +123,21 @@ describe("the workflow's command", () => {
     execFileSync(process.execPath, [cli, ...args], { input, encoding: "utf8", stdio: "pipe" });
 
   test("answers the survey from facts on stdin, as JSON", () => {
-    const answer = ask(["survey"], JSON.stringify([specFacts({ tickets: [ticket(219)] })]));
+    const answer = ask(["survey"], JSON.stringify([specFacts({ tickets: [ticket(FIRST_TICKET)] })]));
 
     assert.deepEqual(JSON.parse(answer).work, {
-      spec: 206,
-      branch: "agent/spec-206",
-      step: { action: "build", ticket: 219, reason: "#219 is the first open ticket with no open blocker." },
+      spec: SPEC,
+      branch: "agent/spec-100",
+      step: { action: "build", ticket: FIRST_TICKET, reason: "#101 is the first open ticket with no open blocker." },
     });
   });
 
   test("names a spec's branch, for the facts read before the survey", () => {
-    assert.equal(ask(["branch", "206"]), "agent/spec-206\n");
+    assert.equal(ask(["branch", "100"]), "agent/spec-100\n");
   });
 
   test("refuses a branch for something that is not a spec number", () => {
-    assert.throws(() => ask(["branch", "206;x"]), /needs a spec number/);
+    assert.throws(() => ask(["branch", "100;x"]), /needs a spec number/);
   });
 
   test("passes well-formed tickets, printing nothing", () => {
