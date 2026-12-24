@@ -104,10 +104,13 @@ jobs:
       # Before the install, on Node's own test runner and without tsx: the way a workflow runs the decision module,
       # so an import of a package fails here.
       - name: Decision module tests
-        run: npm test --prefix .sandcastle
+        run: npm run test:decide --prefix .sandcastle
 
       - name: Install the factory's packages
         run: npm ci --prefix .sandcastle
+
+      - name: The factory's other tests
+        run: npm test --prefix .sandcastle
 
       - name: Type-check
         run: npm run typecheck --prefix .sandcastle
