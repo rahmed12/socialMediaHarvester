@@ -1,7 +1,71 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { nextSpecStep } from "./spec-step.ts";
+import { nextSpecStep, SUB_ISSUE_LIMIT } from "./spec-step.ts";
 import { spec, specFacts, ticket } from "./test-facts.ts";
+
+describe("a spec the factory works", () => {
+  test("is left alone once closed, though a chain or a dispatched run names it", () => {
+    const step = nextSpecStep(
+      specFacts({ spec: { ...spec(206), state: "CLOSED" }, tickets: [ticket(219)] }),
+    );
+
+    assert.deepEqual(step, {
+      action: "nothing",
+      reason: "Spec #206 is closed, so the factory leaves it alone.",
+    });
+  });
+
+  test("is left alone once a person takes agent:implement-spec off", () => {
+    const step = nextSpecStep(
+      specFacts({ spec: { number: 206, state: "OPEN", labels: [] }, tickets: [ticket(219)] }),
+    );
+
+    assert.deepEqual(step, {
+      action: "nothing",
+      reason: "Spec #206 no longer carries agent:implement-spec, so the factory leaves it alone.",
+    });
+  });
+
+  test("is left alone unlabelled even when it has no tickets yet", () => {
+    const step = nextSpecStep(specFacts({ spec: { number: 206, state: "OPEN", labels: [] } }));
+
+    assert.equal(step.action, "nothing");
+  });
+});
+
+describe("a spec with more sub-issues than the factory reads", () => {
+  const read = Array.from({ length: SUB_ISSUE_LIMIT }, (_, i) => ticket(300 + i));
+  const reason = `Spec #206 has ${SUB_ISSUE_LIMIT + 1} sub-issues, more than the ${SUB_ISSUE_LIMIT} the factory reads, so none of them is built.`;
+
+  test("stalls, saying why, instead of building part of its set", () => {
+    const step = nextSpecStep(specFacts({ tickets: read, subIssueCount: SUB_ISSUE_LIMIT + 1 }));
+
+    assert.deepEqual(step, {
+      action: "stop",
+      reason,
+      todo: `Split it into specs of at most ${SUB_ISSUE_LIMIT} tickets, or remove \`agent:implement-spec\` and build it by hand.`,
+    });
+  });
+
+  test("stalls with every ticket it read closed too, so no pull request opens early", () => {
+    const closed = read.map((t) => ({ ...t, state: "CLOSED" as const }));
+    const step = nextSpecStep(specFacts({ tickets: closed, subIssueCount: SUB_ISSUE_LIMIT + 1 }));
+
+    assert.equal(step.action, "stop");
+  });
+
+  test("says so once", () => {
+    const step = nextSpecStep(
+      specFacts({
+        tickets: read,
+        subIssueCount: SUB_ISSUE_LIMIT + 1,
+        lastStopNoticeBody: `${reason}\n\nSplit it. <!-- factory:status --><!-- factory:spec-stalled -->`,
+      }),
+    );
+
+    assert.deepEqual(step, { action: "nothing", reason: `${reason} The spec already says so.` });
+  });
+});
 
 describe("the next ticket", () => {
   test("builds the first open ticket in sub-issue order whose blockers are all closed", () => {
@@ -10,16 +74,16 @@ describe("the next ticket", () => {
         tickets: [
           ticket(219, { state: "CLOSED" }),
           ticket(221, { blockedBy: [{ number: 220, state: "OPEN" }] }),
-          ticket(220, { blockedBy: [{ number: 219, state: "CLOSED" }] }),
-          ticket(222),
+          ticket(223, { blockedBy: [{ number: 219, state: "CLOSED" }] }),
+          ticket(220),
         ],
       }),
     );
 
     assert.deepEqual(step, {
       action: "build",
-      ticket: 220,
-      reason: "#220 is the first open ticket with no open blocker.",
+      ticket: 223,
+      reason: "#223 is the first open ticket with no open blocker.",
     });
   });
 
@@ -91,13 +155,15 @@ describe("a stalled spec", () => {
   ];
   const stalledReason =
     "Spec #206 has 2 open tickets and none can be built: #219 is parked with needs-a-human; #220 is blocked by #219.";
+  const stalledTodo =
+    "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or settle what holds it back.";
 
   test("stops for a person when open tickets remain and none can be built", () => {
     const step = nextSpecStep(
       specFacts({ tickets: [...stalled, ticket(221, { state: "CLOSED" })] }),
     );
 
-    assert.deepEqual(step, { action: "stop", reason: stalledReason });
+    assert.deepEqual(step, { action: "stop", reason: stalledReason, todo: stalledTodo });
   });
 
   test("a ready-for-human ticket the rest wait on stalls the spec, and the stop says so", () => {
@@ -114,6 +180,7 @@ describe("a stalled spec", () => {
       action: "stop",
       reason:
         "Spec #206 has 2 open tickets and none can be built: #219 is labelled ready-for-human; #220 is blocked by #219.",
+      todo: stalledTodo,
     });
   });
 
@@ -123,6 +190,7 @@ describe("a stalled spec", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason: "Spec #206 has 1 open ticket and none can be built: #219 is parked with needs-a-human.",
+      todo: stalledTodo,
     });
   });
 
@@ -130,7 +198,7 @@ describe("a stalled spec", () => {
     const step = nextSpecStep(
       specFacts({
         tickets: stalled,
-        stallNotice: `${stalledReason}\n\nThe chain waits here until one of them can be built. [Logs](https://example.test).\n<!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${stalledReason}\n\nThe chain waits here until one of them can be built. [Logs](https://example.test).\n<!-- factory:status --><!-- factory:spec-stalled -->`,
       }),
     );
 
@@ -144,12 +212,12 @@ describe("a stalled spec", () => {
     const step = nextSpecStep(
       specFacts({
         tickets: stalled,
-        stallNotice:
+        lastStopNoticeBody:
           "Spec #206 has 1 open ticket and none can be built: #220 is blocked by #150.\n\n<!-- factory:status --><!-- factory:spec-stalled -->",
       }),
     );
 
-    assert.deepEqual(step, { action: "stop", reason: stalledReason });
+    assert.deepEqual(step, { action: "stop", reason: stalledReason, todo: stalledTodo });
   });
 });
 
@@ -162,7 +230,7 @@ describe("a spec being built by hand", () => {
     assert.deepEqual(step, {
       action: "built-by-hand",
       reason:
-        "Spec #206 carries agent:in-progress: it is being built by hand with /implement-spec, so the factory leaves it alone.",
+        "Spec #206 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.",
     });
   });
 
@@ -189,7 +257,7 @@ describe("a finished spec", () => {
 
   test("a finished spec whose pull request is open changes nothing on a rerun", () => {
     const step = nextSpecStep(
-      specFacts({ tickets: finished, pullRequest: { number: 230, state: "OPEN" } }),
+      specFacts({ tickets: finished, newestPullRequest: { number: 230, state: "OPEN" } }),
     );
 
     assert.deepEqual(step, {
@@ -200,7 +268,7 @@ describe("a finished spec", () => {
 
   test("a finished spec whose pull request merged changes nothing", () => {
     const step = nextSpecStep(
-      specFacts({ tickets: finished, pullRequest: { number: 230, state: "MERGED" } }),
+      specFacts({ tickets: finished, newestPullRequest: { number: 230, state: "MERGED" } }),
     );
 
     assert.deepEqual(step, {
@@ -209,14 +277,55 @@ describe("a finished spec", () => {
     });
   });
 
-  test("a finished spec with nothing on its branch opens no pull request", () => {
-    const step = nextSpecStep(specFacts({ tickets: finished, branchCommits: 0 }));
+  const closedPr = "Every ticket of spec #206 is closed, and its pull request #230 was closed without merging.";
+
+  test("a finished spec whose pull request was closed unmerged says so on the spec", () => {
+    const step = nextSpecStep(
+      specFacts({ tickets: finished, newestPullRequest: { number: 230, state: "CLOSED" } }),
+    );
 
     assert.deepEqual(step, {
-      action: "nothing",
-      reason:
-        "Every ticket of spec #206 is closed, and agent/spec-206 has no commits to open a pull request with.",
+      action: "stop",
+      reason: closedPr,
+      todo: "Reopen #230, or remove `agent:implement-spec` from the spec.",
     });
+  });
+
+  test("a closed pull request is said once", () => {
+    const step = nextSpecStep(
+      specFacts({
+        tickets: finished,
+        newestPullRequest: { number: 230, state: "CLOSED" },
+        lastStopNoticeBody: `${closedPr}\n\nReopen #230. <!-- factory:status --><!-- factory:spec-stalled -->`,
+      }),
+    );
+
+    assert.deepEqual(step, { action: "nothing", reason: `${closedPr} The spec already says so.` });
+  });
+
+  const noCommits =
+    "Every ticket of spec #206 is closed, and agent/spec-206 has no commits to open a pull request with.";
+
+  test("a finished spec with nothing on its branch opens no pull request, and says so", () => {
+    const step = nextSpecStep(specFacts({ tickets: finished, commitsAheadOfDefault: 0 }));
+
+    assert.deepEqual(step, {
+      action: "stop",
+      reason: noCommits,
+      todo: "Reopen the tickets still to be built, or, if they were built elsewhere, remove `agent:implement-spec` from the spec.",
+    });
+  });
+
+  test("an empty branch is said once", () => {
+    const step = nextSpecStep(
+      specFacts({
+        tickets: finished,
+        commitsAheadOfDefault: 0,
+        lastStopNoticeBody: `${noCommits}\n\nReopen them. <!-- factory:status --><!-- factory:spec-stalled -->`,
+      }),
+    );
+
+    assert.deepEqual(step, { action: "nothing", reason: `${noCommits} The spec already says so.` });
   });
 });
 
@@ -236,11 +345,28 @@ describe("a ticket whose commits reached the branch but which never closed", () 
     });
   });
 
-  test("is closed even when a lost run left it parked", () => {
+  test("parked, it waits for its label to come off like any parked ticket, and is not closed", () => {
     const step = nextSpecStep(
-      specFacts({ tickets: [ticket(220, { labels: ["needs-a-human"] })], ticketsOnBranch: [220] }),
+      specFacts({
+        tickets: [ticket(220, { labels: ["needs-a-human"] }), ticket(221)],
+        ticketsOnBranch: [220],
+      }),
     );
 
-    assert.equal(step.action === "close" && step.ticket, 220);
+    assert.equal(step.action === "build" && step.ticket, 221);
+  });
+});
+
+describe("a ticket a person reopened after the factory built it", () => {
+  test("is built again, not closed again, though its commits are on the branch", () => {
+    const step = nextSpecStep(
+      specFacts({ tickets: [ticket(220, { closedBefore: true })], ticketsOnBranch: [220] }),
+    );
+
+    assert.deepEqual(step, {
+      action: "build",
+      ticket: 220,
+      reason: "#220 is the first open ticket with no open blocker.",
+    });
   });
 });

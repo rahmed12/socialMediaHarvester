@@ -109,7 +109,7 @@ jobs:
         run: |
           # A fresh clone of this repository does not have these labels yet.
           gh label create "agent:in-progress" --color FBCA04 \
-            --description "An agent is working on this right now" || true
+            --description "Something is working on this: a factory run or a person's session" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:update-branch" || true
@@ -153,8 +153,6 @@ jobs:
           cache-dependency-path: .sandcastle/package-lock.json
 
       - name: Install the factory's agent scripts
-        # Sandcastle, tsx and zod, from .sandcastle/package.json. The app's own
-        # build is Maven, so the factory keeps its Node packages to itself.
         run: npm ci --prefix .sandcastle
 
       - name: Install Claude Code
