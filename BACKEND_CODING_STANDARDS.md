@@ -28,12 +28,6 @@ Introduce an abstraction (an interface, a base class, a factory) only when it so
 
 **Safe by default.** A protection every call needs (a timeout, redacted logging, escaping, an auth check) is built into the shared object every caller already gets, not offered as a wrapper each caller must remember. Build that object once, where the application is wired (a `@Bean` in `config` or in a plug-in's `@Configuration`), and inject it finished; a class handed a raw builder must remember to configure it. The protection has an application-wide default that a plug-in's own setting overrides, so an object built outside that path is still protected. A wrapper is only for behaviour some calls opt into, such as retrying a call that is safe to repeat. Ask of any new wrapper: what happens if someone forgets to call it?
 
-## Values in code
-
-- Each value is written in one place. A value used in more than one place, or one whose meaning isn't obvious (a header name, a JSON field, a status string), is a named `static final` constant; every use refers to it. Changing the value is then a one-line change.
-- A value someone may change without changing code is a setting, not a constant (see [Configuration](#configuration)). A constant is a value that changes only when the code changes.
-- A test reads a value from the same constant or settings record the code uses. A test whose purpose is to pin a value (that `prod` uses `harvester_prod`) writes the value out, since that value is what it checks.
-
 ## Collections and streams
 
 - A stream describes the result you want: filtering, mapping, searching, grouping, aggregation. A loop describes the steps: complex control flow, state mutation, exception handling, index-based work.
@@ -100,6 +94,7 @@ A request answers with the first failure in the order it moves through the serve
 ## Tests
 
 - A test helper that more than one test uses goes in `support`, where the other tests find it.
+- A test reads a setting from its settings record.
 - Cases that share one test body are a `@ParameterizedTest`, so each passes or fails under its own name.
 - Reactive results through `StepVerifier`. `.block()` is acceptable in test setup and teardown only.
 - Assertions on credentials compare booleans so a failure never prints a value.
