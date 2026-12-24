@@ -7,8 +7,8 @@ const appChange: PushFacts = {
   expectedResults: ["pr-body.md", "evidence"],
   commits: [{ factoryBuilt: [] }],
   changedFiles: [
-    "src/main/java/com/harvester/socialmediaharvester/web/HomeController.java",
-    "src/test/java/com/harvester/socialmediaharvester/web/HomeControllerTest.java",
+    "src/main/java/com/example/HomeController.java",
+    "src/test/java/com/example/HomeControllerTest.java",
     "docs/agents/software-factory.md",
   ],
   builtTicket: null,
@@ -23,7 +23,7 @@ test("pushes commits that change only the app, its tests and its docs", () => {
 test("refuses commits that change a workflow or an agent script, naming only those files", () => {
   const answer = pushOrRefuse(
     changing(
-      "src/main/java/com/harvester/socialmediaharvester/web/HomeController.java",
+      "src/main/java/com/example/HomeController.java",
       ".github/workflows/agent-implement.yml",
       ".sandcastle/agent-workflows/implement/prompt.md",
     ),
