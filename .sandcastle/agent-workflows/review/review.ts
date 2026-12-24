@@ -37,12 +37,14 @@ const git = (...args: string[]): string =>
 
 // The diff after the agent's commits: the comments land on that.
 const hunks = diffLines(git("diff", `origin/${BASE_REF}...HEAD`));
-const { findings }: z.infer<typeof reviewSchema> = result.output;
+const { findings, risk, door }: z.infer<typeof reviewSchema> = result.output;
 const head = git("rev-parse", "HEAD").trim();
 
-// Only the findings: the finish job takes the result's two commits from the event and the push.
-const review: Pick<ReviewResult, "findings"> = {
+// Only the findings, the risk and the door: the finish job takes the result's two commits from the event and the push.
+const review: Pick<ReviewResult, "findings" | "risk" | "door"> = {
   findings: findings.map(({ summary, severity, fixed, stop }) => ({ summary, severity, fixed, stop })),
+  risk,
+  door,
 };
 writeJson("review-result.json", review);
 

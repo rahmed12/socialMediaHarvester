@@ -147,7 +147,7 @@ describe("making the pull request a draft again", () => {
     test(`${action}: ${draft ? "does" : "does not, so a wait leaves a person's ready alone"}`, () => {
       const answer = resultsAnswer(at);
 
-      assert.deepEqual(answer, { ...afterResults(at), draft });
+      assert.deepEqual(answer, { ...afterResults(at), draft, passed: action === "mark-ready" });
       assert.equal(answer.action, action);
     });
   }
@@ -160,9 +160,12 @@ describe("marking a commit ready once", () => {
   test("a later pass for a commit the factory marked ready leaves ready alone, so a person's draft stays one", () => {
     assert.deepEqual(resultsAnswer(passing([markedReady(HEAD)])), {
       action: "nothing",
+      markedReady: true,
       reason:
         "The review passed and CI is green, both for c0ffee0. The factory marked it ready already, so a draft since is a person's.",
       draft: false,
+      // Still passed, so the merge is decided again: one GitHub refused before is tried again.
+      passed: true,
     });
   });
 

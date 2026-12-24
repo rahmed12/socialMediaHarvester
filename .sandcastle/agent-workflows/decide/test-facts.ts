@@ -81,9 +81,11 @@ export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: P
 
 export const REVIEWED = "b0b0000000000000000000000000000000000000";
 
-/** Review's finish job's comment on a passing review. */
-export const passedReview = (commit: string) => ({
-  body: `The review of ${commit.slice(0, 7)} found nothing.\n\n\`factory:status\`\n\`factory:reviewed ${commit}\``,
+/** Review's finish job's comment on a passing review, with the risk and the door it stated. */
+export const passedReview = (commit: string, risk = "low", door = "two-way") => ({
+  body:
+    `The review of ${commit.slice(0, 7)} found nothing.\n\nRisk: ${risk}. A message.\nDoor: ${door}. A revert.\n` +
+    `\n\`factory:status\`\n\`factory:reviewed ${commit} risk:${risk} door:${door}\``,
   at: "2026-12-23T10:20:00Z",
 });
 

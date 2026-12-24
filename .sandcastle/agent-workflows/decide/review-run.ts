@@ -85,7 +85,8 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
     const next = ready
       ? "Not a factory branch, so it goes ready; the merge is yours."
       : "CI on this commit decides what comes next.";
-    return { ...step, ready, reason: `${step.reason} ${next}` };
+    // The reason ends with the risk and the door, a line each.
+    return { ...step, ready, reason: `${step.reason}\n\n${next}` };
   }
   if (step.action !== "stop") return step;
   return {

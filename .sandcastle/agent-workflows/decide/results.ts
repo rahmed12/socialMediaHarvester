@@ -17,6 +17,7 @@ import {
   readReviewedMarker,
   readyMarker,
   REVIEW,
+  type ReviewedMarker,
   roundMarker,
   short,
   whyNotTheFactorys,
@@ -57,7 +58,8 @@ export interface ResultFacts extends PullRequestHistory {
 }
 
 /**
- * `nothing`: not the factory's to act on, or already marked ready.
+ * `nothing`: not the factory's to act on, or already marked ready, which
+ * `markedReady` says.
  * `wait`: a result is still to come, and whatever brings it asks again, or
  * the hourly run does. `mark-ready`: a passing review and a green CI are both
  * for the head; `marker` ends the comment that says so.
@@ -65,7 +67,7 @@ export interface ResultFacts extends PullRequestHistory {
  * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it.
  */
 export type ResultStep =
-  | { action: "nothing"; reason: string }
+  | { action: "nothing"; reason: string; markedReady?: true }
   | { action: "wait"; reason: string }
   | { action: "mark-ready"; marker: string; reason: string }
   | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
@@ -155,7 +157,11 @@ export function afterResults(facts: ResultFacts): ResultStep {
     const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
     const reason = `The review passed and CI is green, both for ${head}${kept}.`;
     if (alreadyMarkedReady(facts)) {
-      return { action: "nothing", reason: `${reason} The factory marked it ready already, so a draft since is a person's.` };
+      return {
+        action: "nothing",
+        markedReady: true,
+        reason: `${reason} The factory marked it ready already, so a draft since is a person's.`,
+      };
     }
     return { action: "mark-ready", marker: readyMarker(pr.head), reason };
   }
@@ -181,10 +187,22 @@ export function factoryPullRequests(
 /** The answers that make the pull request a draft again, whoever marked it ready: the failing ones. */
 const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "review-again", "stop"];
 
-/** What agent-ci-result.yml carries out: the next step, and whether it makes the pull request a draft again. */
-export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean } {
+/**
+ * Whether the review and CI both passed for the head: marked ready now, or
+ * already. The merge is decided then, so one GitHub refused is tried again
+ * on a later run.
+ */
+export function bothPassed(step: ResultStep): boolean {
+  return step.action === "mark-ready" || (step.action === "nothing" && step.markedReady === true);
+}
+
+/**
+ * What agent-ci-result.yml carries out: the next step, whether it makes the
+ * pull request a draft again, and whether the merge is decided.
+ */
+export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean; passed: boolean } {
   const step = afterResults(facts);
-  return { ...step, draft: DRAFT_AGAIN.includes(step.action) };
+  return { ...step, draft: DRAFT_AGAIN.includes(step.action), passed: bothPassed(step) };
 }
 
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
@@ -279,15 +297,17 @@ function waitingLabels(facts: ResultFacts): { label: string; since: number; orph
 }
 
 /**
- * The commit the last passing review's result is for. A review started after
- * it outdates it: that review stopped, failed or is still to come, so the
- * latest review of the commit has not passed.
+ * What the last passing review recorded (reviewedMarker). A review started
+ * after it outdates it: that review stopped, failed or is still to come, so
+ * the latest review of the commit has not passed.
  */
-function lastPass(facts: ResultFacts): { commit: string; outdated: boolean } | null {
+export function lastPass(
+  facts: Pick<ResultFacts, "comments" | "labelsAdded">,
+): (ReviewedMarker & { outdated: boolean }) | null {
   const last = markersIn(facts.comments, readReviewedMarker).at(-1);
   if (!last) return null;
   const outdated = facts.labelsAdded.some(({ label, at }) => label === REVIEW && Date.parse(at) > last.at);
-  return { commit: last.marker, outdated };
+  return { ...last.marker, outdated };
 }
 
 /**

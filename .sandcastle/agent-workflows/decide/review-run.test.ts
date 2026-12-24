@@ -9,7 +9,7 @@ function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
     push: { decision: "push", reason: "No file is protected.", fallback: false, fallbackUrl: "" },
     branch: "agent/issue-101-1",
     fallbackBranch: "agent/issue-101-1-99",
-    review: { reviewedCommit: "a1b2c3d4e5", head: "a1b2c3d4e5", findings: [] },
+    review: { reviewedCommit: "a1b2c3d4e5", head: "a1b2c3d4e5", findings: [], risk: null, door: null },
     labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
     ...overrides,
@@ -125,9 +125,13 @@ describe("a run that got as far as the review's outcome", () => {
   test("a pass on a factory branch leaves marking it ready to CI's result", () => {
     assert.deepEqual(afterReviewRun(run()), {
       action: "pass",
-      marker: "`factory:reviewed a1b2c3d4e5`",
+      marker: "`factory:reviewed a1b2c3d4e5 risk:none door:none`",
       ready: false,
-      reason: "The review of a1b2c3d found nothing. CI on this commit decides what comes next.",
+      reason:
+        "The review of a1b2c3d found nothing.\n\n" +
+        "Risk: not stated, so the review cannot count as low risk.\n" +
+        "Door: not stated, so the review cannot count as a two-way door.\n\n" +
+        "CI on this commit decides what comes next.",
     });
   });
 
@@ -136,9 +140,13 @@ describe("a run that got as far as the review's outcome", () => {
 
     assert.deepEqual(step, {
       action: "pass",
-      marker: "`factory:reviewed a1b2c3d4e5`",
+      marker: "`factory:reviewed a1b2c3d4e5 risk:none door:none`",
       ready: true,
-      reason: "The review of a1b2c3d found nothing. Not a factory branch, so it goes ready; the merge is yours.",
+      reason:
+        "The review of a1b2c3d found nothing.\n\n" +
+        "Risk: not stated, so the review cannot count as low risk.\n" +
+        "Door: not stated, so the review cannot count as a two-way door.\n\n" +
+        "Not a factory branch, so it goes ready; the merge is yours.",
     });
   });
 
@@ -150,6 +158,8 @@ describe("a run that got as far as the review's outcome", () => {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
           findings: [{ summary: "The new column needs a migration", severity: "minor", fixed: false, stop: "one-way-door" }],
+          risk: null,
+          door: null,
         },
       }),
     );
@@ -164,6 +174,8 @@ describe("a run that got as far as the review's outcome", () => {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
           findings: [{ summary: "A null id throws", severity: "serious", fixed: false, stop: "contradiction" }],
+          risk: null,
+          door: null,
         },
       }),
     );

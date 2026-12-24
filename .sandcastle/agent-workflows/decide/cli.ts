@@ -4,6 +4,7 @@
 // The module imports only Node's own modules, so the jobs and the push action
 // that run it install no packages.
 import { readFileSync } from "node:fs";
+import { mergeOrLeave } from "./merge.ts";
 import { pushOrRefuse } from "./push.ts";
 import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
@@ -17,6 +18,7 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   survey: surveySpecs,
   push: pushOrRefuse,
   results: resultsAnswer,
+  merge: mergeOrLeave,
   "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
   "factory-pull-requests": factoryPullRequests,
   "review-run": afterReviewRun,

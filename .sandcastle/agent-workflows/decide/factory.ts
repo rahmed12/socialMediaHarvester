@@ -85,8 +85,27 @@ const tagLine = (tag: string) => `\`factory:${tag}\``;
  */
 export const roundMarker = (kind: RoundKind, label: string) => tagLine(`round ${kind} ${label}`);
 
-/** Ends the comment review's finish job posts on a passing review: the commit its result is for. */
-export const reviewedMarker = (commit: string) => tagLine(`reviewed ${commit}`);
+/** The risk and the door of a change, as review/prompt.md defines them. */
+export const RISKS = ["low", "high"] as const;
+export type Risk = (typeof RISKS)[number];
+export const DOORS = ["two-way", "one-way"] as const;
+export type Door = (typeof DOORS)[number];
+
+/** What a passing review recorded: the commit its result is for, and the risk and door it stated. */
+export interface ReviewedMarker {
+  commit: string;
+  /** Null when the marker records none, or a value that is not one. */
+  risk: Risk | null;
+  door: Door | null;
+}
+
+/**
+ * Ends the comment review's finish job posts on a passing review: the commit
+ * its result is for, and the risk and the door it stated, `none` for either it
+ * did not.
+ */
+export const reviewedMarker = ({ commit, risk, door }: ReviewedMarker) =>
+  tagLine(`reviewed ${commit} risk:${risk ?? "none"} door:${door ?? "none"}`);
 
 /**
  * Ends update-branch's report on a clean merge of the base: the merge, and the
@@ -99,6 +118,16 @@ export const cleanMergeMarker = (merge: string, startedFrom: string) => tagLine(
  * it marks each commit ready once and a person's draft stays a draft.
  */
 export const readyMarker = (commit: string) => tagLine(`ready ${commit}`);
+
+/** What agent-ci-result.yml decided about merging a commit: merged it, saw GitHub refuse it, or left it to a person. */
+export const MERGE_KINDS = ["merge", "refused", "leave"] as const;
+export type MergeKind = (typeof MERGE_KINDS)[number];
+
+/**
+ * Ends agent-ci-result.yml's comment on its merge decision, so it says each
+ * decision on a commit once.
+ */
+export const mergeMarker = (kind: MergeKind, commit: string) => tagLine(`merge ${kind} ${commit}`);
 
 const TAG_LINE = /^`(factory:[^`]+)`$/;
 
@@ -119,9 +148,10 @@ export function closingTags(body: string): string[] {
 }
 
 const ROUND = /^factory:round (\S+) (\S+)$/;
-const REVIEWED = /^factory:reviewed ([0-9a-f]{40})$/;
+const REVIEWED = /^factory:reviewed ([0-9a-f]{40}) risk:(\S+) door:(\S+)$/;
 const CLEAN_MERGE = /^factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40})$/;
 const READY = /^factory:ready ([0-9a-f]{40})$/;
+const MERGE = /^factory:merge (\S+) ([0-9a-f]{40})$/;
 
 /** The last tag of a comment's closing block that matches the pattern. */
 const closingTag = (body: string, pattern: RegExp) =>
@@ -144,8 +174,14 @@ export function readRoundMarker(body: string): { kind: RoundKind; label: string 
   return match && kind ? { kind, label: match[2] } : null;
 }
 
-export function readReviewedMarker(body: string): string | null {
-  return closingTag(body, REVIEWED)?.[1] ?? null;
+export function readReviewedMarker(body: string): ReviewedMarker | null {
+  const match = closingTag(body, REVIEWED);
+  return match ? { commit: match[1], risk: knownOrNull(RISKS, match[2]), door: knownOrNull(DOORS, match[3]) } : null;
+}
+
+/** value, when it is one of values; null otherwise, so an unknown one fails closed. */
+export function knownOrNull<T extends string>(values: readonly T[], value: string | undefined): T | null {
+  return (values as readonly string[]).includes(value ?? "") ? (value as T) : null;
 }
 
 export function readCleanMergeMarker(body: string): { merge: string; startedFrom: string } | null {
@@ -155,4 +191,10 @@ export function readCleanMergeMarker(body: string): { merge: string; startedFrom
 
 export function readReadyMarker(body: string): string | null {
   return closingTag(body, READY)?.[1] ?? null;
+}
+
+export function readMergeMarker(body: string): { kind: MergeKind; commit: string } | null {
+  const match = closingTag(body, MERGE);
+  const kind = knownOrNull(MERGE_KINDS, match?.[1]);
+  return match && kind ? { kind, commit: match[2] } : null;
 }

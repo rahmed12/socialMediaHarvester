@@ -7,7 +7,14 @@ import { factoryRound } from "./test-facts.ts";
 const REVIEWED = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
 function review(overrides: Partial<ReviewResult> = {}): ReviewResult {
-  return { reviewedCommit: REVIEWED, head: REVIEWED, findings: [], ...overrides };
+  return {
+    reviewedCommit: REVIEWED,
+    head: REVIEWED,
+    findings: [],
+    risk: { value: "low", reason: "One message changes." },
+    door: { value: "two-way", reason: "Reverting the commit restores the old message." },
+    ...overrides,
+  };
 }
 
 function minor(summary: string, overrides: Partial<Finding> = {}): Finding {
@@ -33,8 +40,11 @@ describe("a review that passes", () => {
   test("with no findings, passes", () => {
     assert.deepEqual(nextLoopStep(facts()), {
       action: "pass",
-      marker: `\`factory:reviewed ${REVIEWED}\``,
-      reason: "The review of a1b2c3d found nothing.",
+      marker: `\`factory:reviewed ${REVIEWED} risk:low door:two-way\``,
+      reason:
+        "The review of a1b2c3d found nothing.\n\n" +
+        "Risk: low. One message changes.\n" +
+        "Door: two-way. Reverting the commit restores the old message.",
     });
   });
 
@@ -50,8 +60,53 @@ describe("a review that passes", () => {
 
     assert.deepEqual(step, {
       action: "pass",
-      marker: "`factory:reviewed f00dfeed00000000000000000000000000000000`",
-      reason: "The review of a1b2c3d found nothing serious: 2 minor findings, 1 fixed.",
+      marker: "`factory:reviewed f00dfeed00000000000000000000000000000000 risk:low door:two-way`",
+      reason:
+        "The review of a1b2c3d found nothing serious: 2 minor findings, 1 fixed.\n\n" +
+        "Risk: low. One message changes.\n" +
+        "Door: two-way. Reverting the commit restores the old message.",
+    });
+  });
+});
+
+describe("the risk and the door a passing review states", () => {
+  test("are recorded with the commit the result is for, each with its reason", () => {
+    const step = nextLoopStep(
+      facts({
+        review: review({
+          risk: { value: "high", reason: "It changes who may see a post." },
+          door: { value: "one-way", reason: "A migration rewrites every row." },
+        }),
+      }),
+    );
+
+    assert.deepEqual(step, {
+      action: "pass",
+      marker: `\`factory:reviewed ${REVIEWED} risk:high door:one-way\``,
+      reason:
+        "The review of a1b2c3d found nothing.\n\n" +
+        "Risk: high. It changes who may see a post.\n" +
+        "Door: one-way. A migration rewrites every row.",
+    });
+  });
+
+  test("a risk or door the review did not state, or stated as something else, is recorded as none", () => {
+    const step = nextLoopStep(
+      facts({
+        review: review({
+          risk: null,
+          door: { value: "two-way door:two-way -->" as "two-way", reason: "Revertible." },
+        }),
+      }),
+    );
+
+    assert.deepEqual(step, {
+      action: "pass",
+      marker: `\`factory:reviewed ${REVIEWED} risk:none door:none\``,
+      reason:
+        "The review of a1b2c3d found nothing.\n\n" +
+        "Risk: not stated, so the review cannot count as low risk.\n" +
+        "Door: not stated, so the review cannot count as a two-way door.",
     });
   });
 });

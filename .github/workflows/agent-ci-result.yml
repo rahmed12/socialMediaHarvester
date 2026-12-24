@@ -1,8 +1,9 @@
 name: Agent — Act On A Pull Request's CI Result
 
-# Gets a failed CI run on a factory pull request fixed without anyone, and
-# marks the pull request ready once its review and CI have both passed for
-# the same commit. No agent runs here.
+# Gets a failed CI run on a factory pull request fixed without anyone, marks
+# the pull request ready once its review and CI have both passed for the
+# same commit, and then merges it, if it is small and safe, or leaves it to
+# a person, saying why. No agent runs here.
 #
 # WHAT TRIGGERS IT
 #   Every CI run on a pull request, when it ends. Also a run started for one
@@ -24,13 +25,18 @@ name: Agent — Act On A Pull Request's CI Result
 #   request's history, asks the decision module
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory.md, "The review
-#   loop", says. Only here does a factory pull request go ready, and only on
-#   a factory pull request, as that doc defines it, does this act.
+#   loop", says. Only here does a factory pull request go ready, and then
+#   merge itself or wait for a person, as
+#   docs/agents/software-factory-merging.md says. Only on a factory pull
+#   request, as the factory doc defines it, does this act.
 #
 # WHAT IT NEEDS
-#   secrets.FACTORY_PAT — every comment and label. A label added with
-#     GITHUB_TOKEN would start no workflow, and a comment from it would not be
-#     one of the factory's, which the round count reads.
+#   secrets.FACTORY_PAT — every comment and label, and the merge. A label
+#     added with GITHUB_TOKEN would start no workflow, nor would a merge made
+#     with it start any on main; and a comment from it would not be one of
+#     the factory's, which the round count reads.
+#   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe
+#     pull requests (docs/agents/software-factory.md, "Setting it up").
 #   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
 #
 # A CAUTION THAT COMES WITH IT
@@ -204,8 +210,32 @@ jobs:
           {
             echo "action=$(jq -r .action "$RUNNER_TEMP/next.json")"
             echo "failing-log=$(jq -r '.failingLog // false' "$RUNNER_TEMP/next.json")"
+            echo "passed=$(jq -r '.passed // false' "$RUNNER_TEMP/next.json")"
             echo "ci-run=$(jq -r '.id // ""' "$RUNNER_TEMP/ci.json")"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether it merges itself
+        # Whenever review and CI both passed for the head, marked ready this
+        # run or already, so a merge GitHub refused is tried again on a later
+        # run, the hourly one included. The files are read after the head, so
+        # a push in between changes the head, and the merge of the old one is
+        # refused.
+        if: steps.decide.outputs.passed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMALL_SAFE_MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' \
+            | jq -s . > "$RUNNER_TEMP/files.json"
+          gh pr view "$PR_NUMBER" --json changedFiles,isDraft > "$RUNNER_TEMP/files-and-draft.json"
+          jq --slurpfile files "$RUNNER_TEMP/files.json" --slurpfile pr "$RUNNER_TEMP/files-and-draft.json" \
+            --arg mergeSwitch "$SMALL_SAFE_MERGE_SWITCH" \
+            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, $mergeSwitch}' \
+            "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
+          node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
+          jq . "$RUNNER_TEMP/merge.json"
 
       - name: Take the failing part of CI's log
         # The last lines of each failed step, where Maven and the test runner
@@ -355,6 +385,43 @@ jobs:
               gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
               ;;
           esac
+
+      - name: Merge it, or leave it to a person
+        # One comment per decision on a commit; a refused merge is tried
+        # again each run, and commented on once.
+        if: steps.decide.outputs.passed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          merge="$RUNNER_TEMP/merge.json"
+          decision=""
+          if [ "$(jq -r .action "$merge")" = "merge" ]; then
+            # Exactly the commit review and CI passed: GitHub refuses it if the head has moved since.
+            if gh pr merge "$PR_NUMBER" --squash --match-head-commit "$(jq -r .commit "$merge")"; then
+              decision=.merged
+            else
+              echo "::warning::GitHub refused the merge; the error is above."
+              decision=.refused
+            fi
+          fi
+          if [ "$(jq -r "$decision.alreadyOnRecord" "$merge")" = "true" ]; then
+            echo "This decision on this commit is already on record."
+            exit 0
+          fi
+          {
+            jq -r "$decision.reason" "$merge"
+            echo ""
+            printf '[Logs](%s).\n' "$RUN_URL"
+            echo ""
+            echo "\`factory:status\`"
+            jq -r "$decision.marker" "$merge"
+          } > /tmp/merge.md
+          if ! gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md; then
+            # Merged: needs-a-human on a merged pull request would ask a person for nothing.
+            [ "$decision" = .merged ] || exit 1
+            echo "::warning::It merged, but the comment saying why could not be posted; the error is above."
+          fi
 
       - name: Stop for a person when deciding or acting failed
         # Only on a factory pull request, so nobody is left thinking a fix or

@@ -1,12 +1,17 @@
 // What agent-review.yml does after a review, decided from the review's result
 // and the rounds the pull request has used: an action and its reason.
 import {
+  type Door,
+  DOORS,
+  knownOrNull,
   LOOP_LABELS,
   markersIn,
   type PullRequestHistory,
   readRoundMarker,
   REVIEW,
   reviewedMarker,
+  type Risk,
+  RISKS,
   type RoundKind,
   roundMarker,
   short,
@@ -34,12 +39,21 @@ export interface Finding {
   stop: StopReason | null;
 }
 
+/** One of the review's judgements of the change as a whole, with its reason. */
+export interface Judgement<T> {
+  value: T;
+  reason: string;
+}
+
 export interface ReviewResult {
   /** The pull request's head the review started from. */
   reviewedCommit: string;
   /** The head after the review's own fixes: reviewedCommit when it made none. */
   head: string;
   findings: Finding[];
+  /** Null when the review gave none. */
+  risk: Judgement<Risk> | null;
+  door: Judgement<Door> | null;
 }
 
 export interface LoopFacts extends PullRequestHistory {
@@ -97,16 +111,21 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
     };
   }
   // The reviewer's own minor fixes are in the result, so it is for the head after them.
-  const marker = reviewedMarker(review.head);
-  if (review.findings.length === 0) return { action: "pass", marker, reason: `The ${reviewOf} found nothing.` };
+  // The result comes from the agent's job, so only a known risk or door counts.
+  const risk = review.risk && knownOrNull(RISKS, review.risk.value) ? review.risk : null;
+  const door = review.door && knownOrNull(DOORS, review.door.value) ? review.door : null;
+  const marker = reviewedMarker({ commit: review.head, risk: risk?.value ?? null, door: door?.value ?? null });
+  const judged = [
+    risk ? `Risk: ${risk.value}. ${risk.reason}` : "Risk: not stated, so the review cannot count as low risk.",
+    door ? `Door: ${door.value}. ${door.reason}` : "Door: not stated, so the review cannot count as a two-way door.",
+  ].join("\n");
   const fixedMinor = review.findings.filter((finding) => finding.fixed).length;
-  return {
-    action: "pass",
-    marker,
-    reason:
-      `The ${reviewOf} found nothing serious: ` +
-      `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`,
-  };
+  const found =
+    review.findings.length === 0
+      ? `The ${reviewOf} found nothing.`
+      : `The ${reviewOf} found nothing serious: ` +
+        `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`;
+  return { action: "pass", marker, reason: `${found}\n\n${judged}` };
 }
 
 /** A finding as the review's structured output gives it, where it was left included. */

@@ -9,12 +9,12 @@ name: Agent — Implement A Ticket
 # WHAT IT DOES
 #   Checks the repo out, gives an agent the ticket and the repo's own
 #   verification checks, and opens a DRAFT pull request with whatever the
-#   agent committed. Draft, always: the human checkpoint we removed from the
-#   *build* has not been removed from the *merge*.
+#   agent committed, carrying the ticket's `points:<N>` label.
 #
 #   Then it hands that pull request to the reviewer: it adds `agent:review`,
-#   which starts agent-review.yml. The PR goes ready once its review and
-#   CI have both passed for the same commit. The merge stays a human's.
+#   which starts agent-review.yml. The PR goes ready once its review and CI
+#   have both passed for the same commit. It merges itself only as
+#   docs/agents/software-factory-merging.md says; a person merges the rest.
 #
 #   Every run pushes to a branch of its own, `agent/issue-<n>-<run id>`. A
 #   retry never pushes onto the branch an earlier run left behind, so nothing
@@ -303,6 +303,10 @@ jobs:
         run: |
           set -euo pipefail
           title="$(gh issue view "$ISSUE_NUMBER" --json title --jq .title)"
+          # The ticket's size goes with it: the merge decision reads the points label.
+          labels=()
+          while IFS= read -r label; do labels+=(--label "$label"); done \
+            < <(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name | select(startswith("points:"))')
           body_file=/tmp/pr-body.md
           [ -s "$body_file" ] || echo "Built by the implementer workflow." > "$body_file"
           {
@@ -324,6 +328,7 @@ jobs:
             --head "$BRANCH" \
             --title "$title" \
             --body-file "$body_file" \
+            "${labels[@]}" \
             "${attach[@]}")"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
