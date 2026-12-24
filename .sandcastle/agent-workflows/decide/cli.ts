@@ -1,8 +1,9 @@
-// `node cli.ts <question> [argument]` prints the answer. `survey` and
+// `node cli.ts <question> [argument]` prints the answer. `survey`, `push` and
 // `check-tickets` read JSON on stdin; `check-tickets` prints one problem a
 // line and exits 1 when there are any. The module imports only Node's own
-// modules, so the jobs that run it install no packages.
+// modules, so the jobs and the push action that run it install no packages.
 import { readFileSync } from "node:fs";
+import { pushOrRefuse } from "./push.ts";
 import { SUB_ISSUE_LIMIT, specBranch } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
 import { ticketProblems } from "./tickets.ts";
@@ -28,8 +29,11 @@ switch (question) {
   case "sub-issue-limit":
     console.log(SUB_ISSUE_LIMIT);
     break;
+  case "push":
+    console.log(JSON.stringify(pushOrRefuse(JSON.parse(readFileSync(0, "utf8")))));
+    break;
   default:
-    console.error(`Unknown question "${question}". Known: survey, check-tickets, branch, sub-issue-limit.`);
+    console.error(`Unknown question "${question}". Known: survey, push, check-tickets, branch, sub-issue-limit.`);
     process.exit(2);
 }
 

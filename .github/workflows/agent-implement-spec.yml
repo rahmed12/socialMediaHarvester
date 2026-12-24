@@ -64,16 +64,16 @@ name: Agent — Implement A Spec
 #   secrets.FACTORY_PAT       — a fine-grained PAT on this repository with
 #                               Issues, Pull requests, Contents, Workflows and
 #                               Actions, all read/write. Every step that talks
-#                               to GitHub uses it, and only those steps: no
-#                               agent step, and no step that runs code an
-#                               agent wrote, has it in its environment.
-#
-#                               That keeps it out of the agent's way, not out
-#                               of its reach: the agent shares a machine with
-#                               the later PAT steps, unsandboxed. The real
-#                               defence is who can reach the agent at all —
-#                               collaborator-only issues and comments, and
-#                               labels only a collaborator can apply.
+#                               to GitHub uses it, in no job that runs an
+#                               agent: `claim-spec` and `claim-ticket` read
+#                               for the agents, the tickets an agent writes
+#                               are created by `publish-tickets`, which checks
+#                               them first, and a build's commits are pushed
+#                               by `push` (docs/agents/software-factory.md,
+#                               "The push job"). The other defence is who can
+#                               reach the agent at all — collaborator-only
+#                               issues and comments, and labels only a
+#                               collaborator can apply.
 #
 #                               Why one token for everything? Simplicity: the
 #                               rest of the factory needs a PAT anyway, since
@@ -141,7 +141,9 @@ env:
 # `needs-a-human` when it parks one, `agent:creating-tickets` on a spec). A group holds one running run and one
 # waiting run, and a newcomer replaces the one waiting — so those label runs,
 # left in the group, could bump the chain's next run out of the queue. Every
-# other label gets a throwaway group of its own, and is skipped for free.
+# other label gets a throwaway group of its own, and is skipped for free. A
+# waiting run that is replaced runs no job, and needs none: the next one, or
+# the next cron tick, surveys the same queue.
 concurrency:
   group: ${{ (github.event_name != 'issues' || github.event.label.name == 'agent:implement-spec') && 'agent-implement-spec' || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -164,6 +166,8 @@ jobs:
       # The work's action (WORK in decide/survey.ts), 'nothing' or 'no-spec'
       mode: ${{ steps.decide.outputs.mode || steps.read.outputs.mode }}
       spec: ${{ steps.decide.outputs.spec }}
+      # Every spec it read, for `failed` if survey stops partway
+      specs: ${{ steps.read.outputs.specs }}
       # The spec's one branch, as the decision module names it
       branch: ${{ steps.decide.outputs.branch }}
       ticket: ${{ steps.decide.outputs.ticket }}
@@ -172,6 +176,10 @@ jobs:
       # As JSON, SpecSurvey's stops and byHand (decide/survey.ts)
       stops: ${{ steps.decide.outputs.stops }}
       by_hand: ${{ steps.decide.outputs.by_hand }}
+      # The commit a build starts from: the tip of the spec's branch as read
+      # here, or this run's commit for a spec with no branch yet. The push job
+      # takes it from here, never from the agent's job.
+      base: ${{ steps.decide.outputs.base }}
 
     env:
       REQUESTED_SPEC: ${{ github.event.issue.number || inputs.spec_issue }}
@@ -216,6 +224,7 @@ jobs:
           # Each spec's tickets are read from the issue itself, not through a
           # label search: the search index can lag behind.
           echo "[]" > "$RUNNER_TEMP/specs-facts.json"
+          echo "{}" > "$RUNNER_TEMP/bases.json"
           for spec in $specs; do
             branch=$(decide branch "$spec")
             # Past the limit only the count is read: the module stalls the spec.
@@ -227,7 +236,7 @@ jobs:
                 query($owner: String!, $repo: String!, $n: Int!, $branch: String!, $ref: String!, $limit: Int!) {
                   repository(owner: $owner, name: $repo) {
                     defaultBranchRef { name }
-                    ref(qualifiedName: $ref) { name }
+                    ref(qualifiedName: $ref) { name target { oid } }
                     pullRequests(headRefName: $branch, first: 10,
                                  orderBy: { field: CREATED_AT, direction: DESC }) {
                       nodes { number state headRepository { nameWithOwner } }
@@ -299,6 +308,10 @@ jobs:
             jq --slurpfile one "$RUNNER_TEMP/one-spec.json" '. + $one' \
               "$RUNNER_TEMP/specs-facts.json" > "$RUNNER_TEMP/specs-facts.next.json"
             mv "$RUNNER_TEMP/specs-facts.next.json" "$RUNNER_TEMP/specs-facts.json"
+            jq --arg spec "$spec" --arg sha "$GITHUB_SHA" --slurpfile one "$RUNNER_TEMP/spec.json" \
+              '. + { ($spec): ($one[0].data.repository.ref.target.oid // $sha) }' \
+              "$RUNNER_TEMP/bases.json" > "$RUNNER_TEMP/bases.next.json"
+            mv "$RUNNER_TEMP/bases.next.json" "$RUNNER_TEMP/bases.json"
           done
           jq . "$RUNNER_TEMP/specs-facts.json"
 
@@ -309,10 +322,12 @@ jobs:
           set -euo pipefail
           node .sandcastle/agent-workflows/decide/cli.ts survey \
             < "$RUNNER_TEMP/specs-facts.json" > "$RUNNER_TEMP/survey.json"
+          spec=$(jq -r '.work.spec // empty' "$RUNNER_TEMP/survey.json")
           {
             echo "mode=$(jq -r '.work.step.action // "nothing"' "$RUNNER_TEMP/survey.json")"
-            echo "spec=$(jq -r '.work.spec // empty' "$RUNNER_TEMP/survey.json")"
+            echo "spec=$spec"
             echo "branch=$(jq -r '.work.branch // empty' "$RUNNER_TEMP/survey.json")"
+            echo "base=$(jq -r --arg spec "$spec" '.[$spec] // empty' "$RUNNER_TEMP/bases.json")"
             echo "ticket=$(jq -r '.work.step.ticket // empty' "$RUNNER_TEMP/survey.json")"
             echo "stops=$(jq -c .stops "$RUNNER_TEMP/survey.json")"
             echo "by_hand=$(jq -c .byHand "$RUNNER_TEMP/survey.json")"
@@ -376,14 +391,16 @@ jobs:
   # skill's rules, with no quiz, and hands them back as data; `publish-tickets`
   # creates them the way `/to-tickets` would: sub-issues of the spec, native
   # "blocked by" links, a points label. Then the chain starts the building.
-  create-tickets:
+  #
+  # The claim job: docs/agents/software-factory.md, "The push job".
+  claim-spec:
     needs: survey
     if: needs.survey.outputs.mode == 'create-tickets'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
 
-    outputs:
-      tickets: ${{ steps.tickets.outputs.json }}
+    permissions:
+      contents: read # the checkout of the renderer
 
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
@@ -400,27 +417,50 @@ jobs:
             --description "The factory is writing this spec's tickets" || true
           gh issue edit "$SPEC" --add-label "agent:creating-tickets"
 
+      - name: Checkout the renderer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
+
+      - name: Read the spec
+        uses: ./.github/actions/render-issue
+        with:
+          issue: ${{ env.SPEC }}
+          path: /tmp/spec.md
+          token: ${{ secrets.FACTORY_PAT }}
+          kind: Spec
+
+      - name: Hand the spec to the agent's job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-input
+          path: /tmp/spec.md
+          if-no-files-found: error
+          retention-days: 1
+
+  create-tickets:
+    needs: [survey, claim-spec]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    permissions:
+      contents: read # the checkout
+
+    outputs:
+      tickets: ${{ steps.tickets.outputs.json }}
+
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Read the spec
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          gh issue view "$SPEC" --json number,title,body,comments \
-            | jq -r '
-                .comments |= map(select(
-                  (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                  and (.body | contains("<!-- factory:status -->") | not)))
-                | "# Spec #\(.number): " + .title + "\n\n" + .body
-                + (if (.comments | length) > 0
-                   then "\n\n## Comments\n"
-                     + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
-                   else "" end)' > /tmp/spec.md
-          cat /tmp/spec.md
+      - name: Take the spec from the claim job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-input
+          path: /tmp
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -503,9 +543,8 @@ jobs:
           }
 
           printf '%s' "$TICKETS" > /tmp/tickets.json
-          # Checked in the agent's own job already, but the step that hands
-          # them over runs after the agent, with whatever it left behind,
-          # `$GITHUB_ENV` included. So they are checked again here.
+          # Checked in the agent's own job already, alongside the agent, so
+          # they are checked again here, where no agent ran.
           if ! node .sandcastle/agent-workflows/decide/cli.ts check-tickets \
               < /tmp/tickets.json > /tmp/problems.txt; then
             [ -s /tmp/problems.txt ] || echo "The ticket check failed without saying why." > /tmp/problems.txt
@@ -595,10 +634,11 @@ jobs:
 
           gh issue edit "$SPEC" --remove-label "agent:creating-tickets"
 
-  # A failure in either job above leaves `agent:creating-tickets` on, so the
-  # spec waits for a person. This says what happened and what exists.
+  # A failure in any job above leaves `agent:creating-tickets` on, so the
+  # spec waits for a person. This says what happened and what exists, and
+  # adds `needs-a-human`, as every stop does.
   tickets-failed:
-    needs: [survey, create-tickets, publish-tickets]
+    needs: [survey, claim-spec, create-tickets, publish-tickets]
     if: >-
       always() && needs.survey.outputs.mode == 'create-tickets' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
@@ -688,8 +728,13 @@ jobs:
               fi
             fi
             echo ""
-            echo "Tidy up, then take \`agent:creating-tickets\` off: a spec with sub-issues has them built, one with none gets its tickets written again. <!-- factory:status -->"
+            echo "Tidy up, then take \`agent:creating-tickets\` and \`needs-a-human\` off: a spec with sub-issues has them built, one with none gets its tickets written again. <!-- factory:status -->"
           } > /tmp/failed.md
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh issue edit "$SPEC" --add-label "needs-a-human" || true
+          # On already, unless the claim job failed before it put it on.
+          gh issue edit "$SPEC" --add-label "agent:creating-tickets" || true
           gh issue comment "$SPEC" --body-file /tmp/failed.md
 
   # ── LOOP TWO: implement one ticket ────────────────────────────────────────
@@ -701,12 +746,86 @@ jobs:
   # move the frontier forward: GitHub unblocks a ticket only when its blocker
   # closes. No pull request opens per ticket; the spec's own pull request is
   # where CI and the review happen.
-  implement:
+  #
+  # The commits reach the spec's branch through the push job that
+  # docs/agents/software-factory.md, "The push job", describes, which then
+  # closes the ticket and posts the agent's summary on it. Its claim job
+  # comes first.
+  claim-ticket:
     needs: survey
     if: needs.survey.outputs.mode == 'build'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the renderer
+
+    env:
+      SPEC: ${{ needs.survey.outputs.spec }}
+      TICKET: ${{ needs.survey.outputs.ticket }}
+      BRANCH: ${{ needs.survey.outputs.branch }}
+
+    steps:
+      - name: Claim the ticket
+        # Moving the label first shows a person which ticket is being built.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh label create "agent:in-progress" --color FBCA04 \
+            --description "Something is working on this: a factory run or a person's session" || true
+          gh issue edit "$TICKET" --add-label "agent:in-progress"
+          gh issue comment "$TICKET" --body "Building on \`${BRANCH}\` — [logs](${RUN_URL}). <!-- factory:status -->"
+
+      - name: Checkout the renderer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
+
+      # The factory's own comments pass the renderer's filter (FACTORY_PAT
+      # posts them as you), so its status lines -- "Building", the failure that
+      # parked a ticket -- carry a hidden `<!-- factory:status -->` and are
+      # dropped there.
+      - name: Read the ticket
+        uses: ./.github/actions/render-issue
+        with:
+          issue: ${{ env.TICKET }}
+          path: /tmp/ticket.md
+          token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Read its spec
+        # The implementer's prompt reads /tmp/spec.md, when it exists, as the
+        # spec this ticket is part of.
+        uses: ./.github/actions/render-issue
+        with:
+          issue: ${{ env.SPEC }}
+          path: /tmp/spec.md
+          token: ${{ secrets.FACTORY_PAT }}
+          kind: Spec
+
+      - name: Hand the ticket and its spec to the agent's job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-input
+          path: |
+            /tmp/ticket.md
+            /tmp/spec.md
+          if-no-files-found: error
+          retention-days: 1
+
+  implement:
+    needs: [survey, claim-ticket]
+    runs-on: ubuntu-24.04
     # The agent ends with `./mvnw clean verify`, which alone takes a while.
     timeout-minutes: 90
+
+    permissions:
+      contents: read # the checkout
+
+    # Why the run stopped before the hand-over, for the finish job's comment.
+    outputs:
+      problem: ${{ steps.check.outputs.problem }}
 
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
@@ -719,6 +838,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Take the ticket and its spec from the claim job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-input
+          path: /tmp
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -736,57 +861,18 @@ jobs:
       - name: Prepare the agent's environment
         uses: ./.github/actions/agent-environment
 
-      - name: Claim the ticket
-        # Moving the label first shows a person which ticket is being built.
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          gh label create "agent:in-progress" --color FBCA04 \
-            --description "Something is working on this: a factory run or a person's session" || true
-          gh issue edit "$TICKET" --add-label "agent:in-progress"
-          gh issue comment "$TICKET" --body "Building on \`${BRANCH}\` — [logs](${RUN_URL}). <!-- factory:status -->"
-
-      - name: Read the ticket and its spec
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          # Same filter as agent-implement.yml: a comment reaches the agent
-          # only when its author has write access to this repo. The factory's
-          # own comments pass that (FACTORY_PAT posts them as you), so its
-          # status lines -- "Building", the failure that parked a ticket --
-          # carry a hidden `<!-- factory:status -->` and are dropped here.
-          render() {
-            gh issue view "$1" --json number,title,body,comments \
-              | jq -r --arg heading "$2" '
-                  .comments |= map(select(
-                    (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                    and (.body | contains("<!-- factory:status -->") | not)))
-                  | "# " + $heading + .title + "\n\n" + .body
-                  + (if (.comments | length) > 0
-                     then "\n\n## Comments\n"
-                       + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
-                     else "" end)'
-          }
-          render "$TICKET" "" > /tmp/ticket.md
-          # The implementer's prompt reads /tmp/spec.md, when it exists, as
-          # the spec this ticket is part of.
-          render "$SPEC" "Spec: " > /tmp/spec.md
-          cat /tmp/ticket.md
-
       - name: Open the spec's branch
-        id: branch
+        env:
+          BASE: ${{ needs.survey.outputs.base }}
         run: |
           set -euo pipefail
           git config user.name "agent-factory[bot]"
           git config user.email "agent-factory[bot]@users.noreply.github.com"
-          if git rev-parse --verify --quiet "refs/remotes/origin/${BRANCH}" > /dev/null; then
-            git checkout -B "$BRANCH" "origin/${BRANCH}"
-          else
-            git checkout -b "$BRANCH"
-          fi
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # The commit survey read: the tip of the spec's branch, so every
+          # later ticket, and a rerun, continues on the commits already there,
+          # or for the first ticket this run's commit on the default branch.
+          # The push job requires the agent's commits to start here.
+          git checkout -B "$BRANCH" "$BASE"
           # The repo's pre-commit hook, installed the way README.md says. If it
           # were missing, the agent's commits would skip it without anyone noticing.
           git config core.hooksPath scripts/git-hooks
@@ -796,7 +882,6 @@ jobs:
           fi
 
       - name: Build the ticket
-        id: build
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement/implement.ts
@@ -804,112 +889,181 @@ jobs:
       - name: Check the agent committed
         id: check
         # A run with no commit fails here, so the ticket is parked with
-        # `needs-a-human` below instead of closing with nothing built.
+        # `needs-a-human` instead of closing with nothing built.
         env:
-          BASE: ${{ steps.branch.outputs.base }}
+          BASE: ${{ needs.survey.outputs.base }}
         run: |
           set -euo pipefail
           commits=$(git rev-list --count "$BASE..HEAD")
           if [ "$commits" -eq 0 ]; then
+            echo "problem=The agent finished without committing anything, so there was nothing to push." >> "$GITHUB_OUTPUT"
             echo "::error::The agent finished #${TICKET} without committing anything."
             git status --short
             exit 1
           fi
           if [ -n "$(git status --porcelain)" ]; then
+            echo "problem=The agent left uncommitted changes, which the branch would not contain, so nothing was pushed." >> "$GITHUB_OUTPUT"
             echo "::error::The agent left uncommitted changes on #${TICKET}. The branch would not contain them."
             git status --short
             exit 1
           fi
           git log --oneline "$BASE..HEAD"
 
-      - name: Refuse a commit that passes as the factory's
-        id: trailer
-        # survey counts a ticket as built from this trailer, so only the
-        # factory's own commit, made below, may carry it.
-        env:
-          BASE: ${{ steps.branch.outputs.base }}
-        run: |
-          set -euo pipefail
-          claimed=$(git log --format='%(trailers:key=Factory-Built,valueonly,separator=%x2C )' "$BASE..HEAD" | sed '/^$/d')
-          if [ -n "$claimed" ]; then
-            echo "::error::An agent commit on #${TICKET} carries a Factory-Built trailer: ${claimed//$'\n'/, }."
-            exit 1
-          fi
-
       - name: Mark the commits as the ticket's
-        # For a run lost before the close: see decide/spec-step.ts.
+        # In the bundle with them, for a run lost before the close: see
+        # decide/spec-step.ts.
         run: |
           set -euo pipefail
           git -c core.hooksPath=/dev/null commit --allow-empty --quiet \
             -m "Built #${TICKET}" --trailer "Factory-Built: #${TICKET}"
 
-      - name: Push to the spec's branch
+      - name: Hand the commits and the results to the push job
+        uses: ./.github/actions/hand-over-commits
+        with:
+          base: ${{ needs.survey.outputs.base }}
+          results: |
+            /tmp/pr-body.md
+            /tmp/evidence
+
+  # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
+  push:
+    needs: [survey, implement]
+    if: needs.survey.outputs.mode == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read # the checkout of the push action and the decision module
+
+    outputs:
+      decision: ${{ steps.push.outputs.decision }}
+      reason: ${{ steps.push.outputs.reason }}
+      closed: ${{ steps.close.outputs.closed }}
+
+    env:
+      TICKET: ${{ needs.survey.outputs.ticket }}
+      BRANCH: ${{ needs.survey.outputs.branch }}
+
+    steps:
+      - name: Checkout the push action and the decision module
+        # The default branch's: see push-agent-commits/action.yml's header. A
+        # cron run's event names no repository, but a cron run is always on
+        # the default branch.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch || github.ref_name }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/push-agent-commits
+            .sandcastle/agent-workflows/decide
+
+      - name: Check and push the agent's commits
         id: push
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          # The token reaches git for this one push, with hooks off, so
-          # nothing the agent wrote runs while it holds it. Never forced: if
-          # the branch moved since the checkout, the push is refused and the
-          # ticket is parked below rather than overwriting what is there.
-          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c core.hooksPath=/dev/null \
-            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push "https://github.com/${GH_REPO}.git" "HEAD:refs/heads/${BRANCH}"
+        # Where survey read the branch. No fallback branch: if the branch
+        # moved since then, the push is rejected and the ticket is parked.
+        uses: ./.github/actions/push-agent-commits
+        with:
+          base: ${{ needs.survey.outputs.base }}
+          branch: ${{ env.BRANCH }}
+          # Survey counts a ticket as built from its Factory-Built trailer.
+          built-ticket: ${{ env.TICKET }}
+          results: |
+            pr-body.md
+            evidence
+          # A ticket with no commits is not closed.
+          require-commits: "true"
+          token: ${{ secrets.FACTORY_PAT }}
 
       - name: Close the ticket and move the queue on
-        if: always()
+        id: close
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          BASE: ${{ steps.branch.outputs.base }}
-          BUILD: ${{ steps.build.outcome }}
-          CHECK: ${{ steps.check.outcome }}
-          TRAILER: ${{ steps.trailer.outcome }}
-          PUSH: ${{ steps.push.outcome }}
-          JOB_STATUS: ${{ job.status }}
+          BASE: ${{ needs.survey.outputs.base }}
+        run: |
+          set -euo pipefail
+          # Closing it is what advances the frontier: GitHub unblocks the
+          # tickets it blocks, and the next run's survey can pick them.
+          gh issue close "$TICKET"
+          echo "closed=true" >> "$GITHUB_OUTPUT"
+
+          # The agent's summary, as the ticket's record of what was built.
+          # Not a status line, so later agents reading the ticket see it.
+          # Uploads the agent's screenshots and swaps each /tmp/evidence
+          # path in it for its URL. nullglob: none means no --attach.
+          head=$(gh api "repos/${GH_REPO}/commits/${BRANCH}" --jq .sha) || head=""
+          {
+            echo "Built on \`${BRANCH}\` as ${BASE:0:7}..${head:0:7} — [logs](${RUN_URL})."
+            echo ""
+            if [ -s /tmp/pr-body.md ]; then cat /tmp/pr-body.md; fi
+          } > /tmp/ticket-summary.md
+          shopt -s nullglob
+          attach=()
+          for png in /tmp/evidence/*.png; do attach+=(--attach "$png"); done
+          gh issue comment "$TICKET" --body-file /tmp/ticket-summary.md "${attach[@]}" \
+            || echo "::warning::#${TICKET} is closed, but its summary comment failed."
+
+  # The jobs above are one build, so its end is here: the ticket's labels,
+  # however the build ended.
+  finish:
+    needs: [survey, claim-ticket, implement, push]
+    if: always() && needs.survey.outputs.mode == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
+    permissions: {}
+
+    env:
+      GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      TICKET: ${{ needs.survey.outputs.ticket }}
+      BRANCH: ${{ needs.survey.outputs.branch }}
+
+    steps:
+      - name: Park a ticket that was not built
+        env:
+          CLAIM_RESULT: ${{ needs.claim-ticket.result }}
+          IMPLEMENT_RESULT: ${{ needs.implement.result }}
+          PUSH_RESULT: ${{ needs.push.result }}
+          PROBLEM: ${{ needs.implement.outputs.problem }}
+          DECISION: ${{ needs.push.outputs.decision }}
+          REASON: ${{ needs.push.outputs.reason }}
+          CLOSED: ${{ needs.push.outputs.closed }}
         run: |
           set -euo pipefail
           gh issue edit "$TICKET" --remove-label "agent:in-progress" || true
-
-          if [ "$PUSH" = success ]; then
-            # Closing it is what advances the frontier: GitHub unblocks the
-            # tickets it blocks, and the next run's survey can pick them.
-            gh issue close "$TICKET"
-
-            # The agent's summary, as the ticket's record of what was built.
-            # Not a status line, so later agents reading the ticket see it.
-            # Uploads the agent's screenshots and swaps each /tmp/evidence
-            # path in it for its URL. nullglob: none means no --attach.
-            {
-              echo "Built on \`${BRANCH}\` as $(git rev-parse --short "$BASE")..$(git rev-parse --short HEAD) — [logs](${RUN_URL})."
-              echo ""
-              if [ -s /tmp/pr-body.md ]; then cat /tmp/pr-body.md; fi
-            } > /tmp/ticket-summary.md
-            shopt -s nullglob
-            attach=()
-            for png in /tmp/evidence/*.png; do attach+=(--attach "$png"); done
-            gh issue comment "$TICKET" --body-file /tmp/ticket-summary.md "${attach[@]}" \
-              || echo "::warning::#${TICKET} is closed, but its summary comment failed."
-          else
-            # Left open on purpose. A failed ticket must not silently drain
-            # out of the queue, and it must not be retried forever either — so
-            # it is parked for a person, and the tickets that do not wait on
-            # it go on without it.
-            case "${BUILD}/${CHECK}/${TRAILER}/${PUSH}" in
-              failure/*) why="The agent's run failed." ;;
-              success/failure/*) why="The agent left nothing to push: no commit, or changes it did not commit." ;;
-              success/success/failure/*) why="One of the agent's commits ends in a \`Factory-Built\` trailer, which only the factory's own commit may carry, so nothing was pushed." ;;
-              success/success/success/failure) why="The push to \`${BRANCH}\` failed. If the branch moved since this run checked it out, a push that is not forced is refused." ;;
-              skipped/*) why="The run failed before the agent started." ;;
-              *) why="The run ended **${JOB_STATUS}**." ;;
-            esac
-            gh label create "needs-a-human" --color FF69B4 \
-              --description "The factory stopped here. Its comment says why" || true
-            gh issue edit "$TICKET" --add-label "needs-a-human"
-            gh issue comment "$TICKET" \
-              --body "Not built: ${why} [Logs](${RUN_URL}). Left open with \`needs-a-human\`; the tickets that do not depend on it are still built. Take the label off to put it back in line. <!-- factory:status -->"
+          if [ "$CLOSED" = true ]; then
+            echo "#${TICKET} is built and closed."
+            exit 0
           fi
+
+          # Left open on purpose. A failed ticket must not silently drain out
+          # of the queue, and it must not be retried forever either — so it is
+          # parked for a person, and the tickets that do not wait on it go on
+          # without it.
+          if [ "$DECISION" = "push" ]; then
+            # The next survey would close it, but a person decides first.
+            what="Built, but not closed"
+            why="Its commits are on \`${BRANCH}\`, but closing it failed or was cancelled: close it by hand."
+          elif [ "$DECISION" = "refuse" ]; then
+            why="The push job refused the agent's commits, so nothing was pushed. ${REASON} If it names files only a person changes, make those changes yourself, or change the ticket so it needs none."
+          elif [ "$DECISION" = "nothing" ]; then
+            why="$REASON"
+          elif [ "$CLAIM_RESULT" != "success" ]; then
+            why="Claiming the ticket, or reading it and its spec, failed or was cancelled, so no agent ran."
+          elif [ "$IMPLEMENT_RESULT" = "failure" ]; then
+            why="$PROBLEM"
+            [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed."
+          elif [ "$PUSH_RESULT" = "failure" ]; then
+            why="The push to \`${BRANCH}\` failed. If the branch moved since this run read it, a push that is not forced is rejected."
+          else
+            why="The run was cancelled before the ticket was built."
+          fi
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh issue edit "$TICKET" --add-label "needs-a-human"
+          # Through a file: the reason can hold the agent's file names.
+          printf '%s\n' "${what:-Not built}: ${why} [Logs](${RUN_URL}). Left open with \`needs-a-human\`; the tickets that do not depend on it are still built. Take the label off to put it back in line. <!-- factory:status -->" > /tmp/report.md
+          gh issue comment "$TICKET" --body-file /tmp/report.md
 
   # ── A ticket built by a lost run ──────────────────────────────────────────
   close:
@@ -931,6 +1085,23 @@ jobs:
           # Never `needs-a-human`: survey closes no ticket that carries it.
           gh issue edit "$TICKET" --remove-label "agent:in-progress" || true
           gh issue close "$TICKET" --comment "Closed: its commits are already on \`${BRANCH}\`, pushed by an earlier run that ended before closing it. [Logs](${RUN_URL}). <!-- factory:status -->"
+
+      - name: Say why the ticket is still open
+        # Survey closes no ticket that carries `needs-a-human`, so the ticket
+        # waits for a person, and this is said once.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          TICKET: ${{ needs.survey.outputs.ticket }}
+        run: |
+          set -uo pipefail
+          if gh issue view "$TICKET" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
+            exit 0
+          fi
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh issue edit "$TICKET" --add-label "needs-a-human" || true
+          gh issue comment "$TICKET" --body "Closing this ticket failed, though its commits are on its spec's branch — [logs](${RUN_URL}). Close it by hand, or take \`needs-a-human\` off and the next run tries again. <!-- factory:status -->"
 
   # ── The spec's pull request ───────────────────────────────────────────────
   # Every ticket is closed: one pull request from the spec's branch to the
@@ -994,6 +1165,21 @@ jobs:
           # a rerun leaves an open pull request alone.
           gh pr edit "$url" --add-label "agent:review"
 
+      - name: Say why the pull request did not reach the reviewer
+        # The next timer run tries again, so this is said once.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -uo pipefail
+          if gh issue view "$SPEC" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
+            exit 0
+          fi
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh issue edit "$SPEC" --add-label "needs-a-human" || true
+          gh issue comment "$SPEC" --body "Opening this spec's pull request from \`${BRANCH}\`, or handing it to the reviewer, failed — [logs](${RUN_URL}). If the pull request opened, add \`agent:review\` to it; if not, the next run tries again. <!-- factory:status -->"
+
   # ── THE CHAIN ─────────────────────────────────────────────────────────────
   #
   # This is the loop. Four lines of `gh` at the end of a run, starting the same
@@ -1002,9 +1188,9 @@ jobs:
   # it in memory. Each run ends by asking for the next.
   #
   # It runs after either loop: after `publish-tickets`, to start building what
-  # was just written; after `implement` or `close`, to take the next ticket. A
-  # failed ticket-writing run does not chain: `agent:creating-tickets` stays
-  # on, and the next run would find nothing to do.
+  # was just written; after a build's `finish` or `close`, to take the next
+  # ticket. A failed ticket-writing run does not chain: `agent:creating-tickets`
+  # stays on, and the next run would find nothing to do.
   #
   # Any other mode ends it: `open-pr` is the spec's last step, and `nothing`
   # or `no-spec` mean the run found no ticket to write, build or close. The
@@ -1013,12 +1199,12 @@ jobs:
   # at your own repository.
   #
   # It re-dispatches after a *failed* ticket too, and that is deliberate: the
-  # implement job parks a ticket it could not finish with `needs-a-human`, and
+  # finish job parks a ticket it could not finish with `needs-a-human`, and
   # `survey` skips a parked ticket, so the next run moves on to a different one
   # instead of rebuilding the failure. Without that filter this `always()` would
   # be an infinite retry of the same broken ticket, with a cron on top of it.
   chain:
-    needs: [survey, publish-tickets, implement, close]
+    needs: [survey, publish-tickets, finish, close]
     if: |
       always() &&
       needs.survey.result == 'success' &&
@@ -1048,3 +1234,68 @@ jobs:
           gh workflow run agent-implement-spec.yml \
             --ref "$REF" \
             --field "spec_issue=${SPEC}"
+
+  # ── A job that stopped with no comment of its own ─────────────────────────
+  # survey, stall, built-by-hand and chain. Each spec the job was about gets
+  # `needs-a-human` and a comment naming the job, once: the next timer run
+  # tries again, and a spec that carries the label already is left alone.
+  failed:
+    needs: [survey, stall, built-by-hand, chain]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions: {}
+
+    env:
+      GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+
+    steps:
+      - name: Say on each spec which job stopped
+        env:
+          SURVEY_RESULT: ${{ needs.survey.result }}
+          STALL_RESULT: ${{ needs.stall.result }}
+          BY_HAND_RESULT: ${{ needs.built-by-hand.result }}
+          CHAIN_RESULT: ${{ needs.chain.result }}
+          SPEC: ${{ needs.survey.outputs.spec }}
+          # Every spec survey read, or the one this run was asked for.
+          SPECS: ${{ needs.survey.outputs.specs || github.event.issue.number || inputs.spec_issue }}
+          STOPS: ${{ needs.survey.outputs.stops }}
+          BY_HAND: ${{ needs.survey.outputs.by_hand }}
+        run: |
+          set -uo pipefail
+          stopped() { [ "$1" = failure ] || [ "$1" = cancelled ]; }
+          how() { if [ "$1" = failure ]; then echo failed; else echo "was cancelled"; fi; }
+          tell() {
+            if gh issue view "$1" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
+              echo "#$1 carries needs-a-human already."
+              return 0
+            fi
+            gh issue edit "$1" --add-label "needs-a-human" || true
+            printf '%s\n' "$2 — [logs](${RUN_URL}). The next timer run tries again; take \`needs-a-human\` off once one gets past it, so a later stop is said too. <!-- factory:status -->" > /tmp/failed.md
+            gh issue comment "$1" --body-file /tmp/failed.md || true
+          }
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+
+          if stopped "$SURVEY_RESULT"; then
+            specs="$SPECS"
+            [ -n "$specs" ] || specs=$(gh issue list --state open --label "agent:implement-spec" \
+              --limit 100 --json number --jq '.[].number')
+            for spec in $specs; do
+              tell "$spec" "\`survey\` $(how "$SURVEY_RESULT") while reading this spec's tickets or deciding its next step, so this run built nothing"
+            done
+          fi
+          if stopped "$STALL_RESULT"; then
+            for spec in $(jq -r '.[].spec' <<< "${STOPS:-[]}"); do
+              tell "$spec" "\`stall\` $(how "$STALL_RESULT") while posting why this spec cannot go on"
+            done
+          fi
+          if stopped "$BY_HAND_RESULT"; then
+            for spec in $(jq -r '.[].spec' <<< "${BY_HAND:-[]}"); do
+              tell "$spec" "\`built-by-hand\` $(how "$BY_HAND_RESULT") while posting why the factory leaves this spec alone"
+            done
+          fi
+          if stopped "$CHAIN_RESULT" && [ -n "$SPEC" ]; then
+            tell "$SPEC" "\`chain\` $(how "$CHAIN_RESULT") while starting the run for this spec's next step"
+          fi

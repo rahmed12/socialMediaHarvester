@@ -21,7 +21,6 @@ label agent:implement-spec 3E4B9E "Work this spec through the implement-spec que
 label agent:update-branch 006B75 "Merge the base into this pull request and resolve conflicts"
 label agent:in-progress FBCA04 "Something is working on this: a factory run or a person's session"
 label agent:creating-tickets FEF2C0 "The factory is writing this spec's tickets"
-label agent:blocked B60205 "An agent run failed here. Its comment says how to retry"
 label needs-a-human FF69B4 "The factory stopped here. Its comment says why"
 
 # Triage: docs/agents/triage-labels.md, and the triage skill's two categories
