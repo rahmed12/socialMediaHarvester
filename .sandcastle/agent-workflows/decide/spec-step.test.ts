@@ -59,7 +59,7 @@ describe("a spec with more sub-issues than the factory reads", () => {
       specFacts({
         tickets: read,
         subIssueCount: SUB_ISSUE_LIMIT + 1,
-        lastStopNoticeBody: `${reason}\n\nSplit it. <!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${reason}\n\nSplit it.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 
@@ -198,7 +198,7 @@ describe("a stalled spec", () => {
     const step = nextSpecStep(
       specFacts({
         tickets: stalled,
-        lastStopNoticeBody: `${stalledReason}\n\nThe chain waits here until one of them can be built. [Logs](https://example.test).\n<!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${stalledReason}\n\nThe chain waits here until one of them can be built. [Logs](https://example.test).\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 
@@ -213,7 +213,7 @@ describe("a stalled spec", () => {
       specFacts({
         tickets: stalled,
         lastStopNoticeBody:
-          "Spec #206 has 1 open ticket and none can be built: #220 is blocked by #150.\n\n<!-- factory:status --><!-- factory:spec-stalled -->",
+          "Spec #206 has 1 open ticket and none can be built: #220 is blocked by #150.\n\n`factory:status`\n`factory:spec-stalled`",
       }),
     );
 
@@ -296,7 +296,7 @@ describe("a finished spec", () => {
       specFacts({
         tickets: finished,
         newestPullRequest: { number: 230, state: "CLOSED" },
-        lastStopNoticeBody: `${closedPr}\n\nReopen #230. <!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${closedPr}\n\nReopen #230.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 
@@ -321,7 +321,7 @@ describe("a finished spec", () => {
       specFacts({
         tickets: finished,
         commitsAheadOfDefault: 0,
-        lastStopNoticeBody: `${noCommits}\n\nReopen them. <!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${noCommits}\n\nReopen them.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 

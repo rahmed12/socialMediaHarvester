@@ -42,14 +42,14 @@ describe("a pull request that meets every condition", () => {
           "This pull request merged itself: the review passed and CI is green, both for c0ffee0. " +
           "It is 2 points, the review judged it low risk and a two-way door, it changes no file only a person " +
           "merges, and the switch for merging small, safe pull requests is on (`FACTORY_MERGES_SMALL_SAFE_PRS`).",
-        marker: `<!-- factory:merge merge ${HEAD} -->`,
+        marker: `\`factory:merge merge ${HEAD}\``,
         alreadyOnRecord: false,
       },
       refused: {
         reason:
           "GitHub refused to merge c0ffee0, which passed everything that lets a pull request merge itself; the logs " +
           "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
-        marker: `<!-- factory:merge refused ${HEAD} -->`,
+        marker: `\`factory:merge refused ${HEAD}\``,
         alreadyOnRecord: false,
       },
     });
@@ -89,7 +89,7 @@ describe("each single reason that leaves the merge to a person", () => {
       reason:
         "Left to a person: the review passed and CI is green, both for c0ffee0, but\n\n" +
         "- the switch for merging small, safe pull requests is off: the repository variable `FACTORY_MERGES_SMALL_SAFE_PRS` is not `true`.",
-      marker: `<!-- factory:merge leave ${HEAD} -->`,
+      marker: `\`factory:merge leave ${HEAD}\``,
       alreadyOnRecord: false,
     });
   });
@@ -135,10 +135,8 @@ describe("each single reason that leaves the merge to a person", () => {
     );
   });
 
-  test("a review that stated no risk or door, such as one from before they were asked for", () => {
-    const old = { body: `Passed.\n<!-- factory:status --><!-- factory:reviewed ${HEAD} -->`, at: "2026-12-23T10:20:00Z" };
-
-    assert.match(leftBecause(eligible({ comments: [old] })), /- the review stated no risk, low or high\.\n- the review stated no door, two-way or one-way\.$/);
+  test("a review that stated no risk or door", () => {
+    assert.match(leftBecause(eligible({ comments: [passedReview(HEAD, "none", "none")] })), /- the review stated no risk, low or high\.\n- the review stated no door, two-way or one-way\.$/);
   });
 
   test("a risk or door the review recorded as anything but low or two-way, such as one hand-typed", () => {
@@ -275,7 +273,7 @@ describe("a pull request whose review and CI have not both passed for the head",
       reason:
         "Left to a person: review and CI have not both passed for c0ffee0. " +
         "Its branch does not start `agent/`, so it is a person's.",
-      marker: `<!-- factory:merge leave ${HEAD} -->`,
+      marker: `\`factory:merge leave ${HEAD}\``,
       alreadyOnRecord: false,
     });
   });
@@ -313,7 +311,7 @@ describe("a pull request whose review and CI have not both passed for the head",
 describe("a decision already on record", () => {
   test("leaving the same commit again is not commented twice", () => {
     const recorded = {
-      body: `Left to a person: …\n<!-- factory:status --><!-- factory:merge leave ${HEAD} -->`,
+      body: `Left to a person: …\n\n\`factory:status\`\n\`factory:merge leave ${HEAD}\``,
       at: "2026-12-23T10:30:00Z",
     };
     const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), recorded] }));
@@ -324,7 +322,7 @@ describe("a decision already on record", () => {
 
   test("a refused merge of the same commit is tried again, but not commented twice", () => {
     const refused = {
-      body: `GitHub refused to merge c0ffee0 …\n<!-- factory:status --><!-- factory:merge refused ${HEAD} -->`,
+      body: `GitHub refused to merge c0ffee0 …\n\n\`factory:status\`\n\`factory:merge refused ${HEAD}\``,
       at: "2026-12-23T10:30:00Z",
     };
     const answer = mergeOrLeave(eligible({ comments: [passedReview(HEAD), refused] }));
@@ -335,7 +333,7 @@ describe("a decision already on record", () => {
 
   test("a head marked ready already, whose merge GitHub refused, is tried again, as the hourly run asks", () => {
     const refused = {
-      body: `GitHub refused to merge c0ffee0 …\n<!-- factory:status --><!-- factory:merge refused ${HEAD} -->`,
+      body: `GitHub refused to merge c0ffee0 …\n\n\`factory:status\`\n\`factory:merge refused ${HEAD}\``,
       at: "2026-12-23T11:51:00Z",
     };
     const answer = mergeOrLeave(eligible({ isDraft: false, comments: [passedReview(HEAD), markedReady(HEAD), refused] }));
@@ -346,7 +344,7 @@ describe("a decision already on record", () => {
 
   test("a decision on an older commit is not this one's", () => {
     const recorded = {
-      body: "Left to a person: …\n<!-- factory:status --><!-- factory:merge leave b0b0000000000000000000000000000000000000 -->",
+      body: "Left to a person: …\n\n\`factory:status\`\n\`factory:merge leave b0b0000000000000000000000000000000000000\`",
       at: "2026-12-23T10:30:00Z",
     };
     const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), recorded] }));
@@ -357,7 +355,7 @@ describe("a decision already on record", () => {
 
   test("a draft a person made is left, and said once per commit", () => {
     const recorded = {
-      body: `Left to a person: … a draft …\n<!-- factory:status --><!-- factory:merge leave ${HEAD} -->`,
+      body: `Left to a person: … a draft …\n\n\`factory:status\`\n\`factory:merge leave ${HEAD}\``,
       at: "2026-12-23T11:55:00Z",
     };
     const answer = mergeOrLeave(eligible({ isDraft: true, comments: [passedReview(HEAD), markedReady(HEAD), recorded] }));
@@ -368,7 +366,7 @@ describe("a decision already on record", () => {
 
   test("a marker quoted inside a comment is not on record", () => {
     const quoted = {
-      body: `A person quotes \`<!-- factory:merge leave ${HEAD} -->\` here.`,
+      body: `A person quotes \`factory:merge leave ${HEAD}\` here.`,
       at: "2026-12-23T10:30:00Z",
     };
     const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), quoted] }));

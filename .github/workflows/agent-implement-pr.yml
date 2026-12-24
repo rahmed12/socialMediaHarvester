@@ -130,15 +130,23 @@ jobs:
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
 
+      - name: Checkout the renderer
+        # The default branch's, whatever the PR says: its comment filter too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
+
       - name: Collect the feedback
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
           # Only people with write access are heard -- the same filter the
-          # issue workflows use. The factory's own status comments carry a
-          # hidden `<!-- factory:status -->` and are dropped. A thread's `id`
-          # is its first comment's id, which is what GitHub replies to.
+          # issue workflows use. The factory's own status comments end with a
+          # `factory:status` tag line and are dropped. A thread's `id` is its
+          # first comment's id, which is what GitHub replies to.
           # shellcheck disable=SC2016 # $owner etc. are GraphQL variables
           gh api graphql -F owner="${GH_REPO%/*}" -F repo="${GH_REPO#*/}" \
             -F number="$PR_NUMBER" -f query='
@@ -155,7 +163,8 @@ jobs:
               }
             }' > /tmp/pr-graphql.json
           # shellcheck disable=SC2016 # $pr is a jq variable
-          jq '
+          jq -L .github/actions/render-issue '
+            include "closing-tags";
             def trusted: .authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR");
             .data.repository.pullRequest as $pr
             | {
@@ -168,18 +177,10 @@ jobs:
                   | select(trusted and .body != "")
                   | {author: .author.login, state, body}],
                 conversation: [$pr.comments.nodes[]
-                  | select(trusted and (.body | contains("<!-- factory:status -->") | not))
+                  | select(trusted and (.body | tagged("factory:status") | not))
                   | {author: .author.login, createdAt, body}]
               }' /tmp/pr-graphql.json > /tmp/pr-feedback.json
           cat /tmp/pr-feedback.json
-
-      - name: Checkout the renderer
-        # The default branch's, whatever the PR says.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-          sparse-checkout: .github/actions/render-issue
 
       - name: Read the ticket the pull request closes
         uses: ./.github/actions/render-issue
@@ -446,7 +447,9 @@ jobs:
             [ -s "$summary" ] && jq -r .body "$summary" && echo ""
             [ -n "$why" ] && printf '%s\n\n' "$why"
             # Tagged, so the next run on this PR leaves it out of the feedback.
-            echo "Implementer run on this PR **${status}** — [logs](${RUN_URL}). <!-- factory:status -->"
+            echo "Implementer run on this PR **${status}** — [logs](${RUN_URL})."
+            echo ""
+            echo "\`factory:status\`"
           } > /tmp/pr-report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
 

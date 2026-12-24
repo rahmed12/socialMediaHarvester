@@ -307,7 +307,9 @@ jobs:
                 jq -r .reason "$answer"
                 echo ""
                 printf '[Logs](%s).\n' "$RUN_URL"
-                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+                echo ""
+                echo "\`factory:status\`"
+                jq -r .marker "$answer"
               } > /tmp/ready.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/ready.md
               exit 0
@@ -341,7 +343,9 @@ jobs:
                 jq -r .reason "$answer"
                 echo ""
                 printf 'A fresh review starts in a new run. [Logs](%s).\n' "$RUN_URL"
-                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+                echo ""
+                echo "\`factory:status\`"
+                jq -r .marker "$answer"
               } > /tmp/round.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
               gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
@@ -352,7 +356,9 @@ jobs:
                 jq -r .reason "$answer"
                 echo ""
                 printf '[Logs](%s).\n' "$RUN_URL"
-                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+                echo ""
+                echo "\`factory:status\`"
+                jq -r .marker "$answer"
               } > /tmp/retry.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/retry.md
               gh pr edit "$PR_NUMBER" --remove-label "$(jq -r .label "$answer")"
@@ -373,7 +379,8 @@ jobs:
                   # shellcheck disable=SC2016 # the backticks are Markdown
                   echo 'Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
                 fi
-                echo "<!-- factory:status -->"
+                echo ""
+                echo "\`factory:status\`"
               } > /tmp/stop.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
               ;;
@@ -406,7 +413,9 @@ jobs:
             jq -r "$decision.reason" "$merge"
             echo ""
             printf '[Logs](%s).\n' "$RUN_URL"
-            printf '<!-- factory:status -->%s\n' "$(jq -r "$decision.marker" "$merge")"
+            echo ""
+            echo "\`factory:status\`"
+            jq -r "$decision.marker" "$merge"
           } > /tmp/merge.md
           if ! gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md; then
             # Merged: needs-a-human on a merged pull request would ask a person for nothing.
@@ -422,6 +431,6 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
-          printf 'Deciding or acting on the CI result failed — [logs](%s). The logs say what happened. <!-- factory:status -->\n' \
-            "$RUN_URL" > /tmp/report.md
+          printf '%s\n' "Deciding or acting on the CI result failed — [logs](${RUN_URL}). The logs say what happened." "" \
+            "\`factory:status\`" > /tmp/report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/report.md

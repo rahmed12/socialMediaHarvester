@@ -39,7 +39,7 @@ describe("a review that passes", () => {
   test("with no findings, passes", () => {
     assert.deepEqual(nextLoopStep(facts()), {
       action: "pass",
-      marker: `<!-- factory:reviewed ${REVIEWED} risk:low door:two-way -->`,
+      marker: `\`factory:reviewed ${REVIEWED} risk:low door:two-way\``,
       reason:
         "The review of a1b2c3d found nothing.\n\n" +
         "Risk: low. One message changes.\n" +
@@ -59,7 +59,7 @@ describe("a review that passes", () => {
 
     assert.deepEqual(step, {
       action: "pass",
-      marker: "<!-- factory:reviewed f00dfeed00000000000000000000000000000000 risk:low door:two-way -->",
+      marker: "`factory:reviewed f00dfeed00000000000000000000000000000000 risk:low door:two-way`",
       reason:
         "The review of a1b2c3d found nothing serious: 2 minor findings, 1 fixed.\n\n" +
         "Risk: low. One message changes.\n" +
@@ -81,7 +81,7 @@ describe("the risk and the door a passing review states", () => {
 
     assert.deepEqual(step, {
       action: "pass",
-      marker: `<!-- factory:reviewed ${REVIEWED} risk:high door:one-way -->`,
+      marker: `\`factory:reviewed ${REVIEWED} risk:high door:one-way\``,
       reason:
         "The review of a1b2c3d found nothing.\n\n" +
         "Risk: high. It changes who may see a post.\n" +
@@ -101,7 +101,7 @@ describe("the risk and the door a passing review states", () => {
 
     assert.deepEqual(step, {
       action: "pass",
-      marker: `<!-- factory:reviewed ${REVIEWED} risk:none door:none -->`,
+      marker: `\`factory:reviewed ${REVIEWED} risk:none door:none\``,
       reason:
         "The review of a1b2c3d found nothing.\n\n" +
         "Risk: not stated, so the review cannot count as low risk.\n" +
@@ -125,7 +125,7 @@ describe("a serious finding the review fixed", () => {
       action: "review-again",
       round: 1,
       label: "agent:review",
-      marker: "<!-- factory:round review agent:review -->",
+      marker: "`factory:round review agent:review`",
       reason:
         "Round 1 of 2: the review of a1b2c3d fixed 1 serious finding, so a fresh review checks f00dfee. Fixed: An unknown id answers 500, not 404.",
     });
@@ -302,7 +302,7 @@ describe("rounds", () => {
 
   test("a CI fix the factory started is a round too, counted with the reviews", () => {
     const ciFix = {
-      body: "Round 2 of 2: CI failed on 3333333.\n\n[Logs](https://example.test).\n<!-- factory:round ci agent:implement -->",
+      body: "Round 2 of 2: CI failed on 3333333.\n\n[Logs](https://example.test).\n\n`factory:round ci agent:implement`",
       at: "2026-12-23T11:00:00Z",
     };
     const step = nextLoopStep(
@@ -319,7 +319,7 @@ describe("rounds", () => {
 
   test("a review of commits no passing review is for, which CI's check starts, is not a round", () => {
     const unreviewed = {
-      body: "CI is green on 3333333, but no review of it has passed.\n\n<!-- factory:status --><!-- factory:round unreviewed agent:review -->",
+      body: "CI is green on 3333333, but no review of it has passed.\n\n`factory:status`\n`factory:round unreviewed agent:review`",
       at: "2026-12-23T11:00:00Z",
     };
     const step = nextLoopStep(
@@ -370,9 +370,9 @@ describe("rounds", () => {
     assert.equal(step.action === "review-again" && step.round, 1);
   });
 
-  test("a marker quoted inside a comment, rather than ending it, is not a round", () => {
+  test("a marker a comment quotes, even on its last line, is not a round", () => {
     const quoted = {
-      body: "Review stopped: `<!-- factory:round review agent:review -->` in a summary.\n<!-- factory:status -->",
+      body: "As the round's comment said:\n\n> `factory:round review agent:review`",
       at: "2026-12-23T11:00:00Z",
     };
     const step = nextLoopStep(
@@ -387,7 +387,7 @@ describe("rounds", () => {
   });
   test("a review update-branch starts after resolving conflicts is the factory's, and is not a round", () => {
     const update = {
-      body: "The agent resolved conflicts.\n\n<!-- factory:status -->\n<!-- factory:round update agent:review -->\n",
+      body: "The agent resolved conflicts.\n\n`factory:status`\n`factory:round update agent:review`\n",
       at: "2026-12-23T10:45:00Z",
     };
     const step = nextLoopStep(

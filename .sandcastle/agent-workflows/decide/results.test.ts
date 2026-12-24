@@ -20,7 +20,7 @@ describe("CI failing on the head", () => {
       action: "fix-ci",
       round: 1,
       label: "agent:implement",
-      marker: "<!-- factory:round ci agent:implement -->",
+      marker: "`factory:round ci agent:implement`",
       reason: "Round 1 of 2: CI failed on c0ffee0, so the implementer fixes it on this pull request.",
     });
   });
@@ -158,7 +158,7 @@ describe("a loop label whose run never started", () => {
     assert.deepEqual(afterResults(orphaned), {
       action: "retry",
       label: "agent:implement",
-      marker: "<!-- factory:round retry agent:implement -->",
+      marker: "`factory:round retry agent:implement`",
       reason:
         "`agent:implement` went on before the last agent's run on the pull request started, and is still on, so its own run never started: GitHub starts none on a pull request with conflicts, and drops a waiting run when another queues behind it. It goes on again.",
     });
@@ -240,7 +240,7 @@ describe("CI green on the head", () => {
   test("with a passing review of the head, marks it ready, recording the commit", () => {
     assert.deepEqual(afterResults(facts({ ci: green, comments: [passedReview(HEAD)] })), {
       action: "mark-ready",
-      marker: `<!-- factory:ready ${HEAD} -->`,
+      marker: `\`factory:ready ${HEAD}\``,
       reason: "The review passed and CI is green, both for c0ffee0.",
     });
   });
@@ -249,7 +249,7 @@ describe("CI green on the head", () => {
     assert.deepEqual(afterResults(facts({ ci: green, comments: [passedReview(REVIEWED)] })), {
       action: "review-again",
       label: "agent:review",
-      marker: "<!-- factory:round unreviewed agent:review -->",
+      marker: "`factory:round unreviewed agent:review`",
       reason:
         "CI is green on c0ffee0, but the last passing review was of b0b0000: the commits since are new code, so a fresh review checks them.",
     });
@@ -270,7 +270,7 @@ describe("CI green on the head", () => {
       afterResults(facts({ ci: green, comments: [passedReview(REVIEWED), cleanMerge(HEAD, REVIEWED)] })),
       {
         action: "mark-ready",
-        marker: `<!-- factory:ready ${HEAD} -->`,
+        marker: `\`factory:ready ${HEAD}\``,
         reason: "The review passed and CI is green, both for c0ffee0, kept through a clean merge of the base since b0b0000.",
       },
     );
@@ -290,15 +290,15 @@ describe("CI green on the head", () => {
     assert.deepEqual(step, {
       action: "review-again",
       label: "agent:review",
-      marker: "<!-- factory:round unreviewed agent:review -->",
+      marker: "`factory:round unreviewed agent:review`",
       reason:
         "CI is green on c0ffee0, but a review started after the last one that passed, and did not pass, so a fresh review checks it.",
     });
   });
 
-  test("a marker quoted inside a comment, rather than ending it, is no review", () => {
-    const quoted = { body: `See <!-- factory:reviewed ${HEAD} --> above.`, at: "2026-12-23T10:50:00Z" };
+  test("a marker a comment only mentions, rather than ending it with, is no review", () => {
+    const mentioned = { body: `See \`factory:reviewed ${HEAD}\` above.`, at: "2026-12-23T10:50:00Z" };
 
-    assert.equal(afterResults(facts({ ci: green, comments: [quoted] })).action, "review-again");
+    assert.equal(afterResults(facts({ ci: green, comments: [mentioned] })).action, "review-again");
   });
 });

@@ -27,7 +27,7 @@ function stepScript(name: string): string {
 }
 
 const HEAD = "c0ffee0000000000000000000000000000000000";
-const comment = (kind: string) => ({ reason: `${kind}.`, marker: `<!-- factory:merge ${kind} ${HEAD} -->`, alreadyOnRecord: false });
+const comment = (kind: string) => ({ reason: `${kind}.`, marker: `\`factory:merge ${kind} ${HEAD}\``, alreadyOnRecord: false });
 const toMerge: MergeAnswer = { action: "merge", commit: HEAD, merged: comment("merge"), refused: comment("refused") };
 const toLeave: MergeAnswer = { action: "leave", ...comment("leave") };
 
