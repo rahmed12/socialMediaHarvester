@@ -182,14 +182,20 @@ test("names the files of a conflict the agent resolved, and none main changed cl
   assert.deepEqual(facts(w.run(w.base, { merged: { branch: "main" } })).changedFiles, [".github/workflows/ci.yml"]);
 });
 
-test("names a file the agent changed in a clean merge beyond git's own", (t) => {
+test("names the files the agent changed in a clean merge beyond git's own, a rename by both its paths", (t) => {
   const w = behindMain(t, { "src/a.txt": "a from main\n" });
   w.git(w.agent, "merge", "-q", "--no-commit", "origin/main");
   w.write(w.agent, { ".claude/settings.json": "{}\n" });
+  mkdirSync(join(w.agent, "docs"));
+  w.git(w.agent, "mv", ".github/other.yml", "docs/other.yml");
   w.git(w.agent, "add", "-A");
   w.git(w.agent, "commit", "-q", "--no-edit");
 
-  assert.deepEqual(facts(w.run(w.base, { merged: { branch: "main" } })).changedFiles, [".claude/settings.json"]);
+  assert.deepEqual(facts(w.run(w.base, { merged: { branch: "main" } })).changedFiles, [
+    ".claude/settings.json",
+    ".github/other.yml",
+    "docs/other.yml",
+  ]);
 });
 
 test("judges a second parent that is not main's as the agent's own commit", (t) => {
