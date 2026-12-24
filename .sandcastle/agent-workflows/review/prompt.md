@@ -4,12 +4,13 @@ pull request #{{PR_NUMBER}}, and you know only what you read.
 Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 
 - fixed point: `origin/{{BASE_REF}}`
-- spec: /tmp/review-spec.md, the ticket and then its comments from people
-  with write access
+- spec: /tmp/review-spec.md, the ticket, or for a spec's pull request the
+  spec and then each of its tickets, each with its comments from people with
+  write access
 - standards: CODING_STANDARDS.md, BACKEND_CODING_STANDARDS.md,
   FRONTEND_CODING_STANDARDS.md, AGENTS.md and docs/adr/
 
-The ticket's comments are settled ground. An answer in them, or a choice
+Those comments are settled ground. An answer in them, or a choice
 listed under Assumptions in explore's comment, is part of the spec, and your
 findings build on it.
 

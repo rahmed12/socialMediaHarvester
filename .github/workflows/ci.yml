@@ -88,6 +88,33 @@ jobs:
             if head -n 1 "$file" | grep -qE '^#!.*\b(ba)?sh\b'; then echo "$file"; fi
           done | xargs --no-run-if-empty shellcheck
 
+  factory:
+    name: Factory package (type-check + decision tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: .sandcastle/package-lock.json
+
+      # Before the install, on Node's own test runner and without tsx: the way a workflow runs the decision module,
+      # so an import of a package fails here.
+      - name: Decision module tests
+        run: npm run test:decide --prefix .sandcastle
+
+      - name: Install the factory's packages
+        run: npm ci --prefix .sandcastle
+
+      - name: The factory's other tests
+        run: npm test --prefix .sandcastle
+
+      - name: Type-check
+        run: npm run typecheck --prefix .sandcastle
+
   changes:
     name: Detect changes the smoke tests and the verdict test cover
     runs-on: ubuntu-24.04
@@ -274,7 +301,7 @@ jobs:
   # checks results but not that every job is in needs:, which is the step that keeps this list whole.
   ci-passed:
     name: CI passed
-    needs: [migration-guard, workflow-lint, changes, build, smoke, verdicts]
+    needs: [migration-guard, workflow-lint, factory, changes, build, smoke, verdicts]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

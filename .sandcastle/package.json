@@ -4,7 +4,9 @@
   "description": "The software factory's agent scripts, run by .github/workflows/agent-*.yml",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test": "node --test 'agent-workflows/**/*.test.ts'",
+    "test:decide": "node --test 'agent-workflows/decide/*.test.ts'"
   },
   "devDependencies": {
     "@ai-hero/sandcastle": "0.20.0",

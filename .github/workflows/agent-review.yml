@@ -117,7 +117,7 @@ jobs:
         run: |
           # A fresh clone of this repository does not have these labels yet.
           gh label create "agent:in-progress" --color FBCA04 \
-            --description "An agent is working on this right now" || true
+            --description "Something is working on this: a factory run or a person's session" || true
           gh label create "agent:blocked" --color B60205 \
             --description "An agent run failed here. Its comment says how to retry" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
@@ -146,24 +146,59 @@ jobs:
           # 3. The spec. Whatever issue this PR closes — found in the PR body,
           #    which is the one thing here we do read from the PR. If there is
           #    no `Closes #n`, the Spec axis reports "no spec available"
-          #    rather than inventing one.
+          #    rather than inventing one. A spec's pull request closes the
+          #    spec, so the review reads the spec and then each of its
+          #    sub-issues, closed ones included.
           #    Explore's findings pass the comment filter: the factory posts as
           #    the maintainer.
+          render() {
+            gh issue view "$1" --json number,title,body,comments \
+              | jq -r --arg kind "$2" '
+                  .comments |= map(select(
+                    (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                    and (.body | contains("<!-- factory:status -->") | not)))
+                  | "# " + $kind + " #" + (.number|tostring) + ": " + .title + "\n\n" + .body
+                    + (if (.comments | length) > 0
+                       then "\n\n## Comments\n"
+                         + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
+                       else "" end)'
+          }
           gh pr view "$PR_NUMBER" --json body --jq .body > /tmp/pr-body.md
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /tmp/pr-body.md \
             | head -n1 | grep -oE '[0-9]+' || true)
           if [ -n "$issue" ]; then
-            gh issue view "$issue" --json number,title,body,comments \
-              | jq -r '
-                  .comments |= map(select(
-                    (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                    and (.body | contains("<!-- factory:status -->") | not)))
-                  | "# Ticket #" + (.number|tostring) + ": " + .title + "\n\n" + .body
-                    + (if (.comments | length) > 0
-                       then "\n\n## Comments\n"
-                         + ([.comments[] | "\n### " + .author.login + " (" + .createdAt + ")\n\n" + .body + "\n"] | join(""))
-                       else "" end)' \
-              > /tmp/review-spec.md
+            # 50 is SUB_ISSUE_LIMIT in .sandcastle/agent-workflows/decide/
+            # spec-step.ts, written out: that module is in the pull request's
+            # checkout, which its own changes may have rewritten.
+            # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+            gh api graphql \
+              -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$issue" \
+              -f query='
+                query($owner: String!, $repo: String!, $n: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    issue(number: $n) { subIssues(first: 50) { totalCount nodes { number } } }
+                  }
+                }' > /tmp/sub-issues.json
+            tickets=$(jq -r '.data.repository.issue.subIssues.nodes[].number' /tmp/sub-issues.json)
+            unread=$(jq '.data.repository.issue.subIssues | .totalCount - (.nodes | length)' /tmp/sub-issues.json)
+            if [ -z "$tickets" ]; then
+              render "$issue" "Ticket" > /tmp/review-spec.md
+            else
+              {
+                render "$issue" "Spec"
+                for ticket in $tickets; do
+                  echo ""
+                  render "$ticket" "Ticket"
+                done
+                if [ "$unread" -gt 0 ]; then
+                  echo ""
+                  echo "The spec has ${unread} more tickets than the 50 shown here, so this list of its tickets is incomplete."
+                fi
+              } > /tmp/review-spec.md
+              if [ "$unread" -gt 0 ]; then
+                echo "::warning::Spec #${issue} has ${unread} tickets past the 50 the review reads."
+              fi
+            fi
           else
             echo "No spec available: this PR does not say which ticket it closes." \
               > /tmp/review-spec.md
@@ -178,8 +213,6 @@ jobs:
           cache-dependency-path: .sandcastle/package-lock.json
 
       - name: Install the factory's agent scripts
-        # Sandcastle, tsx and zod, from .sandcastle/package.json. The app's own
-        # build is Maven, so the factory keeps its Node packages to itself.
         run: npm ci --prefix .sandcastle
 
       - name: Install Claude Code
