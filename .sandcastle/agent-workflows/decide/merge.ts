@@ -3,18 +3,10 @@
 // its review stated, the files it changes, whether it is a draft, its review
 // and CI results, and the switch. No GitHub calls: plain data in, an action
 // and its reason out. Node runs it with no packages. Why the factory merges
-// these itself: docs/adr/0019-the-factory-merges-small-safe-pull-requests.md.
-//
-// GitHub's own guards don't fit. Its auto-merge (`gh pr merge --auto`) merges
-// once the required checks and approvals pass, and none of those reads a
-// points label or the risk and door a review recorded. A ruleset or required
-// check that did would hold up every pull request it leaves to a person too,
-// the maintainer's own merge of them included. CODEOWNERS and a ruleset's
-// bypass list can't guard the protected files: FACTORY_PAT is the
-// maintainer's token, so the code owner would have to approve their own pull
-// request, which GitHub refuses, and a bypass for the maintainer frees the
-// factory too. Not `path.matchesGlob` for the protected paths: its `**`
-// skips dot-files and dot-folders, with no option to match them.
+// these itself, and why GitHub's auto-merge, rulesets and CODEOWNERS don't fit:
+// docs/adr/0019-the-factory-merges-small-safe-pull-requests.md. Not
+// `path.matchesGlob` for the protected paths: its `**` skips dot-files and
+// dot-folders, with no option to match them.
 import { markersIn, mergeMarker, type MergeKind, readMergeMarker, short } from "./factory.ts";
 import { PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES } from "./push.ts";
 import { afterResults, bothPassed, lastPass, type ResultFacts } from "./results.ts";
