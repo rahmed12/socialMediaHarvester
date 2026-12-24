@@ -3,7 +3,7 @@
 import {
   type Door,
   DOORS,
-  known,
+  knownOrNull,
   LOOP_LABELS,
   markersIn,
   type PullRequestHistory,
@@ -112,8 +112,8 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
   }
   // The reviewer's own minor fixes are in the result, so it is for the head after them.
   // The result comes from the agent's job, so only a known risk or door counts.
-  const risk = review.risk && known(RISKS, review.risk.value) ? review.risk : null;
-  const door = review.door && known(DOORS, review.door.value) ? review.door : null;
+  const risk = review.risk && knownOrNull(RISKS, review.risk.value) ? review.risk : null;
+  const door = review.door && knownOrNull(DOORS, review.door.value) ? review.door : null;
   const marker = reviewedMarker({ commit: review.head, risk: risk?.value ?? null, door: door?.value ?? null });
   const judged = [
     risk ? `Risk: ${risk.value}. ${risk.reason}` : "Risk: not stated, so the review cannot count as low risk.",

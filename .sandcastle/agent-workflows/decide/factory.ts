@@ -116,12 +116,23 @@ export const cleanMergeMarker = (merge: string, startedFrom: string) =>
  */
 export const readyMarker = (commit: string) => `<!-- factory:ready ${commit} -->`;
 
+/** What agent-ci-result.yml decided about merging a commit: merged it, saw GitHub refuse it, or left it to a person. */
+export const MERGE_KINDS = ["merge", "refused", "leave"] as const;
+export type MergeKind = (typeof MERGE_KINDS)[number];
+
+/**
+ * Ends agent-ci-result.yml's comment on its merge decision, so it says each
+ * decision on a commit once.
+ */
+export const mergeMarker = (kind: MergeKind, commit: string) => `<!-- factory:merge ${kind} ${commit} -->`;
+
 // Each marker counts only where it ends its comment, not quoted inside it.
 const ROUND = /<!-- factory:round (\S+) (\S+) -->\s*$/;
 // One from before risk and door were asked for has neither.
 const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40})(?: risk:(\S+) door:(\S+))? -->\s*$/;
 const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
 const READY = /<!-- factory:ready ([0-9a-f]{40}) -->\s*$/;
+const MERGE = /<!-- factory:merge (\S+) ([0-9a-f]{40}) -->\s*$/;
 
 /** The comments a marker ends, oldest first, each with what `read` found in it and when it was posted. */
 export function markersIn<T>(comments: PullRequestHistory["comments"], read: (body: string) => T | null) {
@@ -139,11 +150,11 @@ export function readRoundMarker(body: string): { kind: RoundKind; label: string 
 
 export function readReviewedMarker(body: string): ReviewedMarker | null {
   const match = REVIEWED.exec(body);
-  return match ? { commit: match[1], risk: known(RISKS, match[2]), door: known(DOORS, match[3]) } : null;
+  return match ? { commit: match[1], risk: knownOrNull(RISKS, match[2]), door: knownOrNull(DOORS, match[3]) } : null;
 }
 
 /** value, when it is one of values; null otherwise, so an unknown one fails closed. */
-export function known<T extends string>(values: readonly T[], value: string | undefined): T | null {
+export function knownOrNull<T extends string>(values: readonly T[], value: string | undefined): T | null {
   return (values as readonly string[]).includes(value ?? "") ? (value as T) : null;
 }
 
@@ -154,4 +165,10 @@ export function readCleanMergeMarker(body: string): { merge: string; startedFrom
 
 export function readReadyMarker(body: string): string | null {
   return READY.exec(body)?.[1] ?? null;
+}
+
+export function readMergeMarker(body: string): { kind: MergeKind; commit: string } | null {
+  const match = MERGE.exec(body);
+  const kind = knownOrNull(MERGE_KINDS, match?.[1]);
+  return match && kind ? { kind, commit: match[2] } : null;
 }

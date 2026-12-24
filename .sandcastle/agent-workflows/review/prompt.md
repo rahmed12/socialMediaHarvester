@@ -48,7 +48,7 @@ judgement a reason:
 - **Door**: two-way or one-way. **Two-way**: reverting the commit fully
   undoes the change. **One-way**: a revert leaves something behind, such as
   a migration that ran, data written in a new format, a message sent, or a
-  URL or API that clients outside this repository start to rely on.
+  URL or API that callers outside this repository start to rely on.
 
 A pull request that passes with low risk and a two-way door may merge
 without a person, so when in doubt, say high or one-way.

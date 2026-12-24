@@ -12,8 +12,8 @@ name: Agent — Implement A Ticket
 #   agent committed, carrying the ticket's `points:<N>` label.
 #
 #   Then it hands that pull request to the reviewer: it adds `agent:review`,
-#   which starts agent-review.yml. The PR goes ready once its review and
-#   CI have both passed for the same commit. It merges itself only as
+#   which starts agent-review.yml. The PR goes ready once its review and CI
+#   have both passed for the same commit. It merges itself only as
 #   docs/agents/software-factory-merging.md says; a person merges the rest.
 #
 #   Every run pushes to a branch of its own, `agent/issue-<n>-<run id>`. A

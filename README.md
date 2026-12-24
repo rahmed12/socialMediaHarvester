@@ -143,7 +143,6 @@ Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v se
 - [ ] `gh auth status` is logged in with the `repo` and `workflow` scopes. Fix: `gh auth login`.
 - [ ] The labels exist. Check: `gh label list`. Fix: `scripts/create-github-labels`.
 - [ ] The software factory is set up, if you use it: its workflows, labels and setup steps are in [`docs/agents/software-factory.md`](docs/agents/software-factory.md).
-- [ ] The factory merges its own small, safe pull requests, if you want it to: it is off until the repository variable is set. Check: `gh variable list` shows `FACTORY_MERGES_SMALL_SAFE_PRS` as `true`. Fix: `gh variable set FACTORY_MERGES_SMALL_SAFE_PRS --body true`; `--body false` stops it. Which pull requests qualify: [`docs/agents/software-factory-merging.md`](docs/agents/software-factory-merging.md).
 
 ### Final check
 

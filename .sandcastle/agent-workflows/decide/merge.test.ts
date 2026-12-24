@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeOrLeave, type MergeFacts } from "./merge.ts";
-import { green, HEAD, markedReady, passedReview, resultFacts } from "./test-facts.ts";
+import { cleanMerge, green, HEAD, markedReady, passedReview, resultFacts, REVIEWED } from "./test-facts.ts";
 
 /** A factory pull request that merges itself; each test changes the one fact it is about. */
 function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
@@ -13,6 +13,7 @@ function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<Merg
     files: [{ path: "src/main/java/App.java", previousPath: null }],
     changedFiles: 1,
     mergeSwitch: "true",
+    isDraft: true,
     ...overrides,
   };
 }
@@ -38,7 +39,7 @@ describe("a pull request that meets every condition", () => {
       commit: HEAD,
       merged: {
         reason:
-          "This pull request merged itself. The review passed and CI is green, both for c0ffee0. " +
+          "This pull request merged itself: the review passed and CI is green, both for c0ffee0. " +
           "It is 2 points, the review judged it low risk and a two-way door, it changes no file only a person " +
           "merges, and the switch for merging small, safe pull requests is on (`FACTORY_MERGES_SMALL_SAFE_PRS`).",
         marker: `<!-- factory:merge merge ${HEAD} -->`,
@@ -58,6 +59,20 @@ describe("a pull request that meets every condition", () => {
     const answer = mergeOrLeave(eligible({}, { labels: ["points:1"] }));
 
     assert.match(answer.action === "merge" ? answer.merged.reason : "", /It is 1 point, /);
+  });
+
+  test("whose review was of an earlier commit, kept through a clean merge of the base, names both commits", () => {
+    const answer = mergeOrLeave(eligible({ comments: [passedReview(REVIEWED), cleanMerge(HEAD, REVIEWED)] }));
+
+    assert.equal(answer.action, "merge");
+    assert.match(
+      answer.action === "merge" ? answer.merged.reason : "",
+      /^This pull request merged itself: CI passed on c0ffee0; the review passed on b0b0000, and the commits since only merge the base cleanly\. It is 2 points, /,
+    );
+  });
+
+  test("marked ready already and still ready merges", () => {
+    assert.equal(mergeOrLeave(eligible({ isDraft: false, comments: [passedReview(HEAD), markedReady(HEAD)] })).action, "merge");
   });
 
   test("however many files it changes", () => {
@@ -140,6 +155,13 @@ describe("each single reason that leaves the merge to a person", () => {
     );
   });
 
+  test("a draft again after the factory marked it ready: a person's", () => {
+    assert.match(
+      onlyReason(eligible({ isDraft: true, comments: [passedReview(HEAD), markedReady(HEAD)] })),
+      /- it is a draft: a person made it one after the factory marked it ready\.$/,
+    );
+  });
+
   test("a list of files GitHub cut short", () => {
     assert.match(onlyReason(eligible({ changedFiles: 2 })), /- GitHub listed 1 of its 2 files, so the rest are unchecked\.$/);
   });
@@ -154,9 +176,9 @@ describe("protected files, whatever the reviewer says", () => {
     ["scripts/mutation-test", "a script the agents or CI run"],
     ["scripts/mutation_test_verdicts_runs.py", "a script the agents or CI run"],
     ["scripts/git-hooks/pre-commit", "a script the agents or CI run"],
-    [".agents/skills/tdd/SKILL.md", "a skill"],
-    [".claude/settings.json", "a skill"],
-    ["skills-lock.json", "a skill"],
+    [".agents/skills/tdd/SKILL.md", "a skill or Claude Code setting"],
+    [".claude/settings.json", "a skill or Claude Code setting"],
+    ["skills-lock.json", "a skill or Claude Code setting"],
     ["AGENTS.md", "agent instructions"],
     ["CLAUDE.md", "agent instructions"],
     ["frontend/AGENTS.md", "agent instructions"],
@@ -190,6 +212,21 @@ describe("protected files, whatever the reviewer says", () => {
     assert.match(
       onlyReason(eligible({ files: [{ path: "docs/old-pom.xml", previousPath: "pom.xml" }] })),
       /`pom\.xml` \(a dependency or build plugin\)/,
+    );
+  });
+
+  test("a file renamed into a protected path counts", () => {
+    assert.match(
+      onlyReason(eligible({ files: [{ path: "src/main/resources/db/migration/V27__posts.sql", previousPath: "docs/posts.sql" }] })),
+      /`src\/main\/resources\/db\/migration\/V27__posts\.sql` \(a migration\)\.$/,
+    );
+  });
+
+  test("a deleted protected file counts", () => {
+    // GitHub lists a deleted file by its path, with no previous one.
+    assert.match(
+      onlyReason(eligible({ files: [{ path: "scripts/verify-branch", previousPath: null }] })),
+      /`scripts\/verify-branch` \(a script the agents or CI run\)\.$/,
     );
   });
 
@@ -281,6 +318,7 @@ describe("a decision already on record", () => {
     };
     const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), recorded] }));
 
+    assert.equal(answer.action, "leave");
     assert.equal(answer.action === "leave" && answer.alreadyOnRecord, true);
   });
 
@@ -291,6 +329,7 @@ describe("a decision already on record", () => {
     };
     const answer = mergeOrLeave(eligible({ comments: [passedReview(HEAD), refused] }));
 
+    assert.equal(answer.action, "merge");
     assert.equal(answer.action === "merge" && answer.refused.alreadyOnRecord, true);
   });
 
@@ -299,7 +338,7 @@ describe("a decision already on record", () => {
       body: `GitHub refused to merge c0ffee0 …\n<!-- factory:status --><!-- factory:merge refused ${HEAD} -->`,
       at: "2026-12-23T11:51:00Z",
     };
-    const answer = mergeOrLeave(eligible({ comments: [passedReview(HEAD), markedReady(HEAD), refused] }));
+    const answer = mergeOrLeave(eligible({ isDraft: false, comments: [passedReview(HEAD), markedReady(HEAD), refused] }));
 
     assert.equal(answer.action, "merge");
     assert.equal(answer.action === "merge" && answer.refused.alreadyOnRecord, true);
@@ -312,6 +351,29 @@ describe("a decision already on record", () => {
     };
     const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), recorded] }));
 
+    assert.equal(answer.action, "leave");
+    assert.equal(answer.action === "leave" && answer.alreadyOnRecord, false);
+  });
+
+  test("a draft a person made is left, and said once per commit", () => {
+    const recorded = {
+      body: `Left to a person: … a draft …\n<!-- factory:status --><!-- factory:merge leave ${HEAD} -->`,
+      at: "2026-12-23T11:55:00Z",
+    };
+    const answer = mergeOrLeave(eligible({ isDraft: true, comments: [passedReview(HEAD), markedReady(HEAD), recorded] }));
+
+    assert.equal(answer.action, "leave");
+    assert.equal(answer.action === "leave" && answer.alreadyOnRecord, true);
+  });
+
+  test("a marker quoted inside a comment is not on record", () => {
+    const quoted = {
+      body: `A person quotes \`<!-- factory:merge leave ${HEAD} -->\` here.`,
+      at: "2026-12-23T10:30:00Z",
+    };
+    const answer = mergeOrLeave(eligible({ mergeSwitch: "", comments: [passedReview(HEAD), quoted] }));
+
+    assert.equal(answer.action, "leave");
     assert.equal(answer.action === "leave" && answer.alreadyOnRecord, false);
   });
 });

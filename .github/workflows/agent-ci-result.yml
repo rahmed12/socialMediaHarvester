@@ -32,10 +32,11 @@ name: Agent — Act On A Pull Request's CI Result
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label, and the merge. A label
-#     added with GITHUB_TOKEN would start no workflow, and a comment from it
-#     would not be one of the factory's, which the round count reads.
-#   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe pull requests
-#     (docs/agents/software-factory.md, "Setting it up").
+#     added with GITHUB_TOKEN would start no workflow, nor would a merge made
+#     with it start any on main; and a comment from it would not be one of
+#     the factory's, which the round count reads.
+#   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe
+#     pull requests (docs/agents/software-factory.md, "Setting it up").
 #   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
 #
 # A CAUTION THAT COMES WITH IT
@@ -216,21 +217,23 @@ jobs:
       - name: Decide whether it merges itself
         # Whenever review and CI both passed for the head, marked ready this
         # run or already, so a merge GitHub refused is tried again on a later
-        # run, the hourly one included. The files it changes and the switch
-        # join the facts. The files are read after the head, so a push in
-        # between changes the head, and the merge of the old one is refused.
+        # run, the hourly one included. The files are read after the head, so
+        # a push in between changes the head, and the merge of the old one is
+        # refused.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
+          SMALL_SAFE_MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" \
             --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' \
             | jq -s . > "$RUNNER_TEMP/files.json"
-          changed="$(gh pr view "$PR_NUMBER" --json changedFiles --jq .changedFiles)"
-          jq --slurpfile files "$RUNNER_TEMP/files.json" --argjson changedFiles "$changed" --arg mergeSwitch "$MERGE_SWITCH" \
-            '. + {files: $files[0], $changedFiles, $mergeSwitch}' "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
+          gh pr view "$PR_NUMBER" --json changedFiles,isDraft > "$RUNNER_TEMP/files-and-draft.json"
+          jq --slurpfile files "$RUNNER_TEMP/files.json" --slurpfile pr "$RUNNER_TEMP/files-and-draft.json" \
+            --arg mergeSwitch "$SMALL_SAFE_MERGE_SWITCH" \
+            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, $mergeSwitch}' \
+            "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
           jq . "$RUNNER_TEMP/merge.json"
 
@@ -405,7 +408,11 @@ jobs:
             printf '[Logs](%s).\n' "$RUN_URL"
             printf '<!-- factory:status -->%s\n' "$(jq -r "$decision.marker" "$merge")"
           } > /tmp/merge.md
-          gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md
+          if ! gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md; then
+            # Merged: needs-a-human on a merged pull request would ask a person for nothing.
+            [ "$decision" = .merged ] || exit 1
+            echo "::warning::It merged, but the comment saying why could not be posted; the error is above."
+          fi
 
       - name: Stop for a person when deciding or acting failed
         # Only on a factory pull request, so nobody is left thinking a fix or
