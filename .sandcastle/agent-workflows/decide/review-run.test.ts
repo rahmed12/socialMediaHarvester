@@ -1,15 +1,16 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { REVIEW } from "./factory.ts";
 import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
 function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
   return {
     jobs: { claim: "success", review: "success", push: "success" },
     push: { decision: "push", reason: "No file is protected.", fallback: false, fallbackUrl: "" },
-    branch: "agent/issue-150-1",
-    fallbackBranch: "agent/issue-150-1-99",
+    branch: "agent/issue-101-1",
+    fallbackBranch: "agent/issue-101-1-99",
     review: { reviewedCommit: "a1b2c3d4e5", head: "a1b2c3d4e5", findings: [], risk: null, door: null },
-    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
+    labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
     ...overrides,
   };
@@ -101,7 +102,7 @@ describe("a run that did not get as far as the review's outcome", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "`agent/issue-150-1` moved during the run, so the review's fixes went to `agent/issue-150-1-99`, opened as " +
+        "`agent/issue-101-1` moved during the run, so the review's fixes went to `agent/issue-101-1-99`, opened as " +
         "https://github.test/pull/7. Keep one of the two pull requests and close the other.",
     });
   });

@@ -47,7 +47,7 @@ function runStep(t: { after: (fn: () => void) => void }, answer: MergeAnswer, ex
     env: {
       PATH: `${root}:${process.env.PATH}`,
       RUNNER_TEMP: root,
-      PR_NUMBER: "228",
+      PR_NUMBER: "900",
       RUN_URL: "https://github.test/runs/1",
       MERGE_EXIT: String(exits.merge),
       COMMENT_EXIT: String(exits.comment),

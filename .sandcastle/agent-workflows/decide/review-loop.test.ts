@@ -1,5 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { IMPLEMENT, REVIEW } from "./factory.ts";
 import { nextLoopStep, withStops, type Finding, type LoopFacts, type ReviewResult, type VerdictFinding } from "./review-loop.ts";
 import { factoryRound } from "./test-facts.ts";
 
@@ -29,7 +30,7 @@ const FIXED_HEAD = "f00dfeed00000000000000000000000000000000";
 function facts(overrides: Partial<LoopFacts> = {}): LoopFacts {
   return {
     review: review(),
-    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
+    labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
     ...overrides,
   };
@@ -266,9 +267,9 @@ describe("the verdict's Stops section", () => {
 });
 
 describe("rounds", () => {
-  const personLabel = { label: "agent:review", at: "2026-12-23T10:00:00Z" };
-  const first = factoryRound("Round 1 of 2: the review of 1111111 fixed 1 serious finding.", "review", "agent:review", "2026-12-23T10:30:00Z");
-  const second = factoryRound("Round 2 of 2: the review of 2222222 fixed 2 serious findings.", "review", "agent:review", "2026-12-23T11:00:00Z");
+  const personLabel = { label: REVIEW, at: "2026-12-23T10:00:00Z" };
+  const first = factoryRound("Round 1 of 2: the review of 1111111 fixed 1 serious finding.", "review", REVIEW, "2026-12-23T10:30:00Z");
+  const second = factoryRound("Round 2 of 2: the review of 2222222 fixed 2 serious findings.", "review", REVIEW, "2026-12-23T11:00:00Z");
   const fixedAgain = review({ head: FIXED_HEAD, findings: [serious("A null post id throws")] });
 
   test("a round the factory started counts, so the next one is the second", () => {
@@ -308,7 +309,7 @@ describe("rounds", () => {
     const step = nextLoopStep(
       facts({
         review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: "agent:implement", at: "2026-12-23T11:00:05Z" }],
+        labelsAdded: [personLabel, first.label, { label: IMPLEMENT, at: "2026-12-23T11:00:05Z" }],
         comments: [first.comment, ciFix],
       }),
     );
@@ -325,7 +326,7 @@ describe("rounds", () => {
     const step = nextLoopStep(
       facts({
         review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: "agent:review", at: "2026-12-23T11:00:05Z" }],
+        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T11:00:05Z" }],
         comments: [first.comment, unreviewed],
       }),
     );
@@ -337,7 +338,7 @@ describe("rounds", () => {
     const step = nextLoopStep(
       facts({
         review: fixedAgain,
-        labelsAdded: [personLabel, first.label, second.label, { label: "agent:review", at: "2026-12-23T12:00:00Z" }],
+        labelsAdded: [personLabel, first.label, second.label, { label: REVIEW, at: "2026-12-23T12:00:00Z" }],
         comments: [first.comment, second.comment],
       }),
     );
@@ -358,11 +359,11 @@ describe("rounds", () => {
   });
 
   test("an announcement whose label never came does not make a person's later label the factory's", () => {
-    const lost = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", "agent:review", "2026-12-23T11:00:00Z");
+    const lost = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", REVIEW, "2026-12-23T11:00:00Z");
     const step = nextLoopStep(
       facts({
         review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: "agent:review", at: "2026-12-23T12:00:00Z" }],
+        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T12:00:00Z" }],
         comments: [first.comment, lost.comment],
       }),
     );
@@ -378,7 +379,7 @@ describe("rounds", () => {
     const step = nextLoopStep(
       facts({
         review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: "agent:review", at: "2026-12-23T11:00:05Z" }],
+        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T11:00:05Z" }],
         comments: [first.comment, quoted],
       }),
     );
@@ -393,7 +394,7 @@ describe("rounds", () => {
     const step = nextLoopStep(
       facts({
         review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: "agent:review", at: "2026-12-23T10:46:30Z" }],
+        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T10:46:30Z" }],
         comments: [first.comment, update],
       }),
     );

@@ -8,7 +8,7 @@ function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<Merg
   return {
     ...resultFacts(
       { ci: green, comments: [passedReview(HEAD)] },
-      { headRefName: "agent/issue-228-1", labels: ["points:2"], ...pullRequest },
+      { headRefName: "agent/issue-101-1", labels: ["points:2"], ...pullRequest },
     ),
     files: [{ path: "src/main/java/App.java", previousPath: null }],
     changedFiles: 1,
@@ -148,8 +148,8 @@ describe("each single reason that leaves the merge to a person", () => {
 
   test("a whole spec's pull request", () => {
     assert.match(
-      onlyReason(eligible({}, { headRefName: "agent/spec-206" })),
-      /- it is a whole spec's pull request \(`agent\/spec-206`\)\.$/,
+      onlyReason(eligible({}, { headRefName: "agent/spec-100" })),
+      /- it is a whole spec's pull request \(`agent\/spec-100`\)\.$/,
     );
   });
 

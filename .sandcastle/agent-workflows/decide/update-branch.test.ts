@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import { afterUpdate, checkConflicts, mayUpdate, type OpenPullRequest, type UpdatedFacts } from "./update-branch.ts";
 
 const STARTED_FROM = "5a5a000000000000000000000000000000000000";
@@ -27,7 +28,7 @@ test("updates each factory pull request that conflicts with its base, and leaves
   const check = checkConflicts([
     pullRequest(301, { mergeable: "CONFLICTING" }),
     pullRequest(302),
-    pullRequest(303, { headRefName: "agent/spec-206", mergeable: "CONFLICTING" }),
+    pullRequest(303, { headRefName: "agent/spec-100", mergeable: "CONFLICTING" }),
   ]);
 
   assert.deepEqual(numbers(check.update), [301, 303]);
@@ -45,8 +46,8 @@ test("asks again about a pull request whose mergeability GitHub has not worked o
 
 test("never updates a person's pull request, nor one from another repository, whatever its mergeability", () => {
   const check = checkConflicts([
-    pullRequest(305, { headRefName: "spec-206-part-4", mergeable: "CONFLICTING" }),
-    pullRequest(306, { headRefName: "worktree-agent-a5bd2264", mergeable: "UNKNOWN" }),
+    pullRequest(305, { headRefName: "fix-login", mergeable: "CONFLICTING" }),
+    pullRequest(306, { headRefName: "try-new-charts", mergeable: "UNKNOWN" }),
     pullRequest(307, { isCrossRepository: true, mergeable: "CONFLICTING" }),
   ]);
 
@@ -61,8 +62,8 @@ test("never updates a person's pull request, nor one from another repository, wh
 
 test("leaves a conflicting pull request the factory stopped on, or that an agent is working on", () => {
   const check = checkConflicts([
-    pullRequest(308, { mergeable: "CONFLICTING", labels: ["needs-a-human"] }),
-    pullRequest(309, { mergeable: "CONFLICTING", labels: ["agent:in-progress"] }),
+    pullRequest(308, { mergeable: "CONFLICTING", labels: [PARKED] }),
+    pullRequest(309, { mergeable: "CONFLICTING", labels: [IN_PROGRESS] }),
   ]);
 
   assert.deepEqual(check.update, []);
@@ -120,14 +121,14 @@ test("a clean merge is followed by no review, and keeps the review of the head i
 
 test("a refused merge is followed by nothing, since nothing reached the pull request", () => {
   const answer = afterUpdate(
-    updated({ decision: "refuse", agentChangedFiles: [".github/workflows/ci.yml"], labels: ["agent:review"] }),
+    updated({ decision: "refuse", agentChangedFiles: [".github/workflows/ci.yml"], labels: [REVIEW] }),
   );
 
   assert.deepEqual(answer, { action: "nothing", reason: "Nothing was pushed, so nothing on the pull request changed." });
 });
 
 test("a clean merge starts the review the pull request was waiting for, which its conflict kept from starting", () => {
-  const answer = afterUpdate(updated({ labels: ["agent:review", "bug"] }));
+  const answer = afterUpdate(updated({ labels: [REVIEW, "bug"] }));
 
   assert.deepEqual(answer, {
     action: "review",
