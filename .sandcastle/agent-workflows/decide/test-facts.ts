@@ -1,4 +1,5 @@
 import type { RoundKind } from "./factory.ts";
+import type { ResultFacts } from "./results.ts";
 import type { SpecFacts, Ticket } from "./spec-step.ts";
 
 export function ticket(number: number, overrides: Partial<Ticket> = {}): Ticket {
@@ -34,3 +35,54 @@ export function factoryRound(summary: string, kind: RoundKind, label: string, at
     label: { label, at: new Date(Date.parse(at) + 5_000).toISOString() },
   };
 }
+
+// agent-ci-result.yml's facts, for results*.test.ts: a factory pull request whose CI failed on its head.
+
+export const HEAD = "c0ffee0000000000000000000000000000000000";
+export const CI_URL = "https://github.test/runs/1";
+const NOW = "2026-12-23T12:00:00Z";
+
+export const ciRun = (conclusion: string | null, commit = HEAD) => ({
+  commit,
+  conclusion,
+  startedAt: "2026-12-23T11:30:00Z",
+  url: CI_URL,
+});
+
+export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
+  return {
+    now: NOW,
+    pullRequest: {
+      number: 226,
+      state: "OPEN",
+      head: HEAD,
+      headCommittedAt: "2026-12-23T11:20:00Z",
+      baseCommittedAt: "2026-12-23T09:00:00Z",
+      headRefName: "agent/issue-226-1",
+      isCrossRepository: false,
+      mergeable: "MERGEABLE",
+      labels: [],
+      ...pullRequest,
+    },
+    ci: ciRun("failure"),
+    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
+    comments: [],
+    ...overrides,
+  };
+}
+
+export const REVIEWED = "b0b0000000000000000000000000000000000000";
+
+/** Review's finish job's comment on a passing review. */
+export const passedReview = (commit: string) => ({
+  body: `The review of ${commit.slice(0, 7)} found nothing.\n<!-- factory:status --><!-- factory:reviewed ${commit} -->`,
+  at: "2026-12-23T10:20:00Z",
+});
+
+/** Update-branch's report on a clean merge. */
+export const cleanMerge = (merge: string, parent: string) => ({
+  body: `Update-branch run **success**. <!-- factory:status -->\n\nA clean merge.\n<!-- factory:clean-merge ${merge} ${parent} -->\n`,
+  at: "2026-12-23T10:40:00Z",
+});
+
+export const green = ciRun("success");

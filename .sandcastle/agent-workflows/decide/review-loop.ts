@@ -57,19 +57,26 @@ export const EXTRA_ROUNDS = 2;
 /** The kinds of the factory's own loop labels that are rounds. */
 const COUNTED: RoundKind[] = ["review", "ci"];
 
+/** A finding the review left for a person: one with a stop reason, whatever its severity, or a serious one. */
+export const leftForAPerson = ({ severity, fixed, stop }: Pick<Finding, "severity" | "fixed" | "stop">) =>
+  !fixed && (stop !== null || severity === "serious");
+
+/** A finding left for a person, as the stop's reason and the verdict's `## Stops` name it. */
+const withItsReason = ({ summary, stop }: Pick<Finding, "summary" | "stop">) =>
+  `${summary} (${stop ? STOP_REASONS[stop] : "no reason given"})`;
+
 export function nextLoopStep(facts: LoopFacts): LoopStep {
   const { review } = facts;
   if (!review) return { action: "stop", reason: "The review produced no result, so nothing says it passed." };
   const reviewOf = `review of ${short(review.reviewedCommit)}`;
-  const serious = review.findings.filter((finding) => finding.severity === "serious");
-  const left = serious.filter((finding) => !finding.fixed);
+  const left = review.findings.filter(leftForAPerson);
   if (left.length > 0) {
-    const why = ({ summary, stop }: Finding) => `${summary} (${stop ? STOP_REASONS[stop] : "no reason given"})`;
     return {
       action: "stop",
-      reason: `The ${reviewOf} left ${count(left.length, "serious finding")} for a person: ${left.map(why).join("; ")}.`,
+      reason: `The ${reviewOf} left ${count(left.length, "finding")} for a person: ${left.map(withItsReason).join("; ")}.`,
     };
   }
+  const serious = review.findings.filter((finding) => finding.severity === "serious");
   if (serious.length > 0) {
     const fixed = `fixed ${count(serious.length, "serious finding")}`;
     const what = serious.map((finding) => finding.summary).join("; ");
@@ -99,6 +106,38 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
       `The ${reviewOf} found nothing serious: ` +
       `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`,
   };
+}
+
+/** A finding as the review's structured output gives it, where it was left included. */
+export interface VerdictFinding extends Finding {
+  path: string | null;
+  line: number | null;
+  /** The inline comment: the rule or spec line it breaks, and what to do instead. */
+  body: string | null;
+}
+
+/**
+ * The verdict with its `## Stops` section made from the findings left for a
+ * person, so a stop is never only in its text: in place of the agent's own
+ * section, or else before the retro's list, or at the end.
+ */
+export function withStops(verdict: string, findings: VerdictFinding[]): string {
+  const left = findings.filter(leftForAPerson);
+  const items = left.map((finding) => {
+    const where = finding.path ? ` \`${finding.path}${finding.line ? `:${finding.line}` : ""}\`` : "";
+    const body = finding.body ? `\n\n${finding.body.replace(/^/gm, "  ")}` : "";
+    return `- ${withItsReason(finding)}${where}${body}`;
+  });
+  const section = ["## Stops", "", ...(items.length > 0 ? items : ["None."]), ""];
+  const lines = verdict.split("\n");
+  const start = lines.findIndex((line) => /^## Stops\s*$/.test(line));
+  if (start >= 0) {
+    const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+    return [...lines.slice(0, start), ...section, ...lines.slice(next >= 0 ? next : lines.length)].join("\n");
+  }
+  const retro = lines.findIndex((line) => line.startsWith("## Rules this review wanted"));
+  if (retro >= 0) return [...lines.slice(0, retro), ...section, ...lines.slice(retro)].join("\n");
+  return [verdict.replace(/\n*$/, ""), "", ...section].join("\n");
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;

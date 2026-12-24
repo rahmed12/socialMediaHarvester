@@ -31,7 +31,10 @@ export const reviewSchema = z
             .string()
             .min(1)
             .nullable()
-            .describe("For a finding you left: the file, relative to the repository root. null for a fixed one."),
+            .describe(
+              "For a finding you left: the file, relative to the repository root. null for a fixed one, or one " +
+                "about no file, such as a contradiction in the spec."
+            ),
           line: z
             .number()
             .int()

@@ -1,6 +1,7 @@
 // What agent-review.yml's finish job does once the run's jobs have ended:
 // stop for a person when the run did not get as far as the review's outcome,
 // and otherwise whatever that outcome means (review-loop.ts).
+import { FACTORY_BRANCH_PREFIX } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
 
@@ -16,7 +17,15 @@ export interface ReviewRunFacts extends LoopFacts {
   fallbackBranch: string;
 }
 
-export function afterReviewRun(facts: ReviewRunFacts): LoopStep {
+/**
+ * A pass marks the pull request ready only when it is a person's: on the
+ * factory's own, agent-ci-result.yml does once CI is green on the same commit.
+ */
+export type ReviewRunStep =
+  | Exclude<LoopStep, { action: "pass" }>
+  | (Extract<LoopStep, { action: "pass" }> & { ready: boolean });
+
+export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
   const { push } = facts;
   if (push.decision === "refuse") {
     return {
@@ -70,6 +79,13 @@ export function afterReviewRun(facts: ReviewRunFacts): LoopStep {
     };
   }
   const step = nextLoopStep(facts);
+  if (step.action === "pass") {
+    const ready = !facts.branch.startsWith(FACTORY_BRANCH_PREFIX);
+    const next = ready
+      ? "Not a factory branch, so it goes ready; the merge is yours."
+      : "CI on this commit decides what comes next.";
+    return { ...step, ready, reason: `${step.reason} ${next}` };
+  }
   if (step.action !== "stop") return step;
   return {
     action: "stop",

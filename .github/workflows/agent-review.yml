@@ -52,10 +52,11 @@ name: Agent — Review A Pull Request
 #   `finish` asks the decision module
 #   (.sandcastle/agent-workflows/decide/review-run.ts) what the run comes to
 #   and carries out its answer, as docs/agents/software-factory.md, "The
-#   review loop", says. Only CI's result marks the PR ready, so a pass here
-#   only records the commit it is for. However the run ends, `finish` last
-#   starts agent-ci-result.yml for the PR, since CI may have ended while this
-#   run was on it.
+#   review loop", says. A pass records the commit it is for; on a factory
+#   PR only CI's result marks it ready, and a person's PR, which
+#   agent-ci-result.yml leaves alone, goes ready here. However the run ends,
+#   `finish` last starts agent-ci-result.yml for the PR, since CI may have
+#   ended while this run was on it.
 #
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
@@ -497,10 +498,13 @@ jobs:
               {
                 jq -r .reason "$answer"
                 echo ""
-                printf 'CI on this commit decides what comes next. [Logs](%s).\n' "$RUN_URL"
+                printf '[Logs](%s).\n' "$RUN_URL"
                 printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
               } > /tmp/passed.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/passed.md
+              if [ "$(jq -r .ready "$answer")" = "true" ]; then
+                gh pr ready "$PR_NUMBER"
+              fi
               exit 0
               ;;
             review-again | stop) ;;

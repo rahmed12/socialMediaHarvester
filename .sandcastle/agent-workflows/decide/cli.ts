@@ -5,7 +5,7 @@
 // that run it install no packages.
 import { readFileSync } from "node:fs";
 import { pushOrRefuse } from "./push.ts";
-import { afterResults, whyLeftAlone } from "./results.ts";
+import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
 import { SUB_ISSUE_LIMIT, specBranch } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
@@ -16,8 +16,9 @@ import { afterUpdate, checkConflicts, mayUpdate } from "./update-branch.ts";
 const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   survey: surveySpecs,
   push: pushOrRefuse,
-  results: afterResults,
+  results: resultsAnswer,
   "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
+  "factory-pull-requests": factoryPullRequests,
   "review-run": afterReviewRun,
   conflicts: checkConflicts,
   "update-branch": mayUpdate,

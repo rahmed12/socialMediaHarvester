@@ -17,7 +17,9 @@ findings build on it.
 Where the spec leaves a gap, settle it yourself as
 docs/agents/software-factory.md, "Stop reasons", says, hold the diff to it, and
 list it under Assumptions in your verdict. Leave the human reviewer a decision
-only for a stop reason in that section. Fix every other finding on
+only for a stop reason in that section, as a finding you leave with that
+reason: whatever its severity, it stops the pull request for a person. Fix
+every other finding on
 `{{BRANCH}}`, judgement calls and mild smells included, at its root: the
 deepest change the diff's code allows (skill `codebase-design`). Commit each
 fix through the pre-commit hook (no `--no-verify`).
@@ -52,12 +54,12 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
     ## Assumptions
     Each gap in the spec you settled, as "Stop reasons" says.
 
-    ## Stops
-    Each decision left to the person, as "Stop reasons" says.
-
     ## Rules this review wanted and could not find
     Anything you wanted to fail the change for that no standard covers.
     The retro reads this list.
+
+Leave out `## Stops`: the workflow writes it, before the last section, from the
+findings you leave with a stop reason.
 
 The verdict shows a before and an after for each fix you commit: the test that
 failed before your fix and passes after it, from your own `./mvnw test`
