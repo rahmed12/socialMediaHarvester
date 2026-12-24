@@ -10,29 +10,18 @@ import {
   roundMarker,
   short,
 } from "./factory.ts";
-import { ONLY_A_PERSON_CHANGES } from "./push.ts";
 
-/** The stop reasons in docs/agents/software-factory.md, "Stop reasons". */
+/** The stop reasons in docs/agents/software-factory.md, "Stop reasons", by name. */
 export const STOP_REASONS = {
   "one-way-door": "a one-way door",
   contradiction: "a contradiction in the ticket or spec",
   "security-or-data-loss": "a security or data-loss decision",
   "outside-the-repository": "something outside the repository",
+  // Reason 5. The key is the name the review's schema gave it before it was a stop reason.
+  "protected-file": "a file the factory may not change",
 } as const;
 
 export type StopReason = keyof typeof STOP_REASONS;
-
-/**
- * Why a review leaves a serious finding to a person: one of the stop reasons,
- * or a fix in the files only a person changes, which is no stop reason, only
- * work the review may not do.
- */
-export const WHY_LEFT = {
-  ...STOP_REASONS,
-  "protected-file": `its fix is in ${ONLY_A_PERSON_CHANGES.join(" or ")}, which the review may not change`,
-} as const;
-
-export type WhyLeft = keyof typeof WHY_LEFT;
 
 export type Severity = "serious" | "minor";
 
@@ -40,8 +29,8 @@ export interface Finding {
   summary: string;
   severity: Severity;
   fixed: boolean;
-  /** Why a finding was left unfixed; null for a fixed one. */
-  stop: WhyLeft | null;
+  /** The stop reason a finding was left unfixed for; null for a fixed one. */
+  stop: StopReason | null;
 }
 
 export interface ReviewResult {
@@ -75,7 +64,7 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
   const serious = review.findings.filter((finding) => finding.severity === "serious");
   const left = serious.filter((finding) => !finding.fixed);
   if (left.length > 0) {
-    const why = ({ summary, stop }: Finding) => `${summary} (${stop ? WHY_LEFT[stop] : "no reason given"})`;
+    const why = ({ summary, stop }: Finding) => `${summary} (${stop ? STOP_REASONS[stop] : "no reason given"})`;
     return {
       action: "stop",
       reason: `The ${reviewOf} left ${count(left.length, "serious finding")} for a person: ${left.map(why).join("; ")}.`,

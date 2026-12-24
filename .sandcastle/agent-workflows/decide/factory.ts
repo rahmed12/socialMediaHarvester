@@ -8,7 +8,15 @@ export const REVIEW = "agent:review";
 /** The label that starts the implementer on a pull request, a CI fix included. */
 export const IMPLEMENT = "agent:implement";
 
-/** An agent's run is on the issue or pull request now. */
+/** The label that puts a spec in the factory's queue. */
+export const IMPLEMENT_SPEC = "agent:implement-spec";
+
+/**
+ * Something is working on the issue or pull request: a factory run or a
+ * person's session, such as the local /implement-spec. The factory leaves a
+ * spec carrying it alone, so it puts the label on the ticket it builds and
+ * never on the spec.
+ */
 export const IN_PROGRESS = "agent:in-progress";
 
 /** The factory stopped here, and its comment says why: a person decides what happens next. */

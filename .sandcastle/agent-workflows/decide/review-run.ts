@@ -8,7 +8,7 @@ import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
 export type JobResult = "success" | "failure" | "cancelled" | "skipped";
 
 export interface ReviewRunFacts extends LoopFacts {
-  jobs: { review: JobResult; push: JobResult };
+  jobs: { claim: JobResult; review: JobResult; push: JobResult };
   /** The push action's answer; decision is null when it never answered. */
   push: { decision: PushAnswer["action"] | "nothing" | null; reason: string; fallback: boolean; fallbackUrl: string };
   /** The pull request's branch, and where the fixes go when its push is rejected. */
@@ -23,7 +23,16 @@ export function afterReviewRun(facts: ReviewRunFacts): LoopStep {
       action: "stop",
       reason:
         `The push job refused this review's fixes, so nothing was pushed. ${push.reason} The verdict lists what ` +
-        "the review found. Make those changes yourself, then re-add `agent:review` to review again.",
+        "the review found. If it names files only a person changes, make those changes yourself, then re-add " +
+        "`agent:review` to review again.",
+    };
+  }
+  if (facts.jobs.claim !== "success") {
+    return {
+      action: "stop",
+      reason:
+        "Claiming the pull request or reading its ticket failed or was cancelled, so no review ran. " +
+        "Re-add `agent:review` to retry.",
     };
   }
   if (facts.jobs.review === "failure") {

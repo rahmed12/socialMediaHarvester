@@ -68,14 +68,8 @@ name: Agent — Review A Pull Request
 #     with scripts/create-github-labels.
 #
 # WHERE THE TOKENS GO
-#   GH_TOKEN is set on the steps that call GitHub, never on the agent's job.
-#   In that job the PAT is used only before the agent starts: to move the
-#   labels and to read the PR body and the ticket. The agent's step, and
-#   every step after it, has no GitHub token in its environment, and the
-#   checkout keeps none either (`persist-credentials: false`).
-#
-#   Everything that writes after the agent runs in the push and finish jobs,
-#   on other runners; "The push job" says why.
+#   The claim, agent, push and finish jobs: docs/agents/software-factory.md,
+#   "The push job".
 #
 # A CAUTION THAT COMES WITH IT
 #   `pull_request` (not `pull_request_target`), so a PR from a fork runs with
@@ -83,9 +77,9 @@ name: Agent — Review A Pull Request
 #   fails at its first `gh` call. That means this workflow will not review a
 #   fork PR. That is the correct trade: reviewing a stranger's code
 #   with a writable token is how a factory gets robbed. It also means this
-#   file is the PR's own copy; only the push action and the decision module
-#   are the default branch's. Why that copy is still no agent's code:
-#   docs/agents/software-factory.md, "The push job".
+#   file is the PR's own copy; only the renderer, the push action and the
+#   decision module are the default branch's. Why that copy is still no
+#   agent's code: docs/agents/software-factory.md, "The push job".
 
 on:
   pull_request:
@@ -107,8 +101,8 @@ concurrency:
   group: ${{ github.event.label.name == 'agent:review' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
 
-# The same in all three jobs. No token here: tokens go on steps, or on a job
-# that runs no code (finish).
+# The same in every job. No token here: tokens go on steps, or on a job that
+# runs no code (finish).
 env:
   GH_REPO: ${{ github.repository }}
   PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -120,11 +114,14 @@ env:
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  review:
+  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
+  claim:
     if: github.event.label.name == 'agent:review'
     runs-on: ubuntu-24.04
-    # The review's fixes end with `./mvnw clean verify`.
-    timeout-minutes: 60
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the renderer
 
     steps:
       - name: Transition labels
@@ -135,7 +132,7 @@ jobs:
         run: |
           # A fresh clone of this repository does not have these labels yet.
           gh label create "agent:in-progress" --color FBCA04 \
-            --description "An agent is working on this right now" || true
+            --description "Something is working on this: a factory run or a person's session" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           # First, so the PR never looks idle to agent-ci-result.yml in between.
@@ -143,14 +140,13 @@ jobs:
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
 
-      - name: Checkout the pull request
+      - name: Checkout the renderer
+        # The default branch's, whatever the PR says.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The PR's head, so the review's fixes are commits on top of it.
-          # Full history: the review diffs it against the base.
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
 
       # The three primary sources:
       # 1. The diff: the agent takes it against `origin/$BASE_REF`, the base
@@ -171,6 +167,39 @@ jobs:
           token: ${{ secrets.FACTORY_PAT }}
           with-sub-issues: "true"
 
+      - name: Hand the ticket to the agent's job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-input
+          path: /tmp/review-spec.md
+          if-no-files-found: error
+          retention-days: 1
+
+  review:
+    needs: claim
+    runs-on: ubuntu-24.04
+    # The review's fixes end with `./mvnw clean verify`.
+    timeout-minutes: 60
+
+    permissions:
+      contents: read # the checkout
+
+    steps:
+      - name: Checkout the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR's head, so the review's fixes are commits on top of it.
+          # Full history: the review diffs it against the base.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Take the ticket from the claim job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-input
+          path: /tmp
+
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -179,8 +208,6 @@ jobs:
           cache-dependency-path: .sandcastle/package-lock.json
 
       - name: Install the factory's agent scripts
-        # Sandcastle, tsx and zod, from .sandcastle/package.json. The app's own
-        # build is Maven, so the factory keeps its Node packages to itself.
         run: npm ci --prefix .sandcastle
 
       - name: Install Claude Code
@@ -206,7 +233,6 @@ jobs:
       - name: Review the pull request
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          OUTPUT_DIR: ${{ runner.temp }}
         run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/review/review.ts
 
       - name: List the review's commits
@@ -221,14 +247,13 @@ jobs:
           git log --oneline "$HEAD_SHA..HEAD"
 
       - name: Hand the commits and the results to the push job
-        # No token here, nor in anything this action runs.
         uses: ./.github/actions/hand-over-commits
         with:
           base: ${{ github.event.pull_request.head.sha }}
           results: |
             /tmp/review-verdict.md
-            ${{ runner.temp }}/review-comments.json
-            ${{ runner.temp }}/review-result.json
+            /tmp/review-comments.json
+            /tmp/review-result.json
             /tmp/evidence
 
   # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
@@ -249,7 +274,7 @@ jobs:
 
     steps:
       - name: Checkout the push action and the decision module
-        # The default branch's, whatever the PR and the agent's commits say.
+        # The default branch's: see push-agent-commits/action.yml's header.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -260,14 +285,18 @@ jobs:
 
       - name: Check and push the review's fixes
         id: push
-        # The PR's head as the event saw it. Every result lands in /tmp under
-        # its own name, review-comments.json too, which the agent wrote to
-        # $RUNNER_TEMP.
+        # The PR's head as the event saw it. A refusal fails this step, and
+        # the verdict is still posted.
         uses: ./.github/actions/push-agent-commits
         with:
           base: ${{ github.event.pull_request.head.sha }}
           branch: ${{ env.BRANCH }}
           fallback-branch: ${{ env.FALLBACK_BRANCH }}
+          results: |
+            review-verdict.md
+            review-comments.json
+            review-result.json
+            evidence
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Open a pull request for the rejected push
@@ -320,7 +349,7 @@ jobs:
           if [ "$DECISION" = "refuse" ]; then
             {
               echo ""
-              echo "This review's fixes were **not pushed**: they change files the factory's agents may not change. See the status comment below."
+              echo "This review's fixes were **not pushed**. The status comment below says why."
               if [ -f /tmp/review-comments.json ] && [ "$(jq '.comments | length' /tmp/review-comments.json)" -gt 0 ]; then
                 echo ""
                 echo "## Findings left on the refused commits"
@@ -368,20 +397,12 @@ jobs:
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
 
-      - name: Stop at a refused push
-        if: steps.push.outputs.decision == 'refuse'
-        env:
-          REASON: ${{ steps.push.outputs.reason }}
-        run: |
-          echo "::error::Nothing was pushed. $REASON"
-          exit 1
-
-  # The two jobs above are one run, so the run's end is here. The decision
+  # The jobs above are one run, so the run's end is here. The decision
   # module says what the run comes to, failures included, and this job only
   # carries out its answer, then takes `agent:in-progress` off however the
   # run ended.
   finish:
-    needs: [review, push]
+    needs: [claim, review, push]
     if: always() && github.event.label.name == 'agent:review'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -428,7 +449,7 @@ jobs:
         # from the event and the push, not from the agent's job: what the
         # review started from, and what it left.
         env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          CLAIM_RESULT: ${{ needs.claim.result }}
           REVIEW_RESULT: ${{ needs.review.result }}
           PUSH_RESULT: ${{ needs.push.result }}
           DECISION: ${{ needs.push.outputs.decision }}
@@ -446,11 +467,12 @@ jobs:
             result="$RUNNER_TEMP/no-result.json"
           fi
           jq -n --slurpfile review "$result" --slurpfile history "$RUNNER_TEMP/history.json" \
-            --arg reviewJob "$REVIEW_RESULT" --arg pushJob "$PUSH_RESULT" --arg decision "$DECISION" \
+            --arg claimJob "$CLAIM_RESULT" --arg reviewJob "$REVIEW_RESULT" --arg pushJob "$PUSH_RESULT" \
+            --arg decision "$DECISION" \
             --arg reason "$REASON" --arg fallback "$FALLBACK" --arg fallbackUrl "$FALLBACK_URL" \
             --arg branch "$BRANCH" --arg fallbackBranch "$FALLBACK_BRANCH" \
             --arg reviewed "$HEAD_SHA" --arg head "${PUSHED_HEAD:-$HEAD_SHA}" \
-            '{jobs: {review: $reviewJob, push: $pushJob},
+            '{jobs: {claim: $claimJob, review: $reviewJob, push: $pushJob},
               push: {decision: (if $decision == "" then null else $decision end), $reason,
                      fallback: ($fallback == "true"), $fallbackUrl},
               $branch, $fallbackBranch,

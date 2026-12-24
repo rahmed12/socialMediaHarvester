@@ -99,7 +99,7 @@ describe("a serious finding the review left", () => {
     });
   });
 
-  test("names each stop reason, including a fix the review may not make", () => {
+  test("names each stop reason, a file the factory may not change included", () => {
     const step = nextLoopStep(
       facts({
         review: review({
@@ -115,7 +115,7 @@ describe("a serious finding the review left", () => {
       action: "stop",
       reason:
         "The review of a1b2c3d left 2 serious findings for a person: Who may delete a post is not settled (a security or data-loss decision); " +
-        "CI skips the new tests (its fix is in .github/ or .sandcastle/, which the review may not change).",
+        "CI skips the new tests (a file the factory may not change).",
     });
   });
 });
