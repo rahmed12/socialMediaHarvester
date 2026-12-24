@@ -263,7 +263,7 @@ jobs:
 
     steps:
       - name: Checkout the push action and the decision module
-        # The default branch's, whatever the PR's or the agent's commits say.
+        # The default branch's: see push-agent-commits/action.yml's header.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -281,25 +281,20 @@ jobs:
           base: ${{ env.HEAD_SHA }}
           branch: ${{ env.BRANCH }}
           fallback-branch: ${{ env.FALLBACK_BRANCH }}
+          # A refusal fails this step, so the replies and inline comments,
+          # which speak of the refused commits, are not posted.
+          results: |
+            implement-pr-replies.json
+            implement-pr-review.json
+            implement-pr-summary.json
           token: ${{ secrets.FACTORY_PAT }}
-          results-path: ${{ runner.temp }}
-
-      - name: Stop at a refused push
-        # The replies and inline comments speak of the refused commits, so
-        # they are not posted. The finish job says why on the PR.
-        if: steps.push.outputs.decision == 'refuse'
-        env:
-          REASON: ${{ steps.push.outputs.reason }}
-        run: |
-          echo "::error::Nothing was pushed. $REASON"
-          exit 1
 
       - name: Reply in the review threads
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
-          replies="$RUNNER_TEMP/implement-pr-replies.json"
+          replies=/tmp/implement-pr-replies.json
           if [ ! -f "$replies" ]; then
             echo "No replies."
             exit 0
@@ -324,7 +319,7 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
-          review="$RUNNER_TEMP/implement-pr-review.json"
+          review=/tmp/implement-pr-review.json
           if [ ! -f "$review" ] || [ "$(jq '.comments | length' "$review")" -eq 0 ]; then
             echo "No new inline comments."
             exit 0

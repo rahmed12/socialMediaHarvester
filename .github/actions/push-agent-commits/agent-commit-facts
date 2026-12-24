@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# agent-commit-facts <repository> <bundle> <base> [<merged ref>]: takes the commits to refs/agent/head, failing
+# unless they build on base, and prints what decide/push.ts judges them by. The repository holds base and merged ref.
+set -euo pipefail
+
+repo="$1" bundle="$2" base="$3" merged_ref="${4:-}"
+
+# Hooks off and nothing checked out: the commits are data here, never code to run.
+git_on_agent_commits() { git -C "$repo" -c core.hooksPath=/dev/null "$@"; }
+
+# Fails unless the bundle's prerequisites, base or the merged branch's commits, are in the repository.
+git_on_agent_commits fetch -q "$bundle" "HEAD:refs/agent/head"
+head="$(git_on_agent_commits rev-parse refs/agent/head)"
+if ! git_on_agent_commits merge-base --is-ancestor "$base" "$head"; then
+  echo "::error::The agent's commits do not start from $base." >&2
+  exit 1
+fi
+git_on_agent_commits log --oneline "$base..$head" >&2
+
+# The merged branch's commits are not the agent's.
+not_the_agents=("^$base")
+[ -z "$merged_ref" ] || not_the_agents+=("^$merged_ref")
+commit_list="$(git_on_agent_commits rev-list --topo-order "$head" "${not_the_agents[@]}")"
+commits=()
+[ -z "$commit_list" ] || mapfile -t commits <<< "$commit_list"
+
+files_changed_by() {
+  local commit="$1" parents merge_tree_output tree_of_gits_merge
+  read -r -a parents <<< "$(git_on_agent_commits rev-parse "$commit^@" | tr '\n' ' ')"
+  if [ "${#parents[@]}" -eq 0 ]; then
+    git_on_agent_commits diff-tree -z --name-only --no-renames -r --root --no-commit-id "$commit"
+  elif [ -n "$merged_ref" ] && [ "${#parents[@]}" -eq 2 ]; then
+    # Against git's own merge, so what the merged branch brought in cleanly is not counted. On a conflict, exit 1,
+    # git's tree holds its markers, so every file the agent resolved counts.
+    merge_tree_output="$(git_on_agent_commits merge-tree --write-tree --no-messages "${parents[@]}")" || [ $? -eq 1 ]
+    tree_of_gits_merge="${merge_tree_output%%$'\n'*}"
+    git_on_agent_commits diff -z --name-only --no-renames "$tree_of_gits_merge" "$commit"
+  else
+    git_on_agent_commits diff-tree -z --name-only --no-renames -r "${parents[0]}" "$commit"
+  fi
+}
+
+trailers="$(mktemp)" files="$(mktemp)"
+trap 'rm -f "$trailers" "$files"' EXIT
+for commit in "${commits[@]}"; do
+  git_on_agent_commits log -1 --format='%(trailers:key=Factory-Built,valueonly)' "$commit" \
+    | jq -Rs '{factoryBuilt: (split("\n") | map(select(length > 0)))}' >> "$trailers"
+  files_changed_by "$commit" >> "$files"
+done
+jq -Rs --slurpfile commits "$trailers" \
+  '{commits: $commits, changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' < "$files"
