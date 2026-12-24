@@ -30,10 +30,10 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
 - When the change shows in the UI, save a before and an after screenshot as
   PNGs in /tmp/evidence/.
 
-Write /tmp/pr-body.md in the voice of the `pr` skill: what the ticket asked
-for, what you built, what you deliberately left out. The workflow posts it on
-the pull request it opens, or, for a spec's ticket, on the ticket. Its
-Evidence section shows the new test failing before your change, and passing
-after it, from your own `./mvnw test` output. In its Evidence section,
-reference each screenshot by its absolute path, e.g.
-`![after](/tmp/evidence/after.png)`. The workflow uploads them.
+Use the `pr` skill to write /tmp/pr-body.md: what the ticket asked for, what
+you built, what you deliberately left out. The workflow posts it on the pull
+request it opens, or, for a spec's ticket, on the ticket. Its Evidence section
+shows the new test failing before your change, and passing after it, from your
+own `./mvnw test` output. In its Evidence section, reference each screenshot by
+its absolute path, e.g. `![after](/tmp/evidence/after.png)`. The workflow
+uploads them.
