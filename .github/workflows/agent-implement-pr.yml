@@ -25,13 +25,21 @@ name: Agent — Work Through A Pull Request's Feedback
 #   A typical loop: `agent:review` leaves findings, you add your own
 #   comments, then `agent:implement` on the PR works through all of it.
 #
+#   agent-ci-result.yml adds the label too, after a CI failure on a factory
+#   PR, with the failing part of the log in a comment the agent reads as
+#   feedback. However the run ends, `finish` last starts agent-ci-result.yml
+#   for the PR: CI on the fix decides what comes next, and a run that pushed
+#   nothing leaves the failure as it was, for another round or a person.
+#
 #   The agent itself is a Sandcastle script:
 #   .sandcastle/agent-workflows/implement-pr/implement-pr.ts, with its prompt
 #   next to it in prompt.md.
 #
 # A PR WITH MERGE CONFLICTS
 #   GitHub sends no `pull_request` event for a PR it cannot merge, so this
-#   workflow does not start on one. Label it `agent:update-branch` first.
+#   workflow does not start on one. agent-check-conflicts.yml brings the
+#   factory's own PRs up to date after each change to `main`; for any other,
+#   start agent-update-branch.yml by hand first, then label it again.
 #
 # THE PUSH IS NEVER FORCED
 #   If someone pushed to the branch during the run, GitHub rejects the push.
@@ -117,9 +125,18 @@ jobs:
             --description "Something is working on this: a factory run or a person's session" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
+          # First, so the PR never looks idle to agent-ci-result.yml in between.
+          gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
-          gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
+
+      - name: Checkout the renderer
+        # The default branch's, whatever the PR says: its comment filter too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/actions/render-issue
 
       - name: Collect the feedback
         env:
@@ -127,9 +144,9 @@ jobs:
         run: |
           set -euo pipefail
           # Only people with write access are heard -- the same filter the
-          # issue workflows use. The factory's own status comments carry a
-          # hidden `<!-- factory:status -->` and are dropped. A thread's `id`
-          # is its first comment's id, which is what GitHub replies to.
+          # issue workflows use. The factory's own status comments end with a
+          # `factory:status` tag line and are dropped. A thread's `id` is its
+          # first comment's id, which is what GitHub replies to.
           # shellcheck disable=SC2016 # $owner etc. are GraphQL variables
           gh api graphql -F owner="${GH_REPO%/*}" -F repo="${GH_REPO#*/}" \
             -F number="$PR_NUMBER" -f query='
@@ -146,7 +163,8 @@ jobs:
               }
             }' > /tmp/pr-graphql.json
           # shellcheck disable=SC2016 # $pr is a jq variable
-          jq '
+          jq -L .github/actions/render-issue '
+            include "closing-tags";
             def trusted: .authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR");
             .data.repository.pullRequest as $pr
             | {
@@ -159,18 +177,10 @@ jobs:
                   | select(trusted and .body != "")
                   | {author: .author.login, state, body}],
                 conversation: [$pr.comments.nodes[]
-                  | select(trusted and (.body | contains("<!-- factory:status -->") | not))
+                  | select(trusted and (.body | tagged("factory:status") | not))
                   | {author: .author.login, createdAt, body}]
               }' /tmp/pr-graphql.json > /tmp/pr-feedback.json
           cat /tmp/pr-feedback.json
-
-      - name: Checkout the renderer
-        # The default branch's, whatever the PR says.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-          sparse-checkout: .github/actions/render-issue
 
       - name: Read the ticket the pull request closes
         uses: ./.github/actions/render-issue
@@ -437,10 +447,22 @@ jobs:
             [ -s "$summary" ] && jq -r .body "$summary" && echo ""
             [ -n "$why" ] && printf '%s\n\n' "$why"
             # Tagged, so the next run on this PR leaves it out of the feedback.
-            echo "Implementer run on this PR **${status}** — [logs](${RUN_URL}). <!-- factory:status -->"
+            echo "Implementer run on this PR **${status}** — [logs](${RUN_URL})."
+            echo ""
+            echo "\`factory:status\`"
           } > /tmp/pr-report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
 
       - name: Always remove in-progress
         if: always()
         run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
+
+      - name: Hand over to CI's result
+        # Last, once no agent is on the PR: CI may have ended during the run,
+        # when agent-ci-result.yml waited for it.
+        if: always()
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" \
+            || echo "::warning::Could not start agent-ci-result.yml; CI's next result on this PR starts it."

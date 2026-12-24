@@ -8,10 +8,10 @@ import { claudeAgent, required, writeJson } from "../shared/common";
 import { diffLines } from "../shared/diff-lines";
 import { extractionPrompt } from "../shared/extraction-prompt";
 import { runWithExtraction } from "../shared/run-with-extraction";
+import { IMPLEMENT } from "../decide/factory";
 import { feedbackReplySchema } from "./feedback-schema";
 
 const BASE_REF = required("BASE_REF");
-const IMPLEMENT = "agent:implement";
 
 // The agent commits its fixes and hands back what it wants to say. The
 // workflow pushes the commits and posts the replies, comments and summary.

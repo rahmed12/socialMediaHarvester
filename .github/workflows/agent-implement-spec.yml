@@ -187,12 +187,15 @@ jobs:
     steps:
       # The decision module, from this run's own ref like the rest of this
       # file. It names the spec's branch and how many sub-issues to read
-      # before the facts are read, and answers from them after.
+      # before the facts are read, and answers from them after. The
+      # renderer's directory holds the comment filter the facts are read with.
       - name: Checkout the decision module
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
+          sparse-checkout: |
+            .sandcastle/agent-workflows/decide
+            .github/actions/render-issue
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -282,7 +285,9 @@ jobs:
 
             # A notice counts only when the factory, which posts as a
             # collaborator, wrote it; a pull request only from this repository.
-            jq --arg repo "$GH_REPO" --argjson commits "$commits" --argjson on_branch "$on_branch" '
+            jq -L .github/actions/render-issue \
+              --arg repo "$GH_REPO" --argjson commits "$commits" --argjson on_branch "$on_branch" '
+                include "closing-tags";
                 .data.repository as $r | $r.issue | {
                   spec: { number, state, labels: [.labels.nodes[].name] },
                   tickets: [ .subIssues.nodes[] | {
@@ -293,11 +298,11 @@ jobs:
                   subIssueCount: .subIssues.totalCount,
                   lastStopNoticeBody: ([ .comments.nodes[]
                     | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                    | select(.body | contains("<!-- factory:spec-stalled -->")) ]
+                    | select(.body | tagged("factory:spec-stalled")) ]
                     | last | .body // null),
                   lastBuiltByHandNoticeBody: ([ .comments.nodes[]
                     | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                    | select(.body | contains("<!-- factory:built-by-hand -->")) ]
+                    | select(.body | tagged("factory:built-by-hand")) ]
                     | last | .body // null),
                   newestPullRequest: ([ $r.pullRequests.nodes[]
                     | select(.headRepository.nameWithOwner == $repo) ]
@@ -356,7 +361,9 @@ jobs:
               jq -r .reason <<< "$stop"
               echo ""
               echo "$(jq -r .todo <<< "$stop") [Logs](${RUN_URL})."
-              echo "<!-- factory:status --><!-- factory:spec-stalled -->"
+              echo ""
+              echo "\`factory:status\`"
+              echo "\`factory:spec-stalled\`"
             } > "$RUNNER_TEMP/stall.md"
             gh issue comment "$(jq -r .spec <<< "$stop")" --body-file "$RUNNER_TEMP/stall.md"
           done
@@ -381,7 +388,10 @@ jobs:
             {
               jq -r .reason <<< "$spec_step"
               echo ""
-              echo "If nothing is working on it, take \`agent:in-progress\` off and the factory picks it up on its next run. <!-- factory:status --> <!-- factory:built-by-hand -->"
+              echo "If nothing is working on it, take \`agent:in-progress\` off and the factory picks it up on its next run."
+              echo ""
+              echo "\`factory:status\`"
+              echo "\`factory:built-by-hand\`"
             } > "$RUNNER_TEMP/built-by-hand.md"
             gh issue comment "$(jq -r .spec <<< "$spec_step")" --body-file "$RUNNER_TEMP/built-by-hand.md"
           done
@@ -728,7 +738,9 @@ jobs:
               fi
             fi
             echo ""
-            echo "Tidy up, then take \`agent:creating-tickets\` and \`needs-a-human\` off: a spec with sub-issues has them built, one with none gets its tickets written again. <!-- factory:status -->"
+            echo "Tidy up, then take \`agent:creating-tickets\` and \`needs-a-human\` off: a spec with sub-issues has them built, one with none gets its tickets written again."
+            echo ""
+            echo "\`factory:status\`"
           } > /tmp/failed.md
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
@@ -775,7 +787,8 @@ jobs:
           gh label create "agent:in-progress" --color FBCA04 \
             --description "Something is working on this: a factory run or a person's session" || true
           gh issue edit "$TICKET" --add-label "agent:in-progress"
-          gh issue comment "$TICKET" --body "Building on \`${BRANCH}\` — [logs](${RUN_URL}). <!-- factory:status -->"
+          printf '%s\n' "Building on \`${BRANCH}\` — [logs](${RUN_URL})." "" "\`factory:status\`" > /tmp/building.md
+          gh issue comment "$TICKET" --body-file /tmp/building.md
 
       - name: Checkout the renderer
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -785,7 +798,7 @@ jobs:
 
       # The factory's own comments pass the renderer's filter (FACTORY_PAT
       # posts them as you), so its status lines -- "Building", the failure that
-      # parked a ticket -- carry a hidden `<!-- factory:status -->` and are
+      # parked a ticket -- end with a `factory:status` tag line and are
       # dropped there.
       - name: Read the ticket
         uses: ./.github/actions/render-issue
@@ -987,14 +1000,14 @@ jobs:
           echo "closed=true" >> "$GITHUB_OUTPUT"
 
           # The agent's summary, as the ticket's record of what was built.
-          # Not a status line, so later agents reading the ticket see it.
-          # Uploads the agent's screenshots and swaps each /tmp/evidence
+          # Not a status line, so later agents reading the ticket see it. The
+          # factory's footer ends it, so the agent's text is never its closing
+          # tags. Uploads the agent's screenshots and swaps each /tmp/evidence
           # path in it for its URL. nullglob: none means no --attach.
           head=$(gh api "repos/${GH_REPO}/commits/${BRANCH}" --jq .sha) || head=""
           {
+            if [ -s /tmp/pr-body.md ]; then cat /tmp/pr-body.md; printf '\n\n---\n\n'; fi
             echo "Built on \`${BRANCH}\` as ${BASE:0:7}..${head:0:7} — [logs](${RUN_URL})."
-            echo ""
-            if [ -s /tmp/pr-body.md ]; then cat /tmp/pr-body.md; fi
           } > /tmp/ticket-summary.md
           shopt -s nullglob
           attach=()
@@ -1062,7 +1075,8 @@ jobs:
             --description "The factory stopped here. Its comment says why" || true
           gh issue edit "$TICKET" --add-label "needs-a-human"
           # Through a file: the reason can hold the agent's file names.
-          printf '%s\n' "${what:-Not built}: ${why} [Logs](${RUN_URL}). Left open with \`needs-a-human\`; the tickets that do not depend on it are still built. Take the label off to put it back in line. <!-- factory:status -->" > /tmp/report.md
+          printf '%s\n' "${what:-Not built}: ${why} [Logs](${RUN_URL}). Left open with \`needs-a-human\`; the tickets that do not depend on it are still built. Take the label off to put it back in line." \
+            "" "\`factory:status\`" > /tmp/report.md
           gh issue comment "$TICKET" --body-file /tmp/report.md
 
   # ── A ticket built by a lost run ──────────────────────────────────────────
@@ -1084,7 +1098,9 @@ jobs:
           set -euo pipefail
           # Never `needs-a-human`: survey closes no ticket that carries it.
           gh issue edit "$TICKET" --remove-label "agent:in-progress" || true
-          gh issue close "$TICKET" --comment "Closed: its commits are already on \`${BRANCH}\`, pushed by an earlier run that ended before closing it. [Logs](${RUN_URL}). <!-- factory:status -->"
+          printf '%s\n' "Closed: its commits are already on \`${BRANCH}\`, pushed by an earlier run that ended before closing it. [Logs](${RUN_URL})." \
+            "" "\`factory:status\`" > /tmp/closed.md
+          gh issue close "$TICKET" --comment "$(cat /tmp/closed.md)"
 
       - name: Say why the ticket is still open
         # Survey closes no ticket that carries `needs-a-human`, so the ticket
@@ -1101,7 +1117,9 @@ jobs:
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           gh issue edit "$TICKET" --add-label "needs-a-human" || true
-          gh issue comment "$TICKET" --body "Closing this ticket failed, though its commits are on its spec's branch — [logs](${RUN_URL}). Close it by hand, or take \`needs-a-human\` off and the next run tries again. <!-- factory:status -->"
+          printf '%s\n' "Closing this ticket failed, though its commits are on its spec's branch — [logs](${RUN_URL}). Close it by hand, or take \`needs-a-human\` off and the next run tries again." \
+            "" "\`factory:status\`" > /tmp/report.md
+          gh issue comment "$TICKET" --body-file /tmp/report.md
 
   # ── The spec's pull request ───────────────────────────────────────────────
   # Every ticket is closed: one pull request from the spec's branch to the
@@ -1151,7 +1169,7 @@ jobs:
             echo ""
             echo "---"
             echo ""
-            echo "Opened by [this run](${RUN_URL}). The reviewer has been asked to read it. It stays a draft until the verdict is posted."
+            echo "Opened by [this run](${RUN_URL}). The reviewer has been asked to read it. It stays a draft until its review and CI both pass for the same commit."
           } > "$RUNNER_TEMP/pr-body.md"
 
           url="$(gh pr create \
@@ -1178,7 +1196,9 @@ jobs:
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           gh issue edit "$SPEC" --add-label "needs-a-human" || true
-          gh issue comment "$SPEC" --body "Opening this spec's pull request from \`${BRANCH}\`, or handing it to the reviewer, failed — [logs](${RUN_URL}). If the pull request opened, add \`agent:review\` to it; if not, the next run tries again. <!-- factory:status -->"
+          printf '%s\n' "Opening this spec's pull request from \`${BRANCH}\`, or handing it to the reviewer, failed — [logs](${RUN_URL}). If the pull request opened, add \`agent:review\` to it; if not, the next run tries again." \
+            "" "\`factory:status\`" > /tmp/report.md
+          gh issue comment "$SPEC" --body-file /tmp/report.md
 
   # ── THE CHAIN ─────────────────────────────────────────────────────────────
   #
@@ -1272,7 +1292,8 @@ jobs:
               return 0
             fi
             gh issue edit "$1" --add-label "needs-a-human" || true
-            printf '%s\n' "$2 — [logs](${RUN_URL}). The next timer run tries again; take \`needs-a-human\` off once one gets past it, so a later stop is said too. <!-- factory:status -->" > /tmp/failed.md
+            printf '%s\n' "$2 — [logs](${RUN_URL}). The next timer run tries again; take \`needs-a-human\` off once one gets past it, so a later stop is said too." \
+              "" "\`factory:status\`" > /tmp/failed.md
             gh issue comment "$1" --body-file /tmp/failed.md || true
           }
           gh label create "needs-a-human" --color FF69B4 \

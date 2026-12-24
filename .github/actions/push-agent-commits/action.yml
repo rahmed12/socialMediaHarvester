@@ -53,9 +53,19 @@ outputs:
   reason:
     description: Why, in a sentence. A refusal names the files.
     value: ${{ steps.push.outputs.reason }}
+  head:
+    description: >-
+      The commit pushed, the commits' last, worked out here rather than taken from the agent's job. Empty when nothing
+      was pushed.
+    value: ${{ steps.push.outputs.head }}
   fallback:
     description: "'true' when the commits went to fallback-branch."
     value: ${{ steps.push.outputs.fallback }}
+  changed-files:
+    description: >-
+      The files the commits change, as judged, as a JSON array; with merged-branch, the conflicts the agent resolved,
+      so "[]" for a clean merge. Empty when there were no commits.
+    value: ${{ steps.push.outputs.changed-files }}
 
 runs:
   using: composite
@@ -119,6 +129,7 @@ runs:
             git_with_token fetch -q --no-tags --depth=1 "$github" "$BASE"
             "$ACTION_PATH/agent-commit-facts" "$repo" "$handover/commits.bundle" "$BASE"
           fi > "$RUNNER_TEMP/commit-facts.json"
+          echo "changed-files=$(jq -c .changedFiles "$RUNNER_TEMP/commit-facts.json")" >> "$GITHUB_OUTPUT"
         else
           echo '{"commits": [], "changedFiles": []}' > "$RUNNER_TEMP/commit-facts.json"
         fi
@@ -137,10 +148,11 @@ runs:
         fi
 
         head="$(git -C "$repo" rev-parse refs/agent/head)"
-        # Never forced: if someone pushed to the branch during the run, this is rejected.
+        # Never forced, so commits someone pushed during the run are kept: the push is rejected instead.
         push_to() { git_with_token push "$github" "$head:refs/heads/$1"; }
         if push_to "$BRANCH"; then
           answer push "$reason"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
           exit 0
         fi
         if [ -z "$FALLBACK_BRANCH" ]; then
@@ -150,7 +162,7 @@ runs:
         echo "::warning::The push to $BRANCH was rejected. Pushing the commits to $FALLBACK_BRANCH instead."
         push_to "$FALLBACK_BRANCH"
         answer push "$reason"
-        echo "fallback=true" >> "$GITHUB_OUTPUT"
+        { echo "head=$head"; echo "fallback=true"; } >> "$GITHUB_OUTPUT"
 
     - name: Land the results the caller takes
       # After the push, and also after a failed one: review posts its verdict either way.

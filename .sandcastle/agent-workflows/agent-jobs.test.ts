@@ -45,16 +45,28 @@ function permissions(section: string[] | undefined): string | undefined {
     .join("\n");
 }
 
-function problems(workflow: string): string[] {
+function parsed(workflow: string): { top: Map<string, string[]>; jobs: Job[] } {
   const top = sections(workflow.split("\n"), 0);
   const jobs: Job[] = [...sections(top.get("jobs")?.slice(1) ?? [], 2)].map(([name, lines]) => ({ name, lines }));
+  return { top, jobs };
+}
+
+const runsAnAgent = (job: Job): boolean => job.lines.some((line) => AGENT_MARKERS.some((m) => line.includes(m)));
+
+/** The names of the jobs an agent can run in. */
+function agentJobNames(workflow: string): string[] {
+  return parsed(workflow).jobs.filter(runsAnAgent).map((job) => job.name);
+}
+
+function problems(workflow: string): string[] {
+  const { top, jobs } = parsed(workflow);
   const found: string[] = [];
   // Everything outside `jobs:`, the top-level env above all, reaches every job.
   const outside = [...top].filter(([key]) => key !== "jobs").flatMap(([, lines]) => lines);
   if (outside.some((line) => line.includes("FACTORY_PAT"))) {
     found.push("FACTORY_PAT is referenced outside the jobs, where every job gets it");
   }
-  const agentJobs = jobs.filter((job) => job.lines.some((line) => AGENT_MARKERS.some((m) => line.includes(m))));
+  const agentJobs = jobs.filter(runsAnAgent);
   if (agentJobs.length === 0) found.push("no job runs an agent, so this check would pass on anything");
   const workflowGrants = permissions(top.get("permissions"));
   for (const job of agentJobs) {
@@ -124,14 +136,35 @@ test("finds an agent job left with the repository's default permissions", () => 
   ]);
 });
 
+test("finds a workflow with no agent job, which a workflow that runs none must be named for", () => {
+  const claimOnly = agentJob("").slice(0, agentJob("").indexOf("  build:"));
+  assert.deepEqual(agentJobNames(agentJob("")), ["build"]);
+  assert.deepEqual(agentJobNames(claimOnly), []);
+  assert.deepEqual(problems(claimOnly), ["no job runs an agent, so this check would pass on anything"]);
+});
+
 const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml$/.test(file));
 
+/**
+ * The agent workflows that run no agent, named one by one: any other workflow with no agent job still fails, so
+ * the check cannot pass by finding nothing.
+ */
+const RUN_NO_AGENT = ["agent-check-conflicts.yml", "agent-ci-result.yml"];
+
 test("reads every agent workflow", () => {
-  assert.ok(agentWorkflows.length >= 6, `found only ${agentWorkflows.join(", ")}`);
+  assert.ok(agentWorkflows.length >= 8, `found only ${agentWorkflows.join(", ")}`);
+  for (const file of RUN_NO_AGENT) assert.ok(agentWorkflows.includes(file), `${file} is not in .github/workflows`);
 });
 
 for (const file of agentWorkflows) {
-  test(`${file}: no agent job holds FACTORY_PAT or a GITHUB_TOKEN that may write`, () => {
-    assert.deepEqual(problems(readFileSync(new URL(file, workflows), "utf8")), []);
-  });
+  const workflow = readFileSync(new URL(file, workflows), "utf8");
+  if (RUN_NO_AGENT.includes(file)) {
+    test(`${file}: runs no agent`, () => {
+      assert.deepEqual(agentJobNames(workflow), []);
+    });
+  } else {
+    test(`${file}: no agent job holds FACTORY_PAT or a GITHUB_TOKEN that may write`, () => {
+      assert.deepEqual(problems(workflow), []);
+    });
+  }
 }

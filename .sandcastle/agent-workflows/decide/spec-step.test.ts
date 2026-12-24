@@ -1,13 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  CREATING_TICKETS,
-  FOR_A_PERSON_LABEL,
-  IN_PROGRESS,
-  nextSpecStep,
-  PARKED_LABEL,
-  SUB_ISSUE_LIMIT,
-} from "./spec-step.ts";
+import { IN_PROGRESS, PARKED } from "./factory.ts";
+import { CREATING_TICKETS, FOR_A_PERSON, nextSpecStep, SUB_ISSUE_LIMIT } from "./spec-step.ts";
 import {
   FIRST_TICKET,
   PULL_REQUEST,
@@ -76,7 +70,7 @@ describe("a spec with more sub-issues than the factory reads", () => {
       specFacts({
         tickets: read,
         subIssueCount: SUB_ISSUE_LIMIT + 1,
-        lastStopNoticeBody: `${reason}\n\nSplit it. <!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${reason}\n\nSplit it.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 
@@ -121,7 +115,7 @@ describe("the next ticket", () => {
 
   test("skips a ticket parked with needs-a-human after a failed build", () => {
     const step = nextSpecStep(
-      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [PARKED_LABEL] }), ticket(SECOND_TICKET)] }),
+      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [PARKED] }), ticket(SECOND_TICKET)] }),
     );
 
     assert.equal(step.action === "build" && step.ticket, SECOND_TICKET);
@@ -129,7 +123,7 @@ describe("the next ticket", () => {
 
   test("skips a ticket labelled ready-for-human, which is left for the person", () => {
     const step = nextSpecStep(
-      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [FOR_A_PERSON_LABEL] }), ticket(SECOND_TICKET)] }),
+      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [FOR_A_PERSON] }), ticket(SECOND_TICKET)] }),
     );
 
     assert.equal(step.action === "build" && step.ticket, SECOND_TICKET);
@@ -172,7 +166,7 @@ describe("writing a spec's tickets", () => {
 
 describe("a stalled spec", () => {
   const stalled = [
-    ticket(FIRST_TICKET, { labels: [PARKED_LABEL] }),
+    ticket(FIRST_TICKET, { labels: [PARKED] }),
     ticket(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "OPEN" }] }),
   ];
   const stalledReason =
@@ -192,7 +186,7 @@ describe("a stalled spec", () => {
     const step = nextSpecStep(
       specFacts({
         tickets: [
-          ticket(FIRST_TICKET, { labels: [FOR_A_PERSON_LABEL] }),
+          ticket(FIRST_TICKET, { labels: [FOR_A_PERSON] }),
           ticket(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "OPEN" }] }),
         ],
       }),
@@ -207,7 +201,7 @@ describe("a stalled spec", () => {
   });
 
   test("one open ticket is counted in the singular", () => {
-    const step = nextSpecStep(specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [PARKED_LABEL] })] }));
+    const step = nextSpecStep(specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [PARKED] })] }));
 
     assert.deepEqual(step, {
       action: "stop",
@@ -220,7 +214,7 @@ describe("a stalled spec", () => {
     const step = nextSpecStep(
       specFacts({
         tickets: stalled,
-        lastStopNoticeBody: `${stalledReason}\n\nThe chain waits here until one of them can be built. [Logs](https://example.test).\n<!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${stalledReason}\n\nThe chain waits here until one of them can be built. [Logs](https://example.test).\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 
@@ -235,7 +229,7 @@ describe("a stalled spec", () => {
       specFacts({
         tickets: stalled,
         lastStopNoticeBody:
-          "Spec #100 has 1 open ticket and none can be built: #102 is blocked by #500.\n\n<!-- factory:status --><!-- factory:spec-stalled -->",
+          "Spec #100 has 1 open ticket and none can be built: #102 is blocked by #500.\n\n`factory:status`\n`factory:spec-stalled`",
       }),
     );
 
@@ -318,7 +312,7 @@ describe("a finished spec", () => {
       specFacts({
         tickets: finished,
         newestPullRequest: { number: PULL_REQUEST, state: "CLOSED" },
-        lastStopNoticeBody: `${closedPr}\n\nReopen #900. <!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${closedPr}\n\nReopen #900.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 
@@ -343,7 +337,7 @@ describe("a finished spec", () => {
       specFacts({
         tickets: finished,
         commitsAheadOfDefault: 0,
-        lastStopNoticeBody: `${noCommits}\n\nReopen them. <!-- factory:status --><!-- factory:spec-stalled -->`,
+        lastStopNoticeBody: `${noCommits}\n\nReopen them.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
       }),
     );
 
@@ -370,7 +364,7 @@ describe("a ticket whose commits reached the branch but which never closed", () 
   test("parked, it waits for its label to come off like any parked ticket, and is not closed", () => {
     const step = nextSpecStep(
       specFacts({
-        tickets: [ticket(SECOND_TICKET, { labels: [PARKED_LABEL] }), ticket(THIRD_TICKET)],
+        tickets: [ticket(SECOND_TICKET, { labels: [PARKED] }), ticket(THIRD_TICKET)],
         ticketsOnBranch: [SECOND_TICKET],
       }),
     );

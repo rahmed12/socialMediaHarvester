@@ -44,17 +44,19 @@ name: Agent — Review A Pull Request
 #
 #   The fixes reach the PR through the push job that
 #   docs/agents/software-factory.md, "The push job", describes, which then
-#   posts the verdict and the inline comments and marks the PR ready. A
-#   refused push still posts the verdict, with the inline comments in it as
-#   text, since the commit they point at is not on GitHub.
+#   posts the verdict and the inline comments. A refused push still posts the
+#   verdict, with the inline comments in it as text, since the commit they
+#   point at is not on GitHub.
 #
-# HOW IT ENDS: THE PR GOES READY
-#   The implementer opens every PR as a draft, and the draft means "nobody
-#   has read this yet". Once the verdict is posted, somebody has. So the push
-#   job marks the PR ready for review — on a fail as well as a pass. Ready is
-#   not approved. A failing verdict is for a human to read, and the merge is
-#   still a human's. A refused push leaves the PR a draft: the verdict is about
-#   fixes that are not on it.
+# HOW IT ENDS
+#   `finish` asks the decision module
+#   (.sandcastle/agent-workflows/decide/review-run.ts) what the run comes to
+#   and carries out its answer, as docs/agents/software-factory.md, "The
+#   review loop", says. A pass records the commit it is for; on a factory
+#   PR only CI's result marks it ready, and a person's PR, which
+#   agent-ci-result.yml leaves alone, goes ready here. However the run ends,
+#   `finish` last starts agent-ci-result.yml for the PR, since CI may have
+#   ended while this run was on it.
 #
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
@@ -86,7 +88,7 @@ on:
 
 # A ceiling on the GITHUB_TOKEN, which only checks the code out. Reading the
 # PR and the ticket, pushing the fixes, posting the verdict and the inline
-# comments, and marking the PR ready all go through FACTORY_PAT.
+# comments, and acting on the review's outcome all go through FACTORY_PAT.
 permissions:
   contents: read # the checkout
 
@@ -134,9 +136,10 @@ jobs:
             --description "Something is working on this: a factory run or a person's session" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
+          # First, so the PR never looks idle to agent-ci-result.yml in between.
+          gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
-          gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
 
       - name: Checkout the renderer
         # The default branch's, whatever the PR says.
@@ -251,6 +254,7 @@ jobs:
           results: |
             /tmp/review-verdict.md
             /tmp/review-comments.json
+            /tmp/review-result.json
             /tmp/evidence
 
   # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
@@ -267,6 +271,7 @@ jobs:
       reason: ${{ steps.push.outputs.reason }}
       fallback: ${{ steps.push.outputs.fallback }}
       fallback-url: ${{ steps.fallback.outputs.url }}
+      head: ${{ steps.push.outputs.head }}
 
     steps:
       - name: Checkout the push action and the decision module
@@ -291,6 +296,7 @@ jobs:
           results: |
             review-verdict.md
             review-comments.json
+            review-result.json
             evidence
           token: ${{ secrets.FACTORY_PAT }}
 
@@ -308,8 +314,10 @@ jobs:
             echo ""
             echo "Built unattended by [this run](${RUN_URL})."
           } > /tmp/review-fallback.md
+          # `needs-a-human`, so the loop leaves it alone until a person has kept one of the two.
           url="$(gh pr create \
             --draft \
+            --label needs-a-human \
             --base "$BASE_REF" \
             --head "$FALLBACK_BRANCH" \
             --title "$(gh pr view "$PR_NUMBER" --json title --jq .title) (review run ${{ github.run_id }})" \
@@ -390,40 +398,56 @@ jobs:
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
 
-      - name: Mark the pull request ready
-        # If the agent broke, nobody has read the PR, so it stays a draft; so
-        # does a PR whose fixes were refused. And it goes ready only when a
-        # real verdict was posted: the placeholder above is not a review. The
-        # verdict's own `## Standards:` heading is how we tell. Pass or fail
-        # does not matter. This step runs nothing the agent or the PR wrote:
-        # it reads the verdict as text and calls `gh`.
-        if: steps.push.outputs.decision == 'push' || steps.push.outputs.decision == 'nothing'
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          if grep -q '## Standards:' /tmp/review-verdict.md; then
-            gh pr ready "$PR_NUMBER"
-          else
-            echo "No verdict, so the PR stays a draft."
-          fi
-
-  # The jobs above are one run, so the run's end is here: why it stopped, if
-  # it did, and the label steps, however the run ended.
+  # The jobs above are one run, so the run's end is here. What the run comes
+  # to, failures included, is the decision module's answer, where its tests
+  # reach it.
   finish:
     needs: [claim, review, push]
     if: always() && github.event.label.name == 'agent:review'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
-    permissions: {}
-
-    env:
-      GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+    # No agent, and nothing from the PR: the checkout is the default branch's
+    # decision module. Labels and comments go through FACTORY_PAT, on steps.
+    permissions:
+      contents: read # the checkout of the decision module
 
     steps:
-      - name: Stop for a person on failure, a refused push or a moved branch
+      - name: Checkout the decision module and the history action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Take the review's result
+        # By pattern, so a run that never handed over finds none, and goes on.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: agent-handover
+          path: ${{ runner.temp }}/handover
+          merge-multiple: true
+
+      - name: Read the PR's history, which the round count is read from
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Decide what happens next
+        # The push's reason names files from the commits, so it goes through
+        # env and jq, never into the script. The result's two commits come
+        # from the event and the push, not from the agent's job: what the
+        # review started from, and what it left.
         env:
           CLAIM_RESULT: ${{ needs.claim.result }}
           REVIEW_RESULT: ${{ needs.review.result }}
@@ -432,32 +456,114 @@ jobs:
           REASON: ${{ needs.push.outputs.reason }}
           FALLBACK: ${{ needs.push.outputs.fallback }}
           FALLBACK_URL: ${{ needs.push.outputs.fallback-url }}
+          PUSHED_HEAD: ${{ needs.push.outputs.head }}
         run: |
-          set -uo pipefail
-          if [ "$DECISION" = "refuse" ]; then
-            why="The push job refused this review's fixes, so nothing was pushed. ${REASON} The verdict lists what the review found. If it names files only a person changes, make those changes yourself, then re-add \`agent:review\` to review again."
-          elif [ "$CLAIM_RESULT" != "success" ]; then
-            why="Claiming the pull request or reading its ticket failed or was cancelled, so no review ran. Re-add \`agent:review\` to retry."
-          elif [ "$REVIEW_RESULT" = "failure" ]; then
-            why="The review's job failed before it handed its verdict and fixes over, so nothing was pushed or posted. Re-add \`agent:review\` to retry."
-          elif [ "$REVIEW_RESULT" = "cancelled" ] || [ "$PUSH_RESULT" = "cancelled" ]; then
-            why="The run was cancelled, so the review's fixes and verdict may not all have reached the pull request; the logs say how far it got. Re-add \`agent:review\` to retry."
-          elif [ "$PUSH_RESULT" = "failure" ] && [ -z "$DECISION" ]; then
-            why="The push job failed before the review's fixes were pushed. Re-add \`agent:review\` to retry."
-          elif [ "$PUSH_RESULT" = "failure" ]; then
-            why="The review's fixes, if any, were pushed, but posting the verdict, the inline comments or marking the pull request ready failed. See the logs."
-          elif [ "$FALLBACK" = "true" ]; then
-            why="\`${BRANCH}\` moved during the run, so the review's fixes went to \`${FALLBACK_BRANCH}\`${FALLBACK_URL:+, opened as ${FALLBACK_URL}}. Keep one of the two pull requests and close the other."
-          else
-            echo "Nothing for a person to do."
-            exit 0
+          set -euo pipefail
+          # A verdict without its `## Standards:` heading is not a review, so it is no result either.
+          results="$RUNNER_TEMP/handover/results"
+          result="$results/review-result.json"
+          if [ ! -s "$result" ] || ! grep -qs '## Standards:' "$results/review-verdict.md"; then
+            echo null > "$RUNNER_TEMP/no-result.json"
+            result="$RUNNER_TEMP/no-result.json"
           fi
-          # The same label as any other stop: a person decides what happens next.
+          jq -n --slurpfile review "$result" --slurpfile history "$RUNNER_TEMP/history.json" \
+            --arg claimJob "$CLAIM_RESULT" --arg reviewJob "$REVIEW_RESULT" --arg pushJob "$PUSH_RESULT" \
+            --arg decision "$DECISION" \
+            --arg reason "$REASON" --arg fallback "$FALLBACK" --arg fallbackUrl "$FALLBACK_URL" \
+            --arg branch "$BRANCH" --arg fallbackBranch "$FALLBACK_BRANCH" \
+            --arg reviewed "$HEAD_SHA" --arg head "${PUSHED_HEAD:-$HEAD_SHA}" \
+            '{jobs: {claim: $claimJob, review: $reviewJob, push: $pushJob},
+              push: {decision: (if $decision == "" then null else $decision end), $reason,
+                     fallback: ($fallback == "true"), $fallbackUrl},
+              $branch, $fallbackBranch,
+              review: ($review[0] | if . == null then null else . + {reviewedCommit: $reviewed, $head} end)}
+              + $history[0]' > "$RUNNER_TEMP/facts.json"
+          node .sandcastle/agent-workflows/decide/cli.ts review-run < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
+          jq . "$RUNNER_TEMP/next.json"
+
+      - name: Act on the decision
+        # A fresh review is announced in a comment before its label goes on:
+        # the marker in its closing tags is how a later run tells the
+        # factory's label from a person's. Every comment is tagged, so a later
+        # run leaves it out of what its agent reads.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/next.json"
+          action="$(jq -r .action "$answer")"
+          case "$action" in
+            pass)
+              {
+                jq -r .reason "$answer"
+                echo ""
+                printf '[Logs](%s).\n' "$RUN_URL"
+                echo ""
+                echo "\`factory:status\`"
+                jq -r .marker "$answer"
+              } > /tmp/passed.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/passed.md
+              if [ "$(jq -r .ready "$answer")" = "true" ]; then
+                gh pr ready "$PR_NUMBER"
+              fi
+              exit 0
+              ;;
+            review-again | stop) ;;
+            *)
+              echo "::error::The decision module answered \"$action\", which this step does not know."
+              exit 1
+              ;;
+          esac
+          if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
+            gh pr ready --undo "$PR_NUMBER"
+          fi
+          if [ "$action" = "review-again" ]; then
+            {
+              jq -r .reason "$answer"
+              echo ""
+              printf 'A fresh review starts in a new run. [Logs](%s).\n' "$RUN_URL"
+              echo ""
+              echo "\`factory:status\`"
+              jq -r .marker "$answer"
+            } > /tmp/round.md
+            gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
+            gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+          else
+            gh pr edit "$PR_NUMBER" --add-label "needs-a-human"
+            {
+              printf 'Review stopped for a person — [logs](%s).\n\n' "$RUN_URL"
+              jq -r .reason "$answer"
+              echo ""
+              echo "\`factory:status\`"
+            } > /tmp/stop.md
+            gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
+          fi
+
+      - name: Stop for a person when no decision was made
+        # Only when the steps above broke, so nobody said what the run came to.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
-          # Tagged, so a later run leaves it out of what its agent reads.
-          printf 'Review run stopped — [logs](%s).\n\n%s <!-- factory:status -->\n' "$RUN_URL" "$why" > /tmp/report.md
+          printf '%s\n' "Review run stopped — [logs](${RUN_URL})." "" \
+            "Deciding what this review means failed, so the logs say what happened. Re-add \`agent:review\` to retry." "" \
+            "\`factory:status\`" > /tmp/report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/report.md
 
       - name: Always remove in-progress
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
+
+      - name: Hand over to CI's result
+        # Last, once no agent is on the PR: CI may have ended during the run,
+        # when agent-ci-result.yml waited for it.
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" \
+            || echo "::warning::Could not start agent-ci-result.yml; CI's next result on this PR starts it."

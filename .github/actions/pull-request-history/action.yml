@@ -1,0 +1,40 @@
+# What the decision module counts a pull request's rounds from, for review's finish job and agent-ci-result.yml.
+# One copy, since its comment filter decides whose comments the count trusts.
+name: Read a pull request's history
+description: >-
+  Writes the pull request's label events and its comments from people with write access as one JSON object,
+  {labelsAdded, comments}, the decision module's facts of those names.
+
+inputs:
+  pull-request:
+    description: The pull request's number.
+    required: true
+  path:
+    description: The JSON file to write.
+    required: true
+  token:
+    description: A token that can read the pull request's events and comments.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Read the label events and the comments
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ inputs.pull-request }}
+        OUT: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        # Files, not arguments: the comments hold CI logs, longer than one argument may be.
+        gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
+          --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' \
+          | jq -s . > "$RUNNER_TEMP/history-labels.json"
+        gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
+          --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | {body, at: .created_at}' \
+          | jq -s . > "$RUNNER_TEMP/history-comments.json"
+        jq -n --slurpfile labelsAdded "$RUNNER_TEMP/history-labels.json" \
+          --slurpfile comments "$RUNNER_TEMP/history-comments.json" \
+          '{labelsAdded: $labelsAdded[0], comments: $comments[0]}' > "$OUT"

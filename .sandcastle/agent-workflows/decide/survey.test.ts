@@ -2,7 +2,8 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { FOR_A_PERSON_LABEL, IN_PROGRESS, PARKED_LABEL, SUB_ISSUE_LIMIT } from "./spec-step.ts";
+import { IN_PROGRESS, PARKED } from "./factory.ts";
+import { FOR_A_PERSON, SUB_ISSUE_LIMIT } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
 import { FIRST_TICKET, PULL_REQUEST, SPEC, spec, specFacts, ticket } from "./test-facts.ts";
 
@@ -44,9 +45,9 @@ describe("the timer, looking at every open labelled spec", () => {
 
   test("every stalled spec gets its notice, and the run still builds another spec", () => {
     const survey = surveySpecs([
-      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [PARKED_LABEL] })] }),
+      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: [PARKED] })] }),
       specFacts({ spec: spec(OTHER_SPEC), tickets: [ticket(OTHER_SPECS_TICKET)] }),
-      specFacts({ spec: spec(THIRD_SPEC), tickets: [ticket(THIRD_SPECS_TICKET, { labels: [FOR_A_PERSON_LABEL] })] }),
+      specFacts({ spec: spec(THIRD_SPEC), tickets: [ticket(THIRD_SPECS_TICKET, { labels: [FOR_A_PERSON] })] }),
     ]);
 
     assert.equal(survey.work?.spec, OTHER_SPEC);
@@ -75,7 +76,7 @@ describe("the timer, looking at every open labelled spec", () => {
       specFacts({
         spec: spec(OTHER_SPEC, [IN_PROGRESS]),
         tickets: [ticket(OTHER_SPECS_TICKET)],
-        lastBuiltByHandNoticeBody: `${byHand}\n\nIf nothing is working on it, take \`agent:in-progress\` off. <!-- factory:status --> <!-- factory:built-by-hand -->`,
+        lastBuiltByHandNoticeBody: `${byHand}\n\nIf nothing is working on it, take \`agent:in-progress\` off.\n\n\`factory:status\`\n\`factory:built-by-hand\``,
       }),
     ]);
 

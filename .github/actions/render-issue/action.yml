@@ -46,10 +46,10 @@ runs:
         OUT: ${{ inputs.path }}
         KIND: ${{ inputs.kind }}
         WITH_SUB_ISSUES: ${{ inputs.with-sub-issues }}
-        RENDER: ${{ github.action_path }}/issue.jq
+        RENDER: ${{ github.action_path }}
       run: |
         set -euo pipefail
-        render() { gh issue view "$1" --json number,title,body,comments | jq -r --arg kind "$2" -f "$RENDER"; }
+        render() { gh issue view "$1" --json number,title,body,comments | jq -r -L "$RENDER" --arg kind "$2" -f "$RENDER/issue.jq"; }
         if [ -z "$ISSUE" ]; then
           body=$(gh pr view "$PR" --json body --jq .body)
           ISSUE=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$body" | head -n1 | grep -oE '[0-9]+' || true)

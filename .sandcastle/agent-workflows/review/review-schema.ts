@@ -1,31 +1,59 @@
 import { z } from "zod";
+import { STOP_REASONS, type StopReason } from "../decide/review-loop.ts";
 
-// The findings the review left unfixed. The workflow posts each one as an
-// inline comment on the pull request, on its file and line.
+const stopReasons = Object.keys(STOP_REASONS) as [StopReason, ...StopReason[]];
+
+// Every finding the review made, fixed or left. The decision module decides
+// from their severities whether the pull request passes, gets a fresh
+// review or stops for a person; the workflow posts each finding left on a
+// line of the diff as an inline comment there.
 export const reviewSchema = z
   .strictObject({
-    comments: z
+    findings: z
       .array(
         z.strictObject({
+          summary: z
+            .string()
+            .min(1)
+            .describe("One line: what was wrong. A person reads it in a list of rounds."),
+          severity: z
+            .enum(["serious", "minor"])
+            .describe("Serious or minor, as the prompt defines them, the same as in your verdict."),
+          fixed: z.boolean().describe("true when one of your commits fixes it."),
+          stop: z
+            .enum(stopReasons)
+            .nullable()
+            .describe(
+              'For a finding you left unfixed, its stop reason, from docs/agents/software-factory.md, "Stop ' +
+                'reasons": protected-file is reason 5, A file the factory may not change. null for a fixed finding.'
+            ),
           path: z
             .string()
             .min(1)
-            .describe("The file, relative to the repository root."),
+            .nullable()
+            .describe(
+              "For a finding you left: the file, relative to the repository root. null for a fixed one, or one " +
+                "about no file, such as a contradiction in the spec."
+            ),
           line: z
             .number()
             .int()
             .positive()
+            .nullable()
             .describe(
-              "A line in the file as it is now, inside a hunk of the diff against the base. A comment outside the hunks is dropped."
+              "For a finding you left: a line in the file as it is now, inside a hunk of the diff against the " +
+                "base. A comment outside the hunks is dropped. null for a fixed one."
             ),
           body: z
             .string()
             .min(1)
+            .nullable()
             .describe(
-              "The finding, in Markdown: the rule or spec line it breaks, and what to do instead."
+              "For a finding you left: the inline comment, in Markdown: the rule or spec line it breaks, and what " +
+                "to do instead. null for a fixed one."
             ),
         })
       )
-      .describe("One entry per finding you left unfixed. Empty is fine."),
+      .describe("One entry per finding, fixed or left, worst first. Empty is fine."),
   })
-  .describe("The review's inline comments.");
+  .describe("The review's findings.");
