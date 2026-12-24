@@ -87,9 +87,10 @@ describe("a spec with more sub-issues than the factory reads", () => {
 describe("the next ticket", () => {
   test("builds the first open ticket in sub-issue order whose blockers are all closed", () => {
     const CLOSED_TICKET = 101;
-    const BLOCKED_TICKET = 102;
-    const UNBLOCKED_TICKET = 103;
-    const LAST_TICKET = 104;
+    const BLOCKED_TICKET = 103;
+    const UNBLOCKED_TICKET = 104;
+    // Lower than the ticket built, so building by number instead of by order fails here.
+    const LAST_TICKET = 102;
     const step = nextSpecStep(
       specFacts({
         tickets: [
@@ -104,7 +105,7 @@ describe("the next ticket", () => {
     assert.deepEqual(step, {
       action: "build",
       ticket: UNBLOCKED_TICKET,
-      reason: "#103 is the first open ticket with no open blocker.",
+      reason: "#104 is the first open ticket with no open blocker.",
     });
   });
 
