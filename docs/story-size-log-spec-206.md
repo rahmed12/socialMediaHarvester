@@ -1,0 +1,23 @@
+# Story size log: spec #206's tickets
+
+Rows kept apart from [the story size log](story-size-log.md) to keep each file small enough for an agent to read whole. The columns are explained there. The same for every row:
+
+- **Main-session peak context**: ~277k for the session that built all eleven tickets and ~322k for the one that reviewed them a second time, both compacted.
+- **Mutants**: 0, as the factory is workflows, prompts and TypeScript, with no main Java. Its own tests are `npm test --prefix .sandcastle`.
+- **Files / lines changed**: the ticket's own commits, added up; review fixes are not in them.
+- **Subagents** are each agent's peak context, and not counted in the main session's. Shared by all: an exploration agent ~219k, and mergers of the review fixes up the stack ~216k, ~158k and ~142k.
+- **Not seen yet**: anything that needs a live factory run. Spec #206 stays open for those checks.
+
+| Story | Closed | Story points | Acceptance criteria | Files / lines changed | PR | Notes |
+|---|---|---|---|---|---|---|
+| #218 Explore and review settle small choices as Assumptions and stop only for a named reason | 2026-12-24 | 5 estimated, ~5 actual | 11 | 6 files, +113 / −36 | #229 | Subagents: implementer ~112k; first review ~68k + ~62k, fixer ~73k; second review ~73k + ~69k, fixer ~68k; a one-line prompt change up the stack ~42k. |
+| #219 `agent:implement-spec` builds a spec's sub-issues one at a time on one spec branch | 2026-12-24 | 5 estimated, ~5 actual | 8 | 11 files, +373 / −266 | #230 | Subagents: implementer ~134k. PR #230's reviews and fixes, shared by #219–#222: first review ~104k + ~106k, fixers ~115k and ~94k; second review ~123k + ~116k, fixers ~111k and ~145k. After the maintainer's comment on hard-coded tickets, the main session gave the tests made-up, named ones and added a check on typed labels. |
+| #220 A finished spec opens one pull request, moves past tickets it can't build, and says when it stalls | 2026-12-24 | 5 estimated, ~8 actual | 10 | 10 files, +511 / −94 | #230 | Subagents: implementer ~162k; the rest under #219. The reviews added most of the stall cases: too many sub-issues, a closed pull request, an empty branch, a reopened ticket. |
+| #221 A spec with no sub-issues gets its tickets by `/to-tickets`' rules without a quiz | 2026-12-24 | 5 estimated, ~5 actual | 10 | 11 files, +380 / −215 | #230 | Subagents: implementer ~141k; the rest under #219. |
+| #222 A spec is built by the factory or by hand, never both | 2026-12-24 | 2 estimated, ~2 actual | 5 | 5 files, +67 / −4 | #230 | Subagents: implementer ~83k; the rest under #219. |
+| #223 The implementer's commits reach GitHub only through a separate push job | 2026-12-24 | 5 estimated, ~5 actual | 8 | 7 files, +429 / −50 | #232 | Subagents: implementer ~138k. PR #232's reviews and fixes, shared with #224: first review ~117k + ~168k, fixers ~172k and ~146k; second review ~129k + ~147k, fixers ~163k and ~191k. |
+| #224 Review, implement on a pull request, update-branch and implement-spec push through their own push jobs | 2026-12-24 | 8 estimated, ~13 actual | 7 | 11 files, +954 / −404 | #232 | Built in four slices. Subagents: implementers ~130k, ~105k, ~129k and ~133k, merger ~47k; the rest under #223. The second review found that the job running the agent could still read `FACTORY_PAT`, which led to the claim jobs. |
+| #225 Review marks each finding serious or minor, and only serious ones cause another round | 2026-12-24 | 5 estimated, ~8 actual | 10 | 13 files, +980 / −176 | #233 | Subagents: implementer ~190k, merger ~73k. PR #233's reviews and fixes, shared by #225–#227: first review ~111k + ~143k, fixers ~104k and ~156k; second review ~122k + ~131k, fixers ~195k, ~168k and ~151k. The rework: waits that never ended, drafts, and the comment tags made visible at the maintainer's request. |
+| #226 A failed CI run on a factory pull request gets fixed by the implementer, within the same round limit | 2026-12-24 | 5 estimated, ~8 actual | 7 | 13 files, +848 / −50 | #233 | Subagents: implementer ~193k; the rest under #225. |
+| #227 Factory pull requests with merge conflicts are brought up to date by themselves | 2026-12-24 | 3 estimated, ~5 actual | 7 | 9 files, +557 / −80 | #233 | Subagents: implementer ~143k; the rest under #225. |
+| #228 Review states risk and door; small, low-risk, two-way-door pull requests merge themselves | 2026-12-24 | 8 estimated, ~8 actual | 10 | 14 files, +657 / −53 | #234 | Subagents: implementer ~127k; first review ~81k + ~109k, fixer ~130k, merger ~107k; second review ~100k + ~107k, fixer ~126k. The switch was renamed `FACTORY_MERGES_SMALL_SAFE_PRS` at the maintainer's request, as the old name read as if it merged everything. |
