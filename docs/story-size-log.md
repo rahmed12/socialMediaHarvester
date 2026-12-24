@@ -9,7 +9,7 @@ One row per story, added when it is about to be closed: how big it was and how m
 - **Mutation score**: killed as a share of the mutants on changed lines. Every survivor and no-coverage mutant is either fixed with a tighter test or accepted, with the reason here.
 - **Notes**: work that wasn't the story itself (outages, design detours, rework), so a large number isn't blamed on the story alone.
 
-Spec #27's tickets are in [their own log](story-size-log-spec-27.md), and the stories closed up to 2026-12-10 in [the earlier log](story-size-log-to-2026-12-10.md) and 2026-12-11 to 2026-12-17 in [the next one](story-size-log-2026-12-11-to-12-17.md), with spec #106's PIT run, and 2026-12-18 to 2026-12-21 in [the one after](story-size-log-2026-12-18-to-12-21.md).
+Spec #27's tickets are in [their own log](story-size-log-spec-27.md), spec #206's in [theirs](story-size-log-spec-206.md), and the stories closed up to 2026-12-10 in [the earlier log](story-size-log-to-2026-12-10.md) and 2026-12-11 to 2026-12-17 in [the next one](story-size-log-2026-12-11-to-12-17.md), with spec #106's PIT run, and 2026-12-18 to 2026-12-21 in [the one after](story-size-log-2026-12-18-to-12-21.md).
 
 | Story | Closed | Story points | Acceptance criteria | Files / lines changed | Main-session peak context | Mutants on changed lines | Mutation score | Notes |
 |---|---|---|---|---|---|---|---|---|
