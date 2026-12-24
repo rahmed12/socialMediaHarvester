@@ -15,6 +15,13 @@ Use the terms in the project glossary ([GLOSSARY.md](GLOSSARY.md)) and none of i
 
 Use the documented mechanism of the framework or library, or what most projects do for the problem, before designing your own; this holds for workflows and tooling as much as for code. A custom one carries a comment naming the standard one and why it doesn't fit.
 
+## Values in code
+
+- A value whose meaning isn't obvious, or that several places must agree on, is a named constant. Equal values with different meanings stay separate.
+- A value that differs by environment, or that someone may tune in production, is a setting.
+- A test sets up its input from the code's constants and settings, and writes out the result it expects.
+- Test data is made up, never copied from the live project. A helper fills in the defaults, and the test names what matters to it by role (`BLOCKED_TICKET`).
+
 ## Comments
 
 Make the code say what it does. When a comment explains *what* or *how*, rename and extract (a well-named variable, method or constant) until the comment is unnecessary, then delete it. This is the Comments smell in Fowler's _Refactoring_, ch. 3: a comment that compensates for unclear code.
