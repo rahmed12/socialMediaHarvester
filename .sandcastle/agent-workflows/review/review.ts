@@ -12,8 +12,6 @@ import { type ReviewResult, withStops } from "../decide/review-loop.ts";
 import { reviewSchema } from "./review-schema";
 
 const BASE_REF = required("BASE_REF");
-// The pull request's head as the event saw it: the commit this review read.
-const HEAD_SHA = required("HEAD_SHA");
 
 // The agent fixes and commits, writes the verdict file, and hands back every
 // finding with its severity. The workflow pushes the commits, posts the
@@ -42,9 +40,8 @@ const hunks = diffLines(git("diff", `origin/${BASE_REF}...HEAD`));
 const { findings }: z.infer<typeof reviewSchema> = result.output;
 const head = git("rev-parse", "HEAD").trim();
 
-const review: ReviewResult = {
-  reviewedCommit: HEAD_SHA,
-  head,
+// Only the findings: the finish job takes the result's two commits from the event and the push.
+const review: Pick<ReviewResult, "findings"> = {
   findings: findings.map(({ summary, severity, fixed, stop }) => ({ summary, severity, fixed, stop })),
 };
 writeJson("review-result.json", review);

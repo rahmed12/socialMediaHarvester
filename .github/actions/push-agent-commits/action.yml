@@ -148,7 +148,7 @@ runs:
         fi
 
         head="$(git -C "$repo" rev-parse refs/agent/head)"
-        # Never forced: if someone pushed to the branch during the run, this is rejected.
+        # Never forced, so commits someone pushed during the run are kept: the push is rejected instead.
         push_to() { git_with_token push "$github" "$head:refs/heads/$1"; }
         if push_to "$BRANCH"; then
           answer push "$reason"

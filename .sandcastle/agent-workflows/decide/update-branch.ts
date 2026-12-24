@@ -5,10 +5,10 @@ import {
   cleanMergeMarker,
   IN_PROGRESS,
   type Mergeable,
-  notTheFactorys,
   type PullRequestState,
   REVIEW,
   roundMarker,
+  whyNotTheFactorys,
 } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 
@@ -38,7 +38,7 @@ type Action = keyof ConflictCheck;
 
 function verdictOn(pr: OpenPullRequest): [Action, string] {
   // With `needs-a-human`, a run that failed or was refused ended here, so a timer would only repeat it.
-  const leftAlone = notTheFactorys(pr);
+  const leftAlone = whyNotTheFactorys(pr);
   if (leftAlone) return ["leave", leftAlone];
   if (pr.labels.includes(IN_PROGRESS)) {
     return ["leave", "An agent is working on it now; the next check looks again."];
@@ -113,8 +113,8 @@ export type AfterUpdate =
   | { action: "review"; reason: string; marker: string }
   | { action: "nothing"; reason: string; marker?: string };
 
-/** Ends the report before the label goes on: the factory's own `agent:review`, not a round. */
-const REVIEW_MARKER = roundMarker("update", REVIEW);
+/** Ends the report before the label goes on: the factory's own review label, not a round. */
+const UPDATE_ROUND_MARKER = roundMarker("update", REVIEW);
 
 export function afterUpdate(facts: UpdatedFacts): AfterUpdate {
   if (facts.decision !== "push") {
@@ -124,15 +124,15 @@ export function afterUpdate(facts: UpdatedFacts): AfterUpdate {
     return {
       action: "review",
       reason: "The agent resolved conflicts: new code, so a fresh review follows.",
-      marker: REVIEW_MARKER,
+      marker: UPDATE_ROUND_MARKER,
     };
   }
   if (facts.labels.includes(REVIEW)) {
     return {
       action: "review",
       reason:
-        "Its `agent:review` never started, since GitHub starts no pull request workflow while it has conflicts; with them gone, it starts now.",
-      marker: REVIEW_MARKER,
+        `Its \`${REVIEW}\` never started while it had conflicts; with them gone, it starts now.`,
+      marker: UPDATE_ROUND_MARKER,
     };
   }
   // The marker ends the report, so results.ts keeps the earlier review for the merge.

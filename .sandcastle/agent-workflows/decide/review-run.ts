@@ -1,7 +1,7 @@
 // What agent-review.yml's finish job does once the run's jobs have ended:
 // stop for a person when the run did not get as far as the review's outcome,
 // and otherwise whatever that outcome means (review-loop.ts).
-import { FACTORY_BRANCH_PREFIX } from "./factory.ts";
+import { FACTORY_BRANCH_PREFIX, REVIEW } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
 
@@ -25,6 +25,8 @@ export type ReviewRunStep =
   | Exclude<LoopStep, { action: "pass" }>
   | (Extract<LoopStep, { action: "pass" }> & { ready: boolean });
 
+const RETRY = `Re-add \`${REVIEW}\` to retry.`;
+
 export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
   const { push } = facts;
   if (push.decision === "refuse") {
@@ -33,15 +35,14 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
       reason:
         `The push job refused this review's fixes, so nothing was pushed. ${push.reason} The verdict lists what ` +
         "the review found. If it names files only a person changes, make those changes yourself, then re-add " +
-        "`agent:review` to review again.",
+        `\`${REVIEW}\` to review again.`,
     };
   }
   if (facts.jobs.claim !== "success") {
     return {
       action: "stop",
       reason:
-        "Claiming the pull request or reading its ticket failed or was cancelled, so no review ran. " +
-        "Re-add `agent:review` to retry.",
+        `Claiming the pull request or reading its ticket failed or was cancelled, so no review ran. ${RETRY}`,
     };
   }
   if (facts.jobs.review === "failure") {
@@ -49,7 +50,7 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
       action: "stop",
       reason:
         "The review's job failed before it handed its verdict and fixes over, so nothing was pushed or posted. " +
-        "Re-add `agent:review` to retry.",
+        RETRY,
     };
   }
   if (facts.jobs.push === "failure") {
@@ -57,7 +58,7 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
       action: "stop",
       reason:
         push.decision === null
-          ? "The push job failed before the review's fixes were pushed. Re-add `agent:review` to retry."
+          ? `The push job failed before the review's fixes were pushed. ${RETRY}`
           : "The review's fixes, if any, were pushed, but posting the verdict or the inline comments failed. See the logs.",
     };
   }
@@ -66,7 +67,7 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
       action: "stop",
       reason:
         "The run was cancelled, so the review's fixes and verdict may not all have reached the pull request; the " +
-        "logs say how far it got. Re-add `agent:review` to retry.",
+        `logs say how far it got. ${RETRY}`,
     };
   }
   if (push.fallback) {
@@ -89,6 +90,6 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
   if (step.action !== "stop") return step;
   return {
     action: "stop",
-    reason: `${step.reason}\n\nSettle it, then re-add \`agent:review\`: a label you add starts the round count again.`,
+    reason: `${step.reason}\n\nSettle it, then re-add \`${REVIEW}\`: a label you add starts the round count again.`,
   };
 }

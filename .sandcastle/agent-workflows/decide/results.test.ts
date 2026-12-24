@@ -70,9 +70,7 @@ describe("CI failing on the head, continued", () => {
   test("on a pull request with conflicts, waits for update-branch, since the label would start nothing", () => {
     assert.deepEqual(afterResults(facts({}, { mergeable: "CONFLICTING" })), {
       action: "wait",
-      reason:
-        "c0ffee0 conflicts with its base, and GitHub starts no pull request workflow then. " +
-        "agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
+      reason: "c0ffee0 conflicts with its base: agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
     });
   });
 });
@@ -81,7 +79,7 @@ describe("pull requests the factory leaves alone", () => {
   test("a person's branch", () => {
     assert.deepEqual(afterResults(facts({}, { headRefName: "fix-login" })), {
       action: "nothing",
-      reason: "Not a factory branch: the factory never changes a person's pull request for them.",
+      reason: "Its branch does not start `agent/`, so it is a person's.",
     });
   });
 
@@ -239,10 +237,10 @@ describe("CI that ended without a result on the head", () => {
 });
 
 describe("CI green on the head", () => {
-  test("with a passing review of the head, passes for that commit", () => {
+  test("with a passing review of the head, marks it ready, recording the commit", () => {
     assert.deepEqual(afterResults(facts({ ci: green, comments: [passedReview(HEAD)] })), {
-      action: "pass",
-      commit: HEAD,
+      action: "mark-ready",
+      marker: `<!-- factory:ready ${HEAD} -->`,
       reason: "The review passed and CI is green, both for c0ffee0.",
     });
   });
@@ -271,8 +269,8 @@ describe("CI green on the head", () => {
     assert.deepEqual(
       afterResults(facts({ ci: green, comments: [passedReview(REVIEWED), cleanMerge(HEAD, REVIEWED)] })),
       {
-        action: "pass",
-        commit: HEAD,
+        action: "mark-ready",
+        marker: `<!-- factory:ready ${HEAD} -->`,
         reason: "The review passed and CI is green, both for c0ffee0, kept through a clean merge of the base since b0b0000.",
       },
     );

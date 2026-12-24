@@ -9,7 +9,16 @@ import {
   type ResultFacts,
   type ResultStep,
 } from "./results.ts";
-import { CI_URL, ciRun, green, HEAD, passedReview, resultFacts as facts } from "./test-facts.ts";
+import {
+  CI_URL,
+  ciRun,
+  green,
+  HEAD,
+  markedReady,
+  passedReview,
+  resultFacts as facts,
+  REVIEWED,
+} from "./test-facts.ts";
 
 // Waits, how long they may last, and what asks again: agent-ci-result.yml's hourly run.
 
@@ -129,7 +138,7 @@ describe("making the pull request a draft again", () => {
     ["stop", facts({ ci: ciRun("cancelled") }), true],
     ["wait", facts({ ci: ciRun(null) }), false],
     ["retry", lost, false],
-    ["pass", facts({ ci: green, comments: [passedReview(HEAD)] }), false],
+    ["mark-ready", facts({ ci: green, comments: [passedReview(HEAD)] }), false],
     ["nothing", facts({}, { headRefName: "fix-login" }), false],
   ];
 
@@ -141,6 +150,39 @@ describe("making the pull request a draft again", () => {
       assert.equal(answer.action, action);
     });
   }
+});
+
+describe("marking a commit ready once", () => {
+  const passing = (comments: ResultFacts["comments"], labelsAdded: ResultFacts["labelsAdded"] = []) =>
+    facts({ ci: green, comments: [passedReview(HEAD), ...comments], labelsAdded });
+
+  test("a later pass for a commit the factory marked ready leaves ready alone, so a person's draft stays one", () => {
+    assert.deepEqual(resultsAnswer(passing([markedReady(HEAD)])), {
+      action: "nothing",
+      reason:
+        "The review passed and CI is green, both for c0ffee0. The factory marked it ready already, so a draft since is a person's.",
+      draft: false,
+    });
+  });
+
+  test("an older commit marked ready does not count for the head", () => {
+    assert.equal(afterResults(passing([markedReady(REVIEWED)])).action, "mark-ready");
+  });
+
+  for (const label of ["agent:implement", "agent:review", "needs-a-human"]) {
+    test(`\`${label}\` going on since, as each answer that makes it a draft again does, marks it ready again`, () => {
+      const since = { label, at: "2026-12-23T11:55:00Z" };
+      const passedAgain = { ...passedReview(HEAD), at: "2026-12-23T11:58:00Z" };
+
+      assert.equal(afterResults(passing([markedReady(HEAD), passedAgain], [since])).action, "mark-ready");
+    });
+  }
+
+  test("a ready marker quoted inside a comment, not ending it, does not count", () => {
+    const quoted = { body: `${markedReady(HEAD).body}\n\nQuoted above.`, at: "2026-12-23T11:50:00Z" };
+
+    assert.equal(afterResults(passing([quoted])).action, "mark-ready");
+  });
 });
 
 describe("the hourly run", () => {

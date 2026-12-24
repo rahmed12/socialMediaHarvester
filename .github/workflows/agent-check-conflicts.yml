@@ -17,13 +17,13 @@ name: Agent — Find Factory Pull Requests With Conflicts
 #   know about yet is asked about again a few times, then by the next run.
 #   No agent runs here.
 #
-#   Only the factory's own branches: the pull request's branch starts
-#   `agent/` and is in this repository. The author cannot tell them apart,
-#   since FACTORY_PAT acts as the maintainer. A person's pull request is never
-#   updated for them; they can start update-branch on it by hand. One with
-#   `needs-a-human`, which a failed or refused update-branch run leaves, is
-#   left to a person too, so the timer does not repeat the failure; one with
-#   `agent:in-progress` is looked at again by the next run.
+#   Only factory pull requests, as docs/agents/software-factory.md defines
+#   them; a person can start update-branch on any other by hand.
+#
+#   Not a marketplace conflict-label action, such as
+#   eps1lon/actions-label-merge-conflict: they label a conflicting pull
+#   request, a label added with GITHUB_TOKEN starts no workflow, and this
+#   starts update-branch on it.
 #
 # WHAT IT NEEDS
 #   secrets.GITHUB_TOKEN only, supplied by Actions. A run it starts through

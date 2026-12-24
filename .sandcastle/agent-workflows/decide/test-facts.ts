@@ -85,4 +85,10 @@ export const cleanMerge = (merge: string, parent: string) => ({
   at: "2026-12-23T10:40:00Z",
 });
 
+/** agent-ci-result.yml's comment when it marks the pull request ready. */
+export const markedReady = (commit: string, at = "2026-12-23T11:50:00Z") => ({
+  body: `The review passed and CI is green.\n\n[Logs](https://example.test).\n<!-- factory:status --><!-- factory:ready ${commit} -->`,
+  at,
+});
+
 export const green = ciRun("success");

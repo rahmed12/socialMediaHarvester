@@ -8,7 +8,7 @@ repo="$1" bundle="$2" base="$3" merged_ref="${4:-}"
 # Hooks off and nothing checked out: the commits are data here, never code to run.
 git_on_agent_commits() { git -C "$repo" -c core.hooksPath=/dev/null "$@"; }
 
-# Fails unless the bundle's prerequisites, base or the merged branch's commits, are in the repository.
+# A bundle's fetch fails without its prerequisites, so commits on anything but base or the merged branch stop here.
 git_on_agent_commits fetch -q "$bundle" "HEAD:refs/agent/head"
 head="$(git_on_agent_commits rev-parse refs/agent/head)"
 if ! git_on_agent_commits merge-base --is-ancestor "$base" "$head"; then

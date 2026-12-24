@@ -398,10 +398,9 @@ jobs:
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
 
-  # The jobs above are one run, so the run's end is here. The decision
-  # module says what the run comes to, failures included, and this job only
-  # carries out its answer, then takes `agent:in-progress` off however the
-  # run ended.
+  # The jobs above are one run, so the run's end is here. What the run comes
+  # to, failures included, is the decision module's answer, where its tests
+  # reach it.
   finish:
     needs: [claim, review, push]
     if: always() && github.event.label.name == 'agent:review'

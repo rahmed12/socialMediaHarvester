@@ -2,6 +2,7 @@
 // and the rounds the pull request has used: an action and its reason.
 import {
   LOOP_LABELS,
+  markersIn,
   type PullRequestHistory,
   readRoundMarker,
   REVIEW,
@@ -159,10 +160,11 @@ export interface Round {
 
 /** The factory's rounds since a person last added a loop label. */
 export function roundsUsed(history: PullRequestHistory): Round[] {
-  const announced: Round[] = history.comments.flatMap(({ body, at }) => {
-    const marker = readRoundMarker(body);
-    return marker ? [{ ...marker, at: Date.parse(at), summary: body.split("\n\n")[0] }] : [];
-  });
+  const announced: Round[] = markersIn(history.comments, readRoundMarker).map(({ marker, at, body }) => ({
+    ...marker,
+    at,
+    summary: body.split("\n\n")[0],
+  }));
   const labels = history.labelsAdded
     .filter(({ label }) => LOOP_LABELS.includes(label))
     .map(({ label, at }) => ({ label, at: Date.parse(at) }));

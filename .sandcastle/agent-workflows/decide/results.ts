@@ -7,16 +7,19 @@ import {
   IMPLEMENT,
   IN_PROGRESS,
   LOOP_LABELS,
+  markersIn,
   type Mergeable,
-  notTheFactorys,
   PARKED,
   type PullRequestHistory,
   type PullRequestState,
   readCleanMergeMarker,
+  readReadyMarker,
   readReviewedMarker,
+  readyMarker,
   REVIEW,
   roundMarker,
   short,
+  whyNotTheFactorys,
 } from "./factory.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
@@ -54,16 +57,17 @@ export interface ResultFacts extends PullRequestHistory {
 }
 
 /**
- * `nothing`: not the factory's to act on. `wait`: a result is still to come,
- * and whatever brings it asks again, or the hourly run does.
- * `pass`: a passing review and a green CI are both for `commit`, the head.
+ * `nothing`: not the factory's to act on, or already marked ready.
+ * `wait`: a result is still to come, and whatever brings it asks again, or
+ * the hourly run does. `mark-ready`: a passing review and a green CI are both
+ * for the head; `marker` ends the comment that says so.
  * `retry`: take `label` off and put it on again, since its run never started.
  * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it.
  */
 export type ResultStep =
   | { action: "nothing"; reason: string }
   | { action: "wait"; reason: string }
-  | { action: "pass"; commit: string; reason: string }
+  | { action: "mark-ready"; marker: string; reason: string }
   | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
   | { action: "review-again"; label: string; marker: string; reason: string }
   | { action: "retry"; label: string; marker: string; reason: string }
@@ -116,7 +120,6 @@ export function afterResults(facts: ResultFacts): ResultStep {
     };
   }
   if (!ci || ci.commit !== pr.head) {
-    // GitHub starts no CI on a pull request with conflicts.
     if (pr.mergeable === "CONFLICTING") return conflicting(facts, head);
     return waitFor(facts, {
       reason: `CI has no result for ${head}, the head, yet; its run asks again when it ends.`,
@@ -150,11 +153,11 @@ export function afterResults(facts: ResultFacts): ResultStep {
   const reviewed = pass && !pass.outdated ? pass.commit : null;
   if (reviewed && keptThrough(facts, reviewed, pr.head)) {
     const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
-    return {
-      action: "pass",
-      commit: pr.head,
-      reason: `The review passed and CI is green, both for ${head}${kept}.`,
-    };
+    const reason = `The review passed and CI is green, both for ${head}${kept}.`;
+    if (alreadyMarkedReady(facts)) {
+      return { action: "nothing", reason: `${reason} The factory marked it ready already, so a draft since is a person's.` };
+    }
+    return { action: "mark-ready", marker: readyMarker(pr.head), reason };
   }
   return {
     action: "review-again",
@@ -187,7 +190,7 @@ export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
 export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "isCrossRepository" | "labels">) {
   if (pr.state !== "OPEN") return `The pull request is ${pr.state.toLowerCase()}.`;
-  return notTheFactorys(pr);
+  return whyNotTheFactorys(pr);
 }
 
 function fixCi(facts: ResultFacts, head: string): ResultStep {
@@ -247,8 +250,7 @@ function conflicting(facts: ResultFacts, head: string): ResultStep {
   const { number, headCommittedAt, baseCommittedAt } = facts.pullRequest;
   return waitFor(facts, {
     reason:
-      `${head} conflicts with its base, and GitHub starts no pull request workflow then. ` +
-      "agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
+      `${head} conflicts with its base: agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.`,
     // The conflict began when one side last moved, or earlier.
     since: Math.max(Date.parse(headCommittedAt), Date.parse(baseCommittedAt)),
     waitedFor: `update-branch to merge the base into ${head}, which conflicts with it`,
@@ -282,23 +284,32 @@ function waitingLabels(facts: ResultFacts): { label: string; since: number; orph
  * latest review of the commit has not passed.
  */
 function lastPass(facts: ResultFacts): { commit: string; outdated: boolean } | null {
-  const passes = facts.comments.flatMap(({ body, at }) => {
-    const commit = readReviewedMarker(body);
-    return commit ? [{ commit, at: Date.parse(at) }] : [];
-  });
-  const last = passes.at(-1);
+  const last = markersIn(facts.comments, readReviewedMarker).at(-1);
   if (!last) return null;
   const outdated = facts.labelsAdded.some(({ label, at }) => label === REVIEW && Date.parse(at) > last.at);
-  return { commit: last.commit, outdated };
+  return { commit: last.marker, outdated };
+}
+
+/**
+ * Whether the factory marked the head ready since a loop label or
+ * `needs-a-human` last went on: every answer that makes it a draft again
+ * adds one of them.
+ */
+function alreadyMarkedReady(facts: ResultFacts): boolean {
+  const drafting = [...LOOP_LABELS, PARKED];
+  const lastDraft = Math.max(
+    -Infinity,
+    ...facts.labelsAdded.filter(({ label }) => drafting.includes(label)).map(({ at }) => Date.parse(at)),
+  );
+  return markersIn(facts.comments, readReadyMarker).some(
+    ({ marker, at }) => marker === facts.pullRequest.head && at > lastDraft,
+  );
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */
 function keptThrough(facts: ResultFacts, reviewed: string, head: string): boolean {
   const parentOf = new Map(
-    facts.comments.flatMap(({ body }) => {
-      const marker = readCleanMergeMarker(body);
-      return marker ? [[marker.merge, marker.startedFrom] as const] : [];
-    }),
+    markersIn(facts.comments, readCleanMergeMarker).map(({ marker }) => [marker.merge, marker.startedFrom] as const),
   );
   const seen = new Set<string>();
   for (let commit: string | undefined = head; commit && !seen.has(commit); commit = parentOf.get(commit)) {

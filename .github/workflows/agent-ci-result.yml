@@ -24,11 +24,8 @@ name: Agent — Act On A Pull Request's CI Result
 #   request's history, asks the decision module
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory.md, "The review
-#   loop", says. Only here does a factory pull request go ready.
-#
-#   Only the factory's own branches: the pull request's branch starts
-#   `agent/` and is in this repository. A person's pull request, a fork's,
-#   and one with `needs-a-human` are left alone.
+#   loop", says. Only here does a factory pull request go ready, and only on
+#   a factory pull request, as that doc defines it, does this act.
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label. A label added with
@@ -160,12 +157,12 @@ jobs:
                      labels: [.labels[].name]}' \
               > "$RUNNER_TEMP/pr.json"
             node .sandcastle/agent-workflows/decide/cli.ts left-alone < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/left-alone.json"
-            factorys="$(jq '.reason == null' "$RUNNER_TEMP/left-alone.json")"
-            if [ "$factorys" != "true" ] || [ "$(jq -r .mergeable "$RUNNER_TEMP/pr.json")" != "UNKNOWN" ]; then
+            factory_pull_request="$(jq '.reason == null' "$RUNNER_TEMP/left-alone.json")"
+            if [ "$factory_pull_request" != "true" ] || [ "$(jq -r .mergeable "$RUNNER_TEMP/pr.json")" != "UNKNOWN" ]; then
               break
             fi
           done
-          echo "factorys=$factorys" >> "$GITHUB_OUTPUT"
+          echo "factory-pull-request=$factory_pull_request" >> "$GITHUB_OUTPUT"
 
       - name: Read the pull request's history, which the round count is read from
         if: env.PR_NUMBER != ''
@@ -191,7 +188,6 @@ jobs:
           # When each side last moved, which a wait on a conflict is timed from.
           head_at="$(gh api "repos/$GH_REPO/commits/$head" --jq .commit.committer.date)"
           base_at="$(gh api "repos/$GH_REPO/commits/$base" --jq .commit.committer.date)"
-          # CI's latest run on the head, a re-run included; none yet is null.
           gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
             --jq '.workflow_runs | sort_by(.created_at) | last' > "$RUNNER_TEMP/ci-run.json"
           jq '{id, commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end),
@@ -213,8 +209,8 @@ jobs:
 
       - name: Take the failing part of CI's log
         # The last lines of each failed step, where Maven and the test runner
-        # sum up. Timestamps and colour codes go; a fence of five tildes holds
-        # it, so none in the log is left that long.
+        # sum up. Runs of five tildes are broken up, so no line of the log can
+        # close the comment's fence early.
         if: steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.failing-log == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -272,9 +268,18 @@ jobs:
               jq -r .reason "$answer"
               exit 0
               ;;
-            pass)
+            mark-ready)
+              # Ready first, so the marker never records a ready that failed:
+              # a later answer for this commit would leave it a draft.
               jq -r .reason "$answer"
               gh pr ready "$PR_NUMBER"
+              {
+                jq -r .reason "$answer"
+                echo ""
+                printf '[Logs](%s).\n' "$RUN_URL"
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+              } > /tmp/ready.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/ready.md
               exit 0
               ;;
             fix-ci | review-again | retry | stop) ;;
@@ -347,7 +352,7 @@ jobs:
       - name: Stop for a person when deciding or acting failed
         # Only on a factory pull request, so nobody is left thinking a fix or
         # a review is under way, and the loop does not stall without a word.
-        if: failure() && steps.pr.outputs.factorys == 'true'
+        if: failure() && steps.pr.outputs.factory-pull-request == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
