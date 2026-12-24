@@ -9,7 +9,10 @@ name: Agent — Act On A Pull Request's CI Result
 #   Every CI run on a pull request, when it ends. Also a run started for one
 #   pull request by its number, which review, implement-pr and update-branch
 #   each start as their run's last step: CI may have ended while an agent was
-#   on the pull request, when this workflow only waited. By hand:
+#   on the pull request, when this workflow only waited. And an hourly timer,
+#   which starts a run for each open factory pull request, so a wait that
+#   nothing else ends stops for a person once it has lasted too long. By hand,
+#   for one pull request or, with no number, for all of them:
 #     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
 #
 # ALWAYS MAIN'S COPY
@@ -23,11 +26,9 @@ name: Agent — Act On A Pull Request's CI Result
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory.md, "The review
 #   loop", says. Only here does a factory pull request go ready, and then
-#   merge itself or wait for a person, as its "Merging small, safe pull requests" says.
-#
-#   Only the factory's own branches: the pull request's branch starts
-#   `agent/` and is in this repository. A person's pull request, a fork's,
-#   and one with `needs-a-human` are left alone.
+#   merge itself or wait for a person, as
+#   docs/agents/software-factory-merging.md says. Only on a factory pull
+#   request, as the factory doc defines it, does this act.
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label, and the merge. A label
@@ -50,12 +51,14 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: The pull request's number
-        required: true
-        type: number
+        description: The pull request's number; blank for every open factory pull request
+        required: false
+        type: string
+  schedule:
+    - cron: "47 * * * *"
 
 permissions:
-  contents: read # the checkout of the decision module
+  contents: read # the checkout of the decision module, and the head's and base's commits
   actions: read # CI's runs and the failing log
   pull-requests: read
   issues: read # the pull request's label events and comments
@@ -73,10 +76,53 @@ env:
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
+  # The timer, or a run by hand with no number: a run of this workflow for
+  # each open factory pull request, in that pull request's group.
+  every-pull-request:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && !inputs.pr &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read # the checkout of the decision module
+      pull-requests: read # listing the open pull requests
+      actions: write # starting this workflow for each
+
+    steps:
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Start a run for each open factory pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh pr list --state open --limit 500 \
+            --json number,state,headRefName,isCrossRepository,labels \
+            --jq 'map(.labels |= map(.name))' > "$RUNNER_TEMP/pull-requests.json"
+          node .sandcastle/agent-workflows/decide/cli.ts factory-pull-requests \
+            < "$RUNNER_TEMP/pull-requests.json" > "$RUNNER_TEMP/numbers.json"
+          for number in $(jq -r '.[]' "$RUNNER_TEMP/numbers.json"); do
+            gh workflow run agent-ci-result.yml --ref "$GITHUB_REF_NAME" -f pr="$number"
+            echo "Started a run for #${number}."
+          done
+
   act:
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
+      ((github.event_name == 'workflow_dispatch' && inputs.pr) || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -99,17 +145,29 @@ jobs:
         id: pr
         # On its own and first, so a later step that fails still knows
         # whether the pull request is the factory's to stop for a person.
+        # GitHub works mergeability out lazily, so a factory pull request it
+        # doesn't know about yet is read again a few times, as
+        # agent-check-conflicts.yml does; the decision module acts on no
+        # mergeability it doesn't know.
         if: env.PR_NUMBER != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh pr view "$PR_NUMBER" \
-            --json state,headRefOid,headRefName,isCrossRepository,mergeable,labels \
-            --jq '{state, head: .headRefOid, headRefName, isCrossRepository, mergeable, labels: [.labels[].name]}' \
-            > "$RUNNER_TEMP/pr.json"
-          node .sandcastle/agent-workflows/decide/cli.ts left-alone < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/left-alone.json"
-          echo "factorys=$(jq '.reason == null' "$RUNNER_TEMP/left-alone.json")" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2 3 4; do
+            [ "$attempt" -gt 1 ] && sleep 30
+            gh pr view "$PR_NUMBER" \
+              --json number,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,labels \
+              --jq '{number, state, head: .headRefOid, base: .baseRefName, headRefName, isCrossRepository, mergeable,
+                     labels: [.labels[].name]}' \
+              > "$RUNNER_TEMP/pr.json"
+            node .sandcastle/agent-workflows/decide/cli.ts left-alone < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/left-alone.json"
+            factory_pull_request="$(jq '.reason == null' "$RUNNER_TEMP/left-alone.json")"
+            if [ "$factory_pull_request" != "true" ] || [ "$(jq -r .mergeable "$RUNNER_TEMP/pr.json")" != "UNKNOWN" ]; then
+              break
+            fi
+          done
+          echo "factory-pull-request=$factory_pull_request" >> "$GITHUB_OUTPUT"
 
       - name: Read the pull request's history, which the round count is read from
         if: env.PR_NUMBER != ''
@@ -131,27 +189,37 @@ jobs:
             exit 0
           fi
           head="$(jq -r .head "$RUNNER_TEMP/pr.json")"
-          # CI's latest run on the head, a re-run included; none yet is null.
+          base="$(jq -r .base "$RUNNER_TEMP/pr.json")"
+          # When each side last moved, which a wait on a conflict is timed from.
+          head_at="$(gh api "repos/$GH_REPO/commits/$head" --jq .commit.committer.date)"
+          base_at="$(gh api "repos/$GH_REPO/commits/$base" --jq .commit.committer.date)"
           gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
             --jq '.workflow_runs | sort_by(.created_at) | last' > "$RUNNER_TEMP/ci-run.json"
-          jq '{id, commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end), url: .html_url}
+          jq '{id, commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end),
+               startedAt: .run_started_at, url: .html_url}
               | if .id == null then null else . end' "$RUNNER_TEMP/ci-run.json" > "$RUNNER_TEMP/ci.json"
           jq -n --slurpfile pr "$RUNNER_TEMP/pr.json" --slurpfile ci "$RUNNER_TEMP/ci.json" \
             --slurpfile history "$RUNNER_TEMP/history.json" \
-            '{pullRequest: $pr[0], ci: ($ci[0] | if . == null then null else del(.id) end)}
+            --arg headAt "$head_at" --arg baseAt "$base_at" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{$now, pullRequest: ($pr[0] | del(.base) + {headCommittedAt: $headAt, baseCommittedAt: $baseAt}),
+              ci: ($ci[0] | if . == null then null else del(.id) end)}
               + $history[0]' > "$RUNNER_TEMP/facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts results < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
           jq . "$RUNNER_TEMP/next.json"
           {
             echo "action=$(jq -r .action "$RUNNER_TEMP/next.json")"
+            echo "failing-log=$(jq -r '.failingLog // false' "$RUNNER_TEMP/next.json")"
+            echo "passed=$(jq -r '.passed // false' "$RUNNER_TEMP/next.json")"
             echo "ci-run=$(jq -r '.id // ""' "$RUNNER_TEMP/ci.json")"
           } >> "$GITHUB_OUTPUT"
 
       - name: Decide whether it merges itself
-        # Only on a pass: the files it changes and the switch join the facts.
-        # The files are read after the head, so a push in between changes
-        # the head, and the merge of the old one is refused.
-        if: steps.decide.outputs.action == 'pass'
+        # Whenever review and CI both passed for the head, marked ready this
+        # run or already, so a merge GitHub refused is tried again on a later
+        # run, the hourly one included. The files it changes and the switch
+        # join the facts. The files are read after the head, so a push in
+        # between changes the head, and the merge of the old one is refused.
+        if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
@@ -168,9 +236,9 @@ jobs:
 
       - name: Take the failing part of CI's log
         # The last lines of each failed step, where Maven and the test runner
-        # sum up. Timestamps and colour codes go; a fence of five tildes holds
-        # it, so none in the log is left that long.
-        if: steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.action == 'stop'
+        # sum up. Runs of five tildes are broken up, so no line of the log can
+        # close the comment's fence early.
+        if: steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.failing-log == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CI_RUN: ${{ steps.decide.outputs.ci-run }}
@@ -223,51 +291,35 @@ jobs:
           action="$(jq -r .action "$answer")"
           ci_url="$(jq -r '.url // ""' "$RUNNER_TEMP/ci.json" 2>/dev/null || true)"
           case "$action" in
-            nothing)
+            nothing | wait)
               jq -r .reason "$answer"
               exit 0
               ;;
-            pass)
+            mark-ready)
+              # Ready first, so the marker never records a ready that failed:
+              # a later answer for this commit would leave it a draft.
               jq -r .reason "$answer"
               gh pr ready "$PR_NUMBER"
-              merge="$RUNNER_TEMP/merge.json"
-              decision=""
-              if [ "$(jq -r .action "$merge")" = "merge" ]; then
-                # Exactly the commit review and CI passed: GitHub refuses it if the head has moved since.
-                if gh pr merge "$PR_NUMBER" --squash --match-head-commit "$(jq -r .commit "$merge")"; then
-                  decision=.merged
-                else
-                  echo "::warning::GitHub refused the merge; the error is above."
-                  decision=.refused
-                fi
-              fi
-              if [ "$(jq -r "$decision.alreadyOnRecord" "$merge")" = "true" ]; then
-                echo "This decision on this commit is already on record."
-                exit 0
-              fi
               {
-                jq -r "$decision.reason" "$merge"
+                jq -r .reason "$answer"
                 echo ""
                 printf '[Logs](%s).\n' "$RUN_URL"
-                printf '<!-- factory:status -->%s\n' "$(jq -r "$decision.marker" "$merge")"
-              } > /tmp/merge.md
-              gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md
+                printf '<!-- factory:status -->%s\n' "$(jq -r .marker "$answer")"
+              } > /tmp/ready.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/ready.md
               exit 0
               ;;
-            wait | fix-ci | review-again | retry | stop) ;;
+            fix-ci | review-again | retry | stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
               ;;
           esac
-          # A wait too: the head has no passing results yet.
-          if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
+          if [ "$(jq -r .draft "$answer")" = "true" ] &&
+            [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
             gh pr ready --undo "$PR_NUMBER"
           fi
           case "$action" in
-            wait)
-              jq -r .reason "$answer"
-              ;;
             fix-ci)
               {
                 jq -r .reason "$answer"
@@ -308,24 +360,57 @@ jobs:
                 --description "The factory stopped here. Its comment says why" || true
               gh pr edit "$PR_NUMBER" --add-label "needs-a-human"
               {
-                printf 'CI fixes stopped for a person — [logs](%s).\n\n' "$RUN_URL"
+                printf 'Stopped for a person — [logs](%s).\n\n' "$RUN_URL"
                 jq -r .reason "$answer"
-                echo ""
-                printf 'The failing part of the log of [the CI run](%s):\n\n' "$ci_url"
-                cat "$RUNNER_TEMP/excerpt.md"
-                echo ""
-                # shellcheck disable=SC2016 # the backticks are Markdown
-                echo 'Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
+                if [ "$(jq -r .failingLog "$answer")" = "true" ]; then
+                  echo ""
+                  printf 'The failing part of the log of [the CI run](%s):\n\n' "$ci_url"
+                  cat "$RUNNER_TEMP/excerpt.md"
+                  echo ""
+                  # shellcheck disable=SC2016 # the backticks are Markdown
+                  echo 'Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
+                fi
                 echo "<!-- factory:status -->"
               } > /tmp/stop.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
               ;;
           esac
 
+      - name: Merge it, or leave it to a person
+        # One comment per decision on a commit; a refused merge is tried
+        # again each run, and commented on once.
+        if: steps.decide.outputs.passed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          merge="$RUNNER_TEMP/merge.json"
+          decision=""
+          if [ "$(jq -r .action "$merge")" = "merge" ]; then
+            # Exactly the commit review and CI passed: GitHub refuses it if the head has moved since.
+            if gh pr merge "$PR_NUMBER" --squash --match-head-commit "$(jq -r .commit "$merge")"; then
+              decision=.merged
+            else
+              echo "::warning::GitHub refused the merge; the error is above."
+              decision=.refused
+            fi
+          fi
+          if [ "$(jq -r "$decision.alreadyOnRecord" "$merge")" = "true" ]; then
+            echo "This decision on this commit is already on record."
+            exit 0
+          fi
+          {
+            jq -r "$decision.reason" "$merge"
+            echo ""
+            printf '[Logs](%s).\n' "$RUN_URL"
+            printf '<!-- factory:status -->%s\n' "$(jq -r "$decision.marker" "$merge")"
+          } > /tmp/merge.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/merge.md
+
       - name: Stop for a person when deciding or acting failed
         # Only on a factory pull request, so nobody is left thinking a fix or
         # a review is under way, and the loop does not stall without a word.
-        if: failure() && steps.pr.outputs.factorys == 'true'
+        if: failure() && steps.pr.outputs.factory-pull-request == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |

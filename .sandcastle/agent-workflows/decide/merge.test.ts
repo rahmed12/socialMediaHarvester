@@ -1,9 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeOrLeave, type MergeFacts } from "./merge.ts";
-import { CI_URL, HEAD, passedReview, resultFacts } from "./test-facts.ts";
-
-const green = { commit: HEAD, conclusion: "success", url: CI_URL };
+import { green, HEAD, markedReady, passedReview, resultFacts } from "./test-facts.ts";
 
 /** A factory pull request that merges itself; each test changes the one fact it is about. */
 function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
@@ -239,7 +237,7 @@ describe("a pull request whose review and CI have not both passed for the head",
       action: "leave",
       reason:
         "Left to a person: review and CI have not both passed for c0ffee0. " +
-        "Not a factory branch: the factory never changes a person's pull request for them.",
+        "Its branch does not start `agent/`, so it is a person's.",
       marker: `<!-- factory:merge leave ${HEAD} -->`,
       alreadyOnRecord: false,
     });
@@ -293,6 +291,17 @@ describe("a decision already on record", () => {
     };
     const answer = mergeOrLeave(eligible({ comments: [passedReview(HEAD), refused] }));
 
+    assert.equal(answer.action === "merge" && answer.refused.alreadyOnRecord, true);
+  });
+
+  test("a head marked ready already, whose merge GitHub refused, is tried again, as the hourly run asks", () => {
+    const refused = {
+      body: `GitHub refused to merge c0ffee0 …\n<!-- factory:status --><!-- factory:merge refused ${HEAD} -->`,
+      at: "2026-12-23T11:51:00Z",
+    };
+    const answer = mergeOrLeave(eligible({ comments: [passedReview(HEAD), markedReady(HEAD), refused] }));
+
+    assert.equal(answer.action, "merge");
     assert.equal(answer.action === "merge" && answer.refused.alreadyOnRecord, true);
   });
 

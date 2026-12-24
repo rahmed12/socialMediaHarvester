@@ -20,7 +20,7 @@ inputs:
     description: The markdown file to write.
     required: true
   token:
-    description: FACTORY_PAT, to read the issue. Use this before the agent starts.
+    description: FACTORY_PAT, to read the issue. Use it in a claim job, never in a job that runs an agent.
     required: true
   kind:
     description: The heading's first word, as in "# Ticket #7: Title".
@@ -59,14 +59,19 @@ runs:
           exit 0
         fi
         tickets=""
+        unread=0
+        # 50 is SUB_ISSUE_LIMIT in .sandcastle/agent-workflows/decide/spec-step.ts, written out: that module is in
+        # the pull request's checkout, which its own changes may have rewritten.
         if [ "$WITH_SUB_ISSUES" = true ]; then
           # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
-          tickets=$(gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ISSUE" -f query='
+          gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ISSUE" -f query='
             query($owner: String!, $repo: String!, $n: Int!) {
               repository(owner: $owner, name: $repo) {
-                issue(number: $n) { subIssues(first: 50) { nodes { number } } }
+                issue(number: $n) { subIssues(first: 50) { totalCount nodes { number } } }
               }
-            }' --jq '.data.repository.issue.subIssues.nodes[].number')
+            }' > /tmp/sub-issues.json
+          tickets=$(jq -r '.data.repository.issue.subIssues.nodes[].number' /tmp/sub-issues.json)
+          unread=$(jq '.data.repository.issue.subIssues | .totalCount - (.nodes | length)' /tmp/sub-issues.json)
         fi
         if [ -z "$tickets" ]; then
           render "$ISSUE" "$KIND" > "$OUT"
@@ -77,6 +82,13 @@ runs:
               echo ""
               render "$ticket" Ticket
             done
+            if [ "$unread" -gt 0 ]; then
+              echo ""
+              echo "The spec has ${unread} more tickets than the 50 shown here, so this list of its tickets is incomplete."
+            fi
           } > "$OUT"
+          if [ "$unread" -gt 0 ]; then
+            echo "::warning::Spec #${ISSUE} has ${unread} tickets past the 50 the review reads."
+          fi
         fi
         cat "$OUT"

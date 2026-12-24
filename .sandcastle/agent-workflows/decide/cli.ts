@@ -1,31 +1,65 @@
-// `node cli.ts <question> < facts.json` prints the answer as JSON. The module
-// imports only Node's own modules, so the survey job and the push action
-// install no packages.
+// `node cli.ts <question> [argument]` prints the answer. Every question but
+// `branch` and `sub-issue-limit` reads JSON on stdin; `check-tickets` prints
+// one problem a line and exits 1 when there are any, the others print JSON.
+// The module imports only Node's own modules, so the jobs and the push action
+// that run it install no packages.
 import { readFileSync } from "node:fs";
 import { mergeOrLeave } from "./merge.ts";
 import { pushOrRefuse } from "./push.ts";
-import { afterResults, whyLeftAlone } from "./results.ts";
+import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
+import { SUB_ISSUE_LIMIT, specBranch } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
+import { ticketProblems } from "./tickets.ts";
 import { afterUpdate, checkConflicts, mayUpdate } from "./update-branch.ts";
 
 // The facts are whatever the workflow wrote, so each question takes them as its own.
-const QUESTIONS: Record<string, (facts: any) => unknown> = {
+const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   survey: surveySpecs,
   push: pushOrRefuse,
-  results: afterResults,
+  results: resultsAnswer,
   merge: mergeOrLeave,
   "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
+  "factory-pull-requests": factoryPullRequests,
   "review-run": afterReviewRun,
   conflicts: checkConflicts,
   "update-branch": mayUpdate,
   "after-update": afterUpdate,
 };
 
-const question = process.argv[2];
-const answer = QUESTIONS[question];
-if (!answer) {
-  console.error(`Unknown question "${question}". Known: ${Object.keys(QUESTIONS).join(", ")}.`);
-  process.exit(2);
+const [question, argument] = process.argv.slice(2);
+
+switch (question) {
+  case "check-tickets": {
+    const problems = ticketProblems(parsedOrNull(readFileSync(0, "utf8")));
+    problems.forEach((problem) => console.log(problem));
+    process.exit(problems.length > 0 ? 1 : 0);
+  }
+  case "branch":
+    if (!/^[1-9][0-9]*$/.test(argument ?? "")) {
+      console.error(`"branch" needs a spec number, not "${argument ?? ""}".`);
+      process.exit(2);
+    }
+    console.log(specBranch(Number(argument)));
+    break;
+  case "sub-issue-limit":
+    console.log(SUB_ISSUE_LIMIT);
+    break;
+  default: {
+    const answer = JSON_QUESTIONS[question];
+    if (!answer) {
+      const known = [...Object.keys(JSON_QUESTIONS), "check-tickets", "branch", "sub-issue-limit"];
+      console.error(`Unknown question "${question}". Known: ${known.join(", ")}.`);
+      process.exit(2);
+    }
+    console.log(JSON.stringify(answer(JSON.parse(readFileSync(0, "utf8")))));
+  }
 }
-console.log(JSON.stringify(answer(JSON.parse(readFileSync(0, "utf8")))));
+
+function parsedOrNull(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}

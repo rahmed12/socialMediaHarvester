@@ -1,9 +1,9 @@
-# The push job's half (docs/agents/software-factory.md, "The push job"). Use it from a checkout of the default branch,
-# so this file and the decision module are main's, whatever the agent's commits say.
+# The push job's half (docs/agents/software-factory.md, "The push job"), run from a checkout of the default branch.
+# Not a reusable workflow: in-repo, one runs the caller's copy (a pull request branch's); `@main` hard-codes the repo.
 name: Push the agent's commits
 description: >-
-  Takes the hand-over from the agent's job, asks the decision module whether the files the commits change may be
-  pushed, and pushes them if so.
+  Takes the hand-over from the agent's job, asks the decision module whether its commits may be pushed, and pushes
+  them if so. Then lands the results the caller takes in /tmp, and fails the step on a refusal.
 
 inputs:
   base:
@@ -26,13 +26,25 @@ inputs:
       judged; a merge of two parents is judged by what it changes beyond git's own merge of them. Empty: none.
     required: false
     default: ""
+  built-ticket:
+    description: >-
+      The ticket an implement-spec build marks as built. The commits' tip must be the factory's marker for it, and
+      no other commit may carry a Factory-Built trailer. Empty: no commit may carry one.
+    required: false
+    default: ""
+  results:
+    description: >-
+      The names of the result files this caller takes, one per line; each lands in /tmp under its name. A hand-over
+      with any other is refused.
+    required: false
+    default: ""
+  require-commits:
+    description: "'true': no commits fails the step, as a refusal does."
+    required: false
+    default: "false"
   token:
     description: FACTORY_PAT. Used only for the fetches from GitHub and the push, with hooks off.
     required: true
-  results-path:
-    description: Where the hand-over's result files land, each under its own name.
-    required: false
-    default: /tmp
 
 outputs:
   decision:
@@ -41,9 +53,6 @@ outputs:
   reason:
     description: Why, in a sentence. A refusal names the files.
     value: ${{ steps.push.outputs.reason }}
-  pushed-to:
-    description: The branch the commits reached, or empty.
-    value: ${{ steps.push.outputs.pushed-to }}
   head:
     description: >-
       The commit pushed, the commits' last, worked out here rather than taken from the agent's job. Empty when nothing
@@ -81,72 +90,56 @@ runs:
         BRANCH: ${{ inputs.branch }}
         FALLBACK_BRANCH: ${{ inputs.fallback-branch }}
         MERGED_BRANCH: ${{ inputs.merged-branch }}
+        BUILT_TICKET: ${{ inputs.built-ticket }}
+        RESULTS: ${{ inputs.results }}
         TOKEN: ${{ inputs.token }}
-        RESULTS_PATH: ${{ inputs.results-path }}
+        ACTION_PATH: ${{ github.action_path }}
         DECIDE: ${{ github.action_path }}/../../../.sandcastle/agent-workflows/decide/cli.ts
+        # The push repository's own config is all git reads: nothing on the runner changes what it fetches or runs.
+        GIT_CONFIG_NOSYSTEM: "1"
+        GIT_CONFIG_GLOBAL: /dev/null
       run: |
         set -euo pipefail
         handover="$RUNNER_TEMP/handover"
-        mkdir -p "$RESULTS_PATH"
-        # An artifact keeps no empty folder, so with no results there is no results/ either.
-        if [ -d "$handover/results" ]; then cp -R "$handover/results/." "$RESULTS_PATH/"; fi
         # A random delimiter, so no file name in the reason can end the value early.
         answer() {
           delimiter="EOF_$(openssl rand -hex 16)"
           { echo "decision=$1"; echo "reason<<$delimiter"; echo "$2"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
         }
-        if [ ! -f "$handover/commits.bundle" ]; then
-          answer nothing "The agent made no commits, so there is nothing to push."
-          exit 0
-        fi
 
-        # Hooks off and nothing checked out: the commits are data here, never code to run with the token.
-        auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-        repo="$RUNNER_TEMP/agent-commits"
-        git init -q "$repo"
-        git_on_agent_commits() {
+        # An artifact keeps no empty folder, so with no results there is no results/ either.
+        mkdir -p "$handover/results"
+        find "$handover/results" -mindepth 1 -maxdepth 1 -printf '%f\0' \
+          | jq -Rs 'split("\u0000") | map(select(length > 0))' > "$RUNNER_TEMP/result-names.json"
+
+        github="https://github.com/${GITHUB_REPOSITORY}.git"
+        git_with_token() {
           git -C "$repo" -c core.hooksPath=/dev/null \
             -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"
         }
-        # A merge needs the history down to where the branches met, both for the bundle and for git's own merge.
-        if [ -n "$MERGED_BRANCH" ]; then
-          git_on_agent_commits fetch -q --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE" \
-            "refs/heads/$MERGED_BRANCH:refs/merged/tip"
-          exclude=(^refs/merged/tip)
+        if [ -f "$handover/commits.bundle" ]; then
+          repo="$(mktemp -d)"
+          git init -q "$repo"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          # A merge needs the history down to where the branches met, for the bundle and for git's own merge.
+          if [ -n "$MERGED_BRANCH" ]; then
+            git_with_token fetch -q --no-tags "$github" "$BASE" "refs/heads/$MERGED_BRANCH:refs/merged/tip"
+            "$ACTION_PATH/agent-commit-facts" "$repo" "$handover/commits.bundle" "$BASE" refs/merged/tip
+          else
+            git_with_token fetch -q --no-tags --depth=1 "$github" "$BASE"
+            "$ACTION_PATH/agent-commit-facts" "$repo" "$handover/commits.bundle" "$BASE"
+          fi > "$RUNNER_TEMP/commit-facts.json"
+          echo "changed-files=$(jq -c .changedFiles "$RUNNER_TEMP/commit-facts.json")" >> "$GITHUB_OUTPUT"
         else
-          git_on_agent_commits fetch -q --depth=1 --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "$BASE"
-          exclude=()
+          echo '{"commits": [], "changedFiles": []}' > "$RUNNER_TEMP/commit-facts.json"
         fi
-        # Fails unless the bundle builds on what was fetched: base, and with merged-branch that branch's history.
-        git_on_agent_commits fetch -q "$handover/commits.bundle" "HEAD:refs/agent/head"
-        head="$(git_on_agent_commits rev-parse refs/agent/head)"
-        if ! git_on_agent_commits merge-base --is-ancestor "$BASE" "$head"; then
-          echo "::error::The agent's commits do not start from $BASE."
-          exit 1
-        fi
-        git_on_agent_commits log --oneline "$BASE..$head"
 
-        # Every file each of the agent's commits touches, renames as both paths. A merge counts against its first
-        # parent, or, with merged-branch, as what it changes beyond git's own merge: its conflict resolutions.
-        changed_files() {
-          local commits
-          commits="$(git_on_agent_commits rev-list "$head" "^$BASE" "${exclude[@]}")"
-          for commit in $commits; do
-            read -r -a parents <<< "$(git_on_agent_commits rev-parse "$commit^@" | tr '\n' ' ')"
-            if [ -n "$MERGED_BRANCH" ] && [ "${#parents[@]}" -eq 2 ]; then
-              # Against git's own merge, so only the conflicts the agent resolved count. Exit 1 is a conflict: the
-              # tree, on the first line, holds git's markers, so the resolution is a change.
-              by_git="$(git_on_agent_commits merge-tree --write-tree --no-messages "${parents[@]}")" || [ $? -eq 1 ]
-              git_on_agent_commits diff -z --name-only --no-renames "${by_git%%$'\n'*}" "$commit"
-            else
-              git_on_agent_commits diff-tree -z --name-only --no-renames -r "${parents[0]}" "$commit"
-            fi
-          done
-        }
-        changed_files | jq -Rs '{changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' \
-          > "$RUNNER_TEMP/push-facts.json"
-        echo "changed-files=$(jq -c .changedFiles "$RUNNER_TEMP/push-facts.json")" >> "$GITHUB_OUTPUT"
-        node "$DECIDE" push < "$RUNNER_TEMP/push-facts.json" > "$RUNNER_TEMP/push-answer.json"
+        jq -n --slurpfile commits "$RUNNER_TEMP/commit-facts.json" \
+          --slurpfile names "$RUNNER_TEMP/result-names.json" --arg results "$RESULTS" --arg ticket "$BUILT_TICKET" \
+          '$commits[0] + {resultNames: $names[0],
+            expectedResults: ($results | split("\n") | map(select(length > 0))),
+            builtTicket: (if $ticket == "" then null else ($ticket | tonumber) end)}' \
+          | node "$DECIDE" push > "$RUNNER_TEMP/push-answer.json"
         decision="$(jq -r .action "$RUNNER_TEMP/push-answer.json")"
         reason="$(jq -r .reason "$RUNNER_TEMP/push-answer.json")"
         if [ "$decision" != "push" ]; then
@@ -154,11 +147,12 @@ runs:
           exit 0
         fi
 
-        # Never forced: if someone pushed to the branch during the run, this is rejected.
-        push_to() { git_on_agent_commits push "https://github.com/${GITHUB_REPOSITORY}.git" "$head:refs/heads/$1"; }
+        head="$(git -C "$repo" rev-parse refs/agent/head)"
+        # Never forced, so commits someone pushed during the run are kept: the push is rejected instead.
+        push_to() { git_with_token push "$github" "$head:refs/heads/$1"; }
         if push_to "$BRANCH"; then
           answer push "$reason"
-          { echo "pushed-to=$BRANCH"; echo "head=$head"; } >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
           exit 0
         fi
         if [ -z "$FALLBACK_BRANCH" ]; then
@@ -168,4 +162,29 @@ runs:
         echo "::warning::The push to $BRANCH was rejected. Pushing the commits to $FALLBACK_BRANCH instead."
         push_to "$FALLBACK_BRANCH"
         answer push "$reason"
-        { echo "pushed-to=$FALLBACK_BRANCH"; echo "head=$head"; echo "fallback=true"; } >> "$GITHUB_OUTPUT"
+        { echo "head=$head"; echo "fallback=true"; } >> "$GITHUB_OUTPUT"
+
+    - name: Land the results the caller takes
+      # After the push, and also after a failed one: review posts its verdict either way.
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        RESULTS: ${{ inputs.results }}
+      run: |
+        set -euo pipefail
+        while IFS= read -r name; do
+          if [ -n "$name" ] && [ -e "$RUNNER_TEMP/handover/results/$name" ]; then
+            cp -R -- "$RUNNER_TEMP/handover/results/$name" /tmp/
+          fi
+        done <<< "$RESULTS"
+
+    - name: Stop unless pushed
+      if: >-
+        steps.push.outputs.decision == 'refuse' ||
+        (steps.push.outputs.decision == 'nothing' && inputs.require-commits == 'true')
+      shell: bash
+      env:
+        REASON: ${{ steps.push.outputs.reason }}
+      run: |
+        echo "::error::Nothing was pushed. $REASON"
+        exit 1

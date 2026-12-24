@@ -53,8 +53,8 @@ test("never updates a person's pull request, nor one from another repository, wh
   assert.deepEqual(check.update, []);
   assert.deepEqual(check.recheck, []);
   assert.deepEqual(check.leave, [
-    { number: 305, reason: "Not a factory branch: the factory never changes a person's pull request for them." },
-    { number: 306, reason: "Not a factory branch: the factory never changes a person's pull request for them." },
+    { number: 305, reason: "Its branch does not start `agent/`, so it is a person's." },
+    { number: 306, reason: "Its branch does not start `agent/`, so it is a person's." },
     { number: 307, reason: "Its branch is in another repository, which the factory never pushes to." },
   ]);
 });
@@ -132,7 +132,7 @@ test("a clean merge starts the review the pull request was waiting for, which it
   assert.deepEqual(answer, {
     action: "review",
     reason:
-      "Its `agent:review` never started, since GitHub starts no pull request workflow while it has conflicts; with them gone, it starts now.",
+      "Its `agent:review` never started while it had conflicts; with them gone, it starts now.",
     marker: "<!-- factory:round update agent:review -->",
   });
 });

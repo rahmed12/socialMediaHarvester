@@ -8,7 +8,15 @@ export const REVIEW = "agent:review";
 /** The label that starts the implementer on a pull request, a CI fix included. */
 export const IMPLEMENT = "agent:implement";
 
-/** An agent's run is on the issue or pull request now. */
+/** The label that puts a spec in the factory's queue. */
+export const IMPLEMENT_SPEC = "agent:implement-spec";
+
+/**
+ * Something is working on the issue or pull request: a factory run or a
+ * person's session, such as the local /implement-spec. The factory leaves a
+ * spec carrying it alone, so it puts the label on the ticket it builds and
+ * never on the spec.
+ */
 export const IN_PROGRESS = "agent:in-progress";
 
 /** The factory stopped here, and its comment says why: a person decides what happens next. */
@@ -21,16 +29,18 @@ export const PARKED = "needs-a-human";
 export const LOOP_LABELS = [REVIEW, IMPLEMENT];
 
 /**
- * The factory's own branches: every branch it opens a pull request from starts
- * `agent/`, and so do the fallback branches named after them, whose pull
- * requests open with `needs-a-human`. The pull request's author can't tell
- * them apart, since FACTORY_PAT acts as the maintainer.
+ * Starts every branch the factory opens a pull request from, its fallback
+ * branches included: the author can't tell its pull requests from the
+ * maintainer's, since FACTORY_PAT acts as the maintainer.
  */
 export const FACTORY_BRANCH_PREFIX = "agent/";
 
 export type PullRequestState = "OPEN" | "CLOSED" | "MERGED";
 
-/** GitHub's word on a merge with the base; UNKNOWN until it has worked it out. */
+/**
+ * GitHub's word on a merge with the base; UNKNOWN until it has worked it out.
+ * While CONFLICTING, GitHub starts no pull_request workflow on it, CI included.
+ */
 export type Mergeable = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
 
 /** What the round count and the results are read from (.github/actions/pull-request-history). */
@@ -41,11 +51,14 @@ export interface PullRequestHistory {
   comments: { body: string; at: string }[];
 }
 
-/** Why the factory leaves a pull request alone, or null when it is the factory's to act on. */
-export function notTheFactorys(pr: { headRefName: string; isCrossRepository: boolean; labels: string[] }): string | null {
+/**
+ * Why a pull request is not a factory pull request, which
+ * docs/agents/software-factory.md defines; null when it is one.
+ */
+export function whyNotTheFactorys(pr: { headRefName: string; isCrossRepository: boolean; labels: string[] }): string | null {
   if (pr.isCrossRepository) return "Its branch is in another repository, which the factory never pushes to.";
   if (!pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) {
-    return "Not a factory branch: the factory never changes a person's pull request for them.";
+    return `Its branch does not start \`${FACTORY_BRANCH_PREFIX}\`, so it is a person's.`;
   }
   if (pr.labels.includes(PARKED)) return `It has \`${PARKED}\`: a person decides what happens next.`;
   return null;
@@ -63,7 +76,8 @@ export type RoundKind = (typeof ROUND_KINDS)[number];
 
 /**
  * Ends the comment the factory posts just before it adds a loop label itself,
- * so a later run knows the label was not a person's.
+ * since a label event can't tell the factory from the maintainer:
+ * docs/agents/software-factory.md, "The review loop".
  */
 export const roundMarker = (kind: RoundKind, label: string) => `<!-- factory:round ${kind} ${label} -->`;
 
@@ -96,11 +110,26 @@ export const reviewedMarker = ({ commit, risk, door }: ReviewedMarker) =>
 export const cleanMergeMarker = (merge: string, startedFrom: string) =>
   `<!-- factory:clean-merge ${merge} ${startedFrom} -->`;
 
+/**
+ * Ends agent-ci-result.yml's comment when it marks a pull request ready, so
+ * it marks each commit ready once and a person's draft stays a draft.
+ */
+export const readyMarker = (commit: string) => `<!-- factory:ready ${commit} -->`;
+
 // Each marker counts only where it ends its comment, not quoted inside it.
 const ROUND = /<!-- factory:round (\S+) (\S+) -->\s*$/;
 // One from before risk and door were asked for has neither.
 const REVIEWED = /<!-- factory:reviewed ([0-9a-f]{40})(?: risk:(\S+) door:(\S+))? -->\s*$/;
 const CLEAN_MERGE = /<!-- factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40}) -->\s*$/;
+const READY = /<!-- factory:ready ([0-9a-f]{40}) -->\s*$/;
+
+/** The comments a marker ends, oldest first, each with what `read` found in it and when it was posted. */
+export function markersIn<T>(comments: PullRequestHistory["comments"], read: (body: string) => T | null) {
+  return comments.flatMap(({ body, at }) => {
+    const marker = read(body);
+    return marker === null ? [] : [{ marker, at: Date.parse(at), body }];
+  });
+}
 
 export function readRoundMarker(body: string): { kind: RoundKind; label: string } | null {
   const match = ROUND.exec(body);
@@ -121,4 +150,8 @@ export function known<T extends string>(values: readonly T[], value: string | un
 export function readCleanMergeMarker(body: string): { merge: string; startedFrom: string } | null {
   const match = CLEAN_MERGE.exec(body);
   return match ? { merge: match[1], startedFrom: match[2] } : null;
+}
+
+export function readReadyMarker(body: string): string | null {
+  return READY.exec(body)?.[1] ?? null;
 }

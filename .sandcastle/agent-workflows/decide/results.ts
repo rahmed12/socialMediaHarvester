@@ -1,21 +1,26 @@
 // What agent-ci-result.yml does with a factory pull request once CI's run on
-// it ends, or an agent's run on it does: from the review's result, CI's, the
-// commit each is for and the rounds used. No GitHub calls: plain data in, an
-// action and its reason out. Node runs it with no packages.
+// it ends, an agent's run on it does, or the hourly run asks: from the
+// review's result, CI's, the commit each is for, the rounds used and how long
+// it has waited. No GitHub calls: plain data in, an action and its reason
+// out. Node runs it with no packages.
 import {
   IMPLEMENT,
   IN_PROGRESS,
   LOOP_LABELS,
+  markersIn,
   type Mergeable,
-  notTheFactorys,
+  PARKED,
   type PullRequestHistory,
   type PullRequestState,
   readCleanMergeMarker,
+  readReadyMarker,
   readReviewedMarker,
+  readyMarker,
   REVIEW,
   type ReviewedMarker,
   roundMarker,
   short,
+  whyNotTheFactorys,
 } from "./factory.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
@@ -24,13 +29,20 @@ export interface CiResult {
   commit: string;
   /** How that run ended, as GitHub reports it; null while it runs. */
   conclusion: string | null;
+  /** When the run started, or its latest re-run did. */
+  startedAt: string;
   url: string;
 }
 
 export interface ResultPullRequest {
+  number: number;
   state: PullRequestState;
   /** The branch's head now. */
   head: string;
+  /** When the head's commit was made: it was pushed then or later. */
+  headCommittedAt: string;
+  /** When the base's latest commit was made: the base has not moved since. */
+  baseCommittedAt: string;
   headRefName: string;
   isCrossRepository: boolean;
   mergeable: Mergeable;
@@ -38,25 +50,37 @@ export interface ResultPullRequest {
 }
 
 export interface ResultFacts extends PullRequestHistory {
+  /** When the facts were read. */
+  now: string;
   pullRequest: ResultPullRequest;
   /** CI's latest run on the head; null when it has none. */
   ci: CiResult | null;
 }
 
 /**
- * `nothing`: not the factory's to act on. `wait`: a result is still to come,
- * and whatever brings it asks again; the pull request is not ready meanwhile.
- * `pass`: a passing review and a green CI are both for `commit`, the head.
+ * `nothing`: not the factory's to act on, or already marked ready, which
+ * `markedReady` says.
+ * `wait`: a result is still to come, and whatever brings it asks again, or
+ * the hourly run does. `mark-ready`: a passing review and a green CI are both
+ * for the head; `marker` ends the comment that says so.
  * `retry`: take `label` off and put it on again, since its run never started.
+ * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it.
  */
 export type ResultStep =
-  | { action: "nothing"; reason: string }
+  | { action: "nothing"; reason: string; markedReady?: true }
   | { action: "wait"; reason: string }
-  | { action: "pass"; commit: string; reason: string }
+  | { action: "mark-ready"; marker: string; reason: string }
   | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
   | { action: "review-again"; label: string; marker: string; reason: string }
   | { action: "retry"; label: string; marker: string; reason: string }
-  | { action: "stop"; reason: string };
+  | { action: "stop"; reason: string; failingLog: boolean };
+
+/**
+ * How long a wait lasts before it stops for a person: longer than the longest
+ * run on a pull request, by the timeout-minutes of the jobs in
+ * .github/workflows/agent-*.yml, with time queued.
+ */
+export const WAIT_LIMIT = 4 * 60 * 60 * 1000;
 
 /** GitHub's conclusions that say the code fails; `cancelled` is a newer push's or a person's. */
 const FAILING = ["failure", "timed_out"];
@@ -70,12 +94,22 @@ export function afterResults(facts: ResultFacts): ResultStep {
   if (waiting.length > 0) {
     const coming = waiting.find(({ orphaned }) => !orphaned);
     if (coming) {
-      return {
-        action: "wait",
+      return waitFor(facts, {
         reason: `It has \`${coming.label}\`: an agent's run on it is going or about to start, and asks again when it ends.`,
-      };
+        since: coming.since,
+        ...(coming.label === IN_PROGRESS
+          ? {
+              waitedFor: `the run or session that put \`${IN_PROGRESS}\` on to end`,
+              todo: `If nothing is working on it any more, take \`${IN_PROGRESS}\` off, then take \`${PARKED}\` off.`,
+            }
+          : {
+              waitedFor: `\`${coming.label}\`'s run, which has not started`,
+              todo: `Take the label off and put it on again to try again, then take \`${PARKED}\` off.`,
+            }),
+      });
     }
-    if (pr.mergeable === "CONFLICTING") return conflicting(head);
+    const blocked = unmergeable(facts, head);
+    if (blocked) return blocked;
     const { label } = waiting[0];
     return {
       action: "retry",
@@ -88,27 +122,48 @@ export function afterResults(facts: ResultFacts): ResultStep {
     };
   }
   if (!ci || ci.commit !== pr.head) {
-    return { action: "wait", reason: `CI has no result for ${head}, the head, yet; its run asks again when it ends.` };
+    if (pr.mergeable === "CONFLICTING") return conflicting(facts, head);
+    return waitFor(facts, {
+      reason: `CI has no result for ${head}, the head, yet; its run asks again when it ends.`,
+      since: Date.parse(pr.headCommittedAt),
+      waitedFor: `CI to start on ${head}`,
+      todo: `Start it, by pushing to the branch or closing and reopening the pull request, then take \`${PARKED}\` off.`,
+    });
   }
-  if (ci.conclusion === null) return { action: "wait", reason: `CI is still running on ${head}.` };
+  if (ci.conclusion === null) {
+    return waitFor(facts, {
+      reason: `CI is still running on ${head}.`,
+      since: Date.parse(ci.startedAt),
+      waitedFor: `[CI's run](${ci.url}) on ${head}, which has not finished`,
+      todo: `Cancel it and re-run it, then take \`${PARKED}\` off.`,
+    });
+  }
   if (FAILING.includes(ci.conclusion)) return fixCi(facts, head);
   if (ci.conclusion !== "success") {
     return {
-      action: "nothing",
-      reason: `CI's run on ${head} ended \`${ci.conclusion}\`, which says nothing about the code. Re-run it for a result.`,
+      action: "stop",
+      failingLog: false,
+      reason:
+        `[CI](${ci.url}) on \`${head}\` ended \`${ci.conclusion}\`, which says nothing about the code. ` +
+        `Re-run it, then take \`${PARKED}\` off.`,
     };
   }
-  // A pull request that cannot merge is not ready, whatever its results.
-  if (pr.mergeable === "CONFLICTING") return conflicting(head);
+  // A pull request that cannot merge, or may not, is not ready, whatever its results.
+  const blocked = unmergeable(facts, head);
+  if (blocked) return blocked;
   const pass = lastPass(facts);
   const reviewed = pass && !pass.outdated ? pass.commit : null;
   if (reviewed && keptThrough(facts, reviewed, pr.head)) {
     const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
-    return {
-      action: "pass",
-      commit: pr.head,
-      reason: `The review passed and CI is green, both for ${head}${kept}.`,
-    };
+    const reason = `The review passed and CI is green, both for ${head}${kept}.`;
+    if (alreadyMarkedReady(facts)) {
+      return {
+        action: "nothing",
+        markedReady: true,
+        reason: `${reason} The factory marked it ready already, so a draft since is a person's.`,
+      };
+    }
+    return { action: "mark-ready", marker: readyMarker(pr.head), reason };
   }
   return {
     action: "review-again",
@@ -122,17 +177,48 @@ export function afterResults(facts: ResultFacts): ResultStep {
   };
 }
 
+/** The open pull requests agent-ci-result.yml's hourly run asks about: the factory's, by number. */
+export function factoryPullRequests(
+  pullRequests: (Parameters<typeof whyLeftAlone>[0] & { number: number })[],
+): number[] {
+  return pullRequests.filter((pr) => whyLeftAlone(pr) === null).map((pr) => pr.number);
+}
+
+/** The answers that make the pull request a draft again, whoever marked it ready: the failing ones. */
+const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "review-again", "stop"];
+
+/**
+ * Whether the review and CI both passed for the head: marked ready now, or
+ * already. The merge is decided then, so one GitHub refused is tried again
+ * on a later run.
+ */
+export function bothPassed(step: ResultStep): boolean {
+  return step.action === "mark-ready" || (step.action === "nothing" && step.markedReady === true);
+}
+
+/**
+ * What agent-ci-result.yml carries out: the next step, whether it makes the
+ * pull request a draft again, and whether the merge is decided.
+ */
+export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean; passed: boolean } {
+  const step = afterResults(facts);
+  return { ...step, draft: DRAFT_AGAIN.includes(step.action), passed: bothPassed(step) };
+}
+
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
 export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "isCrossRepository" | "labels">) {
   if (pr.state !== "OPEN") return `The pull request is ${pr.state.toLowerCase()}.`;
-  return notTheFactorys(pr);
+  return whyNotTheFactorys(pr);
 }
 
 function fixCi(facts: ResultFacts, head: string): ResultStep {
   const rounds = roundsUsed(facts);
-  if (rounds.length >= EXTRA_ROUNDS) return roundsUsedUp(rounds, `CI failed again on ${head}`, `This CI run: failed on ${head}.`);
+  if (rounds.length >= EXTRA_ROUNDS) {
+    return { ...roundsUsedUp(rounds, `CI failed again on ${head}`, `This CI run: failed on ${head}.`), failingLog: true };
+  }
   // The implementer's label on a pull request with conflicts would start nothing.
-  if (facts.pullRequest.mergeable === "CONFLICTING") return conflicting(head);
+  const blocked = unmergeable(facts, head);
+  if (blocked) return blocked;
   const round = rounds.length + 1;
   return {
     action: "fix-ci",
@@ -143,12 +229,54 @@ function fixCi(facts: ResultFacts, head: string): ResultStep {
   };
 }
 
-const conflicting = (head: string): ResultStep => ({
-  action: "wait",
-  reason:
-    `${head} conflicts with its base, and GitHub starts no pull request workflow then. ` +
-    "agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
-});
+interface Wait {
+  /** Why it waits, for the log. */
+  reason: string;
+  /** When the wait began, in milliseconds. */
+  since: number;
+  /** What it waits for, in the comment once the wait is too long. */
+  waitedFor: string;
+  /** What a person does then. */
+  todo: string;
+}
+
+function waitFor(facts: ResultFacts, wait: Wait): ResultStep {
+  if (Date.parse(facts.now) - wait.since <= WAIT_LIMIT) return { action: "wait", reason: wait.reason };
+  return { action: "stop", failingLog: false, reason: `Waited since ${clock(wait.since)} for ${wait.waitedFor}. ${wait.todo}` };
+}
+
+function clock(ms: number): string {
+  if (!Number.isFinite(ms)) return "an unknown time";
+  const iso = new Date(ms).toISOString();
+  return `${iso.slice(11, 16)} UTC on ${iso.slice(0, 10)}`;
+}
+
+/** A wait while the head conflicts with its base, or GitHub has not worked out whether it does; null when it merges. */
+function unmergeable(facts: ResultFacts, head: string): ResultStep | null {
+  const { mergeable, headCommittedAt, baseCommittedAt } = facts.pullRequest;
+  if (mergeable === "MERGEABLE") return null;
+  if (mergeable === "CONFLICTING") return conflicting(facts, head);
+  return waitFor(facts, {
+    reason: `GitHub has not worked out yet whether ${head} merges with its base, so nothing acts on it; the hourly run asks again.`,
+    since: Math.max(Date.parse(headCommittedAt), Date.parse(baseCommittedAt)),
+    waitedFor: `GitHub to work out whether ${head} merges with its base`,
+    todo: `Take \`${PARKED}\` off to ask again.`,
+  });
+}
+
+function conflicting(facts: ResultFacts, head: string): ResultStep {
+  const { number, headCommittedAt, baseCommittedAt } = facts.pullRequest;
+  return waitFor(facts, {
+    reason:
+      `${head} conflicts with its base: agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.`,
+    // The conflict began when one side last moved, or earlier.
+    since: Math.max(Date.parse(headCommittedAt), Date.parse(baseCommittedAt)),
+    waitedFor: `update-branch to merge the base into ${head}, which conflicts with it`,
+    todo:
+      `Start it by hand, \`gh workflow run agent-update-branch.yml --ref main -f pr=${number}\`, ` +
+      `then take \`${PARKED}\` off.`,
+  });
+}
 
 /**
  * The agent's label on the pull request, and the loop labels still waiting
@@ -156,16 +284,16 @@ const conflicting = (head: string): ResultStep => ({
  * `agent:in-progress` on, so a loop label that went on before the last
  * `agent:in-progress` did, and is still on, has lost its run.
  */
-function waitingLabels(facts: ResultFacts): { label: string; orphaned: boolean }[] {
+function waitingLabels(facts: ResultFacts): { label: string; since: number; orphaned: boolean }[] {
   const { labels } = facts.pullRequest;
-  if (labels.includes(IN_PROGRESS)) return [{ label: IN_PROGRESS, orphaned: false }];
   const lastAdded = (label: string) =>
     Math.max(-Infinity, ...facts.labelsAdded.filter((added) => added.label === label).map(({ at }) => Date.parse(at)));
   const lastStart = lastAdded(IN_PROGRESS);
+  if (labels.includes(IN_PROGRESS)) return [{ label: IN_PROGRESS, since: lastStart, orphaned: false }];
   return LOOP_LABELS.filter((label) => labels.includes(label))
-    .map((label) => ({ label, at: lastAdded(label) }))
-    .sort((a, b) => a.at - b.at)
-    .map(({ label, at }) => ({ label, orphaned: at < lastStart }));
+    .map((label) => ({ label, since: lastAdded(label) }))
+    .sort((a, b) => a.since - b.since)
+    .map(({ label, since }) => ({ label, since, orphaned: since < lastStart }));
 }
 
 /**
@@ -176,24 +304,32 @@ function waitingLabels(facts: ResultFacts): { label: string; orphaned: boolean }
 export function lastPass(
   facts: Pick<ResultFacts, "comments" | "labelsAdded">,
 ): (ReviewedMarker & { outdated: boolean }) | null {
-  const passes = facts.comments.flatMap(({ body, at }) => {
-    const marker = readReviewedMarker(body);
-    return marker ? [{ ...marker, at: Date.parse(at) }] : [];
-  });
-  const last = passes.at(-1);
+  const last = markersIn(facts.comments, readReviewedMarker).at(-1);
   if (!last) return null;
-  const { at: passedAt, ...marker } = last;
-  const outdated = facts.labelsAdded.some(({ label, at }) => label === REVIEW && Date.parse(at) > passedAt);
-  return { ...marker, outdated };
+  const outdated = facts.labelsAdded.some(({ label, at }) => label === REVIEW && Date.parse(at) > last.at);
+  return { ...last.marker, outdated };
+}
+
+/**
+ * Whether the factory marked the head ready since a loop label or
+ * `needs-a-human` last went on: every answer that makes it a draft again
+ * adds one of them.
+ */
+function alreadyMarkedReady(facts: ResultFacts): boolean {
+  const drafting = [...LOOP_LABELS, PARKED];
+  const lastDraft = Math.max(
+    -Infinity,
+    ...facts.labelsAdded.filter(({ label }) => drafting.includes(label)).map(({ at }) => Date.parse(at)),
+  );
+  return markersIn(facts.comments, readReadyMarker).some(
+    ({ marker, at }) => marker === facts.pullRequest.head && at > lastDraft,
+  );
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */
 function keptThrough(facts: ResultFacts, reviewed: string, head: string): boolean {
   const parentOf = new Map(
-    facts.comments.flatMap(({ body }) => {
-      const marker = readCleanMergeMarker(body);
-      return marker ? [[marker.merge, marker.startedFrom] as const] : [];
-    }),
+    markersIn(facts.comments, readCleanMergeMarker).map(({ marker }) => [marker.merge, marker.startedFrom] as const),
   );
   const seen = new Set<string>();
   for (let commit: string | undefined = head; commit && !seen.has(commit); commit = parentOf.get(commit)) {

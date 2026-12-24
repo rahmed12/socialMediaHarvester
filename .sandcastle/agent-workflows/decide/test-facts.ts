@@ -1,63 +1,29 @@
-// The facts the decision module's tests start from, each test overriding what
-// it is about: a spec the workflow read with nothing on it yet but its label,
-// a factory pull request whose CI failed on its head, and the factory's own
-// comments on it.
 import type { RoundKind } from "./factory.ts";
 import type { ResultFacts } from "./results.ts";
 import type { SpecFacts, Ticket } from "./spec-step.ts";
 
 export function ticket(number: number, overrides: Partial<Ticket> = {}): Ticket {
-  return { number, state: "OPEN", labels: [], blockedBy: [], ...overrides };
+  return { number, state: "OPEN", labels: [], blockedBy: [], closedBefore: false, ...overrides };
 }
 
 export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
+  const tickets = overrides.tickets ?? [];
   return {
-    spec: { number: 206, labels: ["agent:implement-spec"] },
-    tickets: [],
-    stallNotice: null,
-    builtByHandNotice: null,
-    pullRequest: null,
-    branchCommits: 4,
+    spec: spec(206),
+    tickets,
+    subIssueCount: tickets.length,
+    lastStopNoticeBody: null,
+    lastBuiltByHandNoticeBody: null,
+    newestPullRequest: null,
+    commitsAheadOfDefault: 4,
     ticketsOnBranch: [],
     ...overrides,
   };
 }
 
-export function spec(number: number, labels: string[] = []) {
-  return { number, labels: ["agent:implement-spec", ...labels] };
+export function spec(number: number, labels: string[] = []): SpecFacts["spec"] {
+  return { number, state: "OPEN", labels: ["agent:implement-spec", ...labels] };
 }
-
-export const HEAD = "c0ffee0000000000000000000000000000000000";
-export const CI_URL = "https://github.test/runs/1";
-
-export function resultFacts(
-  overrides: Partial<ResultFacts> = {},
-  pullRequest: Partial<ResultFacts["pullRequest"]> = {},
-): ResultFacts {
-  return {
-    pullRequest: {
-      state: "OPEN",
-      head: HEAD,
-      headRefName: "agent/issue-226-1",
-      isCrossRepository: false,
-      mergeable: "MERGEABLE",
-      labels: [],
-      ...pullRequest,
-    },
-    ci: { commit: HEAD, conclusion: "failure", url: CI_URL },
-    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
-    comments: [],
-    ...overrides,
-  };
-}
-
-/** Review's finish job's comment on a passing review, with the risk and the door it stated. */
-export const passedReview = (commit: string, risk = "low", door = "two-way") => ({
-  body:
-    `The review of ${commit.slice(0, 7)} found nothing.\n\nRisk: ${risk}. A message.\nDoor: ${door}. A revert.\n` +
-    `<!-- factory:status --><!-- factory:reviewed ${commit} risk:${risk} door:${door} -->`,
-  at: "2026-12-23T10:20:00Z",
-});
 
 /** The comment the factory posts for a round, and the label it adds a few seconds later. */
 export function factoryRound(summary: string, kind: RoundKind, label: string, at: string) {
@@ -69,3 +35,62 @@ export function factoryRound(summary: string, kind: RoundKind, label: string, at
     label: { label, at: new Date(Date.parse(at) + 5_000).toISOString() },
   };
 }
+
+// agent-ci-result.yml's facts, for results*.test.ts: a factory pull request whose CI failed on its head.
+
+export const HEAD = "c0ffee0000000000000000000000000000000000";
+export const CI_URL = "https://github.test/runs/1";
+const NOW = "2026-12-23T12:00:00Z";
+
+export const ciRun = (conclusion: string | null, commit = HEAD) => ({
+  commit,
+  conclusion,
+  startedAt: "2026-12-23T11:30:00Z",
+  url: CI_URL,
+});
+
+export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
+  return {
+    now: NOW,
+    pullRequest: {
+      number: 226,
+      state: "OPEN",
+      head: HEAD,
+      headCommittedAt: "2026-12-23T11:20:00Z",
+      baseCommittedAt: "2026-12-23T09:00:00Z",
+      headRefName: "agent/issue-226-1",
+      isCrossRepository: false,
+      mergeable: "MERGEABLE",
+      labels: [],
+      ...pullRequest,
+    },
+    ci: ciRun("failure"),
+    labelsAdded: [{ label: "agent:review", at: "2026-12-23T10:00:00Z" }],
+    comments: [],
+    ...overrides,
+  };
+}
+
+export const REVIEWED = "b0b0000000000000000000000000000000000000";
+
+/** Review's finish job's comment on a passing review, with the risk and the door it stated. */
+export const passedReview = (commit: string, risk = "low", door = "two-way") => ({
+  body:
+    `The review of ${commit.slice(0, 7)} found nothing.\n\nRisk: ${risk}. A message.\nDoor: ${door}. A revert.\n` +
+    `<!-- factory:status --><!-- factory:reviewed ${commit} risk:${risk} door:${door} -->`,
+  at: "2026-12-23T10:20:00Z",
+});
+
+/** Update-branch's report on a clean merge. */
+export const cleanMerge = (merge: string, parent: string) => ({
+  body: `Update-branch run **success**. <!-- factory:status -->\n\nA clean merge.\n<!-- factory:clean-merge ${merge} ${parent} -->\n`,
+  at: "2026-12-23T10:40:00Z",
+});
+
+/** agent-ci-result.yml's comment when it marks the pull request ready. */
+export const markedReady = (commit: string, at = "2026-12-23T11:50:00Z") => ({
+  body: `The review passed and CI is green.\n\n[Logs](https://example.test).\n<!-- factory:status --><!-- factory:ready ${commit} -->`,
+  at,
+});
+
+export const green = ciRun("success");

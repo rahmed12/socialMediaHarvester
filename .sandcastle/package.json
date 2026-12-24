@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --test 'agent-workflows/**/*.test.ts'"
+    "test": "node --test 'agent-workflows/**/*.test.ts'",
+    "test:decide": "node --test 'agent-workflows/decide/*.test.ts'"
   },
   "devDependencies": {
     "@ai-hero/sandcastle": "0.20.0",

@@ -4,7 +4,7 @@ import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
 function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
   return {
-    jobs: { review: "success", push: "success" },
+    jobs: { claim: "success", review: "success", push: "success" },
     push: { decision: "push", reason: "No file is protected.", fallback: false, fallbackUrl: "" },
     branch: "agent/issue-150-1",
     fallbackBranch: "agent/issue-150-1-99",
@@ -19,7 +19,7 @@ describe("a run that did not get as far as the review's outcome", () => {
   test("a refused push stops for a person, saying why", () => {
     const step = afterReviewRun(
       run({
-        jobs: { review: "success", push: "failure" },
+        jobs: { claim: "success", review: "success", push: "failure" },
         push: { decision: "refuse", reason: "The commits change `.github/ci.yml`.", fallback: false, fallbackUrl: "" },
       }),
     );
@@ -28,14 +28,32 @@ describe("a run that did not get as far as the review's outcome", () => {
       action: "stop",
       reason:
         "The push job refused this review's fixes, so nothing was pushed. The commits change `.github/ci.yml`. " +
-        "The verdict lists what the review found. Make those changes yourself, then re-add `agent:review` to review again.",
+        "The verdict lists what the review found. If it names files only a person changes, make those changes yourself, " +
+        "then re-add `agent:review` to review again.",
+    });
+  });
+
+  test("a claim job that failed or was cancelled stops: no review ran", () => {
+    const step = afterReviewRun(
+      run({
+        jobs: { claim: "failure", review: "skipped", push: "skipped" },
+        push: { decision: null, reason: "", fallback: false, fallbackUrl: "" },
+        review: null,
+      }),
+    );
+
+    assert.deepEqual(step, {
+      action: "stop",
+      reason:
+        "Claiming the pull request or reading its ticket failed or was cancelled, so no review ran. " +
+        "Re-add `agent:review` to retry.",
     });
   });
 
   test("a review job that failed stops: nothing was pushed or posted", () => {
     const step = afterReviewRun(
       run({
-        jobs: { review: "failure", push: "skipped" },
+        jobs: { claim: "success", review: "failure", push: "skipped" },
         push: { decision: null, reason: "", fallback: false, fallbackUrl: "" },
         review: null,
       }),
@@ -51,7 +69,10 @@ describe("a run that did not get as far as the review's outcome", () => {
 
   test("a push job that failed before it decided stops: nothing was pushed", () => {
     const step = afterReviewRun(
-      run({ jobs: { review: "success", push: "failure" }, push: { decision: null, reason: "", fallback: false, fallbackUrl: "" } }),
+      run({
+        jobs: { claim: "success", review: "success", push: "failure" },
+        push: { decision: null, reason: "", fallback: false, fallbackUrl: "" },
+      }),
     );
 
     assert.deepEqual(step, {
@@ -61,7 +82,7 @@ describe("a run that did not get as far as the review's outcome", () => {
   });
 
   test("a push job that failed after pushing stops: the posting failed", () => {
-    const step = afterReviewRun(run({ jobs: { review: "success", push: "failure" } }));
+    const step = afterReviewRun(run({ jobs: { claim: "success", review: "success", push: "failure" } }));
 
     assert.deepEqual(step, {
       action: "stop",
@@ -87,7 +108,7 @@ describe("a run that did not get as far as the review's outcome", () => {
 
   test("a cancelled run stops for a person, since its fixes and verdict may be half posted", () => {
     const step = afterReviewRun(
-      run({ jobs: { review: "cancelled", push: "skipped" }, push: { decision: null, reason: "", fallback: false, fallbackUrl: "" } }),
+      run({ jobs: { claim: "success", review: "cancelled", push: "skipped" }, push: { decision: null, reason: "", fallback: false, fallbackUrl: "" } }),
     );
 
     assert.deepEqual(step, {
@@ -100,8 +121,49 @@ describe("a run that did not get as far as the review's outcome", () => {
 });
 
 describe("a run that got as far as the review's outcome", () => {
-  test("answers what the review means: a pass", () => {
-    assert.equal(afterReviewRun(run()).action, "pass");
+  test("a pass on a factory branch leaves marking it ready to CI's result", () => {
+    assert.deepEqual(afterReviewRun(run()), {
+      action: "pass",
+      marker: "<!-- factory:reviewed a1b2c3d4e5 risk:none door:none -->",
+      ready: false,
+      reason:
+        "The review of a1b2c3d found nothing.\n\n" +
+        "Risk: not stated, so the review cannot count as low risk.\n" +
+        "Door: not stated, so the review cannot count as a two-way door.\n\n" +
+        "CI on this commit decides what comes next.",
+    });
+  });
+
+  test("a pass on a person's pull request marks it ready, since agent-ci-result.yml leaves it alone", () => {
+    const step = afterReviewRun(run({ branch: "fix-login", fallbackBranch: "fix-login-99" }));
+
+    assert.deepEqual(step, {
+      action: "pass",
+      marker: "<!-- factory:reviewed a1b2c3d4e5 risk:none door:none -->",
+      ready: true,
+      reason:
+        "The review of a1b2c3d found nothing.\n\n" +
+        "Risk: not stated, so the review cannot count as low risk.\n" +
+        "Door: not stated, so the review cannot count as a two-way door.\n\n" +
+        "Not a factory branch, so it goes ready; the merge is yours.",
+    });
+  });
+
+  test("a person's pull request with a finding left for a person does not go ready", () => {
+    const step = afterReviewRun(
+      run({
+        branch: "fix-login",
+        review: {
+          reviewedCommit: "a1b2c3d4e5",
+          head: "a1b2c3d4e5",
+          findings: [{ summary: "The new column needs a migration", severity: "minor", fixed: false, stop: "one-way-door" }],
+          risk: null,
+          door: null,
+        },
+      }),
+    );
+
+    assert.equal(step.action, "stop");
   });
 
   test("a stop for a serious finding says how to start again", () => {
@@ -120,7 +182,7 @@ describe("a run that got as far as the review's outcome", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "The review of a1b2c3d left 1 serious finding for a person: A null id throws (a contradiction in the ticket or spec).\n\n" +
+        "The review of a1b2c3d left 1 finding for a person: A null id throws (a contradiction in the ticket or spec).\n\n" +
         "Settle it, then re-add `agent:review`: a label you add starts the round count again.",
     });
   });

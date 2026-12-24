@@ -17,7 +17,9 @@ findings build on it.
 Where the spec leaves a gap, settle it yourself as
 docs/agents/software-factory.md, "Stop reasons", says, hold the diff to it, and
 list it under Assumptions in your verdict. Leave the human reviewer a decision
-only for a stop reason in that section. Fix every other finding on
+only for a stop reason in that section, as a finding you leave with that
+reason: whatever its severity, it stops the pull request for a person. Fix
+every other finding on
 `{{BRANCH}}`, judgement calls and mild smells included, at its root: the
 deepest change the diff's code allows (skill `codebase-design`). Commit each
 fix through the pre-commit hook (no `--no-verify`).
@@ -26,8 +28,8 @@ After your last fix, `scripts/verify-branch` must pass, and every mutant it
 prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
 the implementer's run and CI already cover this head. Run builds in the
 foreground. The workflow pushes your commits.
-Leave `.github/` and `.sandcastle/` untouched. A finding whose fix is there
-is left too, as a fix outside what you may change: that is not a stop.
+Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
+`.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
 
 Mark each finding serious or minor. **Serious**: merged as it was, the
 change would be wrong: a bug, an acceptance criterion missed, a security or
@@ -59,25 +61,22 @@ Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
     ## Standards: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, worst first: each one serious
-    or minor, and fixed (its commit) or left (its file and line, and why: a
-    stop, listed under Stops, or a fix outside what you may change), citing
-    the rule by heading.
+    or minor, and fixed (its commit) or left as a stop (its file and line,
+    and its stop reason), citing the rule by heading.
 
     ## Spec: PASS | CHANGES REQUESTED
-    One line of reasoning, then the findings, serious or minor, fixed or
-    left.
+    One line of reasoning, then the findings: each one serious or minor, and
+    fixed (its commit) or left as a stop (its stop reason).
 
     ## Assumptions
-    Each gap in the spec you settled, as "Stop reasons" says. "None" when the
-    spec left none.
-
-    ## Stops
-    Each decision left to the person, as "Stop reasons" says. "None" when
-    there are none.
+    Each gap in the spec you settled, as "Stop reasons" says.
 
     ## Rules this review wanted and could not find
     Anything you wanted to fail the change for that no standard covers.
     The retro reads this list.
+
+Leave out `## Stops`: the workflow writes it, before the last section, from the
+findings you leave with a stop reason.
 
 The verdict shows a before and an after for each fix you commit: the test that
 failed before your fix and passes after it, from your own `./mvnw test`

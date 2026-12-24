@@ -11,9 +11,9 @@
 // the maintainer's own merge of them included. CODEOWNERS can't guard the
 // protected files: FACTORY_PAT is the maintainer's token, so the code owner
 // would have to approve their own pull request, which GitHub refuses.
-import { short } from "./factory.ts";
-import { ONLY_A_PERSON_CHANGES } from "./push.ts";
-import { afterResults, lastPass, type ResultFacts } from "./results.ts";
+import { markersIn, short } from "./factory.ts";
+import { PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES } from "./push.ts";
+import { afterResults, bothPassed, lastPass, type ResultFacts } from "./results.ts";
 
 export interface MergeFacts extends ResultFacts {
   /** GitHub's list of the pull request's files; a rename's old path too. */
@@ -64,7 +64,6 @@ interface Protected {
  * cannot undo.
  */
 const ONLY_A_PERSON_MERGES: Protected[] = [
-  { what: "a workflow or an agent script", under: ONLY_A_PERSON_CHANGES },
   // The agents' own checks: verify-branch, the mutation scripts it runs and
   // test-summary; and the git and Claude Code hooks.
   { what: "a script the agents or CI run", under: ["scripts/"] },
@@ -82,6 +81,12 @@ const ONLY_A_PERSON_MERGES: Protected[] = [
     named: ["pom.xml", "package.json", "package-lock.json", "mvnw", "mvnw.cmd", "Dockerfile"],
   },
   { what: "a migration", under: ["src/main/resources/db/migration/"] },
+  // Last, so a group above says what the rest of what only a person changes is.
+  {
+    what: "a workflow or an agent script",
+    under: PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES.folders,
+    named: PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES.fileNames,
+  },
 ];
 
 export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
@@ -91,10 +96,10 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
     ...decision(facts, "leave", head, `Left to a person: ${reason}`),
   });
   const results = afterResults(facts);
-  if (results.action !== "pass") {
+  if (!bothPassed(results)) {
     return leave(`review and CI have not both passed for ${short(head)}. ${results.reason}`);
   }
-  const passed = `the review passed and CI is green, both for ${short(results.commit)}`;
+  const passed = `the review passed and CI is green, both for ${short(head)}`;
   const points = pointsOf(facts.pullRequest.labels);
   const review = lastPass(facts);
   const protectedFiles = touchedProtected(facts.files);
@@ -118,14 +123,14 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   if (reasons.length > 0) {
     return leave(`${passed}, but\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}`);
   }
-  const commit = short(results.commit);
+  const commit = short(head);
   return {
     action: "merge",
-    commit: results.commit,
+    commit: head,
     merged: decision(
       facts,
       "merge",
-      results.commit,
+      head,
       `This pull request merged itself. The review passed and CI is green, both for ${commit}. ` +
         `It is ${points[0] === 1 ? "1 point" : `${points[0]} points`}, the review judged it low risk and a two-way ` +
         `door, it changes no file only a person merges, and the switch for merging small, safe pull requests is on (\`${MERGE_SWITCH_VARIABLE}\`).`,
@@ -133,7 +138,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
     refused: decision(
       facts,
       "refused",
-      results.commit,
+      head,
       `GitHub refused to merge ${commit}, which passed everything that lets a pull request merge itself; the logs ` +
         "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
     ),
@@ -151,7 +156,7 @@ function decision(facts: MergeFacts, kind: DecisionKind, commit: string, reason:
 const MERGE_MARKER = /(<!-- factory:merge \S+ [0-9a-f]{40} -->)\s*$/;
 
 function lastDecision(facts: MergeFacts): string | null {
-  return facts.comments.flatMap(({ body }) => MERGE_MARKER.exec(body)?.[1] ?? []).at(-1) ?? null;
+  return markersIn(facts.comments, (body) => MERGE_MARKER.exec(body)?.[1] ?? null).at(-1)?.marker ?? null;
 }
 
 /** The numbers of the pull request's `points:<N>` labels. */

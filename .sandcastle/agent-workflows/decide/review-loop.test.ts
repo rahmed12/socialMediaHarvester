@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { nextLoopStep, type Finding, type LoopFacts, type ReviewResult } from "./review-loop.ts";
+import { nextLoopStep, withStops, type Finding, type LoopFacts, type ReviewResult, type VerdictFinding } from "./review-loop.ts";
 import { factoryRound } from "./test-facts.ts";
 
 const REVIEWED = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -132,7 +132,7 @@ describe("a serious finding the review fixed", () => {
   });
 });
 
-describe("a serious finding the review left", () => {
+describe("a finding the review left for a person", () => {
   test("stops for a person with its stop reason, even beside a serious finding it fixed", () => {
     const step = nextLoopStep(
       facts({
@@ -150,11 +150,11 @@ describe("a serious finding the review left", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "The review of a1b2c3d left 1 serious finding for a person: The new column needs a migration (a one-way door).",
+        "The review of a1b2c3d left 1 finding for a person: The new column needs a migration (a one-way door).",
     });
   });
 
-  test("names each stop reason, including a fix the review may not make", () => {
+  test("names each stop reason, a file the factory may not change included", () => {
     const step = nextLoopStep(
       facts({
         review: review({
@@ -169,9 +169,99 @@ describe("a serious finding the review left", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "The review of a1b2c3d left 2 serious findings for a person: Who may delete a post is not settled (a security or data-loss decision); " +
-        "CI skips the new tests (its fix is in .github/ or .sandcastle/, which the review may not change).",
+        "The review of a1b2c3d left 2 findings for a person: Who may delete a post is not settled (a security or data-loss decision); " +
+        "CI skips the new tests (a file the factory may not change).",
     });
+  });
+});
+
+describe("a minor finding the review left", () => {
+  test("with a stop reason, stops for a person all the same", () => {
+    const step = nextLoopStep(
+      facts({ review: review({ findings: [minor("The setting's new name breaks old configs", { stop: "one-way-door" })] }) }),
+    );
+
+    assert.deepEqual(step, {
+      action: "stop",
+      reason:
+        "The review of a1b2c3d left 1 finding for a person: The setting's new name breaks old configs (a one-way door).",
+    });
+  });
+
+  test("with a stop reason beside serious findings it fixed, stops rather than reviewing again", () => {
+    const step = nextLoopStep(
+      facts({
+        review: review({
+          findings: [serious("An unknown id answers 500, not 404"), minor("CI skips the new tests", { stop: "protected-file" })],
+        }),
+      }),
+    );
+
+    assert.equal(step.action, "stop");
+  });
+});
+
+describe("the verdict's Stops section", () => {
+  const left = (summary: string, overrides: Partial<VerdictFinding> = {}): VerdictFinding => ({
+    summary,
+    severity: "minor",
+    fixed: false,
+    stop: null,
+    path: null,
+    line: null,
+    body: null,
+    ...overrides,
+  });
+  const findings = [
+    left("The new column needs a migration", {
+      stop: "one-way-door",
+      path: "src/main/resources/db/migration/V9__posts.sql",
+      line: 3,
+      body: "A migration is forever.\nAdd the column in a new one.",
+    }),
+    left("The ticket asks for both 404 and 410", { severity: "serious", stop: "contradiction" }),
+    left("A null post id throws", { severity: "serious" }),
+    left("A test name says how", { fixed: true }),
+    left("A comment repeats the code"),
+  ];
+  const stops = [
+    "## Stops",
+    "",
+    "- The new column needs a migration (a one-way door) `src/main/resources/db/migration/V9__posts.sql:3`",
+    "",
+    "  A migration is forever.",
+    "  Add the column in a new one.",
+    "- The ticket asks for both 404 and 410 (a contradiction in the ticket or spec)",
+    "- A null post id throws (no reason given)",
+    "",
+  ].join("\n");
+
+  test("replaces the agent's own, listing every finding left for a person and no other", () => {
+    const verdict = "## Spec: PASS\n\nFine.\n\n## Stops\n\nNone.\n\n## Rules this review wanted and could not find\n\nNone.\n";
+
+    assert.equal(
+      withStops(verdict, findings),
+      `## Spec: PASS\n\nFine.\n\n${stops}\n## Rules this review wanted and could not find\n\nNone.\n`,
+    );
+  });
+
+  test("goes in before the retro's list when the agent left it out", () => {
+    const verdict = "## Assumptions\n\nNone.\n\n## Rules this review wanted and could not find\n\nNone.\n";
+
+    assert.equal(
+      withStops(verdict, findings),
+      `## Assumptions\n\nNone.\n\n${stops}\n## Rules this review wanted and could not find\n\nNone.\n`,
+    );
+  });
+
+  test("goes at the end with neither", () => {
+    assert.equal(withStops("## Assumptions\n\nNone.\n", findings), `## Assumptions\n\nNone.\n\n${stops}`);
+  });
+
+  test("says None when nothing is left for a person, whatever the agent wrote", () => {
+    const verdict = "## Stops\n\n- Who may delete a post?\n";
+
+    assert.equal(withStops(verdict, [left("A comment repeats the code")]), "## Stops\n\nNone.\n");
   });
 });
 
@@ -327,7 +417,7 @@ describe("a review that gave no answer", () => {
 
     assert.deepEqual(step, {
       action: "stop",
-      reason: "The review of a1b2c3d left 1 serious finding for a person: A null post id throws (no reason given).",
+      reason: "The review of a1b2c3d left 1 finding for a person: A null post id throws (no reason given).",
     });
   });
 });
