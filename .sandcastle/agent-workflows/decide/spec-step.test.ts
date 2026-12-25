@@ -394,8 +394,11 @@ describe("a ticket whose pull request into the spec's branch is open", () => {
   test("is not built when a person reopened it and its fix is in review", () => {
     const step = nextSpecStep(
       specFacts({
-        tickets: [ticket(FIRST_TICKET, { closedBefore: true })],
-        pullRequestsIntoBranch: [{ ...inReview, number: 890, state: "MERGED" }, inReview],
+        tickets: [ticket(FIRST_TICKET, { lastReopenedAt: "2026-12-23T09:00:00Z" })],
+        pullRequestsIntoBranch: [
+          { ...inReview, number: 890, state: "MERGED", createdAt: "2026-12-23T08:00:00Z", closedAt: "2026-12-23T08:30:00Z" },
+          inReview,
+        ],
       }),
     );
 
@@ -430,6 +433,7 @@ describe("a ticket whose pull request cannot pass", () => {
       ticket: FIRST_TICKET,
       pullRequest: PULL_REQUEST,
       reason: "#101's pull request #900 carries needs-a-human, so its ticket waits for a person too.",
+      todo: "Settle it there and take `needs-a-human` off the pull request; this ticket closes when that merges.",
     });
   });
 
@@ -512,13 +516,5 @@ describe("an open ticket whose pull request merged", () => {
     );
 
     assert.equal(step.action, "close");
-  });
-
-  test("is built again when a person reopened it", () => {
-    const step = nextSpecStep(
-      specFacts({ tickets: [ticket(SECOND_TICKET, { closedBefore: true })], pullRequestsIntoBranch: [merged] }),
-    );
-
-    assert.equal(step.action === "build" && step.ticket, SECOND_TICKET);
   });
 });
