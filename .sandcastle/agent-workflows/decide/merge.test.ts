@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeOrLeave, type MergeFacts } from "./merge.ts";
-import { cleanMerge, finalFacts, green, HEAD, markedReady, passedReview, resultFacts, REVIEWED } from "./test-facts.ts";
+import { cleanMerge, green, HEAD, markedReady, passedReview, resultFacts, REVIEWED } from "./test-facts.ts";
 
 /** A factory pull request that merges itself; each test changes the one fact it is about. */
 function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
@@ -14,6 +14,7 @@ function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<Merg
     changedFiles: 1,
     mergeSwitch: "true",
     isDraft: true,
+    specWork: null,
     body: "What was built.\n\n---\n\nCloses #101. Built unattended.",
     ...overrides,
   };
@@ -224,16 +225,6 @@ describe("each single reason that leaves the merge to a person", () => {
     assert.match(
       leftBecause(eligible({ comments: [passedReview(HEAD, "medium", "maybe")] })),
       /- the review stated no risk, low or high\.\n- the review stated no door, two-way or one-way\.$/,
-    );
-  });
-
-  test("a whole spec's pull request, whose results are CI's and the spec's, not a review's", () => {
-    const answer = mergeOrLeave({ ...eligible(), ...finalFacts() });
-
-    assert.equal(
-      answer.action === "leave" && answer.reason,
-      "Left to a person: CI is green on c0ffee0, every ticket of spec #100 is closed, and no pull request into its " +
-        "branch is open. It is a whole spec's pull request (`agent/spec-100`).",
     );
   });
 

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# read-history <pull request> <JSON file to write>. Needs GH_TOKEN, GH_REPO and RUNNER_TEMP. A script of its own,
+# so agent-ci-result.yml reads a spec's small pull requests with the same comment filter.
+set -euo pipefail
+
+pull_request="$1"
+out="$2"
+
+# Files, not arguments: the comments hold CI logs, longer than one argument may be.
+gh api --paginate "repos/$GH_REPO/issues/$pull_request/events" \
+  --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' \
+  | jq -s . > "$RUNNER_TEMP/history-labels.json"
+gh api --paginate "repos/$GH_REPO/issues/$pull_request/comments" \
+  --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | {body, at: .created_at}' \
+  | jq -s . > "$RUNNER_TEMP/history-comments.json"
+jq -n --slurpfile labelsAdded "$RUNNER_TEMP/history-labels.json" \
+  --slurpfile comments "$RUNNER_TEMP/history-comments.json" \
+  '{labelsAdded: $labelsAdded[0], comments: $comments[0]}' > "$out"

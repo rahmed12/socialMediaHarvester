@@ -39,7 +39,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   defines it, does this act.
 #   On a spec's final pull request no review counts but one of a conflict an
 #   agent resolved, and its description's list gets each small pull request
-#   that merged.
+#   that merged. It merges itself only when each of those was small and safe.
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label, the merge, closing a ticket
@@ -349,20 +349,46 @@ jobs:
         # run or already, so a merge GitHub refused is tried again on a later
         # run, the hourly one included. The files are read after the head, so
         # a push in between changes the head, and the merge of the old one is
-        # refused.
+        # refused. For a spec's final pull request, also the same facts of
+        # every pull request merged into the spec's branch, and the commits it
+        # takes to its base.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SMALL_SAFE_MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" \
-            --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' \
-            | jq -s . > "$RUNNER_TEMP/files.json"
+          files_of() {
+            gh api --paginate "repos/$GH_REPO/pulls/$1/files?per_page=100" \
+              --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' | jq -s .
+          }
+          files_of "$PR_NUMBER" > "$RUNNER_TEMP/files.json"
+          echo null > "$RUNNER_TEMP/spec-work.json"
+          if [ "$(jq '.spec != null' "$RUNNER_TEMP/facts.json")" = "true" ]; then
+            : > "$RUNNER_TEMP/small.jsonl"
+            for number in $(jq '.spec.pullRequests[] | select(.state == "MERGED") | .number' "$RUNNER_TEMP/facts.json"); do
+              gh pr view "$number" \
+                --json number,headRefName,headRefOid,isCrossRepository,labels,changedFiles,mergeCommit > "$RUNNER_TEMP/small-pr.json"
+              files_of "$number" > "$RUNNER_TEMP/small-files.json"
+              .github/actions/pull-request-history/read-history "$number" "$RUNNER_TEMP/small-history.json"
+              jq -c --slurpfile files "$RUNNER_TEMP/small-files.json" --slurpfile history "$RUNNER_TEMP/small-history.json" \
+                '{number, headRefName, isCrossRepository, changedFiles, head: .headRefOid, commit: .mergeCommit.oid,
+                  labels: [.labels[].name], files: $files[0]} + $history[0]' "$RUNNER_TEMP/small-pr.json" >> "$RUNNER_TEMP/small.jsonl"
+            done
+            # Of the head decided on, not whatever the branch holds by now.
+            range="$(jq -r '"\(.pullRequest.baseRefName)...\(.pullRequest.head)"' "$RUNNER_TEMP/facts.json")"
+            gh api --paginate "repos/$GH_REPO/compare/$range?per_page=100" \
+              --jq '{total: .total_commits, commits: [.commits[].sha]}' > "$RUNNER_TEMP/commits.jsonl"
+            jq -n --slurpfile small "$RUNNER_TEMP/small.jsonl" --slurpfile pages "$RUNNER_TEMP/commits.jsonl" \
+              '{pullRequests: $small, commits: ($pages | map(.commits) | add), commitCount: $pages[0].total}' \
+              > "$RUNNER_TEMP/spec-work.json"
+          fi
           gh pr view "$PR_NUMBER" --json changedFiles,isDraft,body > "$RUNNER_TEMP/more-of-pr.json"
           jq --slurpfile files "$RUNNER_TEMP/files.json" --slurpfile pr "$RUNNER_TEMP/more-of-pr.json" \
+            --slurpfile specWork "$RUNNER_TEMP/spec-work.json" \
             --arg mergeSwitch "$SMALL_SAFE_MERGE_SWITCH" \
-            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, body: $pr[0].body, $mergeSwitch}' \
+            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, body: $pr[0].body,
+                  specWork: $specWork[0], $mergeSwitch}' \
             "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
           jq . "$RUNNER_TEMP/merge.json"
