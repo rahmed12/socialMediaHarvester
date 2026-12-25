@@ -67,8 +67,8 @@ export function whyNotTheFactorys(pr: { headRefName: string; isCrossRepository: 
 export const short = (sha: string) => sha.slice(0, 7);
 
 /**
- * Why the factory adds a loop label itself: docs/agents/software-factory.md,
- * "The review loop", says what each kind is for.
+ * Why the factory adds a loop label itself:
+ * docs/agents/software-factory-review-loop.md says what each kind is for.
  */
 export const ROUND_KINDS = ["review", "ci", "update", "unreviewed", "retry"] as const;
 
@@ -81,7 +81,7 @@ const tagLine = (tag: string) => `\`factory:${tag}\``;
 /**
  * Ends the comment the factory posts just before it adds a loop label itself,
  * since a label event can't tell the factory from the maintainer:
- * docs/agents/software-factory.md, "The review loop".
+ * docs/agents/software-factory-review-loop.md.
  */
 export const roundMarker = (kind: RoundKind, label: string) => tagLine(`round ${kind} ${label}`);
 

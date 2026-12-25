@@ -51,9 +51,9 @@ name: Agent — Review A Pull Request
 # HOW IT ENDS
 #   `finish` asks the decision module
 #   (.sandcastle/agent-workflows/decide/review-run.ts) what the run comes to
-#   and carries out its answer, as docs/agents/software-factory.md, "The
-#   review loop", says. A pass records the commit it is for, with the risk
-#   and the door the review stated; on a factory PR only CI's result marks it
+#   and carries out its answer, as
+#   docs/agents/software-factory-review-loop.md says. A pass records the
+#   commit it is for, with the risk and the door the review stated; on a factory PR only CI's result marks it
 #   ready, and merges it or leaves it to a person, and a person's PR, which
 #   agent-ci-result.yml leaves alone, goes ready here. However the run ends,
 #   `finish` last starts agent-ci-result.yml for the PR, since CI may have

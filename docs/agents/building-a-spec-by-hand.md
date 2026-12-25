@@ -1,6 +1,6 @@
 # Building a spec by hand
 
-For a chat session that runs `/implement-spec`, or that is asked to change a ticket built on a spec's branch that has not merged into `main` yet. Work reaches the spec's branch through small pull requests that the session merges; the person merges the one final pull request into `main`.
+For a chat session that runs `/implement-spec`, or that is asked to change a ticket built on a spec's branch that has not merged into `main` yet. Work reaches the spec's branch through small pull requests that the session merges; the person merges the one final pull request into `main`. Why it works this way: [ADR 0020](../adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md).
 
 ## Branch names
 
@@ -82,6 +82,8 @@ It gets no review of the whole: each part had its own. A failure here is fixed i
 Once it is ready, tell the person in chat, with its link. Merging it is theirs, however small the spec.
 
 ## A change asked for in chat
+
+What the person can ask for, and the limits: [Asking for a change](software-factory-building-a-spec.md#asking-for-a-change).
 
 First find the spec's branch and the ticket's newest pull request into it. The spec is the ticket's parent issue.
 
