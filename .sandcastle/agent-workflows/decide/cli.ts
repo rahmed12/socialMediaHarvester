@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mayFixSpec } from "./fix-spec.ts";
+import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
 import { mergeOrLeave } from "./merge.ts";
 import { pushOrRefuse } from "./push.ts";
 import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
@@ -26,6 +27,9 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
   "factory-pull-requests": factoryPullRequests,
   "final-description": finalDescription,
+  "may-implement-pull-request": mayImplementPullRequest,
+  "may-implement-ticket": mayImplementTicket,
+  "may-review": mayReview,
   "review-scope": reviewScope,
   "review-run": afterReviewRun,
   conflicts: checkConflicts,

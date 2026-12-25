@@ -181,6 +181,8 @@ jobs:
       # The spec's one branch, as the decision module names it
       branch: ${{ steps.decide.outputs.branch }}
       ticket: ${{ steps.decide.outputs.ticket }}
+      # For 'build', the ticket's own branch, new on every run as in agent-implement.yml
+      ticket_branch: agent/issue-${{ steps.decide.outputs.ticket }}-${{ github.run_id }}
       # The ticket's pull request, for 'close' and 'park'
       pull_request: ${{ steps.decide.outputs.pull_request }}
       # For 'park': why, and what a person can do about it
@@ -796,8 +798,7 @@ jobs:
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
       TICKET: ${{ needs.survey.outputs.ticket }}
-      # The ticket's own branch, new on every run as in agent-implement.yml.
-      BRANCH: agent/issue-${{ needs.survey.outputs.ticket }}-${{ github.run_id }}
+      BRANCH: ${{ needs.survey.outputs.ticket_branch }}
 
     steps:
       - name: Claim the ticket
@@ -865,7 +866,7 @@ jobs:
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
       TICKET: ${{ needs.survey.outputs.ticket }}
-      BRANCH: agent/issue-${{ needs.survey.outputs.ticket }}-${{ github.run_id }}
+      BRANCH: ${{ needs.survey.outputs.ticket_branch }}
 
     steps:
       - name: Checkout
@@ -971,7 +972,7 @@ jobs:
       SPEC: ${{ needs.survey.outputs.spec }}
       TICKET: ${{ needs.survey.outputs.ticket }}
       SPEC_BRANCH: ${{ needs.survey.outputs.branch }}
-      BRANCH: agent/issue-${{ needs.survey.outputs.ticket }}-${{ github.run_id }}
+      BRANCH: ${{ needs.survey.outputs.ticket_branch }}
 
     steps:
       - name: Checkout the push action and the decision module
@@ -1077,7 +1078,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
       TICKET: ${{ needs.survey.outputs.ticket }}
-      BRANCH: agent/issue-${{ needs.survey.outputs.ticket }}-${{ github.run_id }}
+      BRANCH: ${{ needs.survey.outputs.ticket_branch }}
 
     steps:
       - name: Report back on the ticket, and park one that was not built
