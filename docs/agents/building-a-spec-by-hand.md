@@ -1,0 +1,106 @@
+# Building a spec by hand
+
+For a chat session that runs `/implement-spec`, or that is asked to change a ticket built on a spec's branch that has not merged into `main` yet. Work reaches the spec's branch through small pull requests that the session merges; the person merges the one final pull request into `main`.
+
+## Branch names
+
+| Branch | Name | Its pull request goes into |
+| --- | --- | --- |
+| The spec's branch | `spec/<spec>` | `main` |
+| A ticket | `spec-<spec>/<ticket>` | the spec's branch |
+| A later change to a merged ticket | `spec-<spec>/<ticket>-change-<k>` | the spec's branch |
+| A fix that belongs to no ticket | `spec-<spec>/fix-<k>` | the spec's branch |
+
+These names keep the factory away, the final pull request included: it acts only on branches that start `agent/`. The labels `agent:review` and `agent:implement` would start it on any pull request, so put neither on one of these. `ci.yml` runs on pull requests into `main`, `spec/*` and `agent/spec-*`.
+
+## A small pull request
+
+**Build.** The implementer subagent starts from the latest commit of the spec's branch, which holds the code of every ticket this one depends on:
+
+```sh
+git fetch origin && git switch --no-track -c spec-<spec>/<ticket> origin/spec/<spec>
+```
+
+A fix follows [the three rules](fixing-a-mistake.md). Once the work is committed, the subagent merges the current `origin/spec/<spec>` in, reruns its checks, pushes, and opens the pull request:
+
+```sh
+git push -u origin spec-<spec>/<ticket>
+gh pr create --base spec/<spec> --head spec-<spec>/<ticket> --title "<the ticket's title>" --body-file <file outside the repo>
+```
+
+The `pr` skill gives the body's shape. Its first line is `Closes #<ticket>`, or `Part of #<spec>` for a fix that belongs to no ticket.
+
+**Review.** A fresh subagent in its own worktree runs `git fetch origin && git switch --detach origin/spec-<spec>/<ticket>`, then calls the Skill tool with `code-review`, with `origin/spec/<spec>` as the fixed point and the ticket as the spec source. For a fix it also follows "Reviewing a fix" in [`fixing-a-mistake.md`](fixing-a-mistake.md). It posts the report as a comment on the pull request, naming the commit it reviewed, and marks each finding serious or minor as `.sandcastle/agent-workflows/review/prompt.md` defines them.
+
+**Wait for CI** on the same commit, as a background command:
+
+```sh
+pr=<number>
+head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+until result=$(gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
+    --json status,conclusion --jq '.[0] | select(.status == "completed") | .conclusion') && [ -n "$result" ]; do
+  if [ "$(gh pr view "$pr" --json mergeable --jq .mergeable)" = CONFLICTING ]; then result=conflict; break; fi
+  sleep 60
+done
+echo "$head $result"
+```
+
+Only `success` counts. `conflict` means GitHub starts no CI: a subagent merges the spec's branch into the pull request's branch and pushes. When it had to resolve something, a fresh review follows.
+
+**Fix** what the review or CI found, in an implementer subagent on the same branch. Answer a finding you turn down on the pull request. A new commit needs its own green CI, and a fresh review when it fixes a serious finding or a failed CI run. After two such extra rounds, stop work on this ticket, tell the person why, and carry on with the tickets that don't depend on it.
+
+**Merge** once the review holds nothing serious and CI is green for the head. Remove the worktree on the branch first, since git keeps a branch that is checked out:
+
+```sh
+gh pr merge <number> --squash --delete-branch --match-head-commit <the commit that passed>
+gh issue close <ticket> --comment "Merged into spec/<spec> in #<number>."
+```
+
+GitHub closes issues only on a merge into the default branch, so the second command is needed.
+
+## The final pull request
+
+Open it when every ticket is closed and no pull request into the spec's branch is open, as a draft: `gh pr create --draft --base main --head spec/<spec> --title "<the spec's title>" --body-file <file>`. Its body is `Closes #<spec>.`, a sentence on what the spec adds, and a `## Pull requests` list with a box for each small one:
+
+```sh
+gh pr list --base spec/<spec> --state merged --limit 200 --json number,title \
+  --jq 'sort_by(.number)[] | "- [ ] #\(.number) \(.title)"'
+```
+
+The boxes are the person's reminder of what they have looked at, and an empty one blocks nothing. When you edit the body later, add the new lines and keep the ticks.
+
+Mark it ready with `gh pr ready <number>` when all of these hold for the tip of the spec's branch:
+
+- every ticket is closed, and `gh pr list --base spec/<spec>` shows no open pull request, whoever opened it;
+- CI is green, waited for as above;
+- `git fetch origin && scripts/verify-branch origin/spec/<spec>` passes, with every mutant accounted for, as AGENTS.md says.
+
+It gets no review of the whole: each part had its own. A failure here is fixed in a small pull request that belongs to no ticket, with the final one still a draft.
+
+**A conflict with `main`**: a subagent merges `origin/main` into the spec's branch and pushes that merge commit straight onto it. This is the one direct push: squashed through a pull request, the merge would lose `main` as a parent and the conflict would come back. If it had to resolve anything, a fresh subagent reviews only `git show --remerge-diff <merge>`.
+
+Once it is ready, tell the person in chat, with its link. Merging it is theirs, however small the spec.
+
+## A change asked for in chat
+
+First find the spec's branch and the ticket's newest pull request into it. The spec is the ticket's parent issue.
+
+```sh
+git ls-remote --heads origin spec/<spec> agent/spec-<spec>
+gh pr list --state all --base <the spec's branch> --limit 200 --json number,state,headRefName,createdAt,body \
+  --jq 'map(select(.body | test("closes #<ticket>\\b"; "i"))) | max_by(.createdAt) | del(.body)'
+```
+
+**On `spec/<spec>`, built by hand:**
+
+1. Put the final pull request back to draft, if it is open, before any work starts: `gh pr ready <number> --undo`. Put `agent:in-progress` on the spec.
+2. If the ticket's pull request is still open, an implementer subagent makes the change on its branch. If it merged, the subagent opens a new small one from `spec-<spec>/<ticket>-change-<k>`. Either way the change is reviewed, tested and merged as any small pull request.
+3. Add a new pull request's line to the final one's list, mark it ready again on the conditions above, take `agent:in-progress` off, and tell the person.
+
+**On `agent/spec-<spec>`, built by the factory:**
+
+- The ticket's pull request is open: once `agent:in-progress` is off it, push the change to its branch. The factory reviews, tests and merges it.
+- It merged, and the ticket is closed: open a new small pull request as above, with `agent/spec-<spec>` in place of `spec/<spec>`, and leave the ticket closed. The session reviews and merges it. The factory looks after the final pull request, so leave its state and its list alone, and the spec's labels too.
+- It merged, and the ticket was reopened: the factory is already making that change. Say so.
+
+**The final pull request has merged**: nothing is left to add to. The change needs a new ticket.

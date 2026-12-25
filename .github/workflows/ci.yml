@@ -4,8 +4,9 @@ name: CI
 
 on:
   pull_request:
-    # `agent/spec-<n>` is a spec's branch: specBranch in .sandcastle/agent-workflows/decide/spec-step.ts.
-    branches: [main, "agent/spec-*"]
+    # A spec's branch: `agent/spec-<n>` is the factory's (specBranch in .sandcastle/agent-workflows/decide/spec-step.ts),
+    # `spec/<n>` one built by hand (docs/agents/building-a-spec-by-hand.md).
+    branches: [main, "agent/spec-*", "spec/*"]
   push:
     branches: [main]
 
