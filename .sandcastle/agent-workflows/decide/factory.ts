@@ -135,6 +135,13 @@ export interface ResolvedMarker {
 /** Ends update-branch's report on such a merge into a spec's final pull request, whose review covers only that. */
 export const resolvedMarker = ({ merge, startedFrom }: ResolvedMarker) => tagLine(`resolved ${merge} ${startedFrom}`);
 
+/**
+ * Ends agent-ci-result.yml's comment when CI failed on a spec's final pull
+ * request, before it starts agent-fix-spec.yml: the commit CI failed on. Each
+ * is a round.
+ */
+export const fixMarker = (commit: string) => tagLine(`fix ${commit}`);
+
 /** What agent-ci-result.yml decided about merging a commit: merged it, saw GitHub refuse it, or left it to a person. */
 export const MERGE_KINDS = ["merge", "refused", "leave"] as const;
 export type MergeKind = (typeof MERGE_KINDS)[number];
@@ -169,6 +176,7 @@ const CLEAN_MERGE = /^factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40})$/;
 const READY = /^factory:ready ([0-9a-f]{40})$/;
 const DRAFT = /^factory:draft ([0-9a-f]{40})$/;
 const RESOLVED = /^factory:resolved ([0-9a-f]{40}) ([0-9a-f]{40})$/;
+const FIX = /^factory:fix ([0-9a-f]{40})$/;
 const MERGE = /^factory:merge (\S+) ([0-9a-f]{40})$/;
 
 /** The last tag of a comment's closing block that matches the pattern. */
@@ -218,6 +226,10 @@ export function readDraftMarker(body: string): string | null {
 export function readResolvedMarker(body: string): ResolvedMarker | null {
   const match = closingTag(body, RESOLVED);
   return match ? { merge: match[1], startedFrom: match[2] } : null;
+}
+
+export function readFixMarker(body: string): string | null {
+  return closingTag(body, FIX)?.[1] ?? null;
 }
 
 export function readMergeMarker(body: string): { kind: MergeKind; commit: string } | null {

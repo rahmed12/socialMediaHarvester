@@ -37,7 +37,8 @@ name: Agent — Act On A Pull Request's CI Result
 #   branch it closes the ticket and starts agent-implement-spec.yml for the
 #   spec's next step. Only on a factory pull request, as the factory doc
 #   defines it, does this act.
-#   On a spec's final pull request no review counts but one of a conflict an
+#   On a spec's final pull request a failed CI run is fixed in a small pull
+#   request into the spec's branch, which agent-fix-spec.yml opens. No review counts but one of a conflict an
 #   agent resolved, and its description's list gets each small pull request
 #   that merged. It merges itself only when each of those was small and safe.
 #
@@ -46,7 +47,7 @@ name: Agent — Act On A Pull Request's CI Result
 #     and starting its spec's next step. A label added with GITHUB_TOKEN would
 #     start no workflow, nor would a merge made with it start any on the base;
 #     and a comment from it would not be one of the factory's, which the round
-#     count reads.
+#     count reads. Starting agent-fix-spec.yml too.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe
 #     pull requests (docs/agents/software-factory.md, "Setting it up").
 #   secrets.GITHUB_TOKEN — supplied by Actions, for the reads, the log and
@@ -282,7 +283,11 @@ jobs:
           [ -n "$spec" ] || exit 0
           gh api --paginate "repos/$GH_REPO/issues/$spec/sub_issues?per_page=100" \
             --jq '.[] | {number, state: (.state | ascii_upcase)}' | jq -s . > "$RUNNER_TEMP/tickets.json"
-          gh pr list --base "$branch" --state all --limit 500 --json number,state,title > "$RUNNER_TEMP/into-branch.json"
+          gh pr list --base "$branch" --state all --limit 500 \
+            --json number,state,title,headRefName,headRepositoryOwner,isCrossRepository,createdAt,closedAt \
+            --jq 'map({number, state, title, createdAt, closedAt,
+                       headRefName: ((if .isCrossRepository then "\(.headRepositoryOwner.login):" else "" end) + .headRefName)})' \
+            > "$RUNNER_TEMP/into-branch.json"
           jq -n --argjson number "$spec" --slurpfile tickets "$RUNNER_TEMP/tickets.json" \
             --slurpfile pullRequests "$RUNNER_TEMP/into-branch.json" \
             '{$number, tickets: $tickets[0], pullRequests: $pullRequests[0]}' > "$RUNNER_TEMP/spec.json"
@@ -397,7 +402,9 @@ jobs:
         # The last lines of each failed step, where Maven and the test runner
         # sum up. Runs of five tildes are broken up, so no line of the log can
         # close the comment's fence early.
-        if: steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.failing-log == 'true'
+        if: >-
+          steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.action == 'fix-spec' ||
+          steps.decide.outputs.failing-log == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CI_RUN: ${{ steps.decide.outputs.ci-run }}
@@ -440,8 +447,8 @@ jobs:
 
       - name: Act on the decision
         id: act
-        # Every comment but the CI round's is tagged, so the implementer
-        # leaves it out of what it reads; the CI round's is what it reads.
+        # Every comment but a CI failure's (fix-ci, fix-spec) is tagged, so the
+        # implementer leaves it out of what it reads; that one is what it reads.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
@@ -486,7 +493,7 @@ jobs:
               gh pr comment "$PR_NUMBER" --body-file /tmp/ready.md
               exit 0
               ;;
-            fix-ci | review-again | retry | stop) ;;
+            fix-ci | fix-spec | review-again | retry | stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
@@ -509,6 +516,21 @@ jobs:
               } > /tmp/round.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
               gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+              ;;
+            fix-spec)
+              # The comment first: its marker is what keeps a second run from
+              # asking for a second fix.
+              {
+                jq -r .reason "$answer"
+                echo ""
+                # shellcheck disable=SC2016 # the backticks are Markdown
+                printf 'Below is the failing part of the log of [the CI run](%s); the run has the whole log and the test reports (artifact `build-test-reports`). Started by [this run](%s).\n\n' "$ci_url" "$RUN_URL"
+                cat "$RUNNER_TEMP/excerpt.md"
+                echo ""
+                jq -r .marker "$answer"
+              } > /tmp/round.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
+              gh workflow run agent-fix-spec.yml --ref "$GITHUB_REF_NAME" -f pr="$PR_NUMBER"
               ;;
             review-again)
               {
@@ -549,7 +571,8 @@ jobs:
                   cat "$RUNNER_TEMP/excerpt.md"
                   echo ""
                   # shellcheck disable=SC2016 # the backticks are Markdown
-                  echo 'Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
+                  usual='Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
+                  jq -r --arg usual "$usual" '.todo // $usual' "$answer"
                 fi
                 echo ""
                 echo "\`factory:status\`"
