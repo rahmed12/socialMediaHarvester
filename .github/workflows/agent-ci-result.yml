@@ -447,8 +447,12 @@ jobs:
           if [ -n "$ticket" ]; then
             printf '%s\n' "Closed: #${PR_NUMBER} merged into spec #${spec}'s branch. [Logs](${RUN_URL})." \
               "" "\`factory:status\`" > /tmp/closed.md
-            gh issue close "$ticket" --comment "$(cat /tmp/closed.md)" \
-              || echo "::warning::#${PR_NUMBER} merged, but its ticket #${ticket} could not be closed; the error is above."
+            if gh issue close "$ticket" --comment "$(cat /tmp/closed.md)"; then
+              # There when this pull request had stopped for a person before.
+              gh issue edit "$ticket" --remove-label "needs-a-human" || true
+            else
+              echo "::warning::#${PR_NUMBER} merged, but its ticket #${ticket} could not be closed; the error is above. The spec's next step closes it."
+            fi
           else
             echo "It names no ticket, so none is closed."
           fi

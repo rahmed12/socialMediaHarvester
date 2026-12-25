@@ -1,4 +1,4 @@
-import { IMPLEMENT_SPEC, IN_PROGRESS, PARKED } from "./factory.ts";
+import { IMPLEMENT_SPEC, IN_PROGRESS, PARKED, type PullRequestState } from "./factory.ts";
 
 export type IssueState = "OPEN" | "CLOSED";
 
@@ -12,6 +12,15 @@ export interface Ticket {
   closedBefore: boolean;
 }
 
+/** A pull request from this repository into the spec's branch, whoever opened it. */
+export interface PullRequestIntoBranch {
+  number: number;
+  state: PullRequestState;
+  labels: string[];
+  /** Its description, which names its ticket: ticketNamedIn. */
+  body: string;
+}
+
 export interface SpecFacts {
   spec: { number: number; state: IssueState; labels: string[] };
   /** The spec's sub-issues, in sub-issue order: the first SUB_ISSUE_LIMIT of them. */
@@ -20,15 +29,18 @@ export interface SpecFacts {
   subIssueCount: number;
   lastStopNoticeBody: string | null;
   lastBuiltByHandNoticeBody: string | null;
-  newestPullRequest: { number: number; state: "OPEN" | "CLOSED" | "MERGED" } | null;
+  /** The newest pull request from the spec's branch: the one that takes the whole spec to the default branch. */
+  newestPullRequest: { number: number; state: PullRequestState } | null;
   commitsAheadOfDefault: number;
-  /** The tickets whose commits the factory pushed to the spec's branch, closed or not. */
-  ticketsOnBranch: number[];
+  /** Every one, open or not, in any order. */
+  pullRequestsIntoBranch: PullRequestIntoBranch[];
 }
 
 export type SpecStep =
   | { action: "build"; ticket: number; reason: string }
-  | { action: "close"; ticket: number; reason: string }
+  | { action: "close"; ticket: number; pullRequest: number; reason: string }
+  /** Put PARKED on the ticket, with what its pull request says it stopped for. */
+  | { action: "park"; ticket: number; pullRequest: number; reason: string }
   | { action: "nothing"; reason: string }
   | { action: "built-by-hand"; reason: string }
   | { action: "create-tickets"; reason: string }
@@ -43,7 +55,7 @@ export type SpecStep =
  */
 export const SUB_ISSUE_LIMIT = 50;
 
-/** The one branch every ticket of a spec is built on. */
+/** The one branch every ticket's pull request of a spec merges into. */
 export function specBranch(spec: number): string {
   return `agent/spec-${spec}`;
 }
@@ -109,33 +121,48 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     };
   }
   const open = facts.tickets.filter((t) => t.state === "OPEN");
-  // A run lost between its push and the close: building it again would
-  // find nothing left to commit, and park it. A ticket that was closed before
-  // was reopened by a person, so it goes back in line to be built again; a
-  // parked one waits, like any parked ticket, for its label to come off.
-  const pushed = open.find(
-    (t) => facts.ticketsOnBranch.includes(t.number) && !t.closedBefore && !t.labels.includes(PARKED),
-  );
-  if (pushed) {
-    return {
-      action: "close",
-      ticket: pushed.number,
-      reason: `#${pushed.number}'s commits are on ${branch} already, so it is closed without a rebuild.`,
-    };
+  const inOrder = open.map((ticket) => ({ ticket, pullRequest: newestFor(ticket, facts.pullRequestsIntoBranch) }));
+  // The run that merged it did not get to close it, or a person merged it. One
+  // that was closed before was reopened by a person, so it is built again.
+  for (const { ticket, pullRequest } of inOrder) {
+    if (pullRequest?.state === "MERGED" && !ticket.closedBefore) {
+      return {
+        action: "close",
+        ticket: ticket.number,
+        pullRequest: pullRequest.number,
+        reason: `#${ticket.number}'s pull request #${pullRequest.number} is merged into ${branch}, so it is closed without a rebuild.`,
+      };
+    }
   }
-  const next = open.find((t) => whyNotBuilt(t) === null);
+  for (const { ticket, pullRequest } of inOrder) {
+    if (pullRequest?.state === "OPEN" && pullRequest.labels.includes(PARKED) && !ticket.labels.includes(PARKED)) {
+      return {
+        action: "park",
+        ticket: ticket.number,
+        pullRequest: pullRequest.number,
+        reason: `#${ticket.number}'s pull request #${pullRequest.number} carries ${PARKED}, so its ticket waits for a person too.`,
+      };
+    }
+  }
+  const next = inOrder.find(({ ticket, pullRequest }) => whyNotBuilt(ticket, pullRequest) === null);
   if (next) {
     return {
       action: "build",
-      ticket: next.number,
-      reason: `#${next.number} is the first open ticket with no open blocker.`,
+      ticket: next.ticket.number,
+      reason: `#${next.ticket.number} is the first open ticket with no open blocker or pull request.`,
     };
   }
   if (open.length > 0) {
+    const whyNone = inOrder.map(({ ticket, pullRequest }) => whyNotBuilt(ticket, pullRequest)).join("; ");
+    // Its merge starts the spec's next step, so nobody is called for yet.
+    if (inOrder.some(({ pullRequest }) => pullRequest?.state === "OPEN" && !pullRequest.labels.includes(PARKED))) {
+      return { action: "nothing", reason: `${specName} waits for its open pull requests: ${whyNone}.` };
+    }
     const count = open.length === 1 ? "1 open ticket" : `${open.length} open tickets`;
-    const reason = `${specName} has ${count} and none can be built: ${open.map(whyNotBuilt).join("; ")}.`;
+    const reason = `${specName} has ${count} and none can be built: ${whyNone}.`;
     const todo =
-      `The chain waits here until one of them can be built: take \`${PARKED}\` off a ticket to rebuild it, or settle what holds it back.`;
+      `The chain waits here until one of them can be built: take \`${PARKED}\` off a ticket to rebuild it, ` +
+      "or off its open pull request to go on with that, or settle what holds it back.";
     return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
   }
   const allClosedReason = `Every ticket of spec #${facts.spec.number} is closed`;
@@ -172,8 +199,19 @@ function saidOnce(step: SpecStep, lastNotice: string | null): SpecStep {
   return step;
 }
 
+/** The ticket's newest pull request into the spec's branch, or null when it has none. */
+function newestFor(ticket: Ticket, pullRequests: PullRequestIntoBranch[]): PullRequestIntoBranch | null {
+  return pullRequests
+    .filter(({ body }) => ticketNamedIn(body) === ticket.number)
+    .reduce<PullRequestIntoBranch | null>((newest, pr) => (newest && newest.number > pr.number ? newest : pr), null);
+}
+
 /** Why an open ticket cannot be built now, or null when it can. */
-function whyNotBuilt(ticket: Ticket): string | null {
+function whyNotBuilt(ticket: Ticket, pullRequest: PullRequestIntoBranch | null): string | null {
+  if (pullRequest?.state === "OPEN") {
+    const state = pullRequest.labels.includes(PARKED) ? `parked with ${PARKED}` : "open";
+    return `#${ticket.number}'s pull request #${pullRequest.number} is ${state}`;
+  }
   if (ticket.labels.includes(PARKED)) {
     return `#${ticket.number} is parked with ${PARKED}`;
   }

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { IN_PROGRESS, PARKED } from "./factory.ts";
 import { FOR_A_PERSON, SUB_ISSUE_LIMIT } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
-import { FIRST_TICKET, PULL_REQUEST, SPEC, spec, specFacts, ticket } from "./test-facts.ts";
+import { FIRST_TICKET, PULL_REQUEST, pullRequestFor, SPEC, spec, specFacts, ticket } from "./test-facts.ts";
 
 const OTHER_SPEC = 200;
 const OTHER_SPECS_TICKET = 201;
@@ -30,7 +30,7 @@ describe("the timer, looking at every open labelled spec", () => {
       step: {
         action: "build",
         ticket: OTHER_SPECS_TICKET,
-        reason: "#201 is the first open ticket with no open blocker.",
+        reason: "#201 is the first open ticket with no open blocker or pull request.",
       },
     });
     assert.deepEqual(survey.stops, []);
@@ -38,7 +38,7 @@ describe("the timer, looking at every open labelled spec", () => {
       survey.steps.map(({ spec, step }) => [spec, step.reason]),
       [
         [SPEC, "Every ticket of spec #100 is closed, and its pull request #900 is open."],
-        [OTHER_SPEC, "#201 is the first open ticket with no open blocker."],
+        [OTHER_SPEC, "#201 is the first open ticket with no open blocker or pull request."],
       ],
     );
   });
@@ -52,7 +52,7 @@ describe("the timer, looking at every open labelled spec", () => {
 
     assert.equal(survey.work?.spec, OTHER_SPEC);
     const todo =
-      "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or settle what holds it back.";
+      "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or off its open pull request to go on with that, or settle what holds it back.";
     assert.deepEqual(survey.stops, [
       {
         spec: SPEC,
@@ -100,14 +100,29 @@ describe("the timer, looking at every open labelled spec", () => {
     assert.equal(survey.work, null);
   });
 
-  test("a ticket a lost run built is work too: it gets closed", () => {
+  test("a ticket a lost run left open after its merge is work too: it gets closed", () => {
     const survey = surveySpecs([
       waitingForMerge,
-      specFacts({ spec: spec(OTHER_SPEC), tickets: [ticket(OTHER_SPECS_TICKET)], ticketsOnBranch: [OTHER_SPECS_TICKET] }),
+      specFacts({
+        spec: spec(OTHER_SPEC),
+        tickets: [ticket(OTHER_SPECS_TICKET)],
+        pullRequestsIntoBranch: [pullRequestFor(OTHER_SPECS_TICKET, { state: "MERGED" })],
+      }),
     ]);
 
     assert.equal(survey.work?.spec, OTHER_SPEC);
     assert.equal(survey.work?.step.action, "close");
+  });
+
+  test("a ticket whose pull request stopped is work too: it gets parked", () => {
+    const survey = surveySpecs([
+      specFacts({
+        tickets: [ticket(FIRST_TICKET)],
+        pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { labels: [PARKED] })],
+      }),
+    ]);
+
+    assert.equal(survey.work?.step.action, "park");
   });
 
   test("a spec with no sub-issues is work too: its tickets get written", () => {
@@ -129,7 +144,7 @@ describe("the workflow's command", () => {
     assert.deepEqual(JSON.parse(answer).work, {
       spec: SPEC,
       branch: "agent/spec-100",
-      step: { action: "build", ticket: FIRST_TICKET, reason: "#101 is the first open ticket with no open blocker." },
+      step: { action: "build", ticket: FIRST_TICKET, reason: "#101 is the first open ticket with no open blocker or pull request." },
     });
   });
 

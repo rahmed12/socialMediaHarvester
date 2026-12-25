@@ -26,12 +26,6 @@ inputs:
       judged; a merge of two parents is judged by what it changes beyond git's own merge of them. Empty: none.
     required: false
     default: ""
-  built-ticket:
-    description: >-
-      The ticket an implement-spec build marks as built. The commits' tip must be the factory's marker for it, and
-      no other commit may carry a Factory-Built trailer. Empty: no commit may carry one.
-    required: false
-    default: ""
   results:
     description: >-
       The names of the result files this caller takes, one per line; each lands in /tmp under its name. A hand-over
@@ -90,7 +84,6 @@ runs:
         BRANCH: ${{ inputs.branch }}
         FALLBACK_BRANCH: ${{ inputs.fallback-branch }}
         MERGED_BRANCH: ${{ inputs.merged-branch }}
-        BUILT_TICKET: ${{ inputs.built-ticket }}
         RESULTS: ${{ inputs.results }}
         TOKEN: ${{ inputs.token }}
         ACTION_PATH: ${{ github.action_path }}
@@ -131,14 +124,13 @@ runs:
           fi > "$RUNNER_TEMP/commit-facts.json"
           echo "changed-files=$(jq -c .changedFiles "$RUNNER_TEMP/commit-facts.json")" >> "$GITHUB_OUTPUT"
         else
-          echo '{"commits": [], "changedFiles": []}' > "$RUNNER_TEMP/commit-facts.json"
+          echo '{"commitCount": 0, "changedFiles": []}' > "$RUNNER_TEMP/commit-facts.json"
         fi
 
         jq -n --slurpfile commits "$RUNNER_TEMP/commit-facts.json" \
-          --slurpfile names "$RUNNER_TEMP/result-names.json" --arg results "$RESULTS" --arg ticket "$BUILT_TICKET" \
+          --slurpfile names "$RUNNER_TEMP/result-names.json" --arg results "$RESULTS" \
           '$commits[0] + {resultNames: $names[0],
-            expectedResults: ($results | split("\n") | map(select(length > 0))),
-            builtTicket: (if $ticket == "" then null else ($ticket | tonumber) end)}' \
+            expectedResults: ($results | split("\n") | map(select(length > 0)))}' \
           | node "$DECIDE" push > "$RUNNER_TEMP/push-answer.json"
         decision="$(jq -r .action "$RUNNER_TEMP/push-answer.json")"
         reason="$(jq -r .reason "$RUNNER_TEMP/push-answer.json")"

@@ -24,7 +24,7 @@ const env = {
 };
 
 interface CommitFacts {
-  commits: { factoryBuilt: string[] }[];
+  commitCount: number;
   changedFiles: string[];
 }
 
@@ -102,18 +102,13 @@ test("names both paths of a rename, and every file of every commit", (t) => {
   assert.deepEqual(facts(w.run(base)).changedFiles, [".github/workflows/ci.yml", "docs/ci.yml", "src/b.txt"]);
 });
 
-test("lists each commit's Factory-Built trailers, the tip first, and only those in the closing trailer block", (t) => {
+test("counts the agent's commits", (t) => {
   const w = workspace(t);
   const base = w.cloneAgent();
-  w.commit(w.agent, { "src/b.txt": "b\n" }, "Mentions\n\nFactory-Built: #3\n\nin its body only.");
-  w.commit(w.agent, { "src/c.txt": "c\n" }, "Claims one\n\nFactory-Built: #4");
-  w.git(w.agent, "commit", "-q", "--allow-empty", "-m", "Built #5", "--trailer", "Factory-Built: #5");
+  w.commit(w.agent, { "src/b.txt": "b\n" });
+  w.commit(w.agent, { "src/c.txt": "c\n" });
 
-  assert.deepEqual(facts(w.run(base)).commits, [
-    { factoryBuilt: ["#5"] },
-    { factoryBuilt: ["#4"] },
-    { factoryBuilt: [] },
-  ]);
+  assert.equal(facts(w.run(base)).commitCount, 2);
 });
 
 test("rejects a bundle that does not build on base", (t) => {
@@ -168,7 +163,7 @@ test("names no file for a clean merge of main, whatever main changed", (t) => {
   w.git(w.agent, "merge", "-q", "--no-edit", "origin/main");
 
   assert.deepEqual(facts(w.run(w.base, { merged: { branch: "main" } })), {
-    commits: [{ factoryBuilt: [] }],
+    commitCount: 1,
     changedFiles: [],
   });
 });
@@ -208,5 +203,5 @@ test("judges a second parent that is not main's as the agent's own commit", (t) 
   const judged = facts(w.run(w.base, { merged: { branch: "main" } }));
 
   assert.deepEqual(judged.changedFiles, [".github/workflows/side.yml"]);
-  assert.equal(judged.commits.length, 2);
+  assert.equal(judged.commitCount, 2);
 });
