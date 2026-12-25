@@ -9,23 +9,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MergeAnswer } from "./decide/merge.ts";
-
-const workflow = readFileSync(new URL("../../.github/workflows/agent-ci-result.yml", import.meta.url), "utf8");
-
-/** The step's `run:` script, read without a YAML parser, as agent-jobs.test.ts reads the workflows. */
-function stepScript(name: string): string {
-  const lines = workflow.split("\n");
-  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
-  assert.ok(start >= 0, `no step named "${name}"`);
-  const run = lines.findIndex((line, i) => i > start && /^\s*run: \|$/.test(line));
-  const indent = lines[run].length - lines[run].trimStart().length;
-  const body: string[] = [];
-  for (const line of lines.slice(run + 1)) {
-    if (line.trim() !== "" && line.length - line.trimStart().length <= indent) break;
-    body.push(line.slice(indent + 2));
-  }
-  return body.join("\n");
-}
+import { stepScript } from "./workflow-step.ts";
 
 const HEAD = "c0ffee0000000000000000000000000000000000";
 const comment = (kind: string) => ({ reason: `${kind}.`, marker: `\`factory:merge ${kind} ${HEAD}\``, alreadyOnRecord: false });
@@ -42,7 +26,7 @@ function runStep(
   const root = mkdtempSync(join(tmpdir(), "merge-step-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, "merge.json"), JSON.stringify(answer));
-  writeFileSync(join(root, "step.sh"), stepScript(step));
+  writeFileSync(join(root, "step.sh"), stepScript("agent-ci-result.yml", step));
   writeFileSync(
     join(root, "gh"),
     '#!/usr/bin/env bash\necho "$*" >> "$RUNNER_TEMP/calls"\ncase "$1 $2" in\n  "pr merge") exit "$MERGE_EXIT" ;;\n  "pr comment") exit "$COMMENT_EXIT" ;;\n  "issue close") exit "$CLOSE_EXIT" ;;\nesac\n',

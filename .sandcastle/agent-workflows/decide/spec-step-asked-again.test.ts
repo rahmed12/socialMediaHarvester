@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { PARKED } from "./factory.ts";
-import { nextSpecStep } from "./spec-step.ts";
+import { nextSpecStep, type PullRequestIntoBranch } from "./spec-step.ts";
 import { FIRST_TICKET, PULL_REQUEST, pullRequestFor, SECOND_TICKET, specFacts, ticket } from "./test-facts.ts";
 
 describe("a ticket a person reopened", () => {
@@ -114,5 +114,48 @@ describe("a ticket whose pull request a person closed without merging", () => {
     );
 
     assert.equal(step.action, "park");
+  });
+});
+
+describe("a ticket with a review's fallback pull request next to its own, of which a person keeps one", () => {
+  const own = pullRequestFor(FIRST_TICKET, { number: PULL_REQUEST });
+  const fallback = pullRequestFor(FIRST_TICKET, { number: 901, createdAt: "2026-12-23T11:00:00Z" });
+  const closed = { state: "CLOSED", closedAt: "2026-12-23T12:00:00Z" } as const;
+  const merged = { state: "MERGED", closedAt: "2026-12-23T13:00:00Z" } as const;
+  const parked = { labels: [PARKED] };
+  const next = (pullRequestsIntoBranch: PullRequestIntoBranch[], first = ticket(FIRST_TICKET)) =>
+    nextSpecStep(specFacts({ tickets: [first, ticket(SECOND_TICKET)], pullRequestsIntoBranch }));
+
+  test("is parked while both wait for the person", () => {
+    const step = next([{ ...own, ...parked }, { ...fallback, ...parked }]);
+
+    assert.equal(step.action === "park" && step.pullRequest, 901);
+  });
+
+  test("is neither parked nor built again once one of the two is closed and the other goes on", () => {
+    for (const pair of [[own, { ...fallback, ...closed }], [{ ...own, ...closed }, fallback]]) {
+      const step = next(pair);
+
+      assert.equal(step.action === "build" && step.ticket, SECOND_TICKET, step.reason);
+    }
+  });
+
+  test("is closed once the one that was kept merged", () => {
+    for (const pair of [
+      [{ ...own, ...merged }, { ...fallback, ...closed }],
+      [{ ...own, ...closed }, { ...fallback, ...merged }],
+    ]) {
+      assert.equal(next(pair).action, "close");
+    }
+  });
+
+  test("is parked when both are closed", () => {
+    assert.equal(next([{ ...own, ...closed }, { ...fallback, ...closed }]).action, "park");
+  });
+
+  test("is parked when its rebuild is turned down, though one from before the reopening merged", () => {
+    const reopened = ticket(FIRST_TICKET, { lastReopenedAt: "2026-12-23T10:30:00Z" });
+
+    assert.equal(next([{ ...own, ...merged }, { ...fallback, ...closed }], reopened).action, "park");
   });
 });
