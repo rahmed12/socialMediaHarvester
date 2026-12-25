@@ -152,6 +152,11 @@ describe("the workflow's command", () => {
     assert.equal(ask(["branch", "100"]), "agent/spec-100\n");
   });
 
+  test("names the spec of a final pull request's branch, and nothing for any other", () => {
+    assert.equal(ask(["spec-of-branch", "agent/spec-100"]), "100\n");
+    assert.equal(ask(["spec-of-branch", "agent/issue-101-1"]), "\n");
+  });
+
   test("refuses a branch for something that is not a spec number", () => {
     assert.throws(() => ask(["branch", "100;x"]), /needs a spec number/);
   });

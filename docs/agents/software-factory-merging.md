@@ -8,7 +8,7 @@ Whenever review and CI have both passed for a factory pull request's head, on th
 - the pull request has one `points:` label, 1 or 2; implement copies it from the ticket;
 - the passing review judged it low risk and a two-way door; a risk or door it did not state, or stated as anything else, leaves it to you;
 - it changes no file only a person merges: workflows and agent scripts, the scripts the agents and CI run, skills and Claude Code settings, agent instructions, the standards the review judges by, dependencies and build plugins, and migrations. `ONLY_A_PERSON_MERGES` in `decide/merge.ts` lists the paths;
-- it is not a whole spec's pull request (`agent/spec-<n>`);
+- it is not a whole spec's pull request (`agent/spec-<n>`), which goes ready without a review and is yours to merge;
 - it is not a draft: one you made after it went ready is yours;
 - the switch is on ([Setting it up](software-factory.md#setting-it-up), step 4).
 

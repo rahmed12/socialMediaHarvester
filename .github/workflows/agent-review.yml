@@ -142,13 +142,16 @@ jobs:
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
 
-      - name: Checkout the renderer
+      - name: Checkout the renderer, the decision module and the history action
         # The default branch's, whatever the PR says.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/actions/render-issue
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .github/actions/render-issue
+            .sandcastle/agent-workflows/decide
 
       # The three primary sources:
       # 1. The diff: the agent takes it against `origin/$BASE_REF`, the base
@@ -169,11 +172,34 @@ jobs:
           token: ${{ secrets.FACTORY_PAT }}
           with-sub-issues: "true"
 
-      - name: Hand the ticket to the agent's job
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Read the PR's history, which says what is left to review
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Decide what the review covers
+        # Everything, but on a spec's final pull request only the conflicts
+        # with the base an agent resolved: the small ones had their reviews.
+        run: |
+          set -euo pipefail
+          node .sandcastle/agent-workflows/decide/cli.ts review-scope < "$RUNNER_TEMP/history.json" > /tmp/review-scope.json
+          cat /tmp/review-scope.json
+
+      - name: Hand the ticket and the scope to the agent's job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-input
-          path: /tmp/review-spec.md
+          path: |
+            /tmp/review-spec.md
+            /tmp/review-scope.json
           if-no-files-found: error
           retention-days: 1
 
@@ -196,7 +222,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Take the ticket from the claim job
+      - name: Take the ticket and the scope from the claim job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent-input

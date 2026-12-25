@@ -4,6 +4,7 @@ pull request #{{PR_NUMBER}}, and you know only what you read.
 Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 
 - fixed point: `origin/{{BASE_REF}}`
+- what to review: {{SCOPE}}
 - spec: /tmp/review-spec.md, the ticket, or for a spec's pull request the
   spec and then each of its tickets, each with its comments from people with
   write access

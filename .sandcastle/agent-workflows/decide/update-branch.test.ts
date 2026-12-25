@@ -8,7 +8,7 @@ const MERGE = "3e3e000000000000000000000000000000000000";
 
 /** A clean merge pushed onto the pull request, each test overriding what it is about. */
 function updated(overrides: Partial<UpdatedFacts> = {}): UpdatedFacts {
-  return { decision: "push", agentChangedFiles: [], labels: [], startedFrom: STARTED_FROM, head: MERGE, ...overrides };
+  return { headRefName: "agent/issue-101-1", decision: "push", agentChangedFiles: [], labels: [], startedFrom: STARTED_FROM, head: MERGE, ...overrides };
 }
 
 function pullRequest(number: number, overrides: Partial<OpenPullRequest> = {}): OpenPullRequest {
@@ -107,6 +107,21 @@ test("the review it starts is announced as the factory's, so the review loop nei
   const answer = afterUpdate(updated({ agentChangedFiles: ["src/main/java/App.java"] }));
 
   assert.equal(answer.action === "review" && answer.marker, "`factory:round update agent:review`");
+});
+
+test("on a spec's final pull request the report also records the merge, since that is all the review covers", () => {
+  const answer = afterUpdate(updated({ headRefName: "agent/spec-100", agentChangedFiles: ["src/main/java/App.java"] }));
+
+  assert.equal(
+    answer.action === "review" && answer.marker,
+    `\`factory:round update agent:review\`\n\`factory:resolved ${MERGE} ${STARTED_FROM}\``,
+  );
+});
+
+test("a clean merge into a spec's final pull request records no conflict to review", () => {
+  const answer = afterUpdate(updated({ headRefName: "agent/spec-100" }));
+
+  assert.deepEqual([answer.action, answer.marker], ["nothing", `\`factory:clean-merge ${MERGE} ${STARTED_FROM}\``]);
 });
 
 test("a clean merge is followed by no review, and keeps the review of the head it merged into", () => {

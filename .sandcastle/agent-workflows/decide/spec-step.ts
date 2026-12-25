@@ -197,6 +197,15 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
       reason: `${allClosedReason}, and its pull request #${number} is ${state.toLowerCase()}.`,
     };
   }
+  const intoBranch = facts.pullRequestsIntoBranch.filter((pr) => pr.state === "OPEN");
+  if (intoBranch.length > 0) {
+    const numbers = intoBranch.map(({ number }) => `#${number}`).join(", ");
+    const reason = `${allClosedReason}, but the spec's pull request waits for open ones into ${branch}: ${numbers}.`;
+    // One on its way to merging moves the spec on by itself.
+    if (!intoBranch.every((pr) => pr.labels.includes(PARKED))) return { action: "nothing", reason };
+    const todo = `Merge or close each: with \`${PARKED}\` on, the factory leaves them to you.`;
+    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
+  }
   if (facts.commitsAheadOfDefault === 0) {
     const reason = `${allClosedReason}, and ${branch} has no commits to open a pull request with.`;
     const todo = `Reopen the tickets still to be built, or, if they were built elsewhere, remove \`${IMPLEMENT_SPEC}\` from the spec.`;

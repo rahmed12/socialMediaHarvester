@@ -344,14 +344,17 @@ jobs:
         run: |
           set -euo pipefail
           jq -n --arg decision "$DECISION" --argjson changed "${CHANGED_FILES:-[]}" --argjson labels "$LABELS" \
-            --arg startedFrom "$HEAD_SHA" --arg head "$PUSHED_HEAD" \
-            '{decision: $decision, agentChangedFiles: $changed, labels: $labels, $startedFrom, $head}' \
+            --arg startedFrom "$HEAD_SHA" --arg head "$PUSHED_HEAD" --arg headRefName "$BRANCH" \
+            '{$headRefName, decision: $decision, agentChangedFiles: $changed, labels: $labels, $startedFrom, $head}' \
             | node .sandcastle/agent-workflows/decide/cli.ts after-update > "$RUNNER_TEMP/after.json"
           cat "$RUNNER_TEMP/after.json"
           {
             echo "review=$(jq -r .action "$RUNNER_TEMP/after.json")"
             echo "reason=$(jq -r .reason "$RUNNER_TEMP/after.json")"
-            echo "marker=$(jq -r '.marker // ""' "$RUNNER_TEMP/after.json")"
+            # A line per tag, each the decision module's own text.
+            echo "marker<<END_OF_MARKER"
+            jq -r '.marker // ""' "$RUNNER_TEMP/after.json"
+            echo "END_OF_MARKER"
           } >> "$GITHUB_OUTPUT"
 
   # The jobs above are one run, so the run's end is here: the report on

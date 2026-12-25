@@ -1,4 +1,5 @@
 import { IMPLEMENT_SPEC, REVIEW, type RoundKind } from "./factory.ts";
+import type { SpecProgress } from "./final-pull-request.ts";
 import type { ResultFacts } from "./results.ts";
 import type { SpecFacts, Ticket, PullRequestIntoBranch } from "./spec-step.ts";
 
@@ -87,10 +88,35 @@ export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: P
       ...pullRequest,
     },
     ci: ciRun("failure"),
+    spec: null,
     labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
     ...overrides,
   };
+}
+
+/** What agent-ci-result.yml reads of spec #100: two closed tickets, each with its merged pull request. */
+export function specProgress(overrides: Partial<SpecProgress> = {}): SpecProgress {
+  return {
+    number: SPEC,
+    tickets: [
+      { number: FIRST_TICKET, state: "CLOSED" },
+      { number: SECOND_TICKET, state: "CLOSED" },
+    ],
+    pullRequests: [
+      { number: 801, state: "MERGED" },
+      { number: 802, state: "MERGED" },
+    ],
+    ...overrides,
+  };
+}
+
+/** The final pull request of spec #100, CI green on its head and never reviewed. */
+export function finalFacts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
+  return resultFacts(
+    { ci: ciRun("success"), labelsAdded: [], spec: specProgress(), ...overrides },
+    { headRefName: "agent/spec-100", ...pullRequest },
+  );
 }
 
 export const REVIEWED = "b0b0000000000000000000000000000000000000";
@@ -112,6 +138,20 @@ export const cleanMerge = (merge: string, parent: string) => ({
 /** agent-ci-result.yml's comment when it marks the pull request ready. */
 export const markedReady = (commit: string, at = "2026-12-23T11:50:00Z") => ({
   body: `The review passed and CI is green.\n\n[Logs](https://example.test).\n\n\`factory:status\`\n\`factory:ready ${commit}\``,
+  at,
+});
+
+/** agent-ci-result.yml's comment when it makes the final pull request a draft again. */
+export const draftAgain = (commit: string, at: string) => ({
+  body: `Spec #100 still has open: ticket #101.\n\n[Logs](https://example.test).\n\n\`factory:status\`\n\`factory:draft ${commit}\``,
+  at,
+});
+
+/** Update-branch's report on a merge whose conflicts an agent resolved, on a spec's final pull request. */
+export const resolvedMerge = (merge: string, startedFrom: string, at = "2026-12-23T10:40:00Z") => ({
+  body:
+    `Update-branch run **success**.\n\n\`factory:status\`\n\`factory:round update ${REVIEW}\`\n` +
+    `\`factory:resolved ${merge} ${startedFrom}\``,
   at,
 });
 

@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeOrLeave, type MergeFacts } from "./merge.ts";
-import { cleanMerge, green, HEAD, markedReady, passedReview, resultFacts, REVIEWED } from "./test-facts.ts";
+import { cleanMerge, finalFacts, green, HEAD, markedReady, passedReview, resultFacts, REVIEWED } from "./test-facts.ts";
 
 /** A factory pull request that merges itself; each test changes the one fact it is about. */
 function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
@@ -227,10 +227,20 @@ describe("each single reason that leaves the merge to a person", () => {
     );
   });
 
-  test("a whole spec's pull request", () => {
+  test("a whole spec's pull request, whose results are CI's and the spec's, not a review's", () => {
+    const answer = mergeOrLeave({ ...eligible(), ...finalFacts() });
+
+    assert.equal(
+      answer.action === "leave" && answer.reason,
+      "Left to a person: CI is green on c0ffee0, every ticket of spec #100 is closed, and no pull request into its " +
+        "branch is open. It is a whole spec's pull request (`agent/spec-100`).",
+    );
+  });
+
+  test("a pull request from a branch named after a spec's, such as a review's fallback", () => {
     assert.match(
-      onlyReason(eligible({}, { headRefName: "agent/spec-100" })),
-      /- it is a whole spec's pull request \(`agent\/spec-100`\)\.$/,
+      onlyReason(eligible({}, { headRefName: "agent/spec-100-12345" })),
+      /- it is a whole spec's pull request \(`agent\/spec-100-12345`\)\.$/,
     );
   });
 

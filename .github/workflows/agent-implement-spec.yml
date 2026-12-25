@@ -31,8 +31,10 @@ name: Agent — Implement A Spec
 #     and CI have passed, closes its ticket, and starts this workflow for what
 #     that unblocks.
 #
-#   THE END.  With every ticket closed, `open-pr` opens the spec's one pull
-#     request and hands it to the reviewer. Where the spec cannot go on,
+#   THE END.  With every ticket closed and no pull request into the spec's
+#     branch open, `open-pr` opens the spec's final pull request, a draft with
+#     no review: agent-ci-result.yml makes it ready, or a draft again, as the
+#     spec's tickets and pull requests change. Where the spec cannot go on,
 #     `stall` says why on the spec instead.
 #
 # THE SHAPE, AS A PICTURE
@@ -1225,69 +1227,56 @@ jobs:
             --description "The factory stopped here. Its comment says why" || true
           gh issue edit "$TICKET" --add-label "needs-a-human"
 
-  # ── The spec's pull request ───────────────────────────────────────────────
-  # Every ticket is closed: one pull request from the spec's branch to the
-  # default branch, naming each ticket and closing the spec, handed to the
-  # reviewer. A rerun finds it and does nothing, so it opens once.
+  # ── The spec's final pull request ─────────────────────────────────────────
+  # Nothing of the spec is open: one pull request from the spec's branch to
+  # the default branch, closing the spec, with a box for each small pull
+  # request. No agent reviews the whole. A rerun finds it and does nothing, so
+  # it opens once.
   open-pr:
     needs: survey
     if: needs.survey.outputs.mode == 'open-pr'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    permissions: {}
+    permissions:
+      contents: read # the checkout of the decision module
 
     env:
       SPEC: ${{ needs.survey.outputs.spec }}
       BRANCH: ${{ needs.survey.outputs.branch }}
-      SUB_ISSUE_LIMIT: ${{ needs.survey.outputs.sub_issue_limit }}
 
     steps:
-      - name: Open the draft pull request and hand it to the reviewer
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Open the final pull request, as a draft
         env:
-          # FACTORY_PAT, for the same two hops as agent-implement.yml: the
-          # built-in token may not open a pull request, and a label it adds
-          # starts no review.
+          # FACTORY_PAT: the built-in token may not open a pull request, and
+          # CI on one it opened would wait for a person's approval.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2016 # $owner, $repo, $n and $limit are GraphQL variables
-          gh api graphql \
-            -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$SPEC" -F limit="$SUB_ISSUE_LIMIT" \
-            -f query='
-              query($owner: String!, $repo: String!, $n: Int!, $limit: Int!) {
-                repository(owner: $owner, name: $repo) {
-                  defaultBranchRef { name }
-                  issue(number: $n) {
-                    title
-                    subIssues(first: $limit) { nodes { number title } }
-                  }
-                }
-              }' > "$RUNNER_TEMP/spec.json"
-          {
-            echo "Closes #${SPEC}. Built unattended by the implement-spec chain on \`${BRANCH}\`, from one reviewed pull request per ticket."
-            echo ""
-            echo "## Tickets"
-            echo ""
-            jq -r '.data.repository.issue.subIssues.nodes[] | "- #\(.number) \(.title)"' "$RUNNER_TEMP/spec.json"
-            echo ""
-            echo "---"
-            echo ""
-            echo "Opened by [this run](${RUN_URL}). The reviewer has been asked to read it. It stays a draft until its review and CI both pass for the same commit."
-          } > "$RUNNER_TEMP/pr-body.md"
-
-          url="$(gh pr create \
+          gh pr list --base "$BRANCH" --state merged --limit 500 --json number,title > "$RUNNER_TEMP/merged.json"
+          jq -n --argjson spec "$SPEC" --slurpfile merged "$RUNNER_TEMP/merged.json" \
+            '{$spec, description: null, merged: $merged[0]}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts final-description \
+            | jq -r .description > "$RUNNER_TEMP/pr-body.md"
+          gh pr create \
             --draft \
-            --base "$(jq -r .data.repository.defaultBranchRef.name "$RUNNER_TEMP/spec.json")" \
+            --base "$(gh api "repos/${GH_REPO}" --jq .default_branch)" \
             --head "$BRANCH" \
-            --title "$(jq -r .data.repository.issue.title "$RUNNER_TEMP/spec.json")" \
-            --body-file "$RUNNER_TEMP/pr-body.md")"
-          # No `|| true`: a pull request that opened but never reached the
-          # reviewer should leave a red run. Add `agent:review` by hand then;
-          # a rerun leaves an open pull request alone.
-          gh pr edit "$url" --add-label "agent:review"
+            --title "$(gh issue view "$SPEC" --json title --jq .title)" \
+            --body-file "$RUNNER_TEMP/pr-body.md"
 
-      - name: Say why the pull request did not reach the reviewer
+      - name: Say why the pull request did not open
         # The next timer run tries again, so this is said once.
         if: failure()
         env:
@@ -1300,7 +1289,7 @@ jobs:
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
           gh issue edit "$SPEC" --add-label "needs-a-human" || true
-          printf '%s\n' "Opening this spec's pull request from \`${BRANCH}\`, or handing it to the reviewer, failed — [logs](${RUN_URL}). If the pull request opened, add \`agent:review\` to it; if not, the next run tries again." \
+          printf '%s\n' "Opening this spec's final pull request from \`${BRANCH}\` failed — [logs](${RUN_URL}). The next run tries again." \
             "" "\`factory:status\`" > /tmp/report.md
           gh issue comment "$SPEC" --body-file /tmp/report.md
 

@@ -1,14 +1,16 @@
 // `node cli.ts <question> [argument]` prints the answer. Every question but
-// `branch` and `sub-issue-limit` reads JSON on stdin; `check-tickets` prints
-// one problem a line and exits 1 when there are any, the others print JSON.
+// `branch`, `spec-of-branch` and `sub-issue-limit` reads JSON on stdin;
+// `check-tickets` prints one problem a line and exits 1 when there are any,
+// the others print JSON.
 // The module imports only Node's own modules, so the jobs and the push action
 // that run it install no packages.
 import { readFileSync } from "node:fs";
+import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mergeOrLeave } from "./merge.ts";
 import { pushOrRefuse } from "./push.ts";
 import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { SUB_ISSUE_LIMIT, specBranch } from "./spec-step.ts";
+import { SUB_ISSUE_LIMIT, specBranch, specOfBranch } from "./spec-step.ts";
 import { surveySpecs } from "./survey.ts";
 import { ticketProblems } from "./tickets.ts";
 import { afterUpdate, checkConflicts, mayUpdate } from "./update-branch.ts";
@@ -21,6 +23,8 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   merge: mergeOrLeave,
   "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
   "factory-pull-requests": factoryPullRequests,
+  "final-description": finalDescription,
+  "review-scope": reviewScope,
   "review-run": afterReviewRun,
   conflicts: checkConflicts,
   "update-branch": mayUpdate,
@@ -42,13 +46,17 @@ switch (question) {
     }
     console.log(specBranch(Number(argument)));
     break;
+  case "spec-of-branch":
+    // An empty line when the branch is not a spec's.
+    console.log(specOfBranch(argument ?? "") ?? "");
+    break;
   case "sub-issue-limit":
     console.log(SUB_ISSUE_LIMIT);
     break;
   default: {
     const answer = JSON_QUESTIONS[question];
     if (!answer) {
-      const known = [...Object.keys(JSON_QUESTIONS), "check-tickets", "branch", "sub-issue-limit"];
+      const known = [...Object.keys(JSON_QUESTIONS), "check-tickets", "branch", "spec-of-branch", "sub-issue-limit"];
       console.error(`Unknown question "${question}". Known: ${known.join(", ")}.`);
       process.exit(2);
     }

@@ -15,10 +15,16 @@ name: Agent — Act On A Pull Request's CI Result
 #   for one pull request or, with no number, for all of them:
 #     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
 #
+#   Also a ticket reopening or closing, and a pull request into a spec's
+#   branch opening or closing, whoever did it: each starts a run for the
+#   spec's final pull request, which is a draft while anything of the spec is
+#   open. `pull_request_target`, since `pull_request` starts nothing on a pull
+#   request with conflicts, and would run the spec's branch's copy.
+#
 # ALWAYS MAIN'S COPY
-#   `workflow_run` always runs the default branch's copy, and the job runs
-#   only on the default branch, so a dispatch from another branch does
-#   nothing either.
+#   `workflow_run`, `issues` and `pull_request_target` always run the default
+#   branch's copy, and `act` runs only on the default branch, so a dispatch
+#   from another branch does nothing either.
 #
 # WHAT IT DOES
 #   Reads the pull request, CI's latest run on its head and the pull
@@ -31,6 +37,9 @@ name: Agent — Act On A Pull Request's CI Result
 #   branch it closes the ticket and starts agent-implement-spec.yml for the
 #   spec's next step. Only on a factory pull request, as the factory doc
 #   defines it, does this act.
+#   On a spec's final pull request no review counts but one of a conflict an
+#   agent resolved, and its description's list gets each small pull request
+#   that merged.
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label, the merge, closing a ticket
@@ -40,13 +49,17 @@ name: Agent — Act On A Pull Request's CI Result
 #     count reads.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe
 #     pull requests (docs/agents/software-factory.md, "Setting it up").
-#   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the reads, the log and
+#     starting a run of this workflow for another pull request.
 #
 # A CAUTION THAT COMES WITH IT
 #   The log is the output of the branch's code, and the comment hands it to
 #   the implementer as feedback from a person with write access. It goes to
 #   GitHub as a file, never into a script, and only on the factory's own
 #   branches, whose code only the factory and people with write access wrote.
+#   `pull_request_target` runs with this repository's secrets, for a fork's
+#   pull request too: the job it starts checks out the default branch only,
+#   and must never check out or run anything of the pull request's.
 
 on:
   workflow_run:
@@ -58,6 +71,13 @@ on:
         description: The pull request's number; blank for every open factory pull request
         required: false
         type: string
+  issues:
+    types: [reopened, closed]
+  pull_request_target:
+    # `edited` for one a person points at the spec's branch.
+    types: [opened, reopened, closed, edited]
+    # A spec's branch: specBranch in .sandcastle/agent-workflows/decide/spec-step.ts.
+    branches: ["agent/spec-*"]
   schedule:
     - cron: "47 * * * *"
 
@@ -123,6 +143,71 @@ jobs:
             echo "Started a run for #${number}."
           done
 
+  # Something of a spec opened or closed: a run of this workflow for the
+  # spec's final pull request, in that pull request's group. A run already
+  # going there may have read the facts before this event; the new one follows
+  # it and reads them again.
+  final-pull-request:
+    if: >-
+      github.event_name == 'issues' ||
+      (github.event_name == 'pull_request_target' &&
+       (github.event.action != 'edited' || github.event.changes.base))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the decision module
+      issues: read # the ticket's spec
+      pull-requests: read # finding the final pull request
+      actions: write # starting this workflow for it
+
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+    steps:
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Never the pull request's: see the caution above.
+          ref: ${{ env.DEFAULT_BRANCH }}
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Start a run for the spec's final pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          branch="$BASE_REF"
+          if [ -n "$ISSUE" ]; then
+            # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+            spec="$(gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ISSUE" -f query='
+              query($owner: String!, $repo: String!, $n: Int!) {
+                repository(owner: $owner, name: $repo) { issue(number: $n) { parent { number } } }
+              }' --jq '.data.repository.issue.parent.number // empty')"
+            if [ -z "$spec" ]; then
+              echo "#${ISSUE} is no spec's ticket."
+              exit 0
+            fi
+            branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$spec")"
+          fi
+          number="$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')"
+          if [ -z "$number" ]; then
+            echo "No final pull request is open from ${branch}."
+            exit 0
+          fi
+          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$number"
+          echo "Started a run for #${number}."
+
   act:
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
@@ -181,6 +266,47 @@ jobs:
           path: ${{ runner.temp }}/history.json
           token: ${{ github.token }}
 
+      - name: Read how far its spec is, when it is a spec's final pull request
+        id: spec
+        # Every ticket, and every pull request into the spec's branch, a
+        # fork's too: any open one keeps this a draft.
+        if: env.PR_NUMBER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo null > "$RUNNER_TEMP/spec.json"
+          [ "$(jq .isCrossRepository "$RUNNER_TEMP/pr.json")" = "false" ] || exit 0
+          branch="$(jq -r .headRefName "$RUNNER_TEMP/pr.json")"
+          spec="$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$branch")"
+          [ -n "$spec" ] || exit 0
+          gh api --paginate "repos/$GH_REPO/issues/$spec/sub_issues?per_page=100" \
+            --jq '.[] | {number, state: (.state | ascii_upcase)}' | jq -s . > "$RUNNER_TEMP/tickets.json"
+          gh pr list --base "$branch" --state all --limit 500 --json number,state,title > "$RUNNER_TEMP/into-branch.json"
+          jq -n --argjson number "$spec" --slurpfile tickets "$RUNNER_TEMP/tickets.json" \
+            --slurpfile pullRequests "$RUNNER_TEMP/into-branch.json" \
+            '{$number, tickets: $tickets[0], pullRequests: $pullRequests[0]}' > "$RUNNER_TEMP/spec.json"
+          if [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = "OPEN" ]; then
+            echo "open-final=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Add the merged pull requests to the final one's list
+        # The description is read just before it is written, so a box a person
+        # ticks meanwhile is kept.
+        if: steps.spec.outputs.open-final == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh pr view "$PR_NUMBER" --json body \
+            | jq --slurpfile spec "$RUNNER_TEMP/spec.json" \
+              '{spec: $spec[0].number, description: .body, merged: ($spec[0].pullRequests | map(select(.state == "MERGED")))}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts final-description > "$RUNNER_TEMP/description.json"
+          if [ "$(jq .changed "$RUNNER_TEMP/description.json")" = "true" ]; then
+            jq -r .description "$RUNNER_TEMP/description.json" > "$RUNNER_TEMP/description.md"
+            gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/description.md"
+          fi
+
       - name: Decide what happens next
         id: decide
         env:
@@ -203,10 +329,11 @@ jobs:
                startedAt: .run_started_at, url: .html_url}
               | if .id == null then null else . end' "$RUNNER_TEMP/ci-run.json" > "$RUNNER_TEMP/ci.json"
           jq -n --slurpfile pr "$RUNNER_TEMP/pr.json" --slurpfile ci "$RUNNER_TEMP/ci.json" \
-            --slurpfile history "$RUNNER_TEMP/history.json" \
+            --slurpfile history "$RUNNER_TEMP/history.json" --slurpfile spec "$RUNNER_TEMP/spec.json" \
             --arg headAt "$head_at" --arg baseAt "$base_at" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{$now, pullRequest: ($pr[0] + {headCommittedAt: $headAt, baseCommittedAt: $baseAt}),
-              ci: ($ci[0] | if . == null then null else del(.id) end)}
+              ci: ($ci[0] | if . == null then null else del(.id) end),
+              spec: $spec[0]}
               + $history[0]' > "$RUNNER_TEMP/facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts results < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
           jq . "$RUNNER_TEMP/next.json"
@@ -299,6 +426,22 @@ jobs:
           case "$action" in
             nothing | wait)
               jq -r .reason "$answer"
+              # A spec's final pull request waits as a draft. Said only when it
+              # was not one, and the marker lets this commit go ready again.
+              if [ "$(jq -r .draft "$answer")" = "true" ] &&
+                [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
+                gh pr ready --undo "$PR_NUMBER"
+                {
+                  printf 'A draft again. '
+                  jq -r .reason "$answer"
+                  echo ""
+                  printf '[Logs](%s).\n' "$RUN_URL"
+                  echo ""
+                  echo "\`factory:status\`"
+                  jq -r .marker "$answer"
+                } > /tmp/draft.md
+                gh pr comment "$PR_NUMBER" --body-file /tmp/draft.md
+              fi
               exit 0
               ;;
             mark-ready)
