@@ -1,6 +1,6 @@
 import { IMPLEMENT_SPEC, REVIEW, type RoundKind } from "./factory.ts";
 import type { ResultFacts } from "./results.ts";
-import type { SpecFacts, Ticket } from "./spec-step.ts";
+import type { SpecFacts, Ticket, PullRequestIntoBranch } from "./spec-step.ts";
 
 // Made-up numbers. The messages the tests expect write them out: "Spec #100".
 export const SPEC = 100;
@@ -14,6 +14,11 @@ export function ticket(number: number, overrides: Partial<Ticket> = {}): Ticket 
   return { number, state: "OPEN", labels: [], blockedBy: [], closedBefore: false, ...overrides };
 }
 
+/** A pull request into the spec's branch for this ticket, as agent-implement-spec.yml opens it. */
+export function pullRequestFor(ticket: number, overrides: Partial<PullRequestIntoBranch> = {}): PullRequestIntoBranch {
+  return { number: PULL_REQUEST, state: "OPEN", labels: [], body: `Closes #${ticket}, a ticket.`, ...overrides };
+}
+
 export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
   const tickets = overrides.tickets ?? [];
   return {
@@ -24,7 +29,7 @@ export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
     lastBuiltByHandNoticeBody: null,
     newestPullRequest: null,
     commitsAheadOfDefault: 4,
-    ticketsOnBranch: [],
+    pullRequestsIntoBranch: [],
     ...overrides,
   };
 }

@@ -1,10 +1,10 @@
 import { nextSpecStep, specBranch, type SpecFacts, type SpecStep } from "./spec-step.ts";
 
 /** The answers that give a run something to do for its spec. */
-const WORK: SpecStep["action"][] = ["create-tickets", "build", "close", "open-pr"];
+const WORK: SpecStep["action"][] = ["create-tickets", "build", "close", "park", "open-pr"];
 
 export interface SpecSurvey {
-  /** The one spec this run writes the tickets of, builds or closes a ticket of, or opens the pull request for. */
+  /** The one spec this run writes the tickets of, builds, closes or parks a ticket of, or opens the pull request for. */
   work: { spec: number; branch: string; step: SpecStep } | null;
   /** Every stopped spec whose notice is still to be posted. */
   stops: { spec: number; reason: string; todo: string }[];

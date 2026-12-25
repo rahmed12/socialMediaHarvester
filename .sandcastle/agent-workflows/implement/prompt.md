@@ -5,8 +5,9 @@ access. Read them before you open any code. Build the ticket, and only the
 ticket.
 
 When /tmp/spec.md exists, your ticket is one of that spec's tickets: read the
-spec for context only. Other tickets build the rest of it. You are on the
-spec's branch, which already has the commits of the tickets before yours.
+spec for context only. Other tickets build the rest of it. Your branch starts
+from the spec's branch, which has the code of every ticket merged so far; a
+ticket still in review is not in it.
 
 Read AGENTS.md, CODING_STANDARDS.md, and BACKEND_CODING_STANDARDS.md or
 FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
@@ -34,8 +35,8 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
   PNGs in /tmp/evidence/.
 
 Use the `pr` skill to write /tmp/pr-body.md: what the ticket asked for, what
-you built, what you deliberately left out. The workflow posts it on the pull
-request it opens, or, for a spec's ticket, on the ticket. Its Evidence section
+you built, what you deliberately left out. The workflow puts it in the pull
+request it opens. Its Evidence section
 shows the new test failing before your change, and passing after it, from your
 own `./mvnw test` output. In its Evidence section, reference each screenshot by
 its absolute path, e.g. `![after](/tmp/evidence/after.png)`. The workflow
