@@ -17,7 +17,9 @@ For each piece of feedback, check the code and the later comments first:
 some of it is already done. Then:
 
 - When the feedback is right, change the code, test-first with the `tdd`
-  skill, and commit.
+  skill, and commit. When it reports a mistake, a failed CI run included,
+  follow docs/agents/fixing-a-mistake.md. Its list of uses goes in the
+  commit message and in your summary.
 - When it is wrong or outside the ticket, leave the code and say why.
 - Skip what is only context, or already answered.
 
