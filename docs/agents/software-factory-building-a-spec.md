@@ -45,10 +45,11 @@ Ask any time before the final pull request merges. What to do depends on the tic
 
 A change to an open pull request is made on that pull request. A change to a merged one arrives as a new small pull request into the spec's branch, with its own review and CI, and the final pull request is a draft until it has merged. A reopened ticket is picked up by the timer, reads your comment as part of the ticket, and closes when the new pull request merges. Every fix follows [the three rules](fixing-a-mistake.md). The session's own steps are in [Building a spec by hand](building-a-spec-by-hand.md#a-change-asked-for-in-chat).
 
-Two limits:
+Three limits:
 
 1. **After the final pull request has merged, reopening a ticket does nothing.** A later fix needs a new ticket.
 2. **Reopening a ticket built with `/implement-spec` starts nothing**, and leaves the final pull request as it is. Tell Claude in a chat session instead.
+3. **No agent reviews how all the tickets fit together**: see [The final pull request](#the-final-pull-request).
 
 ## When it stops
 
