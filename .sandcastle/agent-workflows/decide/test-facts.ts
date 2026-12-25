@@ -1,5 +1,5 @@
 import { IMPLEMENT_SPEC, REVIEW, type RoundKind } from "./factory.ts";
-import type { SpecProgress } from "./final-pull-request.ts";
+import type { SpecCommit, SpecProgress } from "./final-pull-request.ts";
 import type { MergedPullRequest, SpecWork } from "./merge.ts";
 import type { ResultFacts } from "./results.ts";
 import type { SpecFacts, Ticket, PullRequestIntoBranch } from "./spec-step.ts";
@@ -120,9 +120,28 @@ export function specProgress(overrides: Partial<SpecProgress> = {}): SpecProgres
       intoSpecBranch({ number: 801 }),
       intoSpecBranch({ number: 802 }),
     ],
+    ...branchCommits(squashOf(801), squashOf(802)),
     ...overrides,
   };
 }
+
+/** The commits of the final pull request, oldest first, each on top of the one before; a sha alone is a squash. */
+export function branchCommits(...commits: (string | Partial<SpecCommit>)[]): Pick<SpecProgress, "commits" | "commitCount"> {
+  let parent = "ba5e000000000000000000000000000000000000";
+  const chain = commits.map((commit) => {
+    const made = { sha: HEAD, parents: [parent], author: "maintainer", ...(typeof commit === "string" ? { sha: commit } : commit) };
+    parent = made.sha;
+    return made;
+  });
+  return { commits: chain, commitCount: chain.length };
+}
+
+/** A merge of main into the spec's branch: update-branch's, unless `author` says a person made it. */
+export const mergeOfMain = (startedFrom: string, sha = HEAD, author = "agent-factory[bot]"): SpecCommit => ({
+  sha,
+  parents: [startedFrom, "3a14000000000000000000000000000000000000"],
+  author,
+});
 
 /** The final pull request of spec #100, CI green on its head and never reviewed. */
 export function finalFacts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
@@ -203,8 +222,7 @@ export function smallPullRequest(number: number, overrides: Partial<MergedPullRe
 /** The commit a small pull request became on the spec's branch. */
 export const squashOf = (number: number) => `${number}`.padEnd(40, "c");
 
-/** What spec #100's final pull request takes to main: these pull requests' commits, and nothing else. */
-export function specWork(pullRequests = [smallPullRequest(801), smallPullRequest(802)], overrides: Partial<SpecWork> = {}): SpecWork {
-  const commits = pullRequests.flatMap(({ commit }) => commit ?? []);
-  return { pullRequests, commits, commitCount: commits.length, ...overrides };
+/** The small pull requests spec #100's final one is built from. */
+export function specWork(pullRequests = [smallPullRequest(801), smallPullRequest(802)]): SpecWork {
+  return { pullRequests };
 }

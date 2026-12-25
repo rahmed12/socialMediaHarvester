@@ -1,14 +1,11 @@
 // Whether a factory pull request that passed merges itself, or is left to a
-// person. One into a spec's branch merges there once its review and CI passed.
-// Any other is decided in agent-ci-result.yml from its points, the risk and door
-// its review stated, the files it changes, whether it is a draft, its review
-// and CI results, and the switch; a spec's final one from the same facts of
-// every small pull request it is built from. No GitHub calls: plain data in, an
-// action and its reason out. Node runs it with no packages. Why the factory merges
-// these itself, and why GitHub's auto-merge, rulesets and CODEOWNERS don't fit:
-// docs/adr/0019-the-factory-merges-small-safe-pull-requests.md. Not
-// `path.matchesGlob` for the protected paths: its `**` skips dot-files and
-// dot-folders, with no option to match them.
+// person: docs/agents/software-factory-merging.md has the rules. No GitHub calls:
+// plain data in, an action and its reason out. Node runs it with no packages.
+// Why the factory merges these itself, and why GitHub's auto-merge, rulesets and
+// CODEOWNERS don't fit: docs/adr/0019-the-factory-merges-small-safe-pull-requests.md
+// for the default branch, docs/adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md
+// for a spec's. Not `path.matchesGlob` for the protected paths: its `**` skips
+// dot-files and dot-folders, with no option to match them.
 import {
   markersIn,
   mergeMarker,
@@ -23,7 +20,7 @@ import {
 } from "./factory.ts";
 import type { SpecProgress } from "./final-pull-request.ts";
 import { PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES } from "./push.ts";
-import { afterResults, bothPassed, keptThrough, lastPass, type ResultFacts } from "./results.ts";
+import { afterResults, bothPassed, keptThrough, lastPass, type ResultFacts, WAIT_LIMIT, waitingLabels } from "./results.ts";
 import { specOfBranch, ticketNamedIn } from "./spec-step.ts";
 
 /** What a pull request's size and safety are judged by, with its review. */
@@ -46,18 +43,16 @@ export interface MergedPullRequest extends Change, PullRequestHistory {
   commit: string | null;
 }
 
-/** What a spec's final pull request takes to the default branch. */
+/** What a spec's final pull request is built from. */
 export interface SpecWork {
   pullRequests: MergedPullRequest[];
-  /** The commits of the final pull request's head that its base lacks. */
-  commits: string[];
-  /** How many of them GitHub says there are. */
-  commitCount: number;
 }
 
 export interface MergeFacts extends ResultFacts, Omit<Change, "labels"> {
   /** On a spec's final pull request, what it is built from; null on any other. */
   specWork: SpecWork | null;
+  /** On a pull request into a spec's branch, the spec's open final one; null when none is open, and on any other. */
+  finalPullRequest: (Pick<PullRequestHistory, "labelsAdded"> & { number: number; labels: string[] }) | null;
   /** The value of SMALL_SAFE_MERGE_SWITCH, "" when it is not set. */
   mergeSwitch: string;
   /** Whether the pull request is a draft as the facts are read, before this run marks it ready. */
@@ -89,15 +84,20 @@ export interface IntoSpec {
  * `merge`: squash-merge exactly `commit`, the head review and CI passed for, then
  * post `merged`; or post `refused` when GitHub refuses the merge. `intoSpec` is
  * there only on a merge into a spec's branch.
+ * `hold`: do nothing for now; the hourly run asks again.
  */
 export type MergeAnswer =
   | { action: "merge"; commit: string; merged: MergeComment; refused: MergeComment; intoSpec?: IntoSpec }
+  | { action: "hold"; reason: string }
   | ({ action: "leave" } & MergeComment);
 
 /** The repository variable that turns on merging small, safe pull requests, with the value `true`. */
 const SMALL_SAFE_MERGE_SWITCH = "FACTORY_MERGES_SMALL_SAFE_PRS";
 
-/** The branches implement-spec opens a whole spec's pull request from. */
+/**
+ * Starts a spec's own branch, whose final pull request is decided before this is looked at, and any named after it,
+ * such as a review's fallback, `agent/spec-<n>-<run id>`, which holds the whole spec's commits.
+ */
 const SPEC_BRANCH_PREFIX = "agent/spec-";
 
 interface Protected {
@@ -173,7 +173,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   });
   if (facts.spec) {
     const green = `CI is green on ${short(head)} and nothing of spec #${facts.spec.number} is open`;
-    const reasons = [aPersonsDraft, ...notAllSmallAndSafe(facts, facts.spec), unlessSwitchedOn].filter(isReason);
+    const reasons = [aPersonsDraft, ...notAllTinyAndSafe(facts, facts.spec), unlessSwitchedOn].filter(isReason);
     if (reasons.length > 0) return leave(`${green}, but\n\n${listed(reasons)}`);
     return merge(
       `This pull request merged itself: ${green}. Every pull request merged into its branch ` +
@@ -186,6 +186,8 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   const spec = specOfBranch(baseRefName);
   if (spec !== null) {
     if (aPersonsDraft) return leave(`${passed}, but\n\n- ${aPersonsDraft}`);
+    const held = whileFinalIsWorkedOn(facts, spec);
+    if (held) return { action: "hold", reason: held };
     // Its description's "Closes" is an agent's text, and closing the spec would end the build.
     const named = ticketNamedIn(facts.body);
     return {
@@ -197,8 +199,8 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   const reasons = [
     aPersonsDraft,
     facts.pullRequest.headRefName.startsWith(SPEC_BRANCH_PREFIX) &&
-      `it is a whole spec's pull request (\`${facts.pullRequest.headRefName}\`).`,
-    ...notSmallOrSafe({ labels, files: facts.files, changedFiles: facts.changedFiles }, review),
+      `its branch, \`${facts.pullRequest.headRefName}\`, is named after a spec's, as a review's fallback is, so it can hold the whole spec's work.`,
+    ...whyNotTinyAndSafe({ labels, files: facts.files, changedFiles: facts.changedFiles }, review),
     unlessSwitchedOn,
   ].filter(isReason);
   if (reasons.length > 0) return leave(`${passed}, but\n\n${listed(reasons)}`);
@@ -209,12 +211,27 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   );
 }
 
+/**
+ * Why a merge into the spec's branch waits: that branch is the final pull
+ * request's own, and an agent's push there is rejected once it moved. Only as
+ * long as a run can last, since the final one's own wait doesn't end while
+ * this pull request is open.
+ */
+function whileFinalIsWorkedOn({ now, finalPullRequest: final }: MergeFacts, spec: number): string | null {
+  const working = final && waitingLabels(final).find(({ since, orphaned }) => !orphaned && Date.parse(now) - since <= WAIT_LIMIT);
+  if (!working) return null;
+  return (
+    `Not merged yet: an agent is on spec #${spec}'s final pull request, #${final.number} (\`${working.label}\`), and its push ` +
+    "would be rejected if this moved the spec's branch. The hourly run asks again."
+  );
+}
+
 const isReason = (reason: string | false): reason is string => typeof reason === "string";
 
 const listed = (reasons: string[]) => reasons.map((reason) => `- ${reason}`).join("\n");
 
 /** Why a change's size, review or files leave it to a person; empty when they don't. */
-function notSmallOrSafe(change: Change, review: Pick<ReviewedMarker, "risk" | "door"> | null): string[] {
+function whyNotTinyAndSafe(change: Change, review: Pick<ReviewedMarker, "risk" | "door"> | null): string[] {
   const points = pointsOf(change.labels);
   const protectedFiles = touchedProtected(change.files);
   return [
@@ -238,18 +255,18 @@ const mergedOf = ({ pullRequests }: SpecProgress) =>
   pullRequests.filter(({ state }) => state === "MERGED").map(({ number }) => number);
 
 /**
- * Why a spec's final pull request is not made only of small, safe pull
- * requests. Each merged one is held to the rules for merging into the default
+ * Why a spec's final pull request is not made only of tiny and safe
+ * ones. Each merged one is held to the rules for merging into the default
  * branch, and each commit has to be one of theirs or a clean merge of the base,
  * so nothing gets there that no small pull request's review saw.
  */
-function notAllSmallAndSafe(facts: MergeFacts, spec: SpecProgress): string[] {
+function notAllTinyAndSafe(facts: MergeFacts, spec: SpecProgress): string[] {
   const { specWork: work, comments } = facts;
   if (!work) return ["what it is built from could not be read."];
   const numbers = mergedOf(spec);
   const perPullRequest = numbers.flatMap((number) => {
     const small = work.pullRequests.find((pr) => pr.number === number);
-    return (small ? whyNotSmallAndSafe(small) : ["it could not be read."]).map((reason) => `#${number}: ${reason}`);
+    return (small ? whyMergedOneNotTinyAndSafe(small) : ["it could not be read."]).map((reason) => `#${number}: ${reason}`);
   });
   const resolved = markersIn(comments, readResolvedMarker).map(({ marker }) => marker.merge);
   const known = [
@@ -257,19 +274,19 @@ function notAllSmallAndSafe(facts: MergeFacts, spec: SpecProgress): string[] {
     ...markersIn(comments, readCleanMergeMarker).map(({ marker }) => marker.merge),
     ...resolved,
   ];
-  const unknown = work.commits.filter((commit) => !known.includes(commit));
+  const unknown = spec.commits.map(({ sha }) => sha).filter((commit) => !known.includes(commit));
   return [
     numbers.length === 0 && "no pull request merged into its branch, so nothing says how big or safe it is.",
     ...perPullRequest,
     resolved.length > 0 && `an agent resolved a conflict with its base in ${resolved.map(short).join(", ")}.`,
     unknown.length > 0 &&
       `it has commits that are neither a small pull request's squash nor a clean merge of its base: ${unknown.map(short).join(", ")}.`,
-    work.commits.length !== work.commitCount &&
-      `GitHub listed ${work.commits.length} of its ${work.commitCount} commits, so the rest are unchecked.`,
+    spec.commits.length !== spec.commitCount &&
+      `GitHub listed ${spec.commits.length} of its ${spec.commitCount} commits, so the rest are unchecked.`,
   ].filter(isReason);
 }
 
-function whyNotSmallAndSafe(small: MergedPullRequest): string[] {
+function whyMergedOneNotTinyAndSafe(small: MergedPullRequest): string[] {
   const notTheFactorys = whyNotTheFactorys(small);
   const pass = lastPass(small);
   // The pass counts only for what merged, as it does before a merge.
@@ -277,13 +294,13 @@ function whyNotSmallAndSafe(small: MergedPullRequest): string[] {
   return [
     notTheFactorys !== null && `${notTheFactorys[0].toLowerCase()}${notTheFactorys.slice(1)}`,
     ...(review
-      ? notSmallOrSafe(small, review)
+      ? whyNotTinyAndSafe(small, review)
       : [
           pass?.outdated
             ? "a factory review started after the last one that passed, and did not pass."
             : `no factory review of ${short(small.head)}, the commit that merged, passed.`,
           // What needs no review to know. The line above already leaves it, so this risk and door decide nothing.
-          ...notSmallOrSafe(small, { risk: "low", door: "two-way" }),
+          ...whyNotTinyAndSafe(small, { risk: "low", door: "two-way" }),
         ]),
   ].filter(isReason);
 }

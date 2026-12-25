@@ -30,7 +30,7 @@ There is no limit on lines changed.
 
 ## Into a spec's branch
 
-A factory pull request into a spec's branch, `agent/spec-<n>`, squash-merges there once CI is green and the review passed as above. Points, risk, door, files and the switch don't count, since they are looked at before the spec's branch goes into `main`; only a draft a person made after it went ready is left to them. GitHub closes issues only on a merge into the default branch, so `agent-ci-result.yml` then closes the ticket the description names ("Closes #n") and starts `agent-implement-spec.yml` for the spec's next step.
+A factory pull request into a spec's branch, `agent/spec-<n>`, squash-merges there once CI is green and the review passed as above. Points, risk, door, files and the switch don't count, since they are looked at before the spec's branch goes into `main`; only a draft a person made after it went ready is left to them. While an agent is on the spec's final pull request, or its label has just gone on, the merge waits, since the agent's push to the spec's branch would be rejected; the hourly run merges it once the agent is done, or once its label is older than `WAIT_LIMIT` (`decide/results.ts`). GitHub closes issues only on a merge into the default branch, so `agent-ci-result.yml` then closes the ticket the description names ("Closes #n") and starts `agent-implement-spec.yml` for the spec's next step.
 
 ## A spec's final pull request
 

@@ -1,21 +1,25 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
-import { finalDescription, reviewScope } from "./final-pull-request.ts";
+import { finalDescription, reviewScope, type SpecProgress } from "./final-pull-request.ts";
 import { resultsAnswer } from "./results.ts";
 import {
+  branchCommits,
   ciRun,
+  cleanMerge,
   draftAgain,
   FIRST_TICKET,
   finalFacts,
   HEAD,
   intoSpecBranch,
   markedReady,
+  mergeOfMain,
   passedReview,
   resolvedMerge,
   REVIEWED,
   SECOND_TICKET,
   specProgress,
+  squashOf,
 } from "./test-facts.ts";
 
 const DRAFT_MARKER = `\`factory:draft ${HEAD}\``;
@@ -149,6 +153,71 @@ describe("a conflict with main an agent resolved on the final pull request", () 
   test("is not covered by a review that passed before it", () => {
     assert.equal(resultsAnswer(finalFacts({ comments: [passedReview(REVIEWED), resolved] })).action, "review-again");
   });
+});
+
+describe("a merge of main on the final pull request that no comment records, since update-branch's run broke after its push", () => {
+  const MERGE = "1111111111111111111111111111111111111111";
+  const merged = (commit = mergeOfMain(squashOf(801), MERGE)) =>
+    specProgress(branchCommits(squashOf(801), commit, squashOf(802)));
+  const recordOf = (merge: string, startedFrom: string) =>
+    `\`factory:round unreviewed agent:review\`\n\`factory:resolved ${merge} ${startedFrom}\``;
+
+  test("is recorded and reviewed before the pull request goes ready", () => {
+    const answer = finalOn(merged());
+
+    assert.equal(answer.action === "review-again" && answer.marker, recordOf(MERGE, squashOf(801)));
+    assert.equal(answer.draft, true);
+    assert.match(answer.reason, /no review has passed yet of the conflict with the base an agent resolved in 1111111/);
+  });
+
+  test("holds it up no longer once recorded and reviewed", () => {
+    const comments = [resolvedMerge(MERGE, squashOf(801)), { ...passedReview(squashOf(802)), at: "2026-12-23T11:00:00Z" }];
+
+    assert.equal(finalOn(merged(), comments).action, "mark-ready");
+  });
+
+  test("nor once a review a person asked for passed on it or on a later commit", () => {
+    for (const commit of [MERGE, squashOf(802)]) {
+      assert.equal(finalOn(merged(), [passedReview(commit)]).action, "mark-ready");
+    }
+  });
+
+  test("never waits for a review when a person made it, such as in a chat session", () => {
+    assert.equal(finalOn(merged(mergeOfMain(squashOf(801), MERGE, "maintainer"))).action, "mark-ready");
+  });
+
+  test("is no longer missing once recorded as clean", () => {
+    assert.equal(finalOn(merged(), [cleanMerge(MERGE, squashOf(801))]).action, "mark-ready");
+  });
+
+  test("is not looked for among the commits of a recorded merge the agent made in two", () => {
+    const spec = specProgress(branchCommits(squashOf(801), mergeOfMain(squashOf(801), MERGE), squashOf(802)));
+    const pass = { ...passedReview(REVIEWED), at: "2026-12-23T11:00:00Z" };
+
+    assert.equal(finalOn(spec, [resolvedMerge(squashOf(802), squashOf(801)), pass]).action, "mark-ready");
+  });
+
+  test("two of them are recorded as one stretch of the branch", () => {
+    const second = "2222222222222222222222222222222222222222";
+    const spec = specProgress(branchCommits(squashOf(801), mergeOfMain(squashOf(801), MERGE), mergeOfMain(MERGE, second), squashOf(802)));
+    const answer = finalOn(spec);
+
+    assert.equal(answer.action === "review-again" && answer.marker, recordOf(second, squashOf(801)));
+  });
+
+  test("keeps it a draft while an agent is on it, though CI is green", () => {
+    const labelsAdded = [{ label: IN_PROGRESS, at: "2026-12-23T11:55:00Z" }];
+    const answer = resultsAnswer(
+      finalFacts({ ci: ciRun("success", squashOf(802)), spec: merged(), labelsAdded }, { head: squashOf(802), labels: [IN_PROGRESS] }),
+    );
+
+    assert.deepEqual([answer.action, answer.draft], ["wait", true]);
+  });
+
+  /** The answer with CI green on the tip, #802's squash. */
+  function finalOn(spec: SpecProgress, comments: { body: string; at: string }[] = []) {
+    return resultsAnswer(finalFacts({ ci: ciRun("success", squashOf(802)), spec, comments }, { head: squashOf(802) }));
+  }
 });
 
 describe("what a review covers", () => {

@@ -2,14 +2,25 @@
 // what of the spec still keeps it a draft, the conflicts on it a review still
 // has to read, and its description. No GitHub calls: plain data in, plain data out.
 import {
+  FACTORY_COMMITTER,
   markersIn,
   type PullRequestHistory,
   type PullRequestState,
+  readCleanMergeMarker,
   readResolvedMarker,
   readReviewedMarker,
   type ResolvedMarker,
 } from "./factory.ts";
 import { type IssueState, specBranch } from "./spec-step.ts";
+
+/** A commit on the spec's branch that the default branch lacks. */
+export interface SpecCommit {
+  sha: string;
+  /** First the commit it was made on, then what it merged in. */
+  parents: string[];
+  /** The author's name in the commit. */
+  author: string;
+}
 
 /** How far the spec is, read together with its final pull request. */
 export interface SpecProgress {
@@ -26,6 +37,10 @@ export interface SpecProgress {
     /** When it was closed or merged; null while it is open. */
     closedAt: string | null;
   }[];
+  /** The commits of the final pull request's head that its base lacks. */
+  commits: SpecCommit[];
+  /** How many of them GitHub says there are. */
+  commitCount: number;
 }
 
 /** What of the spec is still open, or null when nothing is. */
@@ -45,13 +60,57 @@ function named(noun: string, all: { number: number; state: string }[], where = "
 
 /**
  * The merges of the base whose conflicts an agent resolved since a review last
- * passed, oldest first. Update-branch marks them on a final pull request only.
+ * passed, in the order they were recorded. Only a final pull request has such records.
  */
 export function unreviewedResolutions({ comments }: Pick<PullRequestHistory, "comments">): ResolvedMarker[] {
   const lastPass = markersIn(comments, readReviewedMarker).at(-1)?.at ?? -Infinity;
   return markersIn(comments, readResolvedMarker)
     .filter(({ at }) => at > lastPass)
     .map(({ marker }) => marker);
+}
+
+/**
+ * The conflicts an agent resolved that a review still has to pass, with the one `toRecord`: update-branch's own
+ * report, which records them, comes after its push, so a run that broke in between left none.
+ */
+export function owedReview(
+  { comments, pullRequest }: Pick<PullRequestHistory, "comments"> & { pullRequest: { head: string } },
+  spec: SpecProgress,
+): { resolved: ResolvedMarker[]; toRecord: ResolvedMarker | null } {
+  const unrecorded = unrecordedMerges(comments, spec, pullRequest.head);
+  // A comment records one, so several become the stretch of the branch from the first to the last.
+  const [newest] = unrecorded;
+  const oldest = unrecorded.at(-1);
+  const toRecord = newest && oldest ? { merge: newest.merge, startedFrom: oldest.startedFrom } : null;
+  return { resolved: [...unreviewedResolutions({ comments }), ...(toRecord ? [toRecord] : [])], toRecord };
+}
+
+/**
+ * The merges an agent made on the spec's branch that neither a marker nor a passing review since accounts for,
+ * newest first. One without conflicts looks the same from here, and gets the review too. A person's merge is theirs.
+ */
+function unrecordedMerges(comments: PullRequestHistory["comments"], spec: SpecProgress, head: string): ResolvedMarker[] {
+  const recorded = new Map(
+    [readResolvedMarker, readCleanMergeMarker].flatMap((read) =>
+      markersIn(comments, read).map(({ marker }) => [marker.merge, marker.startedFrom] as const),
+    ),
+  );
+  const reviewed = new Set(markersIn(comments, readReviewedMarker).map(({ marker }) => marker.commit));
+  const commits = new Map(spec.commits.map((commit) => [commit.sha, commit]));
+  const found: ResolvedMarker[] = [];
+  // Down the branch itself, not into what was merged. A review covers everything below the commit it passed.
+  let commit = commits.get(head);
+  while (commit && !reviewed.has(commit.sha)) {
+    const { sha, parents, author } = commit;
+    const startedFrom = recorded.get(sha);
+    if (startedFrom === undefined && parents.length > 1 && author === FACTORY_COMMITTER) {
+      found.push({ merge: sha, startedFrom: parents[0] });
+    }
+    // Each once, so a marker someone typed can't send this round in circles.
+    commits.delete(sha);
+    commit = commits.get(startedFrom ?? parents[0]);
+  }
+  return found;
 }
 
 /**

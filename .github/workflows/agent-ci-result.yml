@@ -2,14 +2,14 @@ name: Agent — Act On A Pull Request's CI Result
 
 # Gets a failed CI run on a factory pull request fixed without anyone, marks
 # the pull request ready once its review and CI have both passed for the
-# same commit, and then merges it, if it is small and safe or goes into a
+# same commit, and then merges it, if it is tiny and safe or goes into a
 # spec's branch, or leaves it to a person, saying why. No agent runs here.
 #
 # WHAT TRIGGERS IT
 #   Every CI run on a pull request, when it ends. Also a run started for one
-#   pull request by its number, which review, implement-pr and update-branch
-#   each start as their run's last step: CI may have ended while an agent was
-#   on the pull request, when this workflow only waited. And an hourly timer,
+#   pull request by its number, which review, implement-pr, update-branch and
+#   fix-spec each start as their run's last step: CI may have ended while an
+#   agent was on the pull request, when this workflow only waited. And an hourly timer,
 #   which starts a run for each open factory pull request, so a wait that
 #   nothing else ends stops for a person once it has lasted too long. By hand,
 #   for one pull request or, with no number, for all of them:
@@ -40,7 +40,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   On a spec's final pull request a failed CI run is fixed in a small pull
 #   request into the spec's branch, which agent-fix-spec.yml opens. No review counts but one of a conflict an
 #   agent resolved, and its description's list gets each small pull request
-#   that merged. It merges itself only when each of those was small and safe.
+#   that merged. It merges itself only when each of those was tiny and safe.
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label, the merge, closing a ticket
@@ -270,7 +270,8 @@ jobs:
       - name: Read how far its spec is, when it is a spec's final pull request
         id: spec
         # Every ticket, and every pull request into the spec's branch, a
-        # fork's too: any open one keeps this a draft.
+        # fork's too: any open one keeps this a draft. And the commits it takes
+        # to its base, where a merge an agent made needs a review.
         if: env.PR_NUMBER != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -288,9 +289,15 @@ jobs:
             --jq 'map({number, state, title, createdAt, closedAt,
                        headRefName: ((if .isCrossRepository then "\(.headRepositoryOwner.login):" else "" end) + .headRefName)})' \
             > "$RUNNER_TEMP/into-branch.json"
+          # Of the head read above, not whatever the branch holds by now.
+          range="$(jq -r '"\(.baseRefName)...\(.head)"' "$RUNNER_TEMP/pr.json")"
+          gh api --paginate "repos/$GH_REPO/compare/$range?per_page=100" \
+            --jq '{total: .total_commits, commits: [.commits[] | {sha, parents: [.parents[].sha], author: .commit.author.name}]}' \
+            > "$RUNNER_TEMP/commits.jsonl"
           jq -n --argjson number "$spec" --slurpfile tickets "$RUNNER_TEMP/tickets.json" \
-            --slurpfile pullRequests "$RUNNER_TEMP/into-branch.json" \
-            '{$number, tickets: $tickets[0], pullRequests: $pullRequests[0]}' > "$RUNNER_TEMP/spec.json"
+            --slurpfile pullRequests "$RUNNER_TEMP/into-branch.json" --slurpfile pages "$RUNNER_TEMP/commits.jsonl" \
+            '{$number, tickets: $tickets[0], pullRequests: $pullRequests[0],
+              commits: ($pages | map(.commits) | add), commitCount: $pages[0].total}' > "$RUNNER_TEMP/spec.json"
           if [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = "OPEN" ]; then
             echo "open-final=true" >> "$GITHUB_OUTPUT"
           fi
@@ -355,8 +362,9 @@ jobs:
         # run, the hourly one included. The files are read after the head, so
         # a push in between changes the head, and the merge of the old one is
         # refused. For a spec's final pull request, also the same facts of
-        # every pull request merged into the spec's branch, and the commits it
-        # takes to its base.
+        # every pull request merged into the spec's branch. For one into a
+        # spec's branch, the labels of the spec's final one: an agent on that
+        # holds this merge up.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -380,20 +388,28 @@ jobs:
                 '{number, headRefName, isCrossRepository, changedFiles, head: .headRefOid, commit: .mergeCommit.oid,
                   labels: [.labels[].name], files: $files[0]} + $history[0]' "$RUNNER_TEMP/small-pr.json" >> "$RUNNER_TEMP/small.jsonl"
             done
-            # Of the head decided on, not whatever the branch holds by now.
-            range="$(jq -r '"\(.pullRequest.baseRefName)...\(.pullRequest.head)"' "$RUNNER_TEMP/facts.json")"
-            gh api --paginate "repos/$GH_REPO/compare/$range?per_page=100" \
-              --jq '{total: .total_commits, commits: [.commits[].sha]}' > "$RUNNER_TEMP/commits.jsonl"
-            jq -n --slurpfile small "$RUNNER_TEMP/small.jsonl" --slurpfile pages "$RUNNER_TEMP/commits.jsonl" \
-              '{pullRequests: $small, commits: ($pages | map(.commits) | add), commitCount: $pages[0].total}' \
-              > "$RUNNER_TEMP/spec-work.json"
+            jq -n --slurpfile small "$RUNNER_TEMP/small.jsonl" '{pullRequests: $small}' > "$RUNNER_TEMP/spec-work.json"
+          fi
+          echo null > "$RUNNER_TEMP/final.json"
+          base="$(jq -r .pullRequest.baseRefName "$RUNNER_TEMP/facts.json")"
+          if [ -n "$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$base")" ]; then
+            gh pr list --head "$base" --state open --json number,isCrossRepository,labels \
+              --jq 'map(select(.isCrossRepository | not)) | .[0] // null
+                    | if . == null then null else {number, labels: [.labels[].name]} end' > "$RUNNER_TEMP/final.json"
+            final="$(jq -r '.number // empty' "$RUNNER_TEMP/final.json")"
+            if [ -n "$final" ]; then
+              .github/actions/pull-request-history/read-history "$final" "$RUNNER_TEMP/final-history.json"
+              jq --slurpfile history "$RUNNER_TEMP/final-history.json" '. + {labelsAdded: $history[0].labelsAdded}' \
+                "$RUNNER_TEMP/final.json" > "$RUNNER_TEMP/final-with-history.json"
+              mv "$RUNNER_TEMP/final-with-history.json" "$RUNNER_TEMP/final.json"
+            fi
           fi
           gh pr view "$PR_NUMBER" --json changedFiles,isDraft,body > "$RUNNER_TEMP/more-of-pr.json"
           jq --slurpfile files "$RUNNER_TEMP/files.json" --slurpfile pr "$RUNNER_TEMP/more-of-pr.json" \
-            --slurpfile specWork "$RUNNER_TEMP/spec-work.json" \
+            --slurpfile specWork "$RUNNER_TEMP/spec-work.json" --slurpfile final "$RUNNER_TEMP/final.json" \
             --arg mergeSwitch "$SMALL_SAFE_MERGE_SWITCH" \
             '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, body: $pr[0].body,
-                  specWork: $specWork[0], $mergeSwitch}' \
+                  specWork: $specWork[0], finalPullRequest: $final[0], $mergeSwitch}' \
             "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
           jq . "$RUNNER_TEMP/merge.json"
@@ -584,13 +600,18 @@ jobs:
       - name: Merge it, or leave it to a person
         id: merge
         # One comment per decision on a commit; a refused merge is tried
-        # again each run, and commented on once.
+        # again each run, and commented on once. One on hold is asked about
+        # again each run too, and only the log says so.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
           merge="$RUNNER_TEMP/merge.json"
+          if [ "$(jq -r .action "$merge")" = "hold" ]; then
+            jq -r .reason "$merge"
+            exit 0
+          fi
           decision=""
           if [ "$(jq -r .action "$merge")" = "merge" ]; then
             # Exactly the commit review and CI passed: GitHub refuses it if the head has moved since.

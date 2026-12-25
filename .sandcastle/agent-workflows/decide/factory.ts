@@ -35,6 +35,9 @@ export const LOOP_LABELS = [REVIEW, IMPLEMENT];
  */
 export const FACTORY_BRANCH_PREFIX = "agent/";
 
+/** Who the factory's agents commit as: `git config user.name` in every agent job of .github/workflows/agent-*.yml. */
+export const FACTORY_COMMITTER = "agent-factory[bot]";
+
 export type PullRequestState = "OPEN" | "CLOSED" | "MERGED";
 
 /**
@@ -50,6 +53,10 @@ export interface PullRequestHistory {
   /** Comments by people with write access, the factory's included, oldest first. */
   comments: { body: string; at: string }[];
 }
+
+/** When any of these labels last went on, in milliseconds; -Infinity when none ever did. */
+export const lastAdded = ({ labelsAdded }: Pick<PullRequestHistory, "labelsAdded">, ...labels: string[]): number =>
+  Math.max(-Infinity, ...labelsAdded.filter(({ label }) => labels.includes(label)).map(({ at }) => Date.parse(at)));
 
 /**
  * Why a pull request is not a factory pull request, which
@@ -132,7 +139,10 @@ export interface ResolvedMarker {
   startedFrom: string;
 }
 
-/** Ends update-branch's report on such a merge into a spec's final pull request, whose review covers only that. */
+/**
+ * Ends update-branch's report on such a merge into a spec's final pull request, whose review covers only that. When
+ * that report is missing, agent-ci-result.yml's comment as it asks for the review.
+ */
 export const resolvedMarker = ({ merge, startedFrom }: ResolvedMarker) => tagLine(`resolved ${merge} ${startedFrom}`);
 
 /**
