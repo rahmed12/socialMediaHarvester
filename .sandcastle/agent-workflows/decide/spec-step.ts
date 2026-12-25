@@ -74,7 +74,10 @@ export function specOfBranch(branch: string): number | null {
 /**
  * The ticket a pull request's description names, or null. Read from the text,
  * since GitHub links "Closes #n" only on a pull request into the default
- * branch. The review reads the same one: .github/actions/render-issue.
+ * branch. The same pattern is written out in .github/actions/render-issue, and
+ * in the steps "Collect the pull request and its ticket" of
+ * agent-update-branch.yml and "Open a pull request for the rejected push" of
+ * agent-review.yml: change them together.
  */
 export function ticketNamedIn(description: string): number | null {
   const match = /(?:closes|fixes|resolves) #([0-9]+)/i.exec(description);
@@ -126,11 +129,11 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     };
   }
   const open = facts.tickets.filter((t) => t.state === "OPEN");
-  const inOrder = open.map((ticket) => ({ ticket, pullRequest: newestFor(ticket, facts.pullRequestsIntoBranch) }));
+  const inOrder = open.map((ticket) => ({ ticket, pullRequest: currentFor(ticket, facts.pullRequestsIntoBranch) }));
   // The run that merged it did not get to close it, or a person merged it. When
   // the ticket was reopened since, that merge is what the person wants changed.
   for (const { ticket, pullRequest } of inOrder) {
-    if (pullRequest?.state === "MERGED" && !isLater(ticket.lastReopenedAt, pullRequest.createdAt)) {
+    if (pullRequest && settles(pullRequest, ticket)) {
       return {
         action: "close",
         ticket: ticket.number,
@@ -225,11 +228,22 @@ function saidOnce(step: SpecStep, lastNotice: string | null): SpecStep {
   return step;
 }
 
-/** The ticket's newest pull request into the spec's branch, or null when it has none. */
-function newestFor(ticket: Ticket, pullRequests: PullRequestIntoBranch[]): PullRequestIntoBranch | null {
-  return pullRequests
+/**
+ * The pull request into the spec's branch that says where the ticket is, or
+ * null when it has none: the newest that is open or settles it, else the
+ * newest. A review whose push was rejected opens a second one for the ticket,
+ * and the person may close either.
+ */
+function currentFor(ticket: Ticket, pullRequests: PullRequestIntoBranch[]): PullRequestIntoBranch | null {
+  const newestFirst = pullRequests
     .filter(({ body }) => ticketNamedIn(body) === ticket.number)
-    .reduce<PullRequestIntoBranch | null>((newest, pr) => (newest && newest.number > pr.number ? newest : pr), null);
+    .sort((a, b) => b.number - a.number);
+  return newestFirst.find((pr) => pr.state === "OPEN" || settles(pr, ticket)) ?? newestFirst[0] ?? null;
+}
+
+/** Whether its merge finished the ticket: not when the ticket was reopened after it was opened. */
+function settles({ state, createdAt }: PullRequestIntoBranch, ticket: Ticket): boolean {
+  return state === "MERGED" && !isLater(ticket.lastReopenedAt, createdAt);
 }
 
 /** Whether a person asked for the ticket again after its pull request was closed: took PARKED off it, or reopened it. */

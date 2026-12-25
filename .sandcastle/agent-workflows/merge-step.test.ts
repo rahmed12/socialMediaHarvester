@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MergeAnswer } from "./decide/merge.ts";
-import { stepScript } from "./step-script.ts";
+import { stepScript } from "./workflow-step.ts";
 
 const HEAD = "c0ffee0000000000000000000000000000000000";
 const comment = (kind: string) => ({ reason: `${kind}.`, marker: `\`factory:merge ${kind} ${HEAD}\``, alreadyOnRecord: false });

@@ -26,7 +26,7 @@ Rounds are counted from the factory's own comments, so the count survives betwee
 
 ## A spec's final pull request
 
-No review of the whole counts here, or is asked for: each small pull request had its own. So two answers differ, and the rest are as above:
+It gets [no review of the whole](software-factory-building-a-spec.md#the-final-pull-request). So two answers differ, and the rest are as above:
 
-- **CI failed on the head**: `agent-fix-spec.yml` fixes it in a small pull request into the spec's branch, up to [two such fixes](software-factory-building-a-spec.md#the-final-pull-request). The comment that asks for one holds the failing log and is tagged `factory:fix <sha>`; each is a round.
+- **CI failed on the head**: [a small pull request fixes it](software-factory-building-a-spec.md#the-final-pull-request), not a push to this one. The comment that asks for one holds the failing log and is tagged `factory:fix <sha>`; each is a round.
 - **CI green**: it goes ready without a review, once nothing of the spec is open and a review has passed any conflict an agent resolved (tagged `factory:resolved <merge> <head it merged into>` by update-branch, or, for an agent's merge its run left without a tag, by the comment that asks for the review). While something is open it waits as a draft, for as long as that takes; the comment that makes it one is tagged `factory:draft <sha>`, so the same commit can go ready again.

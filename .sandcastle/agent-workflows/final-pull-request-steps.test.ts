@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { passedReview, resultFacts, green, HEAD } from "./decide/test-facts.ts";
-import { stepScript } from "./step-script.ts";
+import { stepScript } from "./workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 
