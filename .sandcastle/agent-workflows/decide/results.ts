@@ -44,6 +44,8 @@ export interface ResultPullRequest {
   /** When the base's latest commit was made: the base has not moved since. */
   baseCommittedAt: string;
   headRefName: string;
+  /** The branch it merges into: `main`, or a spec's branch (specOfBranch). */
+  baseRefName: string;
   isCrossRepository: boolean;
   mergeable: Mergeable;
   labels: string[];

@@ -67,6 +67,7 @@ export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: P
       headCommittedAt: "2026-12-23T11:20:00Z",
       baseCommittedAt: "2026-12-23T09:00:00Z",
       headRefName: "agent/issue-101-1",
+      baseRefName: "main",
       isCrossRepository: false,
       mergeable: "MERGEABLE",
       labels: [],

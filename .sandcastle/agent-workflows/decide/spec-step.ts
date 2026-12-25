@@ -48,6 +48,22 @@ export function specBranch(spec: number): string {
   return `agent/spec-${spec}`;
 }
 
+/** The spec whose branch this is, as specBranch names it; null for any other branch. */
+export function specOfBranch(branch: string): number | null {
+  const match = /^agent\/spec-([1-9][0-9]*)$/.exec(branch);
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * The ticket a pull request's description names, or null. Read from the text,
+ * since GitHub links "Closes #n" only on a pull request into the default
+ * branch. The review reads the same one: .github/actions/render-issue.
+ */
+export function ticketNamedIn(description: string): number | null {
+  const match = /(?:closes|fixes|resolves) #([0-9]+)/i.exec(description);
+  return match ? Number(match[1]) : null;
+}
+
 /** The triage label for work meant for the person, which the factory never builds. */
 export const FOR_A_PERSON = "ready-for-human";
 

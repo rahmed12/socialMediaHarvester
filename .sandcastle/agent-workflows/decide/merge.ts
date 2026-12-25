@@ -1,5 +1,6 @@
 // Whether a factory pull request that passed merges itself, or is left to a
-// person, decided in agent-ci-result.yml from its points, the risk and door
+// person. One into a spec's branch merges there once its review and CI passed.
+// Any other is decided in agent-ci-result.yml from its points, the risk and door
 // its review stated, the files it changes, whether it is a draft, its review
 // and CI results, and the switch. No GitHub calls: plain data in, an action
 // and its reason out. Node runs it with no packages. Why the factory merges
@@ -10,6 +11,7 @@
 import { markersIn, mergeMarker, type MergeKind, readMergeMarker, short } from "./factory.ts";
 import { PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES } from "./push.ts";
 import { afterResults, bothPassed, lastPass, type ResultFacts } from "./results.ts";
+import { specOfBranch, ticketNamedIn } from "./spec-step.ts";
 
 export interface MergeFacts extends ResultFacts {
   /** GitHub's list of the pull request's files; a rename's old path too. */
@@ -20,6 +22,8 @@ export interface MergeFacts extends ResultFacts {
   mergeSwitch: string;
   /** Whether the pull request is a draft as the facts are read, before this run marks it ready. */
   isDraft: boolean;
+  /** The pull request's description, which names its ticket. */
+  body: string;
 }
 
 /**
@@ -33,11 +37,21 @@ export interface MergeComment {
 }
 
 /**
+ * What follows a merge into a spec's branch, where GitHub closes no issue:
+ * close `ticket`, when the description names one, and start the spec's next step.
+ */
+export interface IntoSpec {
+  spec: number;
+  ticket: number | null;
+}
+
+/**
  * `merge`: squash-merge exactly `commit`, the head review and CI passed for, then
- * post `merged`; or post `refused` when GitHub refuses the merge.
+ * post `merged`; or post `refused` when GitHub refuses the merge. `intoSpec` is
+ * there only on a merge into a spec's branch.
  */
 export type MergeAnswer =
-  | { action: "merge"; commit: string; merged: MergeComment; refused: MergeComment }
+  | { action: "merge"; commit: string; merged: MergeComment; refused: MergeComment; intoSpec?: IntoSpec }
   | ({ action: "leave" } & MergeComment);
 
 /** The repository variable that turns on merging small, safe pull requests, with the value `true`. */
@@ -98,12 +112,37 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   }
   const review = lastPass(facts);
   const passed = passedFor(head, review?.commit ?? head);
+  // The factory's own draft goes ready this run; a draft after that is a person's.
+  const aPersonsDraft =
+    facts.isDraft && results.action !== "mark-ready" &&
+    "it is a draft: a person made it one after the factory marked it ready.";
+  const merge = (merged: string) => ({
+    action: "merge" as const,
+    commit: head,
+    merged: mergeComment(facts, "merge", head, merged),
+    refused: mergeComment(
+      facts,
+      "refused",
+      head,
+      `GitHub refused to merge ${short(head)}, which passed everything that lets a pull request merge itself; the logs ` +
+        "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
+    ),
+  });
+  const { baseRefName } = facts.pullRequest;
+  const spec = specOfBranch(baseRefName);
+  if (spec !== null) {
+    if (aPersonsDraft) return leave(`${passed}, but\n\n- ${aPersonsDraft}`);
+    // Its description's "Closes" is an agent's text, and closing the spec would end the build.
+    const named = ticketNamedIn(facts.body);
+    return {
+      ...merge(`This pull request merged itself into spec #${spec}'s branch, \`${baseRefName}\`: ${passed}.`),
+      intoSpec: { spec, ticket: named === spec ? null : named },
+    };
+  }
   const points = pointsOf(facts.pullRequest.labels);
   const protectedFiles = touchedProtected(facts.files);
   const reasons = [
-    // The factory's own draft goes ready this run; a draft after that is a person's.
-    facts.isDraft && results.action !== "mark-ready" &&
-      "it is a draft: a person made it one after the factory marked it ready.",
+    aPersonsDraft,
     facts.pullRequest.headRefName.startsWith(SPEC_BRANCH_PREFIX) &&
       `it is a whole spec's pull request (\`${facts.pullRequest.headRefName}\`).`,
     points.length === 0 && "it has no `points:` label, so its size is unknown.",
@@ -123,26 +162,11 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   if (reasons.length > 0) {
     return leave(`${passed}, but\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}`);
   }
-  const shortCommit = short(head);
-  return {
-    action: "merge",
-    commit: head,
-    merged: mergeComment(
-      facts,
-      "merge",
-      head,
-      `This pull request merged itself: ${passed}. ` +
-        `It is ${points[0] === 1 ? "1 point" : `${points[0]} points`}, the review judged it low risk and a two-way ` +
-        `door, it changes no file only a person merges, and the switch for merging small, safe pull requests is on (\`${SMALL_SAFE_MERGE_SWITCH}\`).`,
-    ),
-    refused: mergeComment(
-      facts,
-      "refused",
-      head,
-      `GitHub refused to merge ${shortCommit}, which passed everything that lets a pull request merge itself; the logs ` +
-        "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
-    ),
-  };
+  return merge(
+    `This pull request merged itself: ${passed}. ` +
+      `It is ${points[0] === 1 ? "1 point" : `${points[0]} points`}, the review judged it low risk and a two-way ` +
+      `door, it changes no file only a person merges, and the switch for merging small, safe pull requests is on (\`${SMALL_SAFE_MERGE_SWITCH}\`).`,
+  );
 }
 
 /** What passed for which commit: the review's may be one the head only merges the base into cleanly. */

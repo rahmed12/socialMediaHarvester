@@ -123,6 +123,28 @@ describe("a wait that lasts too long stops for a person", () => {
   });
 });
 
+describe("a small pull request that conflicts with its spec's branch", () => {
+  const conflicting = (baseCommittedAt: string) =>
+    afterResults(
+      facts(
+        { ci: green, comments: [passedReview(HEAD)] },
+        // The head is older than the limit, so only the spec's branch moving explains a wait.
+        { baseRefName: "agent/spec-100", mergeable: "CONFLICTING", headCommittedAt: "2026-12-23T06:00:00Z", baseCommittedAt },
+      ),
+    );
+
+  test("waits for update-branch, timed from when the spec's branch moved", () => {
+    const step = conflicting("2026-12-23T11:00:00Z");
+
+    assert.equal(step.action, "wait");
+    assert.match(step.reason, /agent-check-conflicts\.yml starts update-branch/);
+  });
+
+  test("stops for a person once update-branch has not come for too long", () => {
+    assert.equal(conflicting("2026-12-23T07:00:00Z").action, "stop");
+  });
+});
+
 describe("making the pull request a draft again", () => {
   const lost = facts(
     {
