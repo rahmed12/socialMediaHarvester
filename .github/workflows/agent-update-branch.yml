@@ -448,9 +448,9 @@ jobs:
 
       - name: Start a fresh review
         # First waits until GitHub knows whether the new head merges, since
-        # no review starts on a conflicting one (docs/agents/software-factory.md,
-        # "The review loop"). Removed and added again, since a label already on
-        # starts nothing. The review waits for this run to end, in the pull
+        # no review starts on a conflicting one
+        # (docs/agents/software-factory-review-loop.md). Removed and
+        # added again, since a label already on starts nothing. The review waits for this run to end, in the pull
         # request's concurrency group.
         if: needs.push.result == 'success' && needs.push.outputs.review == 'review'
         run: |
