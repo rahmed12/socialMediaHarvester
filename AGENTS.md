@@ -47,6 +47,10 @@ GitHub issues, through `gh`. Every new issue gets a `points:<N>` label. Run each
 
 The five default triage labels, each named after its role. See `docs/agents/triage-labels.md`.
 
+### Specs
+
+Asked in chat to change or fix a ticket whose spec's branch (`spec/<n>` or `agent/spec-<n>`) has not merged into `main`: follow "A change asked for in chat" in `docs/agents/building-a-spec-by-hand.md`.
+
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
