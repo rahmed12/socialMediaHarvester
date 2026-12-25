@@ -203,7 +203,7 @@ export function roundsUsed(history: PullRequestHistory): Round[] {
 }
 
 /** The stop once the extra rounds are used up: what happened again, each round, and this one. */
-export function roundsUsedUp(rounds: Round[], again: string, last: string): { action: "stop"; reason: string } {
+export function roundsUsedUp(rounds: Pick<Round, "summary">[], again: string, last: string): { action: "stop"; reason: string } {
   return {
     action: "stop",
     reason: [

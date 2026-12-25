@@ -6,6 +6,7 @@
 // that run it install no packages.
 import { readFileSync } from "node:fs";
 import { finalDescription, reviewScope } from "./final-pull-request.ts";
+import { mayFixSpec } from "./fix-spec.ts";
 import { mergeOrLeave } from "./merge.ts";
 import { pushOrRefuse } from "./push.ts";
 import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
@@ -20,6 +21,7 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   survey: surveySpecs,
   push: pushOrRefuse,
   results: resultsAnswer,
+  "fix-spec": mayFixSpec,
   merge: mergeOrLeave,
   "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
   "factory-pull-requests": factoryPullRequests,

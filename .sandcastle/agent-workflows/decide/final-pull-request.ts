@@ -17,7 +17,15 @@ export interface SpecProgress {
   /** Every sub-issue of the spec. */
   tickets: { number: number; state: IssueState }[];
   /** Every pull request into the spec's branch, whoever opened it. */
-  pullRequests: { number: number; state: PullRequestState }[];
+  pullRequests: {
+    number: number;
+    state: PullRequestState;
+    /** With the owner before it, `owner:branch`, when it is in another repository, so it is never taken for a fix's. */
+    headRefName: string;
+    createdAt: string;
+    /** When it was closed or merged; null while it is open. */
+    closedAt: string | null;
+  }[];
 }
 
 /** What of the spec is still open, or null when nothing is. */

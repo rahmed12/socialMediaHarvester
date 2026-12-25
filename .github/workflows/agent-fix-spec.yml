@@ -1,0 +1,405 @@
+name: Agent — Fix A Spec's Failed CI
+
+# Tickets of a spec can each pass and break together, which CI on the spec's
+# final pull request may be the first to show. This fixes that in a small pull
+# request into the spec's branch, which belongs to no ticket.
+#
+# WHAT TRIGGERS IT
+#   agent-ci-result.yml, when CI failed on a spec's final pull request; it
+#   counts the rounds and never asks while a fix is on its way. By hand:
+#     gh workflow run agent-fix-spec.yml --ref main -f pr=<final pull request>
+#   Always the default branch's copy.
+#
+# WHAT IT DOES
+#   Asks the decision module (.sandcastle/agent-workflows/decide/fix-spec.ts,
+#   mayFixSpec) whether a fix is still wanted. The implementer, with the same
+#   prompt as for a ticket, then gets the final pull request with its comments,
+#   the failing log among them, and the spec, and works on
+#   `agent/fix-<spec>-<run id>`, cut from the tip of the spec's branch. The push
+#   job opens a draft pull request into the spec's branch and labels it
+#   `agent:review`. From there it goes like a ticket's: review, CI, and the
+#   merge into the spec's branch by agent-ci-result.yml. That merge moves the
+#   final pull request's head, so CI runs on it again.
+#
+#   While this runs, the final pull request has `agent:in-progress`. A run that
+#   opens no pull request puts `needs-a-human` on it, with the reason.
+#
+# WHAT IT NEEDS, AND WHERE THE TOKENS GO
+#   secrets.CLAUDE_CODE_OAUTH_TOKEN for the agent's job, secrets.FACTORY_PAT for
+#   the claim, push and finish jobs: docs/agents/software-factory.md, "The push
+#   job".
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the spec's final pull request, whose CI failed
+        required: true
+        type: string
+
+permissions:
+  contents: read # the checkout
+
+# One fix of a spec at a time; a second run finds the first one's pull request
+# open and makes none.
+concurrency:
+  group: agent-fix-spec-${{ inputs.pr }}
+  cancel-in-progress: false
+
+# The same in every job. No token here: tokens go on steps, or on a job that
+# runs no code (finish).
+env:
+  GH_REPO: ${{ github.repository }}
+  PR_NUMBER: ${{ inputs.pr }}
+  RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
+  claim:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the renderer and the decision module
+
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      spec: ${{ steps.decide.outputs.spec }}
+      # The spec's branch, which the fix's pull request goes into
+      spec_branch: ${{ steps.decide.outputs.spec_branch }}
+      branch: ${{ steps.decide.outputs.branch }}
+      # The tip of the spec's branch, where the agent starts
+      base: ${{ steps.decide.outputs.base }}
+
+    steps:
+      - name: Checkout the renderer and the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/render-issue
+            .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Decide whether a fix is still wanted
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh pr view "$PR_NUMBER" --json state,headRefName,headRefOid,isCrossRepository,labels \
+            --jq '.labels |= map(.name)' > "$RUNNER_TEMP/pr.json"
+          gh pr list --base "$(jq -r .headRefName "$RUNNER_TEMP/pr.json")" --state open --limit 500 \
+            --json number,headRefName,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not))' > "$RUNNER_TEMP/open.json"
+          jq -n --slurpfile pr "$RUNNER_TEMP/pr.json" --slurpfile open "$RUNNER_TEMP/open.json" \
+            --arg runId "$GITHUB_RUN_ID" '{pullRequest: $pr[0], open: $open[0], $runId}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts fix-spec > "$RUNNER_TEMP/fix.json"
+          jq . "$RUNNER_TEMP/fix.json"
+          {
+            echo "action=$(jq -r .action "$RUNNER_TEMP/fix.json")"
+            echo "spec=$(jq -r '.spec // empty' "$RUNNER_TEMP/fix.json")"
+            echo "spec_branch=$(jq -r '.base // empty' "$RUNNER_TEMP/fix.json")"
+            echo "branch=$(jq -r '.branch // empty' "$RUNNER_TEMP/fix.json")"
+            echo "base=$(jq -r .headRefOid "$RUNNER_TEMP/pr.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Claim the final pull request
+        if: steps.decide.outputs.action == 'fix'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh label create "agent:in-progress" --color FBCA04 \
+            --description "Something is working on this: a factory run or a person's session" || true
+          gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
+
+      # GitHub reads a pull request as an issue too, so the renderer's comment
+      # filter holds here: people with write access, without the status lines.
+      - name: Read the final pull request, with the failing log
+        if: steps.decide.outputs.action == 'fix'
+        uses: ./.github/actions/render-issue
+        with:
+          issue: ${{ env.PR_NUMBER }}
+          path: /tmp/ticket.md
+          token: ${{ secrets.FACTORY_PAT }}
+          kind: Final pull request
+
+      - name: Read its spec
+        if: steps.decide.outputs.action == 'fix'
+        uses: ./.github/actions/render-issue
+        with:
+          issue: ${{ steps.decide.outputs.spec }}
+          path: /tmp/spec.md
+          token: ${{ secrets.FACTORY_PAT }}
+          kind: Spec
+
+      - name: Hand both to the agent's job
+        if: steps.decide.outputs.action == 'fix'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-input
+          path: |
+            /tmp/ticket.md
+            /tmp/spec.md
+          if-no-files-found: error
+          retention-days: 1
+
+  fix:
+    needs: claim
+    if: needs.claim.outputs.action == 'fix'
+    runs-on: ubuntu-24.04
+    # The agent ends with `scripts/verify-branch`, which alone takes a while.
+    timeout-minutes: 90
+
+    permissions:
+      contents: read # the checkout
+
+    # Why the run stopped before the hand-over, for the finish job's comment.
+    outputs:
+      problem: ${{ steps.check.outputs.problem }}
+
+    env:
+      BASE: ${{ needs.claim.outputs.base }}
+      BRANCH: ${{ needs.claim.outputs.branch }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Take the final pull request and its spec from the claim job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-input
+          path: /tmp
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: .sandcastle/package-lock.json
+
+      - name: Install the factory's agent scripts
+        run: npm ci --prefix .sandcastle
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Prepare the agent's environment
+        uses: ./.github/actions/agent-environment
+
+      - name: Open the fix's branch
+        run: |
+          set -euo pipefail
+          git config user.name "agent-factory[bot]"
+          git config user.email "agent-factory[bot]@users.noreply.github.com"
+          # The tip of the spec's branch the claim job read; the push job
+          # requires the agent's commits to start here.
+          git checkout -B "$BRANCH" "$BASE"
+          # The repo's pre-commit hook, installed the way README.md says. If it
+          # were missing, the agent's commits would skip it without anyone noticing.
+          git config core.hooksPath scripts/git-hooks
+          if [ ! -x scripts/git-hooks/pre-commit ]; then
+            echo "::error::scripts/git-hooks/pre-commit is missing or not executable."
+            exit 1
+          fi
+
+      - name: Fix the failure
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement/implement.ts
+
+      - name: Check the agent committed
+        id: check
+        run: |
+          set -euo pipefail
+          commits=$(git rev-list --count "$BASE..HEAD")
+          if [ "$commits" -eq 0 ]; then
+            echo "problem=The agent finished without committing anything, so there was nothing to push." >> "$GITHUB_OUTPUT"
+            echo "::error::The agent finished without committing anything."
+            git status --short
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "problem=The agent left uncommitted changes, which the pull request would not contain, so nothing was pushed." >> "$GITHUB_OUTPUT"
+            echo "::error::The agent left uncommitted changes. The pull request would not contain them."
+            git status --short
+            exit 1
+          fi
+          git log --oneline "$BASE..HEAD"
+
+      - name: Hand the commits and the results to the push job
+        uses: ./.github/actions/hand-over-commits
+        with:
+          base: ${{ env.BASE }}
+          results: |
+            /tmp/pr-body.md
+            /tmp/evidence
+
+  # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
+  push:
+    needs: [claim, fix]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read # the checkout of the push action and the decision module
+
+    outputs:
+      decision: ${{ steps.push.outputs.decision }}
+      reason: ${{ steps.push.outputs.reason }}
+      url: ${{ steps.pr.outputs.url }}
+
+    env:
+      SPEC: ${{ needs.claim.outputs.spec }}
+      SPEC_BRANCH: ${{ needs.claim.outputs.spec_branch }}
+      BRANCH: ${{ needs.claim.outputs.branch }}
+
+    steps:
+      - name: Checkout the push action and the decision module
+        # The default branch's: see push-agent-commits/action.yml's header.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/push-agent-commits
+            .sandcastle/agent-workflows/decide
+
+      - name: Check and push the agent's commits
+        id: push
+        # No fallback branch, since nothing else pushes to a new one.
+        uses: ./.github/actions/push-agent-commits
+        with:
+          base: ${{ needs.claim.outputs.base }}
+          branch: ${{ env.BRANCH }}
+          results: |
+            pr-body.md
+            evidence
+          # No commits, no pull request.
+          require-commits: "true"
+          token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Open the draft pull request into the spec's branch
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          # Whatever reads a ticket from the description takes the first number
+          # after "Fixes" or "Closes". It is the spec's here, so the review
+          # reads the spec with every ticket, and no ticket is closed for one
+          # the agent's text names.
+          {
+            echo "Fixes #${SPEC} as a whole, not one of its tickets: CI failed on its final pull request, #${PR_NUMBER}. Made unattended by [this run](${RUN_URL})."
+            echo "It merges itself into \`${SPEC_BRANCH}\` once its review and CI both pass for the same commit."
+            if [ -s /tmp/pr-body.md ]; then printf '\n---\n\n'; cat /tmp/pr-body.md; fi
+          } > /tmp/pull-request.md
+
+          # nullglob: no screenshots means no --attach, and the PR still opens.
+          shopt -s nullglob
+          attach=()
+          for png in /tmp/evidence/*.png; do attach+=(--attach "$png"); done
+
+          url="$(gh pr create \
+            --draft \
+            --base "$SPEC_BRANCH" \
+            --head "$BRANCH" \
+            --title "Fix the failed CI of spec #${SPEC}'s tickets together" \
+            --body-file /tmp/pull-request.md \
+            "${attach[@]}")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the pull request to the reviewer
+        # Only a warning when it fails: agent-ci-result.yml asks for a review
+        # itself when CI is green on a pull request without one.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: |
+          gh pr edit "$PR_URL" --add-label "agent:review" \
+            || echo "::warning::${PR_URL} was not handed to the reviewer; its CI result asks for the review."
+
+  # The jobs above are one run, so its end is here: the final pull request's
+  # labels and the report on it, however the run ended.
+  finish:
+    needs: [claim, fix, push]
+    if: always() && needs.claim.result != 'skipped' && needs.claim.outputs.action != 'refuse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
+    permissions: {}
+
+    env:
+      GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+
+    steps:
+      - name: Report back on the final pull request, and stop it when there is no fix
+        env:
+          CLAIM_RESULT: ${{ needs.claim.result }}
+          FIX_RESULT: ${{ needs.fix.result }}
+          PUSH_RESULT: ${{ needs.push.result }}
+          PROBLEM: ${{ needs.fix.outputs.problem }}
+          DECISION: ${{ needs.push.outputs.decision }}
+          REASON: ${{ needs.push.outputs.reason }}
+          PR_URL: ${{ needs.push.outputs.url }}
+          BRANCH: ${{ needs.claim.outputs.branch }}
+          SPEC_BRANCH: ${{ needs.claim.outputs.spec_branch }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR_URL" ]; then
+            printf '%s\n' "The fix: ${PR_URL}. CI runs here again once that merges. [Logs](${RUN_URL})." "" "\`factory:status\`" > /tmp/report.md
+            # The fix's pull request keeps this one a draft, said here or not.
+            gh pr comment "$PR_NUMBER" --body-file /tmp/report.md \
+              || echo "::warning::${PR_URL} is open, but #${PR_NUMBER} could not be told; the error is above."
+            exit 0
+          fi
+
+          todo="Take \`needs-a-human\` off to have the fix made again."
+          if [ "$DECISION" = "push" ]; then
+            why="Its commits are on \`${BRANCH}\`, but opening the pull request failed or was cancelled."
+            todo="Open it by hand from there into \`${SPEC_BRANCH}\`, then take \`needs-a-human\` off."
+          elif [ "$DECISION" = "refuse" ]; then
+            why="The push job refused the agent's commits, so nothing was pushed. ${REASON}"
+            todo="If it names files only a person changes, make the fix yourself, in a pull request into \`${SPEC_BRANCH}\`, then take \`needs-a-human\` off."
+          elif [ "$DECISION" = "nothing" ]; then
+            why="$REASON"
+          elif [ "$CLAIM_RESULT" != "success" ]; then
+            why="Claiming this pull request, or reading it and its spec, failed or was cancelled, so no agent ran."
+          elif [ "$FIX_RESULT" = "failure" ]; then
+            why="$PROBLEM"
+            [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed."
+          elif [ "$PUSH_RESULT" = "failure" ]; then
+            why="The push to \`${BRANCH}\` failed."
+          else
+            why="The run was cancelled before the fix was made."
+          fi
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          gh pr edit "$PR_NUMBER" --add-label "needs-a-human"
+          # Through a file: the reason can hold the agent's file names.
+          printf '%s\n' "The failed CI is not fixed: ${why} [Logs](${RUN_URL}). ${todo}" "" "\`factory:status\`" > /tmp/report.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/report.md
+
+      - name: Always remove in-progress
+        if: always()
+        run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
+
+      - name: Hand over to CI's result
+        # Last, once no agent is on it: CI on a newer head may have ended
+        # during the run, when agent-ci-result.yml waited for it.
+        if: always()
+        run: |
+          gh workflow run agent-ci-result.yml --ref "$GITHUB_REF_NAME" -f pr="$PR_NUMBER" \
+            || echo "::warning::Could not start agent-ci-result.yml; its hourly run asks again."

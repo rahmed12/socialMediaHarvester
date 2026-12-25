@@ -25,6 +25,7 @@ import {
   whyNotTheFactorys,
 } from "./factory.ts";
 import { type SpecProgress, stillOpen, unreviewedResolutions } from "./final-pull-request.ts";
+import { nextFix } from "./fix-spec.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
 export interface CiResult {
@@ -72,17 +73,21 @@ export interface ResultFacts extends PullRequestHistory {
  * comment that says so. `mark-ready`: a passing review and a green CI are both
  * for the head, or it is a spec's final pull request, CI is green and nothing
  * of the spec is open; `marker` ends the comment that says so.
+ * `fix-spec`: CI failed on a spec's final pull request; start agent-fix-spec.yml,
+ * which opens a small one into the spec's branch.
  * `retry`: take `label` off and put it on again, since its run never started.
- * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it.
+ * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it, and
+ * `todo`, after the log, what a person does then when it is not the usual.
  */
 export type ResultStep =
   | { action: "nothing"; reason: string; markedReady?: true }
   | { action: "wait"; reason: string; marker?: string }
   | { action: "mark-ready"; marker: string; reason: string }
   | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
+  | { action: "fix-spec"; round: number; marker: string; reason: string }
   | { action: "review-again"; label: string; marker: string; reason: string }
   | { action: "retry"; label: string; marker: string; reason: string }
-  | { action: "stop"; reason: string; failingLog: boolean };
+  | { action: "stop"; reason: string; failingLog: boolean; todo?: string };
 
 /**
  * How long a wait lasts before it stops for a person: longer than the longest
@@ -168,7 +173,9 @@ function nextStep(facts: ResultFacts): ResultStep {
       todo: `Cancel it and re-run it, then take \`${PARKED}\` off.`,
     });
   }
-  if (FAILING.includes(ci.conclusion)) return fixCi(facts, head);
+  if (FAILING.includes(ci.conclusion)) {
+    return facts.spec ? fixSpec(facts, facts.spec, head) : fixCi(facts, head);
+  }
   if (ci.conclusion !== "success") {
     return {
       action: "stop",
@@ -243,7 +250,7 @@ export function factoryPullRequests(
 }
 
 /** The answers that make any pull request a draft again, whoever marked it ready: the failing ones. */
-const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "review-again", "stop"];
+const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "fix-spec", "review-again", "stop"];
 
 /**
  * Whether everything passed that makes the pull request ready: marked so now, or
@@ -288,7 +295,14 @@ function fixCi(facts: ResultFacts, head: string): ResultStep {
   };
 }
 
-interface Wait {
+function fixSpec(facts: ResultFacts, spec: SpecProgress, head: string): ResultStep {
+  const next = nextFix(facts, spec);
+  if (next.action === "wait-for") return waitFor(facts, next.wait);
+  // Update-branch's merge of the base gets a CI run of its own.
+  return (next.action === "fix-spec" && unmergeable(facts, head)) || next;
+}
+
+export interface Wait {
   /** Why it waits, for the log. */
   reason: string;
   /** When the wait began, in milliseconds. */

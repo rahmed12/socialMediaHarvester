@@ -9,6 +9,7 @@ import {
   FIRST_TICKET,
   finalFacts,
   HEAD,
+  intoSpecBranch,
   markedReady,
   passedReview,
   resolvedMerge,
@@ -26,7 +27,7 @@ const ticketReopened = specProgress({
   ],
 });
 /** Every ticket is closed: how a chat session's fix looks, whose branch is outside `agent/`. */
-const fixOpen = specProgress({ pullRequests: [{ number: 801, state: "MERGED" }, { number: 805, state: "OPEN" }] });
+const fixOpen = specProgress({ pullRequests: [intoSpecBranch(), intoSpecBranch({ number: 805, state: "OPEN" })] });
 
 describe("a spec's final pull request goes ready", () => {
   test("on a green CI, with nothing of the spec open and no review", () => {
@@ -75,7 +76,7 @@ describe("a spec's final pull request is a draft", () => {
   test("naming everything that is open", () => {
     const spec = specProgress({
       tickets: [FIRST_TICKET, SECOND_TICKET].map((number) => ({ number, state: "OPEN" as const })),
-      pullRequests: [{ number: 805, state: "OPEN" }],
+      pullRequests: [intoSpecBranch({ number: 805, state: "OPEN" })],
     });
 
     assert.match(resultsAnswer(finalFacts({ spec })).reason, /open: tickets #101, #102; pull request #805 into its branch\./);

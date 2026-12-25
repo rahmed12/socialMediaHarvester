@@ -96,6 +96,18 @@ export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: P
   };
 }
 
+/** A pull request into spec #100's branch, merged before CI ran on the final one's head. */
+export function intoSpecBranch(overrides: Partial<SpecProgress["pullRequests"][number]> = {}): SpecProgress["pullRequests"][number] {
+  return {
+    number: 801,
+    state: "MERGED",
+    headRefName: "agent/issue-101-1",
+    createdAt: "2026-12-23T09:00:00Z",
+    closedAt: "2026-12-23T10:00:00Z",
+    ...overrides,
+  };
+}
+
 /** What agent-ci-result.yml reads of spec #100: two closed tickets, each with its merged pull request. */
 export function specProgress(overrides: Partial<SpecProgress> = {}): SpecProgress {
   return {
@@ -105,8 +117,8 @@ export function specProgress(overrides: Partial<SpecProgress> = {}): SpecProgres
       { number: SECOND_TICKET, state: "CLOSED" },
     ],
     pullRequests: [
-      { number: 801, state: "MERGED" },
-      { number: 802, state: "MERGED" },
+      intoSpecBranch({ number: 801 }),
+      intoSpecBranch({ number: 802 }),
     ],
     ...overrides,
   };
@@ -147,6 +159,18 @@ export const draftAgain = (commit: string, at: string) => ({
   body: `Spec #100 still has open: ticket #101.\n\n[Logs](https://example.test).\n\n\`factory:status\`\n\`factory:draft ${commit}\``,
   at,
 });
+
+/** agent-ci-result.yml's comment on the final pull request when it asks for a fix of its failed CI. */
+export const askedForFix = (round: number, commit: string, at: string) => ({
+  body:
+    `Round ${round} of 2: CI failed on ${commit.slice(0, 7)}.\n\nThe log.\n\n` +
+    `\`factory:fix ${commit}\`\n\`factory:draft ${commit}\``,
+  at,
+});
+
+/** The pull request into spec #100's branch agent-fix-spec.yml opens for such a fix. */
+export const fixPullRequest = (overrides: Partial<SpecProgress["pullRequests"][number]> = {}) =>
+  intoSpecBranch({ number: 805, headRefName: "agent/fix-100-7", createdAt: "2026-12-23T11:00:00Z", ...overrides });
 
 /** Update-branch's report on a merge whose conflicts an agent resolved, on a spec's final pull request. */
 export const resolvedMerge = (merge: string, startedFrom: string, at = "2026-12-23T10:40:00Z") => ({

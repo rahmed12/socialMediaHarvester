@@ -7,6 +7,7 @@ import {
   finalFacts,
   green,
   HEAD,
+  intoSpecBranch,
   markedReady,
   passedReview,
   resolvedMerge,
@@ -74,7 +75,7 @@ describe("a factory-built spec's final pull request", () => {
   test("merges itself however many small pull requests a ticket or a chain of blocked tickets took", () => {
     const numbers = [801, 802, 803, 804];
     const facts = final({ specWork: specWork(numbers.map((number) => smallPullRequest(number))) });
-    facts.spec = specProgress({ pullRequests: numbers.map((number) => ({ number, state: "MERGED" })) });
+    facts.spec = specProgress({ pullRequests: numbers.map((number) => intoSpecBranch({ number })) });
 
     assert.equal(mergeOrLeave(facts).action, "merge");
   });
@@ -82,7 +83,11 @@ describe("a factory-built spec's final pull request", () => {
   test("ignores a small pull request closed without merging", () => {
     const facts = final();
     facts.spec = specProgress({
-      pullRequests: [{ number: 800, state: "CLOSED" }, { number: 801, state: "MERGED" }, { number: 802, state: "MERGED" }],
+      pullRequests: [
+        intoSpecBranch({ number: 800, state: "CLOSED" }),
+        intoSpecBranch({ number: 801 }),
+        intoSpecBranch({ number: 802 }),
+      ],
     });
 
     assert.equal(mergeOrLeave(facts).action, "merge");
@@ -229,7 +234,7 @@ describe("a final pull request that is not the factory's to merge", () => {
   test("one with a ticket or a small pull request still open, or CI not green on its head", () => {
     const cases: Partial<MergeFacts>[] = [
       { spec: specProgress({ tickets: [{ number: 101, state: "OPEN" }] }) },
-      { spec: specProgress({ pullRequests: [{ number: 801, state: "MERGED" }, { number: 803, state: "OPEN" }] }) },
+      { spec: specProgress({ pullRequests: [intoSpecBranch(), intoSpecBranch({ number: 803, state: "OPEN" })] }) },
       { ci: null },
       { ci: { ...green, conclusion: "failure" } },
       { ci: { ...green, commit: REVIEWED } },

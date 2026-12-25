@@ -26,7 +26,7 @@ name: Agent — Work Through A Pull Request's Feedback
 #   comments, then `agent:implement` on the PR works through all of it.
 #
 #   agent-ci-result.yml adds the label too, after a CI failure on a factory
-#   PR, with the failing part of the log in a comment the agent reads as
+#   PR (but a spec's final one: agent-fix-spec.yml), with the failing part of the log in a comment the agent reads as
 #   feedback. However the run ends, `finish` last starts agent-ci-result.yml
 #   for the PR: CI on the fix decides what comes next, and a run that pushed
 #   nothing leaves the failure as it was, for another round or a person.
