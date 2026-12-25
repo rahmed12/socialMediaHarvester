@@ -38,7 +38,7 @@ name: Agent — Work Through A Pull Request's Feedback
 # A PR WITH MERGE CONFLICTS
 #   GitHub sends no `pull_request` event for a PR it cannot merge, so this
 #   workflow does not start on one. agent-check-conflicts.yml brings the
-#   factory's own PRs up to date after each change to `main`; for any other,
+#   factory's own PRs up to date after each change to their base; for any other,
 #   start agent-update-branch.yml by hand first, then label it again.
 #
 # THE PUSH IS NEVER FORCED

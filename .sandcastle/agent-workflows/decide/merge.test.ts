@@ -14,6 +14,7 @@ function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<Merg
     changedFiles: 1,
     mergeSwitch: "true",
     isDraft: true,
+    body: "What was built.\n\n---\n\nCloses #101. Built unattended.",
     ...overrides,
   };
 }
@@ -79,6 +80,86 @@ describe("a pull request that meets every condition", () => {
     const files = Array.from({ length: 400 }, (_, i) => ({ path: `src/main/java/C${i}.java`, previousPath: null }));
 
     assert.equal(mergeOrLeave(eligible({ files, changedFiles: 400 })).action, "merge");
+  });
+});
+
+/** eligible(), but into spec #100's branch. */
+const intoSpec = (overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}) =>
+  eligible(overrides, { baseRefName: "agent/spec-100", ...pullRequest });
+
+describe("a small pull request into a spec's branch", () => {
+  test("merges there on a passing review and a green CI for the head, then closes its ticket and goes on with the spec", () => {
+    assert.deepEqual(mergeOrLeave(intoSpec()), {
+      action: "merge",
+      commit: HEAD,
+      merged: {
+        reason:
+          "This pull request merged itself into spec #100's branch, `agent/spec-100`: the review passed and CI is " +
+          "green, both for c0ffee0.",
+        marker: `\`factory:merge merge ${HEAD}\``,
+        alreadyOnRecord: false,
+      },
+      refused: {
+        reason:
+          "GitHub refused to merge c0ffee0, which passed everything that lets a pull request merge itself; the logs " +
+          "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
+        marker: `\`factory:merge refused ${HEAD}\``,
+        alreadyOnRecord: false,
+      },
+      intoSpec: { spec: 100, ticket: 101 },
+    });
+  });
+
+  test("merges whatever its points, risk, door, files and the switch", () => {
+    const cases: MergeFacts[] = [
+      intoSpec({}, { labels: [] }),
+      intoSpec({}, { labels: ["points:13"] }),
+      intoSpec({ comments: [passedReview(HEAD, "high", "one-way")] }),
+      intoSpec({ comments: [passedReview(HEAD, "none", "none")] }),
+      intoSpec({ files: [{ path: "pom.xml", previousPath: null }] }),
+      intoSpec({ changedFiles: 5000 }),
+      intoSpec({ mergeSwitch: "" }),
+    ];
+
+    for (const facts of cases) assert.equal(mergeOrLeave(facts).action, "merge");
+  });
+
+  test("waits without a passing review, or a green CI, for the head", () => {
+    const cases: MergeFacts[] = [
+      intoSpec({ comments: [] }),
+      intoSpec({ comments: [passedReview(REVIEWED)] }),
+      intoSpec({ ci: null }),
+      intoSpec({ ci: { ...green, conclusion: null } }),
+      intoSpec({ ci: { ...green, conclusion: "failure" } }),
+      intoSpec({ ci: { ...green, commit: REVIEWED } }),
+    ];
+
+    for (const facts of cases) assert.match(leftBecause(facts), /^Left to a person: review and CI have not both passed for c0ffee0\./);
+  });
+
+  test("that a person made a draft after it went ready is left to them", () => {
+    assert.match(
+      onlyReason(intoSpec({ isDraft: true, comments: [passedReview(HEAD), markedReady(HEAD)] })),
+      /- it is a draft: a person made it one after the factory marked it ready\.$/,
+    );
+  });
+
+  test("that names no ticket merges, and closes none", () => {
+    const answer = mergeOrLeave(intoSpec({ body: "Part of #100. Repairs what #101 and #102 break together." }));
+
+    assert.deepEqual(answer.action === "merge" && answer.intoSpec, { spec: 100, ticket: null });
+  });
+
+  test("that names the spec closes no ticket: the final pull request closes the spec", () => {
+    const answer = mergeOrLeave(intoSpec({ body: "Closes #100." }));
+
+    assert.deepEqual(answer.action === "merge" && answer.intoSpec, { spec: 100, ticket: null });
+  });
+
+  test("into a branch that only starts like a spec's keeps the rules for main", () => {
+    for (const baseRefName of ["agent/spec-100-12345", "agent/spec-", "spec-100"]) {
+      assert.match(onlyReason(intoSpec({ mergeSwitch: "" }, { baseRefName })), /the switch .* is off/);
+    }
   });
 });
 

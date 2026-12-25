@@ -1,10 +1,11 @@
-# The hard stop for pull requests to main and pushes to main (#84): the full build and the migration guard, plus
-# the browser smoke tests and the mutation verdict test when a change can affect what they cover.
+# The hard stop for pull requests to main or to a spec's branch, and pushes to main (#84): the full build and the
+# migration guard, plus the browser smoke tests and the mutation verdict test when a change can affect what they cover.
 name: CI
 
 on:
   pull_request:
-    branches: [main]
+    # `agent/spec-<n>` is a spec's branch: specBranch in .sandcastle/agent-workflows/decide/spec-step.ts.
+    branches: [main, "agent/spec-*"]
   push:
     branches: [main]
 
