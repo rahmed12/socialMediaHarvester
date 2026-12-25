@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { FACTORY_COMMITTER } from "./decide/factory.ts";
 
 // docs/agents/software-factory.md, "The push job": no job that runs an agent holds FACTORY_PAT, and its
 // GITHUB_TOKEN may only read. Read without a YAML parser, since CI runs these tests before any install.
@@ -141,6 +142,12 @@ test("finds a workflow with no agent job, which a workflow that runs none must b
   assert.deepEqual(agentJobNames(agentJob("")), ["build"]);
   assert.deepEqual(agentJobNames(claimOnly), []);
   assert.deepEqual(problems(claimOnly), ["no job runs an agent, so this check would pass on anything"]);
+});
+
+test("update-branch's agent commits under the name the decision module knows the factory's merges by", () => {
+  const workflow = readFileSync(new URL("agent-update-branch.yml", workflows), "utf8");
+
+  assert.ok(workflow.includes(`git config user.name "${FACTORY_COMMITTER}"`));
 });
 
 const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml$/.test(file));

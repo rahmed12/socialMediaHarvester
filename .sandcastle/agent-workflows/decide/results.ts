@@ -7,6 +7,7 @@ import {
   draftMarker,
   IMPLEMENT,
   IN_PROGRESS,
+  lastAdded,
   LOOP_LABELS,
   markersIn,
   type Mergeable,
@@ -20,12 +21,14 @@ import {
   readyMarker,
   REVIEW,
   type ReviewedMarker,
+  resolvedMarker,
   roundMarker,
   short,
   whyNotTheFactorys,
 } from "./factory.ts";
-import { type SpecProgress, stillOpen, unreviewedResolutions } from "./final-pull-request.ts";
+import { owedReview, type SpecProgress, stillOpen } from "./final-pull-request.ts";
 import { nextFix } from "./fix-spec.ts";
+import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
 export interface CiResult {
@@ -112,7 +115,7 @@ export function afterResults(facts: ResultFacts): ResultStep {
           "spec is open and CI is green.",
       }
     : nextStep(facts);
-  if (step.action !== "wait" || (!open && greenOnHead(facts) && unreviewedResolutions(facts).length === 0)) return step;
+  if (step.action !== "wait" || (!open && greenOnHead(facts) && owedReview(facts, spec).resolved.length === 0)) return step;
   return { ...step, marker: draftMarker(pr.head) };
 }
 
@@ -125,7 +128,7 @@ function nextStep(facts: ResultFacts): ResultStep {
   const leftAlone = whyLeftAlone(pr);
   if (leftAlone) return { action: "nothing", reason: leftAlone };
   const head = short(pr.head);
-  const waiting = waitingLabels(facts);
+  const waiting = waitingLabels({ labels: pr.labels, labelsAdded: facts.labelsAdded });
   if (waiting.length > 0) {
     const coming = waiting.find(({ orphaned }) => !orphaned);
     if (coming) {
@@ -212,13 +215,14 @@ function nextStep(facts: ResultFacts): ResultStep {
  * with the base that an agent resolved is new code nobody reviewed.
  */
 function finalWithGreenCi(facts: ResultFacts, spec: SpecProgress, head: string): ResultStep {
-  const unreviewed = unreviewedResolutions(facts);
-  if (unreviewed.length > 0) {
-    const merges = unreviewed.map(({ merge }) => short(merge)).join(", ");
+  const { resolved, toRecord } = owedReview(facts, spec);
+  if (resolved.length > 0) {
+    const merges = resolved.map(({ merge }) => short(merge)).join(", ");
     return {
       action: "review-again",
       label: REVIEW,
-      marker: roundMarker("unreviewed", REVIEW),
+      // Recorded here, so the review reads what it covers from the comments, as after any other.
+      marker: [roundMarker("unreviewed", REVIEW), ...(toRecord ? [resolvedMarker(toRecord)] : [])].join("\n"),
       reason:
         `CI is green on ${head}, but no review has passed yet of the conflict with the base an agent resolved in ` +
         `${merges}, so a review checks that and nothing else.`,
@@ -357,14 +361,14 @@ function conflicting(facts: ResultFacts, head: string): ResultStep {
  * `agent:in-progress` on, so a loop label that went on before the last
  * `agent:in-progress` did, and is still on, has lost its run.
  */
-function waitingLabels(facts: ResultFacts): { label: string; since: number; orphaned: boolean }[] {
-  const { labels } = facts.pullRequest;
-  const lastAdded = (label: string) =>
-    Math.max(-Infinity, ...facts.labelsAdded.filter((added) => added.label === label).map(({ at }) => Date.parse(at)));
-  const lastStart = lastAdded(IN_PROGRESS);
+export function waitingLabels(
+  pr: Pick<PullRequestHistory, "labelsAdded"> & { labels: string[] },
+): { label: string; since: number; orphaned: boolean }[] {
+  const { labels } = pr;
+  const lastStart = lastAdded(pr, IN_PROGRESS);
   if (labels.includes(IN_PROGRESS)) return [{ label: IN_PROGRESS, since: lastStart, orphaned: false }];
   return LOOP_LABELS.filter((label) => labels.includes(label))
-    .map((label) => ({ label, since: lastAdded(label) }))
+    .map((label) => ({ label, since: lastAdded(pr, label) }))
     .sort((a, b) => a.since - b.since)
     .map(({ label, since }) => ({ label, since, orphaned: since < lastStart }));
 }
@@ -379,25 +383,32 @@ export function lastPass(
 ): (ReviewedMarker & { outdated: boolean }) | null {
   const last = markersIn(facts.comments, readReviewedMarker).at(-1);
   if (!last) return null;
-  const outdated = facts.labelsAdded.some(({ label, at }) => label === REVIEW && Date.parse(at) > last.at);
-  return { ...last.marker, outdated };
+  return { ...last.marker, outdated: lastAdded(facts, REVIEW) > last.at };
 }
 
 /**
  * Whether the factory marked the head ready since a loop label or
  * `needs-a-human` last went on, or its own draft marker: every answer that
- * makes it a draft again adds one of them.
+ * makes it a draft again adds one of them. A label that was declined hands
+ * nothing back, so a draft a person made before it is still theirs.
  */
 function alreadyMarkedReady(facts: ResultFacts): boolean {
-  const drafting = [...LOOP_LABELS, PARKED];
   const lastDraft = Math.max(
-    -Infinity,
-    ...facts.labelsAdded.filter(({ label }) => drafting.includes(label)).map(({ at }) => Date.parse(at)),
+    lastAdded({ labelsAdded: facts.labelsAdded.filter((added) => !wasDeclined(facts, added)) }, ...LOOP_LABELS, PARKED),
     ...markersIn(facts.comments, readDraftMarker).map(({ at }) => at),
   );
   return markersIn(facts.comments, readReadyMarker).some(
     ({ marker, at }) => marker === facts.pullRequest.head && at > lastDraft,
   );
+}
+
+/** Whether the label started nothing, by the rule its workflow asked as it went on: from the comments there were then. */
+function wasDeclined(facts: ResultFacts, { label, at }: PullRequestHistory["labelsAdded"][number]): boolean {
+  const { headRefName } = facts.pullRequest;
+  if (label === IMPLEMENT) return mayImplementPullRequest({ headRefName }).action === "decline";
+  if (label !== REVIEW) return false;
+  const comments = facts.comments.filter((comment) => Date.parse(comment.at) <= Date.parse(at));
+  return mayReview({ headRefName, comments }).action === "decline";
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */

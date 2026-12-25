@@ -413,6 +413,10 @@ jobs:
           if [ "$status" != "success" ]; then
             if [ "$DECISION" = "refuse" ]; then
               why="The push job refused the merge, so nothing was pushed. ${REASON} Those files are yours: merge \`${BASE_REF}\` into \`${BRANCH}\` yourself; the report above says how the agent resolved them."
+            elif [ "$DECISION" = "push" ]; then
+              # agent-ci-result.yml finds a merge without a marker: `owedReview` in final-pull-request.ts on a
+              # spec's final pull request, and no passing review for the head on any other.
+              why="The merge **was pushed**, but the run stopped before it decided whether a review follows. On a factory pull request, take \`needs-a-human\` off: the hourly run then asks for the review it needs, once CI is green. On any other, add \`agent:review\`."
             elif [ "$CLAIM_RESULT" != "success" ]; then
               why="Claiming the pull request or reading it and its ticket failed or was cancelled, so nothing was merged. ${retry}"
             elif [ "$UPDATE_RESULT" = "failure" ]; then

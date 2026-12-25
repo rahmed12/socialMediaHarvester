@@ -5,6 +5,7 @@
 import {
   draftMarker,
   fixMarker,
+  lastAdded,
   markersIn,
   PARKED,
   type PullRequestHistory,
@@ -84,10 +85,10 @@ export function nextFix(facts: ResultFacts, spec: SpecProgress): NextFix {
 }
 
 /** The fixes asked for since a person last took `needs-a-human` off: each is a round. */
-function fixesAskedFor({ comments, labelsAdded }: PullRequestHistory) {
+function fixesAskedFor(history: PullRequestHistory) {
   // While it is on, nothing is decided, so the last one added has come off.
-  const lastStop = Math.max(-Infinity, ...labelsAdded.filter(({ label }) => label === PARKED).map(({ at }) => Date.parse(at)));
-  return markersIn(comments, readFixMarker).filter(({ at }) => at > lastStop);
+  const lastStop = lastAdded(history, PARKED);
+  return markersIn(history.comments, readFixMarker).filter(({ at }) => at > lastStop);
 }
 
 /** The branch agent-fix-spec.yml makes a fix on: new on every run. */

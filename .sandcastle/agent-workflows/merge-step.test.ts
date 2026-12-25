@@ -75,6 +75,13 @@ test("only a merge that happened is followed up", (t) => {
   assert.equal(runStep(t, toLeave, {}).output, "");
 });
 
+test("a merge on hold passes without a comment, since a later run merges it", (t) => {
+  const run = runStep(t, { action: "hold", reason: "Not merged yet." }, {});
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual([run.stdout, run.calls, run.output], ["Not merged yet.\n", "", ""]);
+});
+
 const FOLLOW_UP = "Close its ticket and start the spec's next step";
 const NEXT_STEP = "workflow run agent-implement-spec.yml --ref main -f spec_issue=100";
 

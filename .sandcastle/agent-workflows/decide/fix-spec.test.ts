@@ -246,7 +246,7 @@ describe("a run that makes a fix", () => {
 test("a fix's pull request merges on a passing review and a green CI, and closes no ticket its text goes on to name", () => {
   const facts = resultFacts({ ci: ciRun("success"), comments: [passedReview(HEAD)] }, { headRefName: "agent/fix-100-7", baseRefName: "agent/spec-100" });
   const body = "Fixes #100 as a whole, not one of its tickets: CI failed on its final pull request, #900.\n\n---\n\nFixes #101's test.";
-  const answer = mergeOrLeave({ ...facts, files: [], changedFiles: 0, mergeSwitch: "", isDraft: true, body, specWork: null });
+  const answer = mergeOrLeave({ ...facts, files: [], changedFiles: 0, mergeSwitch: "", isDraft: true, body, specWork: null, finalPullRequest: null });
 
   assert.deepEqual(answer.action === "merge" && answer.intoSpec, { spec: 100, ticket: null });
 });

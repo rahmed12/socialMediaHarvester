@@ -1,14 +1,16 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { REVIEW } from "./factory.ts";
-import { type MergedPullRequest, mergeOrLeave, type MergeFacts, type SpecWork } from "./merge.ts";
+import { type MergedPullRequest, mergeOrLeave, type MergeFacts } from "./merge.ts";
 import {
+  branchCommits,
   cleanMerge,
   finalFacts,
   green,
   HEAD,
   intoSpecBranch,
   markedReady,
+  mergeOfMain,
   passedReview,
   resolvedMerge,
   REVIEWED,
@@ -28,6 +30,7 @@ function final(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFa
     isDraft: true,
     body: "Closes #100.",
     specWork: specWork(),
+    finalPullRequest: null,
     ...overrides,
   };
 }
@@ -36,7 +39,7 @@ function final(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFa
 const withSecond = (overrides: Partial<MergedPullRequest>) =>
   final({ specWork: specWork([smallPullRequest(801), smallPullRequest(802, overrides)]) });
 
-const withWork = (overrides: Partial<SpecWork>) => final({ specWork: specWork(undefined, overrides) });
+const withCommits = (...commits: Parameters<typeof branchCommits>) => final({ spec: specProgress(branchCommits(...commits)) });
 
 /** The reasons it is left to a person, one a line; it fails when it would merge. */
 function reasons(facts: MergeFacts): string[] {
@@ -75,7 +78,10 @@ describe("a factory-built spec's final pull request", () => {
   test("merges itself however many small pull requests a ticket or a chain of blocked tickets took", () => {
     const numbers = [801, 802, 803, 804];
     const facts = final({ specWork: specWork(numbers.map((number) => smallPullRequest(number))) });
-    facts.spec = specProgress({ pullRequests: numbers.map((number) => intoSpecBranch({ number })) });
+    facts.spec = specProgress({
+      pullRequests: numbers.map((number) => intoSpecBranch({ number })),
+      ...branchCommits(...numbers.map(squashOf)),
+    });
 
     assert.equal(mergeOrLeave(facts).action, "merge");
   });
@@ -100,12 +106,9 @@ describe("a factory-built spec's final pull request", () => {
   });
 
   test("merges itself with a clean merge of main on the spec's branch", () => {
-    const commits = [squashOf(801), squashOf(802), HEAD];
+    const spec = specProgress(branchCommits(squashOf(801), squashOf(802), mergeOfMain(squashOf(802))));
 
-    assert.equal(
-      mergeOrLeave(final({ comments: [cleanMerge(HEAD, squashOf(802))], specWork: specWork(undefined, { commits, commitCount: 3 }) })).action,
-      "merge",
-    );
+    assert.equal(mergeOrLeave(final({ spec, comments: [cleanMerge(HEAD, squashOf(802))] })).action, "merge");
   });
 
   test("marked ready already merges once the switch is on, and says a leave of the same commit once", () => {
@@ -168,7 +171,10 @@ describe("each single reason that leaves a spec's final pull request to a person
   test("a small pull request whose facts are missing", () => {
     const facts = final({ specWork: specWork([smallPullRequest(801)]) });
 
-    assert.deepEqual(reasons(facts), ["- #802: it could not be read."]);
+    assert.deepEqual(reasons(facts), [
+      "- #802: it could not be read.",
+      "- it has commits that are neither a small pull request's squash nor a clean merge of its base: 802cccc.",
+    ]);
   });
 
   test("a count of a small one's files that is missing", () => {
@@ -182,28 +188,28 @@ describe("each single reason that leaves a spec's final pull request to a person
 
   test("no small pull request at all", () => {
     const facts = final({ specWork: specWork([]) });
-    facts.spec = specProgress({ pullRequests: [] });
+    facts.spec = specProgress({ pullRequests: [], ...branchCommits() });
 
     assert.deepEqual(reasons(facts), ["- no pull request merged into its branch, so nothing says how big or safe it is."]);
   });
 
   test("an agent resolved a conflict with main, reviewed or not", () => {
     const comments = [resolvedMerge(HEAD, squashOf(802)), { ...passedReview(HEAD), at: "2026-12-23T11:00:00Z" }];
-    const commits = [squashOf(801), squashOf(802), HEAD];
+    const spec = specProgress(branchCommits(squashOf(801), squashOf(802), mergeOfMain(squashOf(802))));
 
-    assert.deepEqual(reasons(final({ comments, specWork: specWork(undefined, { commits, commitCount: 3 }) })), [
+    assert.deepEqual(reasons(final({ spec, comments })), [
       "- an agent resolved a conflict with its base in c0ffee0.",
     ]);
   });
 
   test("a commit pushed straight onto the spec's branch", () => {
-    assert.deepEqual(reasons(withWork({ commits: [squashOf(801), REVIEWED, squashOf(802)], commitCount: 3 })), [
+    assert.deepEqual(reasons(withCommits(squashOf(801), REVIEWED, squashOf(802))), [
       "- it has commits that are neither a small pull request's squash nor a clean merge of its base: b0b0000.",
     ]);
   });
 
   test("a list of commits GitHub cut short", () => {
-    assert.deepEqual(reasons(withWork({ commitCount: 300 })), ["- GitHub listed 2 of its 300 commits, so the rest are unchecked."]);
+    assert.deepEqual(reasons(final({ spec: specProgress({ commitCount: 300 }) })), ["- GitHub listed 2 of its 300 commits, so the rest are unchecked."]);
   });
 
   test("a draft again after the factory marked it ready: a person's", () => {

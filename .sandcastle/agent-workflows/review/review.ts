@@ -29,11 +29,13 @@ function scope(): string {
       .split("\0")
       .filter((file) => file !== ""),
   );
+  // Not simply the first one's: a merge can be recorded later than one made after it.
+  const oldest = git("merge-base", "--octopus", ...resolved.map(({ startedFrom }) => startedFrom)).trim();
   const paths = [...new Set(files)].sort().map((file) => `'${file.replaceAll("'", "'\\''")}'`);
   return (
     "only the conflicts with the base that an agent resolved, in the files this command names. Its output is the " +
     "diff to review, in place of the skill's:\n" +
-    `  \`git log -p --first-parent --remerge-diff ${resolved[0].startedFrom}..HEAD -- ${paths.join(" ")}\`\n` +
+    `  \`git log -p --first-parent --remerge-diff ${oldest}..HEAD -- ${paths.join(" ")}\`\n` +
     "  Everything else in the pull request was reviewed in a small one of its own, so leave it alone. Read whatever " +
     "you need to judge whether each resolution keeps what both sides meant."
   );
