@@ -22,6 +22,15 @@ The diff is `git diff --merge-base <fixed-point>` plus the untracked files (`git
 
 Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
 
+**A merged pull request** brings its own fixed point, the commit it started from, so there is nothing to ask. Get `<merge>` and `<head>`, and fetch both, since its branches may be gone:
+
+```sh
+gh pr view <number> --json state,mergeCommit,headRefOid --jq '.state, .mergeCommit.oid, .headRefOid'   # MERGED, <merge>, <head>
+git fetch origin <merge> <head>
+```
+
+The diff is then `git diff <merge>^1...<head>` (three dots) and the commits are `git log <merge>^1..<head> --oneline`. These replace the commands above: the working tree and untracked files are not part of it. Its files must be the ones GitHub lists: `gh api --paginate 'repos/{owner}/{repo}/pulls/<number>/files' --jq '.[].filename'`. In step 2, look for issue references in the pull request's body first. In step 4, tell both sub-agents to read files as the pull request left them, with `git show <head>:<path>`.
+
 ### 2. Identify the spec source
 
 Look for the originating spec, in this order:
