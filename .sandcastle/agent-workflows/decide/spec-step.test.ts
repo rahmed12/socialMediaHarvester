@@ -295,6 +295,28 @@ describe("a finished spec", () => {
     });
   });
 
+  test("waits with the spec's pull request while one into its branch is open, such as a fix made in a chat session", () => {
+    const step = nextSpecStep(
+      specFacts({ tickets: finished, pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { number: 805 })] }),
+    );
+
+    assert.deepEqual(step, {
+      action: "nothing",
+      reason: "Every ticket of spec #100 is closed, but the spec's pull request waits for open ones into agent/spec-100: #805.",
+    });
+  });
+
+  test("says so on the spec when the open one is left to a person, since nothing else moves it", () => {
+    const fallback = { ...pullRequestFor(FIRST_TICKET, { number: 805, labels: [PARKED] }), body: "Fixes from a review." };
+    const step = nextSpecStep(specFacts({ tickets: finished, pullRequestsIntoBranch: [fallback] }));
+
+    assert.deepEqual(step, {
+      action: "stop",
+      reason: "Every ticket of spec #100 is closed, but the spec's pull request waits for open ones into agent/spec-100: #805.",
+      todo: "Merge or close each: with `needs-a-human` on, the factory leaves them to you.",
+    });
+  });
+
   const closedPr = "Every ticket of spec #100 is closed, and its pull request #900 was closed without merging.";
 
   test("a finished spec whose pull request was closed unmerged says so on the spec", () => {

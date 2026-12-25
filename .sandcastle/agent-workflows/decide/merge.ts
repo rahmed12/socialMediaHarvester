@@ -110,6 +110,9 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   if (!bothPassed(results)) {
     return leave(`review and CI have not both passed for ${short(head)}. ${results.reason}`);
   }
+  if (facts.spec) {
+    return leave(`${results.reason} It is a whole spec's pull request (\`${facts.pullRequest.headRefName}\`).`);
+  }
   const review = lastPass(facts);
   const passed = passedFor(head, review?.commit ?? head);
   // The factory's own draft goes ready this run; a draft after that is a person's.

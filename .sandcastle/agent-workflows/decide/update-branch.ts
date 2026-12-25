@@ -6,11 +6,13 @@ import {
   IN_PROGRESS,
   type Mergeable,
   type PullRequestState,
+  resolvedMarker,
   REVIEW,
   roundMarker,
   whyNotTheFactorys,
 } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
+import { specOfBranch } from "./spec-step.ts";
 
 export interface OpenPullRequest {
   number: number;
@@ -89,6 +91,8 @@ export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
 }
 
 export interface UpdatedFacts {
+  /** The pull request's branch: a spec's when it is the spec's final pull request. */
+  headRefName: string;
   /** The push job's decision on the merge. */
   decision: PushAnswer["action"] | "nothing";
   /**
@@ -121,6 +125,14 @@ export function afterUpdate(facts: UpdatedFacts): AfterUpdate {
     return { action: "nothing", reason: "Nothing was pushed, so nothing on the pull request changed." };
   }
   if (facts.agentChangedFiles.length > 0) {
+    // The rest of a spec's final pull request was reviewed in its small ones.
+    if (specOfBranch(facts.headRefName) !== null) {
+      return {
+        action: "review",
+        reason: "The agent resolved conflicts: new code, so a review of the files it resolved, and nothing else, follows.",
+        marker: `${UPDATE_ROUND_MARKER}\n${resolvedMarker({ merge: facts.head, startedFrom: facts.startedFrom })}`,
+      };
+    }
     return {
       action: "review",
       reason: "The agent resolved conflicts: new code, so a fresh review follows.",

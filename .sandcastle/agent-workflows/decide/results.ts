@@ -4,6 +4,7 @@
 // it has waited. No GitHub calls: plain data in, an action and its reason
 // out. Node runs it with no packages.
 import {
+  draftMarker,
   IMPLEMENT,
   IN_PROGRESS,
   LOOP_LABELS,
@@ -13,6 +14,7 @@ import {
   type PullRequestHistory,
   type PullRequestState,
   readCleanMergeMarker,
+  readDraftMarker,
   readReadyMarker,
   readReviewedMarker,
   readyMarker,
@@ -22,6 +24,7 @@ import {
   short,
   whyNotTheFactorys,
 } from "./factory.ts";
+import { type SpecProgress, stillOpen, unreviewedResolutions } from "./final-pull-request.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
 export interface CiResult {
@@ -57,20 +60,24 @@ export interface ResultFacts extends PullRequestHistory {
   pullRequest: ResultPullRequest;
   /** CI's latest run on the head; null when it has none. */
   ci: CiResult | null;
+  /** On a spec's final pull request, how far the spec is; null on any other. */
+  spec: SpecProgress | null;
 }
 
 /**
  * `nothing`: not the factory's to act on, or already marked ready, which
  * `markedReady` says.
  * `wait`: a result is still to come, and whatever brings it asks again, or
- * the hourly run does. `mark-ready`: a passing review and a green CI are both
- * for the head; `marker` ends the comment that says so.
+ * the hourly run does; with a `marker`, as a draft, and `marker` ends the
+ * comment that says so. `mark-ready`: a passing review and a green CI are both
+ * for the head, or it is a spec's final pull request, CI is green and nothing
+ * of the spec is open; `marker` ends the comment that says so.
  * `retry`: take `label` off and put it on again, since its run never started.
  * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it.
  */
 export type ResultStep =
   | { action: "nothing"; reason: string; markedReady?: true }
-  | { action: "wait"; reason: string }
+  | { action: "wait"; reason: string; marker?: string }
   | { action: "mark-ready"; marker: string; reason: string }
   | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
   | { action: "review-again"; label: string; marker: string; reason: string }
@@ -88,6 +95,27 @@ export const WAIT_LIMIT = 4 * 60 * 60 * 1000;
 const FAILING = ["failure", "timed_out"];
 
 export function afterResults(facts: ResultFacts): ResultStep {
+  const { pullRequest: pr, spec } = facts;
+  if (!spec) return nextStep(facts);
+  // Before `needs-a-human` is looked at: nothing of the spec may be missed, whoever acts next.
+  const open = pr.state === "OPEN" && !pr.isCrossRepository ? stillOpen(spec) : null;
+  const step: ResultStep = open
+    ? {
+        action: "wait",
+        reason:
+          `Spec #${spec.number} still has open: ${open}. Its final pull request is a draft until nothing of the ` +
+          "spec is open and CI is green.",
+      }
+    : nextStep(facts);
+  if (step.action !== "wait" || (!open && greenOnHead(facts) && unreviewedResolutions(facts).length === 0)) return step;
+  return { ...step, marker: draftMarker(pr.head) };
+}
+
+function greenOnHead({ ci, pullRequest }: ResultFacts): boolean {
+  return ci?.commit === pullRequest.head && ci.conclusion === "success";
+}
+
+function nextStep(facts: ResultFacts): ResultStep {
   const { pullRequest: pr, ci } = facts;
   const leftAlone = whyLeftAlone(pr);
   if (leftAlone) return { action: "nothing", reason: leftAlone };
@@ -153,19 +181,12 @@ export function afterResults(facts: ResultFacts): ResultStep {
   // A pull request that cannot merge, or may not, is not ready, whatever its results.
   const blocked = unmergeable(facts, head);
   if (blocked) return blocked;
+  if (facts.spec) return finalWithGreenCi(facts, facts.spec, head);
   const pass = lastPass(facts);
   const reviewed = pass && !pass.outdated ? pass.commit : null;
   if (reviewed && keptThrough(facts, reviewed, pr.head)) {
     const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
-    const reason = `The review passed and CI is green, both for ${head}${kept}.`;
-    if (alreadyMarkedReady(facts)) {
-      return {
-        action: "nothing",
-        markedReady: true,
-        reason: `${reason} The factory marked it ready already, so a draft since is a person's.`,
-      };
-    }
-    return { action: "mark-ready", marker: readyMarker(pr.head), reason };
+    return ready(facts, `The review passed and CI is green, both for ${head}${kept}.`);
   }
   return {
     action: "review-again",
@@ -179,6 +200,41 @@ export function afterResults(facts: ResultFacts): ResultStep {
   };
 }
 
+/**
+ * No review of the whole: each small pull request had its own. Only a conflict
+ * with the base that an agent resolved is new code nobody reviewed.
+ */
+function finalWithGreenCi(facts: ResultFacts, spec: SpecProgress, head: string): ResultStep {
+  const unreviewed = unreviewedResolutions(facts);
+  if (unreviewed.length > 0) {
+    const merges = unreviewed.map(({ merge }) => short(merge)).join(", ");
+    return {
+      action: "review-again",
+      label: REVIEW,
+      marker: roundMarker("unreviewed", REVIEW),
+      reason:
+        `CI is green on ${head}, but no review has passed yet of the conflict with the base an agent resolved in ` +
+        `${merges}, so a review checks that and nothing else.`,
+    };
+  }
+  return ready(
+    facts,
+    `CI is green on ${head}, every ticket of spec #${spec.number} is closed, and no pull request into its branch is open.`,
+  );
+}
+
+/** Ready, once per commit. */
+function ready(facts: ResultFacts, reason: string): ResultStep {
+  if (alreadyMarkedReady(facts)) {
+    return {
+      action: "nothing",
+      markedReady: true,
+      reason: `${reason} The factory marked it ready already, so a draft since is a person's.`,
+    };
+  }
+  return { action: "mark-ready", marker: readyMarker(facts.pullRequest.head), reason };
+}
+
 /** The open pull requests agent-ci-result.yml's hourly run asks about: the factory's, by number. */
 export function factoryPullRequests(
   pullRequests: (Parameters<typeof whyLeftAlone>[0] & { number: number })[],
@@ -186,11 +242,11 @@ export function factoryPullRequests(
   return pullRequests.filter((pr) => whyLeftAlone(pr) === null).map((pr) => pr.number);
 }
 
-/** The answers that make the pull request a draft again, whoever marked it ready: the failing ones. */
+/** The answers that make any pull request a draft again, whoever marked it ready: the failing ones. */
 const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "review-again", "stop"];
 
 /**
- * Whether the review and CI both passed for the head: marked ready now, or
+ * Whether everything passed that makes the pull request ready: marked so now, or
  * already. The merge is decided then, so one GitHub refused is tried again
  * on a later run.
  */
@@ -204,7 +260,8 @@ export function bothPassed(step: ResultStep): boolean {
  */
 export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean; passed: boolean } {
   const step = afterResults(facts);
-  return { ...step, draft: DRAFT_AGAIN.includes(step.action), passed: bothPassed(step) };
+  const draft = DRAFT_AGAIN.includes(step.action) || (step.action === "wait" && step.marker !== undefined);
+  return { ...step, draft, passed: bothPassed(step) };
 }
 
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
@@ -314,14 +371,15 @@ export function lastPass(
 
 /**
  * Whether the factory marked the head ready since a loop label or
- * `needs-a-human` last went on: every answer that makes it a draft again
- * adds one of them.
+ * `needs-a-human` last went on, or its own draft marker: every answer that
+ * makes it a draft again adds one of them.
  */
 function alreadyMarkedReady(facts: ResultFacts): boolean {
   const drafting = [...LOOP_LABELS, PARKED];
   const lastDraft = Math.max(
     -Infinity,
     ...facts.labelsAdded.filter(({ label }) => drafting.includes(label)).map(({ at }) => Date.parse(at)),
+    ...markersIn(facts.comments, readDraftMarker).map(({ at }) => at),
   );
   return markersIn(facts.comments, readReadyMarker).some(
     ({ marker, at }) => marker === facts.pullRequest.head && at > lastDraft,

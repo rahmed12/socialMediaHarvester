@@ -119,6 +119,22 @@ export const cleanMergeMarker = (merge: string, startedFrom: string) => tagLine(
  */
 export const readyMarker = (commit: string) => tagLine(`ready ${commit}`);
 
+/**
+ * Ends agent-ci-result.yml's comment when it makes a spec's final pull request
+ * a draft again, so it may mark the same commit ready once more: a draft
+ * without one is a person's.
+ */
+export const draftMarker = (commit: string) => tagLine(`draft ${commit}`);
+
+/** A merge of the base whose conflicts an agent resolved, and the head it merged into. */
+export interface ResolvedMarker {
+  merge: string;
+  startedFrom: string;
+}
+
+/** Ends update-branch's report on such a merge into a spec's final pull request, whose review covers only that. */
+export const resolvedMarker = ({ merge, startedFrom }: ResolvedMarker) => tagLine(`resolved ${merge} ${startedFrom}`);
+
 /** What agent-ci-result.yml decided about merging a commit: merged it, saw GitHub refuse it, or left it to a person. */
 export const MERGE_KINDS = ["merge", "refused", "leave"] as const;
 export type MergeKind = (typeof MERGE_KINDS)[number];
@@ -151,6 +167,8 @@ const ROUND = /^factory:round (\S+) (\S+)$/;
 const REVIEWED = /^factory:reviewed ([0-9a-f]{40}) risk:(\S+) door:(\S+)$/;
 const CLEAN_MERGE = /^factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40})$/;
 const READY = /^factory:ready ([0-9a-f]{40})$/;
+const DRAFT = /^factory:draft ([0-9a-f]{40})$/;
+const RESOLVED = /^factory:resolved ([0-9a-f]{40}) ([0-9a-f]{40})$/;
 const MERGE = /^factory:merge (\S+) ([0-9a-f]{40})$/;
 
 /** The last tag of a comment's closing block that matches the pattern. */
@@ -191,6 +209,15 @@ export function readCleanMergeMarker(body: string): { merge: string; startedFrom
 
 export function readReadyMarker(body: string): string | null {
   return closingTag(body, READY)?.[1] ?? null;
+}
+
+export function readDraftMarker(body: string): string | null {
+  return closingTag(body, DRAFT)?.[1] ?? null;
+}
+
+export function readResolvedMarker(body: string): ResolvedMarker | null {
+  const match = closingTag(body, RESOLVED);
+  return match ? { merge: match[1], startedFrom: match[2] } : null;
 }
 
 export function readMergeMarker(body: string): { kind: MergeKind; commit: string } | null {
