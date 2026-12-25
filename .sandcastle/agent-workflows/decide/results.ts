@@ -28,6 +28,7 @@ import {
 } from "./factory.ts";
 import { owedReview, type SpecProgress, stillOpen } from "./final-pull-request.ts";
 import { nextFix } from "./fix-spec.ts";
+import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
 export interface CiResult {
@@ -388,16 +389,26 @@ export function lastPass(
 /**
  * Whether the factory marked the head ready since a loop label or
  * `needs-a-human` last went on, or its own draft marker: every answer that
- * makes it a draft again adds one of them.
+ * makes it a draft again adds one of them. A label that was declined hands
+ * nothing back, so a draft a person made before it is still theirs.
  */
 function alreadyMarkedReady(facts: ResultFacts): boolean {
   const lastDraft = Math.max(
-    lastAdded(facts, ...LOOP_LABELS, PARKED),
+    lastAdded({ labelsAdded: facts.labelsAdded.filter((added) => !wasDeclined(facts, added)) }, ...LOOP_LABELS, PARKED),
     ...markersIn(facts.comments, readDraftMarker).map(({ at }) => at),
   );
   return markersIn(facts.comments, readReadyMarker).some(
     ({ marker, at }) => marker === facts.pullRequest.head && at > lastDraft,
   );
+}
+
+/** Whether the label started nothing, by the rule its workflow asked as it went on: from the comments there were then. */
+function wasDeclined(facts: ResultFacts, { label, at }: PullRequestHistory["labelsAdded"][number]): boolean {
+  const { headRefName } = facts.pullRequest;
+  if (label === IMPLEMENT) return mayImplementPullRequest({ headRefName }).action === "decline";
+  if (label !== REVIEW) return false;
+  const comments = facts.comments.filter((comment) => Date.parse(comment.at) <= Date.parse(at));
+  return mayReview({ headRefName, comments }).action === "decline";
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */

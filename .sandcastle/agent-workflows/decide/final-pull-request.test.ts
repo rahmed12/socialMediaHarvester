@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import { finalDescription, reviewScope, type SpecProgress } from "./final-pull-request.ts";
 import { resultsAnswer } from "./results.ts";
 import {
@@ -49,6 +49,37 @@ describe("a spec's final pull request goes ready", () => {
 
     assert.equal(answer.action, "nothing");
     assert.equal(answer.passed, true);
+  });
+
+  test("not for a label the factory declined there, so a draft a person made still stays one", () => {
+    const resolvedLater = resolvedMerge(REVIEWED, HEAD, "2026-12-23T11:56:00Z");
+    const passedThen = { ...passedReview(REVIEWED), at: "2026-12-23T11:58:00Z" };
+    for (const [label, comments] of [
+      [IMPLEMENT, []],
+      [REVIEW, []],
+      // A conflict resolved only after the label went on is not what that label could start a review for.
+      [REVIEW, [resolvedLater, passedThen]],
+    ] as const) {
+      const answer = resultsAnswer(
+        finalFacts({ comments: [markedReady(HEAD), ...comments], labelsAdded: [{ label, at: "2026-12-23T11:55:00Z" }] }),
+      );
+
+      assert.equal(answer.action, "nothing", label);
+    }
+  });
+
+  test("again for the same commit after a review of a conflict, which it was a draft for", () => {
+    const resolved = resolvedMerge(HEAD, REVIEWED, "2026-12-23T11:55:00Z");
+    const passed = { ...passedReview(HEAD), at: "2026-12-23T11:58:00Z" };
+    const labelsAdded = [{ label: REVIEW, at: "2026-12-23T11:55:00Z" }];
+
+    assert.equal(resultsAnswer(finalFacts({ comments: [markedReady(HEAD), resolved, passed], labelsAdded })).action, "mark-ready");
+  });
+
+  test("again for the same commit after needs-a-human went on and came off", () => {
+    const labelsAdded = [{ label: PARKED, at: "2026-12-23T11:55:00Z" }];
+
+    assert.equal(resultsAnswer(finalFacts({ comments: [markedReady(HEAD)], labelsAdded })).action, "mark-ready");
   });
 
   test("again for the same commit after the factory itself made it a draft, such as a fix closed without merging", () => {
