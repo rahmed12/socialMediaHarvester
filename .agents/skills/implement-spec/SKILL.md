@@ -8,7 +8,7 @@ You have been provided a spec. This spec should have tickets associated with it,
 
 The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
-The goal is the entire spec implemented on a single **integration branch**, with every ticket resolved the way the issue tracker closes work.
+The goal is the entire spec implemented on a single **integration branch**, the spec's branch, with every ticket reaching it as its own small, reviewed pull request, and one final pull request to `main` for the user to merge. `docs/agents/building-a-spec-by-hand.md` holds the branch names, the commands and the conditions for each: read it before you start, and point every subagent to it.
 
 The tickets are not a list of steps. They are a **task graph** with blocking relationships between them. This means there is always a **frontier** of tickets which are ready to be grabbed.
 
@@ -20,23 +20,21 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 ## Steps
 
-1. Read the spec and tickets to understand the task graph. If the spec carries the `agent:implement-spec` label, stop here and tell the user the factory is building it: a spec is built by the factory or by hand, never both. Otherwise add `agent:in-progress` to the spec, which tells the factory to leave it alone.
+1. Read the spec and tickets to understand the task graph. If the spec carries the `agent:implement-spec` label, stop here and tell the user the factory is building it: a spec is built by the factory or by hand, never both. Otherwise add `agent:in-progress` to the spec, which tells the factory to leave it alone. If the integration branch already exists, an earlier session started this spec: carry on from the pull requests into it, first closing any open ticket whose newest pull request merged after the ticket was last opened.
 
 2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
 
-3. Create the integration branch. If the issue tracker closes work through PRs, or the user asks for one, open a draft PR after the first merge in step 5 (a branch with no commits ahead of main can't open one), marked as closing the spec and tickets.
+3. Create the integration branch from `origin/main` and push it.
 
-4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
-   - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
+4. Use a fresh **implementer subagent** for each ticket on the frontier, each in its own worktree on its own branch. A ticket is on the frontier once every ticket that blocks it is closed, and it has no open pull request. Each implementer subagent:
+   - starts its branch from the latest commit of the integration branch;
    - calls the Skill tool with `tdd` to build the ticket;
-   - merges the integration branch tip into its own branch before reporting done
+   - merges the integration branch tip into its own branch, then opens the ticket's pull request into the integration branch, and reports its number.
 
-5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**.
+5. Take each pull request through review, CI, merge and closing its ticket, as "A small pull request" in the document says. Each one moves at its own pace: while one is in review, the others carry on.
 
-6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency.
+6. Every closed ticket can change the **frontier**: kick off **implementer subagents** for the tickets it unblocked straight away.
 
-7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix the issues raised by the code review in fresh **implementer subagents**, split as AGENTS.md describes.
+7. Once every ticket is closed, open the final pull request as a draft and bring it to ready, as "The final pull request" in the document says.
 
-8. If a draft PR exists, rewrite its body (keeping the closing references), comment the code review's reports on it and mark it ready for review. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
-
-9. Clean up all **implementer subagent** worktrees, and take `agent:in-progress` off the spec.
+8. Remove the subagents' worktrees and branches, take `agent:in-progress` off the spec, and tell the user the final pull request is ready for them to merge. A change they ask for after that follows "A change asked for in chat" in the document.
