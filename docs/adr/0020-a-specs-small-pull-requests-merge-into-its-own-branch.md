@@ -1,10 +1,10 @@
 # A spec's small pull requests merge into its own branch, and a person merges the spec
 
-Each ticket of a spec gets its own small pull request into the spec's branch. It merges there without a person once its review and CI have both passed, and the next ticket starts from that code. One final pull request takes the spec's branch to `main`. A person merges it, unless every small pull request was tiny and safe ([ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md)). The factory and `/implement-spec` both work this way, except that one built with `/implement-spec` is always a person's to merge. [Building a spec](../agents/software-factory-building-a-spec.md) describes the flow.
+Each ticket of a spec gets its own small pull request into the spec's branch. It merges there without a person once its review and CI have both passed, and the next ticket starts from that code. One final pull request takes the spec's branch to `main`. A person merges it, unless every small pull request was tiny and safe ([ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md)). The factory and `/implement-spec` both work this way. [Building a spec](../agents/software-factory-building-a-spec.md) describes the flow.
 
 **Why small ones merge themselves, whatever their points, risk or files.** The spec's branch is not `main`: nothing there is released, and it all passes the final pull request before it is. Waiting for a person would hold up every ticket that needs an earlier one's code. A merged pull request can still be reviewed, and a change to it is one more small pull request.
 
-**Why a person merges into `main`.** That is the one place where the whole spec can still be stopped, and `main` never holds part of a feature. A spec made only of small fixes has nothing in it a person would have had to merge ticket by ticket, so it doesn't wait for one.
+**Why a person merges into `main`.** That is the one place where the whole spec can still be stopped, and `main` never holds part of a feature. A spec made only of small fixes has nothing in it a person would have had to merge ticket by ticket, so it doesn't wait for one. Running `/implement-spec` still ends with [a person's merge](../agents/software-factory-merging.md#a-specs-final-pull-request), as it did before this record.
 
 Considered and not chosen:
 
@@ -16,6 +16,6 @@ Considered and not chosen:
 The costs:
 
 - **A person reviews a small pull request after it merged.** A mistake its review and CI both missed has later tickets built on it. [The rules for a fix](../agents/fixing-a-mistake.md) make correcting those likely, not certain.
-- **No agent checks how the tickets fit together.** CI runs on the combined code, at the next small pull request and the final one. `/code-review` on the final pull request adds a review when wanted.
+- **No agent checks how the tickets fit together**, since none reviews the whole. CI on the combined code, at the next small pull request and the final one, is what catches tickets that break each other.
 - **Tiny tickets in a mixed spec wait** for the final merge with the rest. An urgent one is better as its own issue.
 - **A merge pressed in the seconds between a ticket reopening and the final pull request becoming a draft** goes through without the fix, which then needs a new ticket.

@@ -75,11 +75,11 @@ Mark it ready with `gh pr ready <number>` when all of these hold for the tip of 
 - CI is green, waited for as above;
 - `git fetch origin && scripts/verify-branch origin/spec/<spec>` passes, with every mutant accounted for, as AGENTS.md says.
 
-It gets no review of the whole: each part had its own. A failure here is fixed in a small pull request that belongs to no ticket, with the final one still a draft.
+It gets [no review of the whole](software-factory-building-a-spec.md#the-final-pull-request). A failure here is fixed in a small pull request that belongs to no ticket, with the final one still a draft.
 
 **A conflict with `main`**: a subagent merges `origin/main` into the spec's branch and pushes that merge commit straight onto it. This is the one direct push: squashed through a pull request, the merge would lose `main` as a parent and the conflict would come back. If it had to resolve anything, a fresh subagent reviews only `git show --remerge-diff <merge>`.
 
-Once it is ready, tell the person in chat, with its link. Merging it is theirs, however small the spec.
+Once it is ready, tell the person in chat, with its link. [Merging it is theirs](software-factory-merging.md#a-specs-final-pull-request).
 
 ## A change asked for in chat
 

@@ -34,7 +34,7 @@ A factory pull request into a spec's branch, `agent/spec-<n>`, squash-merges the
 
 ## A spec's final pull request
 
-The one from `agent/spec-<n>` to `main` goes [ready](software-factory-building-a-spec.md#the-final-pull-request) without a review of the whole. It then merges itself when all of these hold, and is otherwise yours, with a comment naming each small pull request that didn't qualify and why:
+Once it is [ready](software-factory-building-a-spec.md#the-final-pull-request), the one from `agent/spec-<n>` to `main` merges itself when all of these hold, and is otherwise yours, with a comment naming each small pull request that didn't qualify and why:
 
 - every pull request merged into the spec's branch, whoever merged it, is a factory pull request with one `points:` label, 1 or 2, a passing review of the commit that merged that judged it low risk and a two-way door, and no file only a person merges. One without points or a factory review, such as a CI fix that belongs to no ticket or a change made in a chat session, leaves the final one to you;
 - no agent resolved a conflict with `main` on it, reviewed or not;
