@@ -1,5 +1,6 @@
 import { IMPLEMENT_SPEC, REVIEW, type RoundKind } from "./factory.ts";
 import type { SpecProgress } from "./final-pull-request.ts";
+import type { MergedPullRequest, SpecWork } from "./merge.ts";
 import type { ResultFacts } from "./results.ts";
 import type { SpecFacts, Ticket, PullRequestIntoBranch } from "./spec-step.ts";
 
@@ -156,3 +157,30 @@ export const resolvedMerge = (merge: string, startedFrom: string, at = "2026-12-
 });
 
 export const green = ciRun("success");
+
+/** A small pull request merged into spec #100's branch that was tiny and safe: `commit` its squash, `head` what it squashed. */
+export function smallPullRequest(number: number, overrides: Partial<MergedPullRequest> = {}): MergedPullRequest {
+  const head = `${number}`.padEnd(40, "a");
+  return {
+    number,
+    headRefName: `agent/issue-${number}-1`,
+    isCrossRepository: false,
+    labels: ["points:2"],
+    head,
+    commit: squashOf(number),
+    files: [{ path: "src/main/java/App.java", previousPath: null }],
+    changedFiles: 1,
+    comments: [passedReview(head)],
+    labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
+    ...overrides,
+  };
+}
+
+/** The commit a small pull request became on the spec's branch. */
+export const squashOf = (number: number) => `${number}`.padEnd(40, "c");
+
+/** What spec #100's final pull request takes to main: these pull requests' commits, and nothing else. */
+export function specWork(pullRequests = [smallPullRequest(801), smallPullRequest(802)], overrides: Partial<SpecWork> = {}): SpecWork {
+  const commits = pullRequests.flatMap(({ commit }) => commit ?? []);
+  return { pullRequests, commits, commitCount: commits.length, ...overrides };
+}

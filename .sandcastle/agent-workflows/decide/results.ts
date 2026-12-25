@@ -387,7 +387,7 @@ function alreadyMarkedReady(facts: ResultFacts): boolean {
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */
-function keptThrough(facts: ResultFacts, reviewed: string, head: string): boolean {
+export function keptThrough(facts: Pick<ResultFacts, "comments">, reviewed: string, head: string): boolean {
   const parentOf = new Map(
     markersIn(facts.comments, readCleanMergeMarker).map(({ marker }) => [marker.merge, marker.startedFrom] as const),
   );
