@@ -181,6 +181,9 @@ jobs:
       ticket: ${{ steps.decide.outputs.ticket }}
       # The ticket's pull request, for 'close' and 'park'
       pull_request: ${{ steps.decide.outputs.pull_request }}
+      # For 'park': why, and what a person can do about it
+      park_reason: ${{ steps.decide.outputs.park_reason }}
+      park_todo: ${{ steps.decide.outputs.park_todo }}
       # The most sub-issues of a spec the factory reads: SUB_ISSUE_LIMIT
       sub_issue_limit: ${{ steps.read.outputs.sub_issue_limit }}
       # As JSON, SpecSurvey's stops and byHand (decide/survey.ts)
@@ -266,8 +269,12 @@ jobs:
                           state
                           labels(first: 50) { nodes { name } }
                           blockedBy(first: 50) { nodes { number state } }
-                          # Any past close: an open ticket with one was reopened.
-                          timelineItems(itemTypes: [CLOSED_EVENT], first: 0) { totalCount }
+                          reopenings: timelineItems(itemTypes: [REOPENED_EVENT], last: 1) {
+                            nodes { ... on ReopenedEvent { createdAt } }
+                          }
+                          unlabelings: timelineItems(itemTypes: [UNLABELED_EVENT], last: 50) {
+                            nodes { ... on UnlabeledEvent { createdAt label { name } } }
+                          }
                         }
                       }
                     }
@@ -286,8 +293,8 @@ jobs:
             # ticket only to a pull request into the default branch. One from
             # another repository could name any ticket, so it says nothing here.
             gh pr list --base "$branch" --state all --limit 500 \
-              --json number,state,labels,body,isCrossRepository \
-              --jq 'map(select(.isCrossRepository | not) | {number, state, labels: [.labels[].name], body})' \
+              --json number,state,labels,body,createdAt,closedAt,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not) | {number, state, labels: [.labels[].name], body, createdAt, closedAt})' \
               > "$RUNNER_TEMP/into-branch.json"
 
             # A notice counts only when the factory, which posts as a
@@ -302,7 +309,9 @@ jobs:
                     number, state,
                     labels: [.labels.nodes[].name],
                     blockedBy: .blockedBy.nodes,
-                    closedBefore: (.timelineItems.totalCount > 0) } ],
+                    lastReopenedAt: (.reopenings.nodes | last | .createdAt // null),
+                    lastUnparkedAt: ([ .unlabelings.nodes[] | select(.label.name == "needs-a-human") ]
+                      | last | .createdAt // null) } ],
                   subIssueCount: .subIssues.totalCount,
                   lastStopNoticeBody: ([ .comments.nodes[]
                     | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
@@ -343,6 +352,8 @@ jobs:
             echo "base=$(jq -r --arg spec "$spec" '.[$spec] // empty' "$RUNNER_TEMP/bases.json")"
             echo "ticket=$(jq -r '.work.step.ticket // empty' "$RUNNER_TEMP/survey.json")"
             echo "pull_request=$(jq -r '.work.step.pullRequest // empty' "$RUNNER_TEMP/survey.json")"
+            echo "park_reason=$(jq -r '.work.step | select(.action == "park") | .reason' "$RUNNER_TEMP/survey.json")"
+            echo "park_todo=$(jq -r '.work.step | select(.action == "park") | .todo' "$RUNNER_TEMP/survey.json")"
             echo "stops=$(jq -c .stops "$RUNNER_TEMP/survey.json")"
             echo "by_hand=$(jq -c .byHand "$RUNNER_TEMP/survey.json")"
           } >> "$GITHUB_OUTPUT"
@@ -1159,10 +1170,11 @@ jobs:
             "" "\`factory:status\`" > /tmp/report.md
           gh issue comment "$TICKET" --body-file /tmp/report.md
 
-  # ── A ticket whose pull request cannot pass ───────────────────────────────
+  # ── A ticket whose pull request cannot pass, or was closed unmerged ───────
   # Whatever stopped the pull request put `needs-a-human` and the reason on
   # it. This puts both on the ticket too, once, where the spec's list of
-  # tickets shows them; the tickets that do not depend on it go on.
+  # tickets shows them; the tickets that do not depend on it go on. A person
+  # who closed it without merging turned it down, so its ticket waits as well.
   park:
     needs: survey
     if: needs.survey.outputs.mode == 'park'
@@ -1184,20 +1196,23 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           TICKET: ${{ needs.survey.outputs.ticket }}
           TICKETS_PR: ${{ needs.survey.outputs.pull_request }}
+          REASON: ${{ needs.survey.outputs.park_reason }}
+          TODO: ${{ needs.survey.outputs.park_todo }}
         run: |
           set -euo pipefail
-          # The factory's last status there is the stop. Cut short, since one
-          # can end in a long CI log.
-          gh pr view "$TICKETS_PR" --json comments | jq -r -L .github/actions/render-issue '
+          # On an open one the factory's last status is the stop. Cut short,
+          # since one can end in a long CI log.
+          gh pr view "$TICKETS_PR" --json comments,state | jq -r -L .github/actions/render-issue '
             include "closing-tags";
-            [ .comments[]
+            select(.state == "OPEN")
+            | [ .comments[]
               | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
               | select(.body | tagged("factory:status")) ]
             | last // empty
             | "[The factory'"'"'s last status there](\(.url)):\n\n"
               + (.body[:3000] | split("\n") | map("> " + .) | join("\n"))' > /tmp/why.md
           {
-            echo "This ticket's pull request, #${TICKETS_PR}, stopped for a person, so the ticket waits too; the tickets that do not depend on it are still built. Settle it there and take \`needs-a-human\` off the pull request; this ticket closes when that merges."
+            echo "${REASON} The tickets that do not depend on it are still built. ${TODO}"
             echo ""
             if [ -s /tmp/why.md ]; then cat /tmp/why.md; echo ""; fi
             echo "[Logs](${RUN_URL})."

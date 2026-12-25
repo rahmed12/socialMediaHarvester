@@ -8,8 +8,10 @@ export interface Ticket {
   labels: string[];
   /** Native "blocked by" links, including issues outside the spec. */
   blockedBy: { number: number; state: IssueState }[];
-  /** Whether it was ever closed: an open ticket that was is one a person reopened. */
-  closedBefore: boolean;
+  /** When a person last reopened it, or null: work from before then no longer counts. */
+  lastReopenedAt: string | null;
+  /** When PARKED was last taken off it, or null. */
+  lastUnparkedAt: string | null;
 }
 
 /** A pull request from this repository into the spec's branch, whoever opened it. */
@@ -19,6 +21,9 @@ export interface PullRequestIntoBranch {
   labels: string[];
   /** Its description, which names its ticket: ticketNamedIn. */
   body: string;
+  createdAt: string;
+  /** When it was closed or merged; null while it is open. */
+  closedAt: string | null;
 }
 
 export interface SpecFacts {
@@ -39,8 +44,8 @@ export interface SpecFacts {
 export type SpecStep =
   | { action: "build"; ticket: number; reason: string }
   | { action: "close"; ticket: number; pullRequest: number; reason: string }
-  /** Put PARKED on the ticket, with what its pull request says it stopped for. */
-  | { action: "park"; ticket: number; pullRequest: number; reason: string }
+  /** Put PARKED on the ticket: its pull request stopped, or a person closed it. `todo` as in a stop. */
+  | { action: "park"; ticket: number; pullRequest: number; reason: string; todo: string }
   | { action: "nothing"; reason: string }
   | { action: "built-by-hand"; reason: string }
   | { action: "create-tickets"; reason: string }
@@ -122,10 +127,10 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   }
   const open = facts.tickets.filter((t) => t.state === "OPEN");
   const inOrder = open.map((ticket) => ({ ticket, pullRequest: newestFor(ticket, facts.pullRequestsIntoBranch) }));
-  // The run that merged it did not get to close it, or a person merged it. One
-  // that was closed before was reopened by a person, so it is built again.
+  // The run that merged it did not get to close it, or a person merged it. When
+  // the ticket was reopened since, that merge is what the person wants changed.
   for (const { ticket, pullRequest } of inOrder) {
-    if (pullRequest?.state === "MERGED" && !ticket.closedBefore) {
+    if (pullRequest?.state === "MERGED" && !isLater(ticket.lastReopenedAt, pullRequest.createdAt)) {
       return {
         action: "close",
         ticket: ticket.number,
@@ -141,6 +146,18 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
         ticket: ticket.number,
         pullRequest: pullRequest.number,
         reason: `#${ticket.number}'s pull request #${pullRequest.number} carries ${PARKED}, so its ticket waits for a person too.`,
+        todo: `Settle it there and take \`${PARKED}\` off the pull request; this ticket closes when that merges.`,
+      };
+    }
+    if (pullRequest?.state === "CLOSED" && !ticket.labels.includes(PARKED) && !askedForAgain(ticket, pullRequest)) {
+      return {
+        action: "park",
+        ticket: ticket.number,
+        pullRequest: pullRequest.number,
+        reason: `#${ticket.number}'s pull request #${pullRequest.number} was closed without merging, so its ticket waits for a person.`,
+        todo:
+          `To have it built again, say here what should be different, then take \`${PARKED}\` off this ticket. ` +
+          `To go on with #${pullRequest.number} instead, reopen it.`,
       };
     }
   }
@@ -204,6 +221,16 @@ function newestFor(ticket: Ticket, pullRequests: PullRequestIntoBranch[]): PullR
   return pullRequests
     .filter(({ body }) => ticketNamedIn(body) === ticket.number)
     .reduce<PullRequestIntoBranch | null>((newest, pr) => (newest && newest.number > pr.number ? newest : pr), null);
+}
+
+/** Whether a person asked for the ticket again after its pull request was closed: took PARKED off it, or reopened it. */
+function askedForAgain(ticket: Ticket, { closedAt, createdAt }: PullRequestIntoBranch): boolean {
+  const since = closedAt ?? createdAt;
+  return isLater(ticket.lastUnparkedAt, since) || isLater(ticket.lastReopenedAt, since);
+}
+
+function isLater(at: string | null, than: string): boolean {
+  return at !== null && Date.parse(at) > Date.parse(than);
 }
 
 /** Why an open ticket cannot be built now, or null when it can. */
