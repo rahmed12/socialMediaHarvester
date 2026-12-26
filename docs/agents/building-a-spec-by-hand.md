@@ -90,7 +90,7 @@ First find the spec's branch and the ticket's newest pull request into it. The s
 ```sh
 git ls-remote --heads origin spec/<spec> agent/spec-<spec>
 gh pr list --state all --base <the spec's branch> --limit 200 --json number,state,headRefName,createdAt,body \
-  --jq 'map(select(.body | test("closes #<ticket>\\b"; "i"))) | max_by(.createdAt) | del(.body)'
+  --jq 'map(select([.body | scan("(?i)(closes|fixes|resolves) #([0-9]+)")][0][1] == "<ticket>")) | max_by(.createdAt) | del(.body)'
 ```
 
 **On `spec/<spec>`, built by hand:**
@@ -101,7 +101,10 @@ gh pr list --state all --base <the spec's branch> --limit 200 --json number,stat
 
 **On `agent/spec-<spec>`, built by the factory:**
 
-- The ticket's pull request is open: once `agent:in-progress` is off it, push the change to its branch. The factory reviews, tests and merges it.
+- The ticket's pull request is open: hold it first, since the factory merges it and deletes its branch as soon as its review and CI have passed.
+  1. Wait until it has none of `agent:in-progress`, `agent:review` and `agent:implement`, then put `agent:in-progress` on it: `gh pr edit <number> --add-label agent:in-progress`. The factory doesn't merge it or start an agent on it while that is on.
+  2. Make the change on its branch. Just before pushing, check that `gh pr view <number> --json state --jq .state` still says `OPEN`, since a merge already under way ignores the label. If it merged, don't push, which would bring back a branch nothing looks at: take the label off and make the change as for a merged one, below.
+  3. Push, then take the label off, in that order, also when you give up on the change. The factory reviews, tests and merges the new commit.
 - It merged, and the ticket is closed: open a new small pull request as above, with `agent/spec-<spec>` in place of `spec/<spec>`, and leave the ticket closed. The session reviews and merges it. The factory looks after the final pull request, so leave its state and its list alone, and the spec's labels too.
 - It merged, and the ticket was reopened: the factory is already making that change. Say so.
 

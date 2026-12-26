@@ -46,6 +46,7 @@ export interface ResultPullRequest {
   state: PullRequestState;
   /** The branch's head now. */
   head: string;
+  createdAt: string;
   /** When the head's commit was made: it was pushed then or later. */
   headCommittedAt: string;
   /** When the base's latest commit was made: the base has not moved since. */
@@ -163,7 +164,7 @@ function nextStep(facts: ResultFacts): ResultStep {
     if (pr.mergeable === "CONFLICTING") return conflicting(facts, head);
     return waitFor(facts, {
       reason: `CI has no result for ${head}, the head, yet; its run asks again when it ends.`,
-      since: Date.parse(pr.headCommittedAt),
+      since: Math.max(Date.parse(pr.headCommittedAt), Date.parse(pr.createdAt)),
       waitedFor: `CI to start on ${head}`,
       todo: `Start it, by pushing to the branch or closing and reopening the pull request, then take \`${PARKED}\` off.`,
     });
@@ -328,26 +329,34 @@ function clock(ms: number): string {
   return `${iso.slice(11, 16)} UTC on ${iso.slice(0, 10)}`;
 }
 
+/**
+ * When either side last moved, or the pull request opened if that was later:
+ * a spec's final one can open long after its commits were made, and nothing
+ * looked for a conflict before.
+ */
+function lastMoved({ createdAt, headCommittedAt, baseCommittedAt }: ResultPullRequest): number {
+  return Math.max(...[createdAt, headCommittedAt, baseCommittedAt].map(Date.parse));
+}
+
 /** A wait while the head conflicts with its base, or GitHub has not worked out whether it does; null when it merges. */
 function unmergeable(facts: ResultFacts, head: string): ResultStep | null {
-  const { mergeable, headCommittedAt, baseCommittedAt } = facts.pullRequest;
+  const { mergeable } = facts.pullRequest;
   if (mergeable === "MERGEABLE") return null;
   if (mergeable === "CONFLICTING") return conflicting(facts, head);
   return waitFor(facts, {
     reason: `GitHub has not worked out yet whether ${head} merges with its base, so nothing acts on it; the hourly run asks again.`,
-    since: Math.max(Date.parse(headCommittedAt), Date.parse(baseCommittedAt)),
+    since: lastMoved(facts.pullRequest),
     waitedFor: `GitHub to work out whether ${head} merges with its base`,
     todo: `Take \`${PARKED}\` off to ask again.`,
   });
 }
 
 function conflicting(facts: ResultFacts, head: string): ResultStep {
-  const { number, headCommittedAt, baseCommittedAt } = facts.pullRequest;
+  const { number } = facts.pullRequest;
   return waitFor(facts, {
     reason:
       `${head} conflicts with its base: agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.`,
-    // The conflict began when one side last moved, or earlier.
-    since: Math.max(Date.parse(headCommittedAt), Date.parse(baseCommittedAt)),
+    since: lastMoved(facts.pullRequest),
     waitedFor: `update-branch to merge the base into ${head}, which conflicts with it`,
     todo:
       `Start it by hand, \`gh workflow run agent-update-branch.yml --ref main -f pr=${number}\`, ` +

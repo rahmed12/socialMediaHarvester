@@ -247,8 +247,8 @@ jobs:
           for attempt in 1 2 3 4; do
             [ "$attempt" -gt 1 ] && sleep 30
             gh pr view "$PR_NUMBER" \
-              --json number,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,labels \
-              --jq '{number, state, head: .headRefOid, headRefName, baseRefName, isCrossRepository, mergeable,
+              --json number,state,createdAt,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,labels \
+              --jq '{number, state, createdAt, head: .headRefOid, headRefName, baseRefName, isCrossRepository, mergeable,
                      labels: [.labels[].name]}' \
               > "$RUNNER_TEMP/pr.json"
             node .sandcastle/agent-workflows/decide/cli.ts left-alone < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/left-alone.json"
@@ -332,7 +332,7 @@ jobs:
           fi
           head="$(jq -r .head "$RUNNER_TEMP/pr.json")"
           base="$(jq -r .baseRefName "$RUNNER_TEMP/pr.json")"
-          # When each side last moved, which a wait on a conflict is timed from.
+          # When each side last moved: a wait on a conflict is timed from these and when the pull request opened.
           head_at="$(gh api "repos/$GH_REPO/commits/$head" --jq .commit.committer.date)"
           base_at="$(gh api "repos/$GH_REPO/commits/$base" --jq .commit.committer.date)"
           gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
@@ -476,10 +476,10 @@ jobs:
             nothing | wait)
               jq -r .reason "$answer"
               # A spec's final pull request waits as a draft. Said only when it
-              # was not one, and the marker lets this commit go ready again.
+              # was not one. The comment first: without its marker, a run lost
+              # here would leave a draft that counts as a person's.
               if [ "$(jq -r .draft "$answer")" = "true" ] &&
                 [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
-                gh pr ready --undo "$PR_NUMBER"
                 {
                   printf 'A draft again. '
                   jq -r .reason "$answer"
@@ -490,6 +490,7 @@ jobs:
                   jq -r .marker "$answer"
                 } > /tmp/draft.md
                 gh pr comment "$PR_NUMBER" --body-file /tmp/draft.md
+                gh pr ready --undo "$PR_NUMBER"
               fi
               exit 0
               ;;

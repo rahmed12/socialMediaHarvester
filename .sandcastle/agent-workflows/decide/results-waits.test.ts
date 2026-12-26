@@ -11,11 +11,13 @@ import {
   type ResultStep,
 } from "./results.ts";
 import {
+  after,
   CI_URL,
   ciRun,
   green,
   HEAD,
   markedReady,
+  NOW,
   passedReview,
   resultFacts as facts,
   REVIEWED,
@@ -54,7 +56,7 @@ describe("mergeability GitHub has not worked out yet", () => {
 
 describe("a wait that lasts too long stops for a person", () => {
   const SINCE = "2026-12-23T14:02:00Z";
-  const nowAfter = (ms: number) => new Date(Date.parse(SINCE) + ms).toISOString();
+  const nowAfter = (ms: number) => after(SINCE, ms);
   const reasons: { waitingFor: string; facts: (now: string) => ResultFacts; stop: string }[] = [
     {
       waitingFor: "the run that put agent:in-progress on, from when it went on",
@@ -78,6 +80,29 @@ describe("a wait that lasts too long stops for a person", () => {
       stop:
         "Waited since 14:02 UTC on 2026-12-23 for update-branch to merge the base into c0ffee0, which conflicts with it. " +
         "Start it by hand, `gh workflow run agent-update-branch.yml --ref main -f pr=900`, then take `needs-a-human` off.",
+    },
+    {
+      waitingFor: "update-branch on a conflict, from when the pull request opened on older commits",
+      facts: (now) =>
+        facts(
+          { now, ci: null },
+          {
+            mergeable: "CONFLICTING",
+            createdAt: SINCE,
+            headCommittedAt: "2026-12-20T10:00:00Z",
+            baseCommittedAt: "2026-12-20T09:00:00Z",
+          },
+        ),
+      stop:
+        "Waited since 14:02 UTC on 2026-12-23 for update-branch to merge the base into c0ffee0, which conflicts with it. " +
+        "Start it by hand, `gh workflow run agent-update-branch.yml --ref main -f pr=900`, then take `needs-a-human` off.",
+    },
+    {
+      waitingFor: "CI to start on the head, from when the pull request opened on an older commit",
+      facts: (now) => facts({ now, ci: null }, { createdAt: SINCE, headCommittedAt: "2026-12-20T10:00:00Z" }),
+      stop:
+        "Waited since 14:02 UTC on 2026-12-23 for CI to start on c0ffee0. " +
+        "Start it, by pushing to the branch or closing and reopening the pull request, then take `needs-a-human` off.",
     },
     {
       waitingFor: "GitHub's word on whether it merges, from when the head last moved",
@@ -124,12 +149,13 @@ describe("a wait that lasts too long stops for a person", () => {
 });
 
 describe("a small pull request that conflicts with its spec's branch", () => {
+  const TOO_LONG_AGO = after(NOW, -WAIT_LIMIT - 60_000);
   const conflicting = (baseCommittedAt: string) =>
     afterResults(
       facts(
         { ci: green, comments: [passedReview(HEAD)] },
         // The head is older than the limit, so only the spec's branch moving explains a wait.
-        { baseRefName: "agent/spec-100", mergeable: "CONFLICTING", headCommittedAt: "2026-12-23T06:00:00Z", baseCommittedAt },
+        { baseRefName: "agent/spec-100", mergeable: "CONFLICTING", headCommittedAt: TOO_LONG_AGO, baseCommittedAt },
       ),
     );
 
@@ -141,7 +167,7 @@ describe("a small pull request that conflicts with its spec's branch", () => {
   });
 
   test("stops for a person once update-branch has not come for too long", () => {
-    assert.equal(conflicting("2026-12-23T07:00:00Z").action, "stop");
+    assert.equal(conflicting(TOO_LONG_AGO).action, "stop");
   });
 });
 

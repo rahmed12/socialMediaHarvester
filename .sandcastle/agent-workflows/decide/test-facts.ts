@@ -1,4 +1,4 @@
-import { IMPLEMENT_SPEC, REVIEW, type RoundKind } from "./factory.ts";
+import { FACTORY_COMMITTER, IMPLEMENT_SPEC, REVIEW, type RoundKind } from "./factory.ts";
 import type { SpecCommit, SpecProgress } from "./final-pull-request.ts";
 import type { MergedPullRequest, SpecWork } from "./merge.ts";
 import type { ResultFacts } from "./results.ts";
@@ -63,7 +63,10 @@ export function factoryRound(summary: string, kind: RoundKind, label: string, at
 
 export const HEAD = "c0ffee0000000000000000000000000000000000";
 export const CI_URL = "https://github.test/runs/1";
-const NOW = "2026-12-23T12:00:00Z";
+export const NOW = "2026-12-23T12:00:00Z";
+
+/** The time `ms` after `at`, or before it when negative. */
+export const after = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
 export const ciRun = (conclusion: string | null, commit = HEAD) => ({
   commit,
@@ -79,6 +82,7 @@ export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: P
       number: PULL_REQUEST,
       state: "OPEN",
       head: HEAD,
+      createdAt: "2026-12-20T09:00:00Z",
       headCommittedAt: "2026-12-23T11:20:00Z",
       baseCommittedAt: "2026-12-23T09:00:00Z",
       headRefName: "agent/issue-101-1",
@@ -137,7 +141,7 @@ export function branchCommits(...commits: (string | Partial<SpecCommit>)[]): Pic
 }
 
 /** A merge of main into the spec's branch: update-branch's, unless `author` says a person made it. */
-export const mergeOfMain = (startedFrom: string, sha = HEAD, author = "agent-factory[bot]"): SpecCommit => ({
+export const mergeOfMain = (startedFrom: string, sha = HEAD, author = FACTORY_COMMITTER): SpecCommit => ({
   sha,
   parents: [startedFrom, "3a14000000000000000000000000000000000000"],
   author,

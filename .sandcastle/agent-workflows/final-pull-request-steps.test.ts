@@ -8,7 +8,9 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { passedReview, resultFacts, green, HEAD } from "./decide/test-facts.ts";
+import { FACTORY_COMMITTER } from "./decide/factory.ts";
+import { resultsAnswer } from "./decide/results.ts";
+import { finalFacts, passedReview, resultFacts, specProgress, green, HEAD } from "./decide/test-facts.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
@@ -21,6 +23,7 @@ const { readFileSync, appendFileSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
 const root = process.env.RUNNER_TEMP;
+appendFileSync(root + "/calls", args.slice(0, 3).join(" ") + "\\n");
 const body = args.indexOf("--body-file");
 if (body >= 0) appendFileSync(root + "/comments", readFileSync(args[body + 1]));
 const answers = JSON.parse(readFileSync(root + "/answers.json", "utf8"));
@@ -79,7 +82,7 @@ test("the final pull request's facts hold the commits it takes to main, with the
       "pr list --base agent/spec-100": [],
       [`compare/main...${HEAD}`]: {
         total_commits: 1,
-        commits: [{ sha: HEAD, parents: [{ sha: "a" }, { sha: "b" }], commit: { author: { name: "agent-factory[bot]" } } }],
+        commits: [{ sha: HEAD, parents: [{ sha: "a" }, { sha: "b" }], commit: { author: { name: FACTORY_COMMITTER } } }],
       },
     },
   });
@@ -91,6 +94,34 @@ test("the final pull request's facts hold the commits it takes to main, with the
     commits: [{ sha: HEAD, parents: ["a", "b"], author: "agent-factory[bot]" }],
     commitCount: 1,
   });
+});
+
+test("the pull request's facts say when it opened, which a wait is timed from", (t) => {
+  const read = runStep(t, {
+    workflow: "agent-ci-result.yml",
+    step: "Read the pull request",
+    answers: {
+      "pr view 900": {
+        number: 900, state: "OPEN", createdAt: "2026-12-23T11:00:00Z", headRefOid: HEAD, headRefName: "agent/spec-100",
+        baseRefName: "main", isCrossRepository: false, mergeable: "CONFLICTING", labels: [],
+      },
+    },
+  });
+
+  assert.equal(JSON.parse(read("pr.json")).createdAt, "2026-12-23T11:00:00Z");
+});
+
+test("a final pull request is a draft again only once the comment that lets it go ready again is posted", (t) => {
+  const reopened = specProgress({ tickets: [{ number: 101, state: "OPEN" }] });
+  const read = runStep(t, {
+    workflow: "agent-ci-result.yml",
+    step: "Act on the decision",
+    files: { "next.json": resultsAnswer(finalFacts({ spec: reopened })) },
+    answers: { "pr view 900": { isDraft: false }, "pr comment 900": {}, "pr ready --undo": {} },
+  });
+
+  assert.deepEqual(read("calls").trim().split("\n"), ["pr view 900", "pr comment 900", "pr ready --undo"]);
+  assert.ok(read("comments").trimEnd().endsWith(`factory:draft ${HEAD}\``));
 });
 
 /** The merge decision on a small pull request that passed, with these final pull requests open. */

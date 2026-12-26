@@ -77,7 +77,8 @@ export function specOfBranch(branch: string): number | null {
  * branch. The same pattern is written out in .github/actions/render-issue, and
  * in the steps "Collect the pull request and its ticket" of
  * agent-update-branch.yml and "Open a pull request for the rejected push" of
- * agent-review.yml: change them together.
+ * agent-review.yml, and in docs/agents/building-a-spec-by-hand.md: change them
+ * together.
  */
 export function ticketNamedIn(description: string): number | null {
   const match = /(?:closes|fixes|resolves) #([0-9]+)/i.exec(description);

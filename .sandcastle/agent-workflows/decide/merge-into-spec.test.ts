@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import { mergeOrLeave, type MergeFacts } from "./merge.ts";
 import { eligible, leftBecause, onlyReason } from "./merge-test-facts.ts";
-import { green, HEAD, markedReady, passedReview, REVIEWED } from "./test-facts.ts";
+import { WAIT_LIMIT } from "./results.ts";
+import { after, green, HEAD, markedReady, NOW, passedReview, REVIEWED } from "./test-facts.ts";
 
 /** eligible(), but into spec #100's branch. */
 const intoSpec = (overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}) =>
@@ -116,7 +117,7 @@ describe("a small pull request while an agent works on the spec's final one, who
   });
 
   test("merges once the label is older than any run lasts, since that run was lost", () => {
-    assert.equal(whileFinalHas([IN_PROGRESS], { [IN_PROGRESS]: "2026-12-23T07:59:00Z" }).action, "merge");
+    assert.equal(whileFinalHas([IN_PROGRESS], { [IN_PROGRESS]: after(NOW, -WAIT_LIMIT - 60_000) }).action, "merge");
   });
 
   test("merges past a review's label whose run never started", () => {

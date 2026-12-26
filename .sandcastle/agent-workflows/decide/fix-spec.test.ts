@@ -2,8 +2,9 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mayFixSpec } from "./fix-spec.ts";
 import { mergeOrLeave } from "./merge.ts";
-import { resultsAnswer } from "./results.ts";
+import { resultsAnswer, WAIT_LIMIT } from "./results.ts";
 import {
+  after,
   askedForFix,
   CI_URL,
   ciRun,
@@ -22,6 +23,8 @@ const OLDEST = "1111111111111111111111111111111111111111";
 const OLDER = "2222222222222222222222222222222222222222";
 const EARLIEST = "2026-12-23T09:30:00Z";
 const EARLIER = "2026-12-23T10:30:00Z";
+const ASKED = "2026-12-23T07:00:00Z";
+const PAST_THE_LIMIT = after(ASKED, WAIT_LIMIT + 60_000);
 
 const failed = ciRun("failure");
 /** Its fix's pull request, opened after EARLIER and merged before CI's run on the head. */
@@ -88,9 +91,10 @@ describe("only one fix is asked for at a time", () => {
   test("when it merged, but GitHub still gives the head from before the merge", () => {
     const answer = resultsAnswer(
       finalFacts({
+        now: after(PAST_THE_LIMIT, 60_000),
         ci: failed,
-        comments: [askedForFix(1, HEAD, "2026-12-23T07:00:00Z")],
-        spec: withFix({ createdAt: "2026-12-23T07:30:00Z", closedAt: "2026-12-23T11:59:00Z" }),
+        comments: [askedForFix(1, HEAD, ASKED)],
+        spec: withFix({ createdAt: after(ASKED, 60_000), closedAt: PAST_THE_LIMIT }),
       }),
     );
 
@@ -98,7 +102,7 @@ describe("only one fix is asked for at a time", () => {
   });
 
   test("and a run that never opened one stops for a person after the limit", () => {
-    const answer = resultsAnswer(finalFacts({ ci: failed, comments: [askedForFix(1, HEAD, "2026-12-23T07:00:00Z")] }));
+    const answer = resultsAnswer(finalFacts({ now: PAST_THE_LIMIT, ci: failed, comments: [askedForFix(1, HEAD, ASKED)] }));
 
     assert.deepEqual([answer.action, answer.draft], ["stop", true]);
     assert.match(answer.reason, /^Waited since 07:00 UTC on 2026-12-23 for the run that fixes c0ffee0, which opened no pull request\. /);
