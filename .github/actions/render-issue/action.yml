@@ -12,7 +12,8 @@ inputs:
     default: ""
   pull-request:
     description: >-
-      Instead of issue: a pull request, whose description's first "Closes #n" (or Fixes, Resolves) names the issue.
+      Instead of issue: a pull request, whose description's first "Closes #n" (or Fixes, Resolves) names the issue,
+      also where GitHub links none, as into a spec's branch. ticketNamedIn in decide/spec-step.ts reads the same one.
       When it names none, path says so.
     required: false
     default: ""

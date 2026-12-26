@@ -1,36 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeOrLeave, type MergeFacts } from "./merge.ts";
-import { cleanMerge, green, HEAD, markedReady, passedReview, resultFacts, REVIEWED } from "./test-facts.ts";
-
-/** A factory pull request that merges itself; each test changes the one fact it is about. */
-function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
-  return {
-    ...resultFacts(
-      { ci: green, comments: [passedReview(HEAD)] },
-      { headRefName: "agent/issue-101-1", labels: ["points:2"], ...pullRequest },
-    ),
-    files: [{ path: "src/main/java/App.java", previousPath: null }],
-    changedFiles: 1,
-    mergeSwitch: "true",
-    isDraft: true,
-    ...overrides,
-  };
-}
-
-/** Why the pull request is left to a person; it fails when it would merge. */
-function leftBecause(facts: MergeFacts): string {
-  const answer = mergeOrLeave(facts);
-  assert.equal(answer.action, "leave");
-  return answer.action === "leave" ? answer.reason : "";
-}
-
-/** The one reason a pull request that differs from eligible() in one fact is left to a person. */
-function onlyReason(facts: MergeFacts): string {
-  const reason = leftBecause(facts);
-  assert.equal(reason.match(/^- /gm)?.length, 1, reason);
-  return reason;
-}
+import { mergeOrLeave } from "./merge.ts";
+import { eligible, leftBecause, onlyReason } from "./merge-test-facts.ts";
+import { cleanMerge, green, HEAD, markedReady, passedReview, REVIEWED } from "./test-facts.ts";
 
 describe("a pull request that meets every condition", () => {
   test("merges itself: exactly the commit review and CI passed, saying why once it merged", () => {
@@ -146,10 +118,10 @@ describe("each single reason that leaves the merge to a person", () => {
     );
   });
 
-  test("a whole spec's pull request", () => {
+  test("a pull request from a branch named after a spec's, such as a review's fallback", () => {
     assert.match(
-      onlyReason(eligible({}, { headRefName: "agent/spec-100" })),
-      /- it is a whole spec's pull request \(`agent\/spec-100`\)\.$/,
+      onlyReason(eligible({}, { headRefName: "agent/spec-100-12345" })),
+      /- its branch, `agent\/spec-100-12345`, is named after a spec's, as a review's fallback is, so it can hold the whole spec's work\.$/,
     );
   });
 

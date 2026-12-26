@@ -7,15 +7,10 @@ export interface PushFacts {
   resultNames: string[];
   /** The names the caller takes. */
   expectedResults: string[];
-  /** The commits after the run's start, the tip first: each one's `Factory-Built` trailer values. */
-  commits: { factoryBuilt: string[] }[];
+  /** How many commits the agent made. */
+  commitCount: number;
   /** Every path the commits add, change or delete, with renames as both paths. */
   changedFiles: string[];
-  /**
-   * The ticket an implement-spec build marks as built. Its marker commit, the
-   * tip, is the factory's, not the agent's. Null for any other run.
-   */
-  builtTicket: number | null;
 }
 
 export interface PushAnswer {
@@ -49,27 +44,8 @@ export function pushOrRefuse(facts: PushFacts): PushAnswer {
     };
   }
 
-  const nothing: PushAnswer = { action: "nothing", reason: "The agent made no commits, so there is nothing to push." };
-  const [tip, ...rest] = facts.commits;
-  if (tip === undefined) {
-    return nothing;
-  }
-  if (facts.builtTicket !== null && tip.factoryBuilt.join() !== `#${facts.builtTicket}`) {
-    return {
-      action: "refuse",
-      reason: `The last commit is not the factory's own, which marks #${facts.builtTicket} as built.`,
-    };
-  }
-  const agentCommits = facts.builtTicket === null ? facts.commits : rest;
-  if (agentCommits.length === 0) {
-    return nothing;
-  }
-  if (agentCommits.some((commit) => commit.factoryBuilt.length > 0)) {
-    return {
-      action: "refuse",
-      reason:
-        "One of the agent's commits ends in a `Factory-Built` trailer, which only the factory's own commit may carry.",
-    };
+  if (facts.commitCount === 0) {
+    return { action: "nothing", reason: "The agent made no commits, so there is nothing to push." };
   }
 
   const refused = facts.changedFiles.filter(onlyAPersonChanges);

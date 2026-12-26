@@ -12,6 +12,7 @@ When you ask the person for a decision, say what happens today, what would chang
 
 - While working: `./mvnw test -Dtest='<Class>,architecture.*Test' -Dskip.npm` for the classes you changed; the architecture tests check layer boundaries and the coding rules. Leave out `-Dskip.npm` in a new worktree or after `clean`, or page tests fail with 500s. Frontend: in `frontend/`, `PATH=$PWD/node:$PATH npm run check`.
 - When a test fails, work out whether the code or the test is wrong before editing. Never weaken an assertion or skip a test just to make it pass.
+- Before you fix a mistake in existing code, or review such a fix, read `docs/agents/fixing-a-mistake.md`.
 - To check for deprecations, run `./mvnw` without `-q`, which prints errors only, and read signatures with `javap -v`, since plain `javap` hides `@Deprecated`.
 - Subagents: start them with `isolation: "worktree"`, in parallel, each small enough to finish under about 200k tokens (past 250k they lose track). One is done when the checks above pass for what it touched and its work is committed. Once a subagent has reported back, and its commit is merged or it made none, remove its worktree and branch: `git worktree remove <path>; git branch -D <branch>`. An unchanged worktree is removed for you but its branch stays. Without `--force`, git refuses a worktree with uncommitted changes, so the agent's unfinished work survives.
 - Main session: done when `scripts/verify-branch` passes and every mutant it prints is accounted for (skill `mutation-testing`). Hand each failure to a subagent with the output and the reports path, merge, rerun.
@@ -45,6 +46,10 @@ GitHub issues, through `gh`. Every new issue gets a `points:<N>` label. Run each
 ### Triage labels
 
 The five default triage labels, each named after its role. See `docs/agents/triage-labels.md`.
+
+### Specs
+
+Asked in chat to change or fix a ticket whose spec's branch (`spec/<n>` or `agent/spec-<n>`) has not merged into `main`: follow "A change asked for in chat" in `docs/agents/building-a-spec-by-hand.md`.
 
 ### Domain docs
 

@@ -142,7 +142,7 @@ Check, inside the container: `for v in <names>; do [ -n "${!v}" ] && echo "$v se
 
 - [ ] `gh auth status` is logged in with the `repo` and `workflow` scopes. Fix: `gh auth login`.
 - [ ] The labels exist. Check: `gh label list`. Fix: `scripts/create-github-labels`.
-- [ ] The software factory is set up, if you use it: its workflows, labels and setup steps are in [`docs/agents/software-factory.md`](docs/agents/software-factory.md).
+- [ ] The software factory is set up, if you use it: its workflows, labels and setup steps are in [`docs/agents/software-factory.md`](docs/agents/software-factory.md). How it builds a whole spec, and how to ask for a change to one: [`docs/agents/software-factory-building-a-spec.md`](docs/agents/software-factory-building-a-spec.md).
 
 ### Final check
 

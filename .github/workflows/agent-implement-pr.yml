@@ -8,6 +8,8 @@ name: Agent — Work Through A Pull Request's Feedback
 #   to `issues` events, this one to `pull_request` events, and GitHub sends
 #   a label on a pull request only as `pull_request`. So one label, two jobs,
 #   and neither ever sees the other's events.
+#   On a spec's final pull request, whose branch is the spec's own, `check`
+#   declines it (.sandcastle/agent-workflows/decide/may-start.ts).
 #
 # WHAT IT DOES
 #   Reads the PR's feedback from people with write access: the unresolved
@@ -26,7 +28,7 @@ name: Agent — Work Through A Pull Request's Feedback
 #   comments, then `agent:implement` on the PR works through all of it.
 #
 #   agent-ci-result.yml adds the label too, after a CI failure on a factory
-#   PR, with the failing part of the log in a comment the agent reads as
+#   PR (but a spec's final one: agent-fix-spec.yml), with the failing part of the log in a comment the agent reads as
 #   feedback. However the run ends, `finish` last starts agent-ci-result.yml
 #   for the PR: CI on the fix decides what comes next, and a run that pushed
 #   nothing leaves the failure as it was, for another round or a person.
@@ -38,7 +40,7 @@ name: Agent — Work Through A Pull Request's Feedback
 # A PR WITH MERGE CONFLICTS
 #   GitHub sends no `pull_request` event for a PR it cannot merge, so this
 #   workflow does not start on one. agent-check-conflicts.yml brings the
-#   factory's own PRs up to date after each change to `main`; for any other,
+#   factory's own PRs up to date after each change to their base; for any other,
 #   start agent-update-branch.yml by hand first, then label it again.
 #
 # THE PUSH IS NEVER FORCED
@@ -101,12 +103,74 @@ env:
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
-  claim:
+  # ── Whether the label starts anything ─────────────────────────────────────
+  # Only for a branch that may be a spec's, so on every other pull request the
+  # claim job marks it in progress first, before agent-ci-result.yml looks.
+  # The jobs after a skipped one need an `if` of their own to run.
+  check:
     if: >-
       github.event.label.name == 'agent:implement' &&
       github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'agent/spec-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the decision module
+
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+
+    steps:
+      - name: Checkout the decision module
+        # The default branch's, whatever the PR says.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Decide whether the label starts the implementer
+        id: decide
+        run: |
+          set -euo pipefail
+          jq -n --arg headRefName "$BRANCH" '{$headRefName}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts may-implement-pull-request > "$RUNNER_TEMP/start.json"
+          jq . "$RUNNER_TEMP/start.json"
+          echo "action=$(jq -r .action "$RUNNER_TEMP/start.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Decline the label
+        if: steps.decide.outputs.action == 'decline'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
+          {
+            jq -r .reason "$RUNNER_TEMP/start.json"
+            echo ""
+            printf '[Logs](%s).\n' "$RUN_URL"
+            echo ""
+            echo "\`factory:status\`"
+          } > "$RUNNER_TEMP/declined.md"
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
+
+  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
+  claim:
+    needs: check
+    if: >-
+      !cancelled() &&
+      github.event.label.name == 'agent:implement' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (needs.check.result == 'skipped' || needs.check.outputs.action == 'start')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -201,6 +265,7 @@ jobs:
 
   implement-pr:
     needs: claim
+    if: ${{ !cancelled() && needs.claim.result == 'success' }}
     runs-on: ubuntu-24.04
     # The agent ends with `./mvnw clean verify`, which alone takes a while.
     timeout-minutes: 90
@@ -289,6 +354,7 @@ jobs:
   # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
     needs: implement-pr
+    if: ${{ !cancelled() && needs.implement-pr.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -374,12 +440,13 @@ jobs:
   # The jobs above are one run, so the run's end is here: the report on the
   # pull request and the label steps, however the run ended.
   finish:
-    needs: [claim, implement-pr, push]
+    needs: [check, claim, implement-pr, push]
     if: >-
       always() &&
       github.event.label.name == 'agent:implement' &&
       github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.check.outputs.action != 'decline'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 

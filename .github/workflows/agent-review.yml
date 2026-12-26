@@ -7,7 +7,9 @@ name: Agent — Review A Pull Request
 #   Someone puts the `agent:review` label on a pull request. The
 #   implementer does this itself for every pull request it opens, and so does
 #   agent-implement-spec.yml. Add it by hand to review again, or when that
-#   hand-off failed.
+#   hand-off failed. On a spec's final pull request it starts a review only
+#   while a conflict an agent resolved waits for one: `check` declines any
+#   other (.sandcastle/agent-workflows/decide/may-start.ts).
 #
 # THE POINT OF THIS FILE: IT IS MEMORY-LESS
 #   This workflow shares nothing with the implementer run. No session, no
@@ -51,9 +53,9 @@ name: Agent — Review A Pull Request
 # HOW IT ENDS
 #   `finish` asks the decision module
 #   (.sandcastle/agent-workflows/decide/review-run.ts) what the run comes to
-#   and carries out its answer, as docs/agents/software-factory.md, "The
-#   review loop", says. A pass records the commit it is for, with the risk
-#   and the door the review stated; on a factory PR only CI's result marks it
+#   and carries out its answer, as
+#   docs/agents/software-factory-review-loop.md says. A pass records the
+#   commit it is for, with the risk and the door the review stated; on a factory PR only CI's result marks it
 #   ready, and merges it or leaves it to a person, and a person's PR, which
 #   agent-ci-result.yml leaves alone, goes ready here. However the run ends,
 #   `finish` last starts agent-ci-result.yml for the PR, since CI may have
@@ -116,9 +118,79 @@ env:
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
+  # ── Whether the label starts anything ─────────────────────────────────────
+  # Only for a branch that may be a spec's, so on every other pull request the
+  # claim job marks it in progress first, before agent-ci-result.yml looks.
+  # The jobs after a skipped one need an `if` of their own to run.
+  check:
+    if: >-
+      github.event.label.name == 'agent:review' &&
+      startsWith(github.event.pull_request.head.ref, 'agent/spec-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the decision module
+
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+
+    steps:
+      - name: Checkout the decision module and the history action
+        # The default branch's, whatever the PR says.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Read the PR's history, which says whether a resolved conflict waits
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Decide whether the label starts a review
+        id: decide
+        run: |
+          set -euo pipefail
+          jq --arg headRefName "$BRANCH" '. + {$headRefName}' "$RUNNER_TEMP/history.json" \
+            | node .sandcastle/agent-workflows/decide/cli.ts may-review > "$RUNNER_TEMP/start.json"
+          jq . "$RUNNER_TEMP/start.json"
+          echo "action=$(jq -r .action "$RUNNER_TEMP/start.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Decline the label
+        if: steps.decide.outputs.action == 'decline'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --remove-label "agent:review"
+          {
+            jq -r .reason "$RUNNER_TEMP/start.json"
+            echo ""
+            printf '[Logs](%s).\n' "$RUN_URL"
+            echo ""
+            echo "\`factory:status\`"
+          } > "$RUNNER_TEMP/declined.md"
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
+
   # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
   claim:
-    if: github.event.label.name == 'agent:review'
+    needs: check
+    if: >-
+      !cancelled() &&
+      github.event.label.name == 'agent:review' &&
+      (needs.check.result == 'skipped' || needs.check.outputs.action == 'start')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -142,13 +214,16 @@ jobs:
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
 
-      - name: Checkout the renderer
+      - name: Checkout the renderer, the decision module and the history action
         # The default branch's, whatever the PR says.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/actions/render-issue
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .github/actions/render-issue
+            .sandcastle/agent-workflows/decide
 
       # The three primary sources:
       # 1. The diff: the agent takes it against `origin/$BASE_REF`, the base
@@ -169,16 +244,40 @@ jobs:
           token: ${{ secrets.FACTORY_PAT }}
           with-sub-issues: "true"
 
-      - name: Hand the ticket to the agent's job
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Read the PR's history, which says what is left to review
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ secrets.FACTORY_PAT }}
+
+      - name: Decide what the review covers
+        # Everything, but on a spec's final pull request only the conflicts
+        # with the base an agent resolved: the small ones had their reviews.
+        run: |
+          set -euo pipefail
+          node .sandcastle/agent-workflows/decide/cli.ts review-scope < "$RUNNER_TEMP/history.json" > /tmp/review-scope.json
+          cat /tmp/review-scope.json
+
+      - name: Hand the ticket and the scope to the agent's job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-input
-          path: /tmp/review-spec.md
+          path: |
+            /tmp/review-spec.md
+            /tmp/review-scope.json
           if-no-files-found: error
           retention-days: 1
 
   review:
     needs: claim
+    if: ${{ !cancelled() && needs.claim.result == 'success' }}
     runs-on: ubuntu-24.04
     # The review's fixes end with `./mvnw clean verify`.
     timeout-minutes: 60
@@ -196,7 +295,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Take the ticket from the claim job
+      - name: Take the ticket and the scope from the claim job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent-input
@@ -261,6 +360,7 @@ jobs:
   # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
     needs: review
+    if: ${{ !cancelled() && needs.review.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -308,20 +408,30 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
+          # The original's "Closes #n", first, where whatever reads the ticket
+          # takes it (ticketNamedIn, decide/spec-step.ts): either of the two
+          # may be the one that is kept.
+          closes="$(gh pr view "$PR_NUMBER" --json body --jq .body \
+            | grep -oiE '(closes|fixes|resolves) #[0-9]+' | head -n1 || true)"
           {
+            if [ -n "$closes" ]; then printf '%s, as #%s does.\n\n' "$closes" "$PR_NUMBER"; fi
             echo "The \`agent:review\` run on #${PR_NUMBER} committed fixes on top of \`${BRANCH}\`,"
             echo "but \`${BRANCH}\` moved during the run and the push was rejected. These are those fixes,"
             echo "so they are not lost. Keep this PR or #${PR_NUMBER}, and close the other."
             echo ""
             echo "Built unattended by [this run](${RUN_URL})."
           } > /tmp/review-fallback.md
+          # The points label goes with it too: the merge decision reads it.
+          labels=(--label needs-a-human)
+          while IFS= read -r label; do labels+=(--label "$label"); done \
+            < <(gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name | select(startswith("points:"))')
           # `needs-a-human`, so the loop leaves it alone until a person has kept one of the two.
           url="$(gh pr create \
             --draft \
-            --label needs-a-human \
+            "${labels[@]}" \
             --base "$BASE_REF" \
             --head "$FALLBACK_BRANCH" \
-            --title "$(gh pr view "$PR_NUMBER" --json title --jq .title) (review run ${{ github.run_id }})" \
+            --title "$(gh pr view "$PR_NUMBER" --json title --jq .title) (review run ${GITHUB_RUN_ID})" \
             --body-file /tmp/review-fallback.md)"
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "number=${url##*/}" >> "$GITHUB_OUTPUT"
@@ -403,8 +513,8 @@ jobs:
   # to, failures included, is the decision module's answer, where its tests
   # reach it.
   finish:
-    needs: [claim, review, push]
-    if: always() && github.event.label.name == 'agent:review'
+    needs: [check, claim, review, push]
+    if: always() && github.event.label.name == 'agent:review' && needs.check.outputs.action != 'decline'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 

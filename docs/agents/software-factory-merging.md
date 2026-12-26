@@ -1,17 +1,48 @@
-# Merging small, safe pull requests
+# Which pull requests merge themselves
 
-Part of [the software factory](software-factory.md). Why the factory merges these itself, and why these conditions: [ADR 0019](../adr/0019-the-factory-merges-small-safe-pull-requests.md).
+Part of [the software factory](software-factory.md).
 
-Whenever review and CI have both passed for a factory pull request's head, on the run that marks it ready and on every later one for that head, the hourly one included, `agent-ci-result.yml`, always `main`'s copy, asks the `merge` question (`decide/merge.ts`) and carries out the answer. It merges only when all of these hold:
+| Pull request | Merges itself |
+| --- | --- |
+| One [into a spec's branch](#into-a-specs-branch) | When its review and CI passed |
+| [A spec's final one](#a-specs-final-pull-request), into `main` | When every small one was tiny and safe, and the switch is on |
+| Any other [factory pull request](software-factory.md) into `main` | When it is [tiny and safe](#into-main), and the switch is on |
+
+Why: [ADR 0019](../adr/0019-the-factory-merges-small-safe-pull-requests.md) for `main`, [ADR 0020](../adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md) for a spec's branch.
+
+Whenever everything that makes a factory pull request ready has passed for its head, on the run that marks it ready and on every later one for that head, the hourly one included, `agent-ci-result.yml`, always `main`'s copy, asks the `merge` question (`decide/merge.ts`) and carries out the answer.
+
+It squash-merges exactly that head (`gh pr merge --squash --match-head-commit`), so a later push is never merged unchecked. Once it has merged, a comment says why, naming the commit CI passed on and, except on a spec's final one, the one the review passed on. When GitHub refuses the merge, because the head moved or a branch rule stops it, a comment says so, once per commit; the next run for that head tries again, and a new head gets its own CI and review, which decide again. Anything else is left to you: a comment says which conditions failed, once per commit.
+
+## Into `main`
+
+A pull request that is not a spec's final one merges only when it is tiny and safe, which is when all of these hold:
 
 - CI is green on the head, and the review passed, with nothing serious and no stop, on the head or on a commit the head only merges the base into cleanly;
 - the pull request has one `points:` label, 1 or 2; implement copies it from the ticket;
 - the passing review judged it low risk and a two-way door; a risk or door it did not state, or stated as anything else, leaves it to you;
 - it changes no file only a person merges: workflows and agent scripts, the scripts the agents and CI run, skills and Claude Code settings, agent instructions, the standards the review judges by, dependencies and build plugins, and migrations. `ONLY_A_PERSON_MERGES` in `decide/merge.ts` lists the paths;
-- it is not a whole spec's pull request (`agent/spec-<n>`);
+- its branch isn't named after a spec's, as a review's fallback branch `agent/spec-<n>-<run id>` is;
 - it is not a draft: one you made after it went ready is yours;
 - the switch is on ([Setting it up](software-factory.md#setting-it-up), step 4).
 
-It squash-merges exactly that head (`gh pr merge --squash --match-head-commit`), so a later push is never merged unchecked. There is no limit on lines changed. Once it has merged, a comment says why, naming the commit CI passed on and the one the review passed on. When GitHub refuses the merge, because the head moved or a branch rule stops it, a comment says so, once per commit; the next run for that head tries again, and a new head gets its own CI and review, which decide again. Anything else is left to you: a comment says which conditions failed, once per commit.
+There is no limit on lines changed.
 
-Only a [factory pull request](software-factory.md) merges itself. `FACTORY_PAT` acts as the maintainer, so the author can't tell the factory from a person, and a branch someone with write access names `agent/…` counts as the factory's.
+## Into a spec's branch
+
+A factory pull request into a spec's branch, `agent/spec-<n>`, squash-merges there once CI is green and the review passed as above. Points, risk, door, files and the switch don't count, since they are looked at before the spec's branch goes into `main`; only a draft a person made after it went ready is left to them. While an agent is on the spec's final pull request, or its label has just gone on, the merge waits, since the agent's push to the spec's branch would be rejected; the hourly run merges it once the agent is done, or once its label is older than `WAIT_LIMIT` (`decide/results.ts`). GitHub closes issues only on a merge into the default branch, so `agent-ci-result.yml` then closes the ticket the description names ("Closes #n") and starts `agent-implement-spec.yml` for the spec's next step.
+
+## A spec's final pull request
+
+Once it is [ready](software-factory-building-a-spec.md#the-final-pull-request), the one from `agent/spec-<n>` to `main` merges itself when all of these hold, and is otherwise yours, with a comment naming each small pull request that didn't qualify and why:
+
+- every pull request merged into the spec's branch, whoever merged it, is a factory pull request with one `points:` label, 1 or 2, a passing review of the commit that merged that judged it low risk and a two-way door, and no file only a person merges. One without points or a factory review, such as a CI fix that belongs to no ticket or a change made in a chat session, leaves the final one to you;
+- no agent resolved a conflict with `main` on it, reviewed or not;
+- each of its commits is a small pull request's squash or update-branch's clean merge of `main`, so a commit pushed or merged onto the spec's branch any other way leaves it to you;
+- it is not a draft you made after it went ready, and the switch is on.
+
+One built with `/implement-spec`, from `spec/<n>`, is always yours: the factory acts only on branches that start `agent/`.
+
+## Whose pull requests
+
+Only a factory pull request merges itself. `FACTORY_PAT` acts as the maintainer, so the author can't tell the factory from a person, and a branch someone with write access names `agent/…` counts as the factory's.

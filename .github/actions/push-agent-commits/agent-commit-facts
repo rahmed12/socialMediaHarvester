@@ -40,12 +40,10 @@ files_changed_by() {
   fi
 }
 
-trailers="$(mktemp)" files="$(mktemp)"
-trap 'rm -f "$trailers" "$files"' EXIT
+files="$(mktemp)"
+trap 'rm -f "$files"' EXIT
 for commit in "${commits[@]}"; do
-  git_on_agent_commits log -1 --format='%(trailers:key=Factory-Built,valueonly)' "$commit" \
-    | jq -Rs '{factoryBuilt: (split("\n") | map(select(length > 0)))}' >> "$trailers"
   files_changed_by "$commit" >> "$files"
 done
-jq -Rs --slurpfile commits "$trailers" \
-  '{commits: $commits, changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' < "$files"
+jq -Rs --argjson count "${#commits[@]}" \
+  '{commitCount: $count, changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' < "$files"

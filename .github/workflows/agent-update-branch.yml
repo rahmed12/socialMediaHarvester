@@ -4,8 +4,8 @@ name: Agent — Bring A Pull Request Up To Date
 #
 # WHAT TRIGGERS IT
 #   A run started for one pull request, by its number. After every change to
-#   `main`, agent-check-conflicts.yml starts one for each of the factory's
-#   pull requests that conflicts with its base. You can start one by hand for
+#   `main` or a spec's branch, agent-check-conflicts.yml starts one for each
+#   of the factory's pull requests that conflicts with its base. You can start one by hand for
 #   any pull request whose branch is in this repository:
 #     gh workflow run agent-update-branch.yml --ref main -f pr=<number>
 #   or Run workflow on this workflow's page in the Actions tab.
@@ -344,14 +344,17 @@ jobs:
         run: |
           set -euo pipefail
           jq -n --arg decision "$DECISION" --argjson changed "${CHANGED_FILES:-[]}" --argjson labels "$LABELS" \
-            --arg startedFrom "$HEAD_SHA" --arg head "$PUSHED_HEAD" \
-            '{decision: $decision, agentChangedFiles: $changed, labels: $labels, $startedFrom, $head}' \
+            --arg startedFrom "$HEAD_SHA" --arg head "$PUSHED_HEAD" --arg headRefName "$BRANCH" \
+            '{$headRefName, decision: $decision, agentChangedFiles: $changed, labels: $labels, $startedFrom, $head}' \
             | node .sandcastle/agent-workflows/decide/cli.ts after-update > "$RUNNER_TEMP/after.json"
           cat "$RUNNER_TEMP/after.json"
           {
             echo "review=$(jq -r .action "$RUNNER_TEMP/after.json")"
             echo "reason=$(jq -r .reason "$RUNNER_TEMP/after.json")"
-            echo "marker=$(jq -r '.marker // ""' "$RUNNER_TEMP/after.json")"
+            # A line per tag, each the decision module's own text.
+            echo "marker<<END_OF_MARKER"
+            jq -r '.marker // ""' "$RUNNER_TEMP/after.json"
+            echo "END_OF_MARKER"
           } >> "$GITHUB_OUTPUT"
 
   # The jobs above are one run, so the run's end is here: the report on
@@ -410,6 +413,10 @@ jobs:
           if [ "$status" != "success" ]; then
             if [ "$DECISION" = "refuse" ]; then
               why="The push job refused the merge, so nothing was pushed. ${REASON} Those files are yours: merge \`${BASE_REF}\` into \`${BRANCH}\` yourself; the report above says how the agent resolved them."
+            elif [ "$DECISION" = "push" ]; then
+              # agent-ci-result.yml finds a merge without a marker: `owedReview` in final-pull-request.ts on a
+              # spec's final pull request, and no passing review for the head on any other.
+              why="The merge **was pushed**, but the run stopped before it decided whether a review follows. On a factory pull request, take \`needs-a-human\` off: the hourly run then asks for the review it needs, once CI is green. On any other, add \`agent:review\`."
             elif [ "$CLAIM_RESULT" != "success" ]; then
               why="Claiming the pull request or reading it and its ticket failed or was cancelled, so nothing was merged. ${retry}"
             elif [ "$UPDATE_RESULT" = "failure" ]; then
@@ -445,9 +452,9 @@ jobs:
 
       - name: Start a fresh review
         # First waits until GitHub knows whether the new head merges, since
-        # no review starts on a conflicting one (docs/agents/software-factory.md,
-        # "The review loop"). Removed and added again, since a label already on
-        # starts nothing. The review waits for this run to end, in the pull
+        # no review starts on a conflicting one
+        # (docs/agents/software-factory-review-loop.md). Removed and
+        # added again, since a label already on starts nothing. The review waits for this run to end, in the pull
         # request's concurrency group.
         if: needs.push.result == 'success' && needs.push.outputs.review == 'review'
         run: |

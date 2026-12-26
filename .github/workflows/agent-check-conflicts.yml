@@ -4,16 +4,18 @@ name: Agent — Find Factory Pull Requests With Conflicts
 # conflict.
 #
 # WHAT TRIGGERS IT
-#   Every change to `main`, which is what makes a pull request conflict, and
-#   an hourly timer, for a pull request whose mergeability GitHub had still
-#   not worked out by the end of the last run.
+#   Every change to `main` or to a spec's branch, which is what makes a pull
+#   request into it conflict, and an hourly timer, for a pull request whose
+#   mergeability GitHub had still not worked out by the end of the last run.
+#   A push to a spec's branch runs that branch's copy of this file, but the
+#   decision module and update-branch are always the default branch's.
 #
 # WHAT IT DOES
 #   Lists the open pull requests and asks the decision module
 #   (.sandcastle/agent-workflows/decide/update-branch.ts) about each. It
 #   starts agent-update-branch.yml, from `main`, for each of the factory's own
 #   pull requests that conflicts with its base. GitHub works mergeability out
-#   lazily, often just after a push to `main`, so a pull request it doesn't
+#   lazily, often just after a push to the base, so a pull request it doesn't
 #   know about yet is asked about again a few times, then by the next run.
 #   No agent runs here.
 #
@@ -31,7 +33,8 @@ name: Agent — Find Factory Pull Requests With Conflicts
 
 on:
   push:
-    branches: [main]
+    # `agent/spec-<n>` is a spec's branch: specBranch in .sandcastle/agent-workflows/decide/spec-step.ts.
+    branches: [main, "agent/spec-*"]
   schedule:
     - cron: "23 * * * *"
 
@@ -48,6 +51,10 @@ concurrency:
   group: agent-check-conflicts
   cancel-in-progress: true
 
+env:
+  # A timer run's event names no repository, but it is always on the default branch.
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
+
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -57,6 +64,7 @@ jobs:
       - name: Checkout the decision module
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.DEFAULT_BRANCH }}
           persist-credentials: false
           sparse-checkout: .sandcastle/agent-workflows/decide
 
@@ -87,7 +95,7 @@ jobs:
                    (.leave[] | "  leave   #\(.number): \(.reason)")' "$answer"
             for number in $(jq -r '.update[].number' "$answer"); do
               case "$started" in *" $number "*) continue ;; esac
-              gh workflow run agent-update-branch.yml --ref "$GITHUB_REF_NAME" -f pr="$number"
+              gh workflow run agent-update-branch.yml --ref "$DEFAULT_BRANCH" -f pr="$number"
               echo "Started update-branch for #${number}."
               started="${started}${number} "
             done

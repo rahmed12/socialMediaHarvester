@@ -4,8 +4,10 @@
 // it has waited. No GitHub calls: plain data in, an action and its reason
 // out. Node runs it with no packages.
 import {
+  draftMarker,
   IMPLEMENT,
   IN_PROGRESS,
+  lastAdded,
   LOOP_LABELS,
   markersIn,
   type Mergeable,
@@ -13,15 +15,20 @@ import {
   type PullRequestHistory,
   type PullRequestState,
   readCleanMergeMarker,
+  readDraftMarker,
   readReadyMarker,
   readReviewedMarker,
   readyMarker,
   REVIEW,
   type ReviewedMarker,
+  resolvedMarker,
   roundMarker,
   short,
   whyNotTheFactorys,
 } from "./factory.ts";
+import { owedReview, type SpecProgress, stillOpen } from "./final-pull-request.ts";
+import { nextFix } from "./fix-spec.ts";
+import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
 export interface CiResult {
@@ -39,11 +46,14 @@ export interface ResultPullRequest {
   state: PullRequestState;
   /** The branch's head now. */
   head: string;
+  createdAt: string;
   /** When the head's commit was made: it was pushed then or later. */
   headCommittedAt: string;
   /** When the base's latest commit was made: the base has not moved since. */
   baseCommittedAt: string;
   headRefName: string;
+  /** The branch it merges into: `main`, or a spec's branch (specOfBranch). */
+  baseRefName: string;
   isCrossRepository: boolean;
   mergeable: Mergeable;
   labels: string[];
@@ -55,25 +65,33 @@ export interface ResultFacts extends PullRequestHistory {
   pullRequest: ResultPullRequest;
   /** CI's latest run on the head; null when it has none. */
   ci: CiResult | null;
+  /** On a spec's final pull request, how far the spec is; null on any other. */
+  spec: SpecProgress | null;
 }
 
 /**
  * `nothing`: not the factory's to act on, or already marked ready, which
  * `markedReady` says.
  * `wait`: a result is still to come, and whatever brings it asks again, or
- * the hourly run does. `mark-ready`: a passing review and a green CI are both
- * for the head; `marker` ends the comment that says so.
+ * the hourly run does; with a `marker`, as a draft, and `marker` ends the
+ * comment that says so. `mark-ready`: a passing review and a green CI are both
+ * for the head, or it is a spec's final pull request, CI is green and nothing
+ * of the spec is open; `marker` ends the comment that says so.
+ * `fix-spec`: CI failed on a spec's final pull request; start agent-fix-spec.yml,
+ * which opens a small one into the spec's branch.
  * `retry`: take `label` off and put it on again, since its run never started.
- * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it.
+ * `stop`: `needs-a-human`; `failingLog` when CI's failing log goes with it, and
+ * `todo`, after the log, what a person does then when it is not the usual.
  */
 export type ResultStep =
   | { action: "nothing"; reason: string; markedReady?: true }
-  | { action: "wait"; reason: string }
+  | { action: "wait"; reason: string; marker?: string }
   | { action: "mark-ready"; marker: string; reason: string }
   | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
+  | { action: "fix-spec"; round: number; marker: string; reason: string }
   | { action: "review-again"; label: string; marker: string; reason: string }
   | { action: "retry"; label: string; marker: string; reason: string }
-  | { action: "stop"; reason: string; failingLog: boolean };
+  | { action: "stop"; reason: string; failingLog: boolean; todo?: string };
 
 /**
  * How long a wait lasts before it stops for a person: longer than the longest
@@ -86,11 +104,32 @@ export const WAIT_LIMIT = 4 * 60 * 60 * 1000;
 const FAILING = ["failure", "timed_out"];
 
 export function afterResults(facts: ResultFacts): ResultStep {
+  const { pullRequest: pr, spec } = facts;
+  if (!spec) return nextStep(facts);
+  // Before `needs-a-human` is looked at: nothing of the spec may be missed, whoever acts next.
+  const open = pr.state === "OPEN" && !pr.isCrossRepository ? stillOpen(spec) : null;
+  const step: ResultStep = open
+    ? {
+        action: "wait",
+        reason:
+          `Spec #${spec.number} still has open: ${open}. Its final pull request is a draft until nothing of the ` +
+          "spec is open and CI is green.",
+      }
+    : nextStep(facts);
+  if (step.action !== "wait" || (!open && greenOnHead(facts) && owedReview(facts, spec).resolved.length === 0)) return step;
+  return { ...step, marker: draftMarker(pr.head) };
+}
+
+function greenOnHead({ ci, pullRequest }: ResultFacts): boolean {
+  return ci?.commit === pullRequest.head && ci.conclusion === "success";
+}
+
+function nextStep(facts: ResultFacts): ResultStep {
   const { pullRequest: pr, ci } = facts;
   const leftAlone = whyLeftAlone(pr);
   if (leftAlone) return { action: "nothing", reason: leftAlone };
   const head = short(pr.head);
-  const waiting = waitingLabels(facts);
+  const waiting = waitingLabels({ labels: pr.labels, labelsAdded: facts.labelsAdded });
   if (waiting.length > 0) {
     const coming = waiting.find(({ orphaned }) => !orphaned);
     if (coming) {
@@ -125,7 +164,7 @@ export function afterResults(facts: ResultFacts): ResultStep {
     if (pr.mergeable === "CONFLICTING") return conflicting(facts, head);
     return waitFor(facts, {
       reason: `CI has no result for ${head}, the head, yet; its run asks again when it ends.`,
-      since: Date.parse(pr.headCommittedAt),
+      since: Math.max(Date.parse(pr.headCommittedAt), Date.parse(pr.createdAt)),
       waitedFor: `CI to start on ${head}`,
       todo: `Start it, by pushing to the branch or closing and reopening the pull request, then take \`${PARKED}\` off.`,
     });
@@ -138,7 +177,9 @@ export function afterResults(facts: ResultFacts): ResultStep {
       todo: `Cancel it and re-run it, then take \`${PARKED}\` off.`,
     });
   }
-  if (FAILING.includes(ci.conclusion)) return fixCi(facts, head);
+  if (FAILING.includes(ci.conclusion)) {
+    return facts.spec ? fixSpec(facts, facts.spec, head) : fixCi(facts, head);
+  }
   if (ci.conclusion !== "success") {
     return {
       action: "stop",
@@ -151,19 +192,12 @@ export function afterResults(facts: ResultFacts): ResultStep {
   // A pull request that cannot merge, or may not, is not ready, whatever its results.
   const blocked = unmergeable(facts, head);
   if (blocked) return blocked;
+  if (facts.spec) return finalWithGreenCi(facts, facts.spec, head);
   const pass = lastPass(facts);
   const reviewed = pass && !pass.outdated ? pass.commit : null;
   if (reviewed && keptThrough(facts, reviewed, pr.head)) {
     const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
-    const reason = `The review passed and CI is green, both for ${head}${kept}.`;
-    if (alreadyMarkedReady(facts)) {
-      return {
-        action: "nothing",
-        markedReady: true,
-        reason: `${reason} The factory marked it ready already, so a draft since is a person's.`,
-      };
-    }
-    return { action: "mark-ready", marker: readyMarker(pr.head), reason };
+    return ready(facts, `The review passed and CI is green, both for ${head}${kept}.`);
   }
   return {
     action: "review-again",
@@ -177,6 +211,42 @@ export function afterResults(facts: ResultFacts): ResultStep {
   };
 }
 
+/**
+ * No review of the whole: each small pull request had its own. Only a conflict
+ * with the base that an agent resolved is new code nobody reviewed.
+ */
+function finalWithGreenCi(facts: ResultFacts, spec: SpecProgress, head: string): ResultStep {
+  const { resolved, toRecord } = owedReview(facts, spec);
+  if (resolved.length > 0) {
+    const merges = resolved.map(({ merge }) => short(merge)).join(", ");
+    return {
+      action: "review-again",
+      label: REVIEW,
+      // Recorded here, so the review reads what it covers from the comments, as after any other.
+      marker: [roundMarker("unreviewed", REVIEW), ...(toRecord ? [resolvedMarker(toRecord)] : [])].join("\n"),
+      reason:
+        `CI is green on ${head}, but no review has passed yet of the conflict with the base an agent resolved in ` +
+        `${merges}, so a review checks that and nothing else.`,
+    };
+  }
+  return ready(
+    facts,
+    `CI is green on ${head}, every ticket of spec #${spec.number} is closed, and no pull request into its branch is open.`,
+  );
+}
+
+/** Ready, once per commit. */
+function ready(facts: ResultFacts, reason: string): ResultStep {
+  if (alreadyMarkedReady(facts)) {
+    return {
+      action: "nothing",
+      markedReady: true,
+      reason: `${reason} The factory marked it ready already, so a draft since is a person's.`,
+    };
+  }
+  return { action: "mark-ready", marker: readyMarker(facts.pullRequest.head), reason };
+}
+
 /** The open pull requests agent-ci-result.yml's hourly run asks about: the factory's, by number. */
 export function factoryPullRequests(
   pullRequests: (Parameters<typeof whyLeftAlone>[0] & { number: number })[],
@@ -184,11 +254,11 @@ export function factoryPullRequests(
   return pullRequests.filter((pr) => whyLeftAlone(pr) === null).map((pr) => pr.number);
 }
 
-/** The answers that make the pull request a draft again, whoever marked it ready: the failing ones. */
-const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "review-again", "stop"];
+/** The answers that make any pull request a draft again, whoever marked it ready: the failing ones. */
+const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "fix-spec", "review-again", "stop"];
 
 /**
- * Whether the review and CI both passed for the head: marked ready now, or
+ * Whether everything passed that makes the pull request ready: marked so now, or
  * already. The merge is decided then, so one GitHub refused is tried again
  * on a later run.
  */
@@ -202,7 +272,8 @@ export function bothPassed(step: ResultStep): boolean {
  */
 export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean; passed: boolean } {
   const step = afterResults(facts);
-  return { ...step, draft: DRAFT_AGAIN.includes(step.action), passed: bothPassed(step) };
+  const draft = DRAFT_AGAIN.includes(step.action) || (step.action === "wait" && step.marker !== undefined);
+  return { ...step, draft, passed: bothPassed(step) };
 }
 
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
@@ -229,7 +300,14 @@ function fixCi(facts: ResultFacts, head: string): ResultStep {
   };
 }
 
-interface Wait {
+function fixSpec(facts: ResultFacts, spec: SpecProgress, head: string): ResultStep {
+  const next = nextFix(facts, spec);
+  if (next.action === "wait-for") return waitFor(facts, next.wait);
+  // Update-branch's merge of the base gets a CI run of its own.
+  return (next.action === "fix-spec" && unmergeable(facts, head)) || next;
+}
+
+export interface Wait {
   /** Why it waits, for the log. */
   reason: string;
   /** When the wait began, in milliseconds. */
@@ -251,26 +329,34 @@ function clock(ms: number): string {
   return `${iso.slice(11, 16)} UTC on ${iso.slice(0, 10)}`;
 }
 
+/**
+ * When either side last moved, or the pull request opened if that was later:
+ * a spec's final one can open long after its commits were made, and nothing
+ * looked for a conflict before.
+ */
+function lastMoved({ createdAt, headCommittedAt, baseCommittedAt }: ResultPullRequest): number {
+  return Math.max(...[createdAt, headCommittedAt, baseCommittedAt].map(Date.parse));
+}
+
 /** A wait while the head conflicts with its base, or GitHub has not worked out whether it does; null when it merges. */
 function unmergeable(facts: ResultFacts, head: string): ResultStep | null {
-  const { mergeable, headCommittedAt, baseCommittedAt } = facts.pullRequest;
+  const { mergeable } = facts.pullRequest;
   if (mergeable === "MERGEABLE") return null;
   if (mergeable === "CONFLICTING") return conflicting(facts, head);
   return waitFor(facts, {
     reason: `GitHub has not worked out yet whether ${head} merges with its base, so nothing acts on it; the hourly run asks again.`,
-    since: Math.max(Date.parse(headCommittedAt), Date.parse(baseCommittedAt)),
+    since: lastMoved(facts.pullRequest),
     waitedFor: `GitHub to work out whether ${head} merges with its base`,
     todo: `Take \`${PARKED}\` off to ask again.`,
   });
 }
 
 function conflicting(facts: ResultFacts, head: string): ResultStep {
-  const { number, headCommittedAt, baseCommittedAt } = facts.pullRequest;
+  const { number } = facts.pullRequest;
   return waitFor(facts, {
     reason:
       `${head} conflicts with its base: agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.`,
-    // The conflict began when one side last moved, or earlier.
-    since: Math.max(Date.parse(headCommittedAt), Date.parse(baseCommittedAt)),
+    since: lastMoved(facts.pullRequest),
     waitedFor: `update-branch to merge the base into ${head}, which conflicts with it`,
     todo:
       `Start it by hand, \`gh workflow run agent-update-branch.yml --ref main -f pr=${number}\`, ` +
@@ -284,14 +370,14 @@ function conflicting(facts: ResultFacts, head: string): ResultStep {
  * `agent:in-progress` on, so a loop label that went on before the last
  * `agent:in-progress` did, and is still on, has lost its run.
  */
-function waitingLabels(facts: ResultFacts): { label: string; since: number; orphaned: boolean }[] {
-  const { labels } = facts.pullRequest;
-  const lastAdded = (label: string) =>
-    Math.max(-Infinity, ...facts.labelsAdded.filter((added) => added.label === label).map(({ at }) => Date.parse(at)));
-  const lastStart = lastAdded(IN_PROGRESS);
+export function waitingLabels(
+  pr: Pick<PullRequestHistory, "labelsAdded"> & { labels: string[] },
+): { label: string; since: number; orphaned: boolean }[] {
+  const { labels } = pr;
+  const lastStart = lastAdded(pr, IN_PROGRESS);
   if (labels.includes(IN_PROGRESS)) return [{ label: IN_PROGRESS, since: lastStart, orphaned: false }];
   return LOOP_LABELS.filter((label) => labels.includes(label))
-    .map((label) => ({ label, since: lastAdded(label) }))
+    .map((label) => ({ label, since: lastAdded(pr, label) }))
     .sort((a, b) => a.since - b.since)
     .map(({ label, since }) => ({ label, since, orphaned: since < lastStart }));
 }
@@ -306,28 +392,36 @@ export function lastPass(
 ): (ReviewedMarker & { outdated: boolean }) | null {
   const last = markersIn(facts.comments, readReviewedMarker).at(-1);
   if (!last) return null;
-  const outdated = facts.labelsAdded.some(({ label, at }) => label === REVIEW && Date.parse(at) > last.at);
-  return { ...last.marker, outdated };
+  return { ...last.marker, outdated: lastAdded(facts, REVIEW) > last.at };
 }
 
 /**
  * Whether the factory marked the head ready since a loop label or
- * `needs-a-human` last went on: every answer that makes it a draft again
- * adds one of them.
+ * `needs-a-human` last went on, or its own draft marker: every answer that
+ * makes it a draft again adds one of them. A label that was declined hands
+ * nothing back, so a draft a person made before it is still theirs.
  */
 function alreadyMarkedReady(facts: ResultFacts): boolean {
-  const drafting = [...LOOP_LABELS, PARKED];
   const lastDraft = Math.max(
-    -Infinity,
-    ...facts.labelsAdded.filter(({ label }) => drafting.includes(label)).map(({ at }) => Date.parse(at)),
+    lastAdded({ labelsAdded: facts.labelsAdded.filter((added) => !wasDeclined(facts, added)) }, ...LOOP_LABELS, PARKED),
+    ...markersIn(facts.comments, readDraftMarker).map(({ at }) => at),
   );
   return markersIn(facts.comments, readReadyMarker).some(
     ({ marker, at }) => marker === facts.pullRequest.head && at > lastDraft,
   );
 }
 
+/** Whether the label started nothing, by the rule its workflow asked as it went on: from the comments there were then. */
+function wasDeclined(facts: ResultFacts, { label, at }: PullRequestHistory["labelsAdded"][number]): boolean {
+  const { headRefName } = facts.pullRequest;
+  if (label === IMPLEMENT) return mayImplementPullRequest({ headRefName }).action === "decline";
+  if (label !== REVIEW) return false;
+  const comments = facts.comments.filter((comment) => Date.parse(comment.at) <= Date.parse(at));
+  return mayReview({ headRefName, comments }).action === "decline";
+}
+
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */
-function keptThrough(facts: ResultFacts, reviewed: string, head: string): boolean {
+export function keptThrough(facts: Pick<ResultFacts, "comments">, reviewed: string, head: string): boolean {
   const parentOf = new Map(
     markersIn(facts.comments, readCleanMergeMarker).map(({ marker }) => [marker.merge, marker.startedFrom] as const),
   );

@@ -2,48 +2,65 @@ name: Agent — Act On A Pull Request's CI Result
 
 # Gets a failed CI run on a factory pull request fixed without anyone, marks
 # the pull request ready once its review and CI have both passed for the
-# same commit, and then merges it, if it is small and safe, or leaves it to
-# a person, saying why. No agent runs here.
+# same commit, and then merges it, if it is tiny and safe or goes into a
+# spec's branch, or leaves it to a person, saying why. No agent runs here.
 #
 # WHAT TRIGGERS IT
 #   Every CI run on a pull request, when it ends. Also a run started for one
-#   pull request by its number, which review, implement-pr and update-branch
-#   each start as their run's last step: CI may have ended while an agent was
-#   on the pull request, when this workflow only waited. And an hourly timer,
+#   pull request by its number, which review, implement-pr, update-branch and
+#   fix-spec each start as their run's last step: CI may have ended while an
+#   agent was on the pull request, when this workflow only waited. And an hourly timer,
 #   which starts a run for each open factory pull request, so a wait that
 #   nothing else ends stops for a person once it has lasted too long. By hand,
 #   for one pull request or, with no number, for all of them:
 #     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
 #
+#   Also a ticket reopening or closing, and a pull request into a spec's
+#   branch opening or closing, whoever did it: each starts a run for the
+#   spec's final pull request, which is a draft while anything of the spec is
+#   open. `pull_request_target`, since `pull_request` starts nothing on a pull
+#   request with conflicts, and would run the spec's branch's copy.
+#
 # ALWAYS MAIN'S COPY
-#   `workflow_run` always runs the default branch's copy, and the job runs
-#   only on the default branch, so a dispatch from another branch does
-#   nothing either.
+#   `workflow_run`, `issues` and `pull_request_target` always run the default
+#   branch's copy, and `act` runs only on the default branch, so a dispatch
+#   from another branch does nothing either.
 #
 # WHAT IT DOES
 #   Reads the pull request, CI's latest run on its head and the pull
 #   request's history, asks the decision module
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
-#   carries out the answer, as docs/agents/software-factory.md, "The review
-#   loop", says. Only here does a factory pull request go ready, and then
+#   carries out the answer, as docs/agents/software-factory-review-loop.md
+#   says. Only here does a factory pull request go ready, and then
 #   merge itself or wait for a person, as
-#   docs/agents/software-factory-merging.md says. Only on a factory pull
-#   request, as the factory doc defines it, does this act.
+#   docs/agents/software-factory-merging.md says. After a merge into a spec's
+#   branch it closes the ticket and starts agent-implement-spec.yml for the
+#   spec's next step. Only on a factory pull request, as the factory doc
+#   defines it, does this act.
+#   On a spec's final pull request a failed CI run is fixed in a small pull
+#   request into the spec's branch, which agent-fix-spec.yml opens. No review counts but one of a conflict an
+#   agent resolved, and its description's list gets each small pull request
+#   that merged. It merges itself only when each of those was tiny and safe.
 #
 # WHAT IT NEEDS
-#   secrets.FACTORY_PAT — every comment and label, and the merge. A label
-#     added with GITHUB_TOKEN would start no workflow, nor would a merge made
-#     with it start any on main; and a comment from it would not be one of
-#     the factory's, which the round count reads.
+#   secrets.FACTORY_PAT — every comment and label, the merge, closing a ticket
+#     and starting its spec's next step. A label added with GITHUB_TOKEN would
+#     start no workflow, nor would a merge made with it start any on the base;
+#     and a comment from it would not be one of the factory's, which the round
+#     count reads. Starting agent-fix-spec.yml too.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe
 #     pull requests (docs/agents/software-factory.md, "Setting it up").
-#   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the reads, the log and
+#     starting a run of this workflow for another pull request.
 #
 # A CAUTION THAT COMES WITH IT
 #   The log is the output of the branch's code, and the comment hands it to
 #   the implementer as feedback from a person with write access. It goes to
 #   GitHub as a file, never into a script, and only on the factory's own
 #   branches, whose code only the factory and people with write access wrote.
+#   `pull_request_target` runs with this repository's secrets, for a fork's
+#   pull request too: the job it starts checks out the default branch only,
+#   and must never check out or run anything of the pull request's.
 
 on:
   workflow_run:
@@ -55,6 +72,13 @@ on:
         description: The pull request's number; blank for every open factory pull request
         required: false
         type: string
+  issues:
+    types: [reopened, closed]
+  pull_request_target:
+    # `edited` for one a person points at the spec's branch.
+    types: [opened, reopened, closed, edited]
+    # A spec's branch: specBranch in .sandcastle/agent-workflows/decide/spec-step.ts.
+    branches: ["agent/spec-*"]
   schedule:
     - cron: "47 * * * *"
 
@@ -120,6 +144,71 @@ jobs:
             echo "Started a run for #${number}."
           done
 
+  # Something of a spec opened or closed: a run of this workflow for the
+  # spec's final pull request, in that pull request's group. A run already
+  # going there may have read the facts before this event; the new one follows
+  # it and reads them again.
+  final-pull-request:
+    if: >-
+      github.event_name == 'issues' ||
+      (github.event_name == 'pull_request_target' &&
+       (github.event.action != 'edited' || github.event.changes.base))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the decision module
+      issues: read # the ticket's spec
+      pull-requests: read # finding the final pull request
+      actions: write # starting this workflow for it
+
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+    steps:
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Never the pull request's: see the caution above.
+          ref: ${{ env.DEFAULT_BRANCH }}
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Start a run for the spec's final pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          branch="$BASE_REF"
+          if [ -n "$ISSUE" ]; then
+            # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+            spec="$(gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ISSUE" -f query='
+              query($owner: String!, $repo: String!, $n: Int!) {
+                repository(owner: $owner, name: $repo) { issue(number: $n) { parent { number } } }
+              }' --jq '.data.repository.issue.parent.number // empty')"
+            if [ -z "$spec" ]; then
+              echo "#${ISSUE} is no spec's ticket."
+              exit 0
+            fi
+            branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$spec")"
+          fi
+          number="$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')"
+          if [ -z "$number" ]; then
+            echo "No final pull request is open from ${branch}."
+            exit 0
+          fi
+          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$number"
+          echo "Started a run for #${number}."
+
   act:
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
@@ -158,8 +247,8 @@ jobs:
           for attempt in 1 2 3 4; do
             [ "$attempt" -gt 1 ] && sleep 30
             gh pr view "$PR_NUMBER" \
-              --json number,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,labels \
-              --jq '{number, state, head: .headRefOid, base: .baseRefName, headRefName, isCrossRepository, mergeable,
+              --json number,state,createdAt,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,labels \
+              --jq '{number, state, createdAt, head: .headRefOid, headRefName, baseRefName, isCrossRepository, mergeable,
                      labels: [.labels[].name]}' \
               > "$RUNNER_TEMP/pr.json"
             node .sandcastle/agent-workflows/decide/cli.ts left-alone < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/left-alone.json"
@@ -178,6 +267,58 @@ jobs:
           path: ${{ runner.temp }}/history.json
           token: ${{ github.token }}
 
+      - name: Read how far its spec is, when it is a spec's final pull request
+        id: spec
+        # Every ticket, and every pull request into the spec's branch, a
+        # fork's too: any open one keeps this a draft. And the commits it takes
+        # to its base, where a merge an agent made needs a review.
+        if: env.PR_NUMBER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo null > "$RUNNER_TEMP/spec.json"
+          [ "$(jq .isCrossRepository "$RUNNER_TEMP/pr.json")" = "false" ] || exit 0
+          branch="$(jq -r .headRefName "$RUNNER_TEMP/pr.json")"
+          spec="$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$branch")"
+          [ -n "$spec" ] || exit 0
+          gh api --paginate "repos/$GH_REPO/issues/$spec/sub_issues?per_page=100" \
+            --jq '.[] | {number, state: (.state | ascii_upcase)}' | jq -s . > "$RUNNER_TEMP/tickets.json"
+          gh pr list --base "$branch" --state all --limit 500 \
+            --json number,state,title,headRefName,headRepositoryOwner,isCrossRepository,createdAt,closedAt \
+            --jq 'map({number, state, title, createdAt, closedAt,
+                       headRefName: ((if .isCrossRepository then "\(.headRepositoryOwner.login):" else "" end) + .headRefName)})' \
+            > "$RUNNER_TEMP/into-branch.json"
+          # Of the head read above, not whatever the branch holds by now.
+          range="$(jq -r '"\(.baseRefName)...\(.head)"' "$RUNNER_TEMP/pr.json")"
+          gh api --paginate "repos/$GH_REPO/compare/$range?per_page=100" \
+            --jq '{total: .total_commits, commits: [.commits[] | {sha, parents: [.parents[].sha], author: .commit.author.name}]}' \
+            > "$RUNNER_TEMP/commits.jsonl"
+          jq -n --argjson number "$spec" --slurpfile tickets "$RUNNER_TEMP/tickets.json" \
+            --slurpfile pullRequests "$RUNNER_TEMP/into-branch.json" --slurpfile pages "$RUNNER_TEMP/commits.jsonl" \
+            '{$number, tickets: $tickets[0], pullRequests: $pullRequests[0],
+              commits: ($pages | map(.commits) | add), commitCount: $pages[0].total}' > "$RUNNER_TEMP/spec.json"
+          if [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = "OPEN" ]; then
+            echo "open-final=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Add the merged pull requests to the final one's list
+        # The description is read just before it is written, so a box a person
+        # ticks meanwhile is kept.
+        if: steps.spec.outputs.open-final == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh pr view "$PR_NUMBER" --json body \
+            | jq --slurpfile spec "$RUNNER_TEMP/spec.json" \
+              '{spec: $spec[0].number, description: .body, merged: ($spec[0].pullRequests | map(select(.state == "MERGED")))}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts final-description > "$RUNNER_TEMP/description.json"
+          if [ "$(jq .changed "$RUNNER_TEMP/description.json")" = "true" ]; then
+            jq -r .description "$RUNNER_TEMP/description.json" > "$RUNNER_TEMP/description.md"
+            gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/description.md"
+          fi
+
       - name: Decide what happens next
         id: decide
         env:
@@ -190,8 +331,8 @@ jobs:
             exit 0
           fi
           head="$(jq -r .head "$RUNNER_TEMP/pr.json")"
-          base="$(jq -r .base "$RUNNER_TEMP/pr.json")"
-          # When each side last moved, which a wait on a conflict is timed from.
+          base="$(jq -r .baseRefName "$RUNNER_TEMP/pr.json")"
+          # When each side last moved: a wait on a conflict is timed from these and when the pull request opened.
           head_at="$(gh api "repos/$GH_REPO/commits/$head" --jq .commit.committer.date)"
           base_at="$(gh api "repos/$GH_REPO/commits/$base" --jq .commit.committer.date)"
           gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
@@ -200,10 +341,11 @@ jobs:
                startedAt: .run_started_at, url: .html_url}
               | if .id == null then null else . end' "$RUNNER_TEMP/ci-run.json" > "$RUNNER_TEMP/ci.json"
           jq -n --slurpfile pr "$RUNNER_TEMP/pr.json" --slurpfile ci "$RUNNER_TEMP/ci.json" \
-            --slurpfile history "$RUNNER_TEMP/history.json" \
+            --slurpfile history "$RUNNER_TEMP/history.json" --slurpfile spec "$RUNNER_TEMP/spec.json" \
             --arg headAt "$head_at" --arg baseAt "$base_at" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{$now, pullRequest: ($pr[0] | del(.base) + {headCommittedAt: $headAt, baseCommittedAt: $baseAt}),
-              ci: ($ci[0] | if . == null then null else del(.id) end)}
+            '{$now, pullRequest: ($pr[0] + {headCommittedAt: $headAt, baseCommittedAt: $baseAt}),
+              ci: ($ci[0] | if . == null then null else del(.id) end),
+              spec: $spec[0]}
               + $history[0]' > "$RUNNER_TEMP/facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts results < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
           jq . "$RUNNER_TEMP/next.json"
@@ -219,20 +361,55 @@ jobs:
         # run or already, so a merge GitHub refused is tried again on a later
         # run, the hourly one included. The files are read after the head, so
         # a push in between changes the head, and the merge of the old one is
-        # refused.
+        # refused. For a spec's final pull request, also the same facts of
+        # every pull request merged into the spec's branch. For one into a
+        # spec's branch, the labels of the spec's final one: an agent on that
+        # holds this merge up.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SMALL_SAFE_MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" \
-            --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' \
-            | jq -s . > "$RUNNER_TEMP/files.json"
-          gh pr view "$PR_NUMBER" --json changedFiles,isDraft > "$RUNNER_TEMP/files-and-draft.json"
-          jq --slurpfile files "$RUNNER_TEMP/files.json" --slurpfile pr "$RUNNER_TEMP/files-and-draft.json" \
+          files_of() {
+            gh api --paginate "repos/$GH_REPO/pulls/$1/files?per_page=100" \
+              --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' | jq -s .
+          }
+          files_of "$PR_NUMBER" > "$RUNNER_TEMP/files.json"
+          echo null > "$RUNNER_TEMP/spec-work.json"
+          if [ "$(jq '.spec != null' "$RUNNER_TEMP/facts.json")" = "true" ]; then
+            : > "$RUNNER_TEMP/small.jsonl"
+            for number in $(jq '.spec.pullRequests[] | select(.state == "MERGED") | .number' "$RUNNER_TEMP/facts.json"); do
+              gh pr view "$number" \
+                --json number,headRefName,headRefOid,isCrossRepository,labels,changedFiles,mergeCommit > "$RUNNER_TEMP/small-pr.json"
+              files_of "$number" > "$RUNNER_TEMP/small-files.json"
+              .github/actions/pull-request-history/read-history "$number" "$RUNNER_TEMP/small-history.json"
+              jq -c --slurpfile files "$RUNNER_TEMP/small-files.json" --slurpfile history "$RUNNER_TEMP/small-history.json" \
+                '{number, headRefName, isCrossRepository, changedFiles, head: .headRefOid, commit: .mergeCommit.oid,
+                  labels: [.labels[].name], files: $files[0]} + $history[0]' "$RUNNER_TEMP/small-pr.json" >> "$RUNNER_TEMP/small.jsonl"
+            done
+            jq -n --slurpfile small "$RUNNER_TEMP/small.jsonl" '{pullRequests: $small}' > "$RUNNER_TEMP/spec-work.json"
+          fi
+          echo null > "$RUNNER_TEMP/final.json"
+          base="$(jq -r .pullRequest.baseRefName "$RUNNER_TEMP/facts.json")"
+          if [ -n "$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$base")" ]; then
+            gh pr list --head "$base" --state open --json number,isCrossRepository,labels \
+              --jq 'map(select(.isCrossRepository | not)) | .[0] // null
+                    | if . == null then null else {number, labels: [.labels[].name]} end' > "$RUNNER_TEMP/final.json"
+            final="$(jq -r '.number // empty' "$RUNNER_TEMP/final.json")"
+            if [ -n "$final" ]; then
+              .github/actions/pull-request-history/read-history "$final" "$RUNNER_TEMP/final-history.json"
+              jq --slurpfile history "$RUNNER_TEMP/final-history.json" '. + {labelsAdded: $history[0].labelsAdded}' \
+                "$RUNNER_TEMP/final.json" > "$RUNNER_TEMP/final-with-history.json"
+              mv "$RUNNER_TEMP/final-with-history.json" "$RUNNER_TEMP/final.json"
+            fi
+          fi
+          gh pr view "$PR_NUMBER" --json changedFiles,isDraft,body > "$RUNNER_TEMP/more-of-pr.json"
+          jq --slurpfile files "$RUNNER_TEMP/files.json" --slurpfile pr "$RUNNER_TEMP/more-of-pr.json" \
+            --slurpfile specWork "$RUNNER_TEMP/spec-work.json" --slurpfile final "$RUNNER_TEMP/final.json" \
             --arg mergeSwitch "$SMALL_SAFE_MERGE_SWITCH" \
-            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, $mergeSwitch}' \
+            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, body: $pr[0].body,
+                  specWork: $specWork[0], finalPullRequest: $final[0], $mergeSwitch}' \
             "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
           jq . "$RUNNER_TEMP/merge.json"
@@ -241,7 +418,9 @@ jobs:
         # The last lines of each failed step, where Maven and the test runner
         # sum up. Runs of five tildes are broken up, so no line of the log can
         # close the comment's fence early.
-        if: steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.failing-log == 'true'
+        if: >-
+          steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.action == 'fix-spec' ||
+          steps.decide.outputs.failing-log == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CI_RUN: ${{ steps.decide.outputs.ci-run }}
@@ -284,8 +463,8 @@ jobs:
 
       - name: Act on the decision
         id: act
-        # Every comment but the CI round's is tagged, so the implementer
-        # leaves it out of what it reads; the CI round's is what it reads.
+        # Every comment but a CI failure's (fix-ci, fix-spec) is tagged, so the
+        # implementer leaves it out of what it reads; that one is what it reads.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
@@ -296,6 +475,23 @@ jobs:
           case "$action" in
             nothing | wait)
               jq -r .reason "$answer"
+              # A spec's final pull request waits as a draft. Said only when it
+              # was not one. The comment first: without its marker, a run lost
+              # here would leave a draft that counts as a person's.
+              if [ "$(jq -r .draft "$answer")" = "true" ] &&
+                [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
+                {
+                  printf 'A draft again. '
+                  jq -r .reason "$answer"
+                  echo ""
+                  printf '[Logs](%s).\n' "$RUN_URL"
+                  echo ""
+                  echo "\`factory:status\`"
+                  jq -r .marker "$answer"
+                } > /tmp/draft.md
+                gh pr comment "$PR_NUMBER" --body-file /tmp/draft.md
+                gh pr ready --undo "$PR_NUMBER"
+              fi
               exit 0
               ;;
             mark-ready)
@@ -314,7 +510,7 @@ jobs:
               gh pr comment "$PR_NUMBER" --body-file /tmp/ready.md
               exit 0
               ;;
-            fix-ci | review-again | retry | stop) ;;
+            fix-ci | fix-spec | review-again | retry | stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
@@ -337,6 +533,21 @@ jobs:
               } > /tmp/round.md
               gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
               gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
+              ;;
+            fix-spec)
+              # The comment first: its marker is what keeps a second run from
+              # asking for a second fix.
+              {
+                jq -r .reason "$answer"
+                echo ""
+                # shellcheck disable=SC2016 # the backticks are Markdown
+                printf 'Below is the failing part of the log of [the CI run](%s); the run has the whole log and the test reports (artifact `build-test-reports`). Started by [this run](%s).\n\n' "$ci_url" "$RUN_URL"
+                cat "$RUNNER_TEMP/excerpt.md"
+                echo ""
+                jq -r .marker "$answer"
+              } > /tmp/round.md
+              gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
+              gh workflow run agent-fix-spec.yml --ref "$GITHUB_REF_NAME" -f pr="$PR_NUMBER"
               ;;
             review-again)
               {
@@ -377,7 +588,8 @@ jobs:
                   cat "$RUNNER_TEMP/excerpt.md"
                   echo ""
                   # shellcheck disable=SC2016 # the backticks are Markdown
-                  echo 'Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
+                  usual='Fix it, or add `agent:implement` yourself: a label you add starts the round count again.'
+                  jq -r --arg usual "$usual" '.todo // $usual' "$answer"
                 fi
                 echo ""
                 echo "\`factory:status\`"
@@ -387,19 +599,26 @@ jobs:
           esac
 
       - name: Merge it, or leave it to a person
+        id: merge
         # One comment per decision on a commit; a refused merge is tried
-        # again each run, and commented on once.
+        # again each run, and commented on once. One on hold is asked about
+        # again each run too, and only the log says so.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
           merge="$RUNNER_TEMP/merge.json"
+          if [ "$(jq -r .action "$merge")" = "hold" ]; then
+            jq -r .reason "$merge"
+            exit 0
+          fi
           decision=""
           if [ "$(jq -r .action "$merge")" = "merge" ]; then
             # Exactly the commit review and CI passed: GitHub refuses it if the head has moved since.
             if gh pr merge "$PR_NUMBER" --squash --match-head-commit "$(jq -r .commit "$merge")"; then
               decision=.merged
+              echo "merged=true" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::GitHub refused the merge; the error is above."
               decision=.refused
@@ -422,6 +641,37 @@ jobs:
             [ "$decision" = .merged ] || exit 1
             echo "::warning::It merged, but the comment saying why could not be posted; the error is above."
           fi
+
+      - name: Close its ticket and start the spec's next step
+        # After a merge into a spec's branch, where GitHub closes no issue.
+        # Only warnings: the pull request is merged, so `needs-a-human` on it
+        # would ask a person for nothing, and the spec's timer runs go on
+        # from what is merged and closed.
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          spec="$(jq -r '.intoSpec.spec // empty' "$RUNNER_TEMP/merge.json")"
+          ticket="$(jq -r '.intoSpec.ticket // empty' "$RUNNER_TEMP/merge.json")"
+          if [ -z "$spec" ]; then
+            echo "Not into a spec's branch, so GitHub closes its ticket."
+            exit 0
+          fi
+          if [ -n "$ticket" ]; then
+            printf '%s\n' "Closed: #${PR_NUMBER} merged into spec #${spec}'s branch. [Logs](${RUN_URL})." \
+              "" "\`factory:status\`" > /tmp/closed.md
+            if gh issue close "$ticket" --comment "$(cat /tmp/closed.md)"; then
+              # There when this pull request had stopped for a person before.
+              gh issue edit "$ticket" --remove-label "needs-a-human" || true
+            else
+              echo "::warning::#${PR_NUMBER} merged, but its ticket #${ticket} could not be closed; the error is above. The spec's next step closes it."
+            fi
+          else
+            echo "It names no ticket, so none is closed."
+          fi
+          gh workflow run agent-implement-spec.yml --ref "$GITHUB_REF_NAME" -f spec_issue="$spec" \
+            || echo "::warning::Could not start spec #${spec}'s next step; its next timer run takes it."
 
       - name: Stop for a person when deciding or acting failed
         # Only on a factory pull request, so nobody is left thinking a fix or

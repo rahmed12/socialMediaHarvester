@@ -5,13 +5,12 @@ import { type PushFacts, pushOrRefuse } from "./push.ts";
 const appChange: PushFacts = {
   resultNames: ["pr-body.md"],
   expectedResults: ["pr-body.md", "evidence"],
-  commits: [{ factoryBuilt: [] }],
+  commitCount: 1,
   changedFiles: [
     "src/main/java/com/example/HomeController.java",
     "src/test/java/com/example/HomeControllerTest.java",
     "docs/agents/software-factory.md",
   ],
-  builtTicket: null,
 };
 
 const changing = (...changedFiles: string[]): PushFacts => ({ ...appChange, changedFiles });
@@ -65,57 +64,16 @@ test("pushes a file that only shares a refused name's start or a refused folder'
 });
 
 test("answers nothing when the agent made no commits", () => {
-  const answer = pushOrRefuse({ ...appChange, commits: [], changedFiles: [] });
+  const answer = pushOrRefuse({ ...appChange, commitCount: 0, changedFiles: [] });
 
   assert.deepEqual(answer, { action: "nothing", reason: "The agent made no commits, so there is nothing to push." });
 });
 
 test("refuses a hand-over carrying a result the run does not take, even with no commits", () => {
-  const answer = pushOrRefuse({ ...appChange, resultNames: ["pr-body.md", ".gitconfig", "x\ny"], commits: [] });
+  const answer = pushOrRefuse({ ...appChange, resultNames: ["pr-body.md", ".gitconfig", "x\ny"], commitCount: 0 });
 
   assert.deepEqual(answer, {
     action: "refuse",
     reason: "The agent's job handed over results this run does not take: `.gitconfig`, `x\ny`.",
   });
-});
-
-test("refuses an agent commit that carries a Factory-Built trailer", () => {
-  const answer = pushOrRefuse({ ...appChange, commits: [{ factoryBuilt: [] }, { factoryBuilt: ["#12"] }] });
-
-  assert.equal(answer.action, "refuse");
-  assert.match(answer.reason, /Factory-Built/);
-});
-
-const specBuild: PushFacts = {
-  ...appChange,
-  commits: [{ factoryBuilt: ["#7"] }, { factoryBuilt: [] }],
-  builtTicket: 7,
-};
-
-test("pushes a spec build whose tip, and only its tip, marks the ticket as built", () => {
-  assert.equal(pushOrRefuse(specBuild).action, "push");
-});
-
-test("refuses a spec build whose agent commit carries a Factory-Built trailer under the marker", () => {
-  const answer = pushOrRefuse({ ...specBuild, commits: [{ factoryBuilt: ["#7"] }, { factoryBuilt: ["#8"] }] });
-
-  assert.equal(answer.action, "refuse");
-  assert.match(answer.reason, /Factory-Built/);
-});
-
-for (const factoryBuilt of [[], ["#8"], ["#7", "#8"]]) {
-  test(`refuses a spec build whose tip carries ${JSON.stringify(factoryBuilt)}, not the ticket's marker alone`, () => {
-    const answer = pushOrRefuse({ ...specBuild, commits: [{ factoryBuilt }, { factoryBuilt: [] }] });
-
-    assert.deepEqual(answer, {
-      action: "refuse",
-      reason: "The last commit is not the factory's own, which marks #7 as built.",
-    });
-  });
-}
-
-test("answers nothing for a spec build whose only commit is the factory's marker", () => {
-  const answer = pushOrRefuse({ ...specBuild, commits: [{ factoryBuilt: ["#7"] }] });
-
-  assert.equal(answer.action, "nothing");
 });

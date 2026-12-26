@@ -4,6 +4,7 @@ pull request #{{PR_NUMBER}}, and you know only what you read.
 Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 
 - fixed point: `origin/{{BASE_REF}}`
+- what to review: {{SCOPE}}
 - spec: /tmp/review-spec.md, the ticket, or for a spec's pull request the
   spec and then each of its tickets, each with its comments from people with
   write access
@@ -30,6 +31,13 @@ the implementer's run and CI already cover this head. Run builds in the
 foreground. The workflow pushes your commits.
 Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
 `.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
+
+When the pull request holds a fix, check it as
+docs/agents/fixing-a-mistake.md, "Reviewing a fix", says: that decides what
+counts as a fix. Correct each missed use yourself, like any other finding. A
+missing or incomplete list is the one finding you leave without a stop reason:
+minor, with the complete list in your verdict, under Spec. The fixes you
+commit follow that file's three rules.
 
 Mark each finding serious or minor. **Serious**: merged as it was, the
 change would be wrong: a bug, an acceptance criterion missed, a security or

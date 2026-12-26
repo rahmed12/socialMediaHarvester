@@ -35,6 +35,9 @@ export const LOOP_LABELS = [REVIEW, IMPLEMENT];
  */
 export const FACTORY_BRANCH_PREFIX = "agent/";
 
+/** Who the factory's agents commit as: `git config user.name` in every agent job of .github/workflows/agent-*.yml. */
+export const FACTORY_COMMITTER = "agent-factory[bot]";
+
 export type PullRequestState = "OPEN" | "CLOSED" | "MERGED";
 
 /**
@@ -50,6 +53,10 @@ export interface PullRequestHistory {
   /** Comments by people with write access, the factory's included, oldest first. */
   comments: { body: string; at: string }[];
 }
+
+/** When any of these labels last went on, in milliseconds; -Infinity when none ever did. */
+export const lastAdded = ({ labelsAdded }: Pick<PullRequestHistory, "labelsAdded">, ...labels: string[]): number =>
+  Math.max(-Infinity, ...labelsAdded.filter(({ label }) => labels.includes(label)).map(({ at }) => Date.parse(at)));
 
 /**
  * Why a pull request is not a factory pull request, which
@@ -67,8 +74,8 @@ export function whyNotTheFactorys(pr: { headRefName: string; isCrossRepository: 
 export const short = (sha: string) => sha.slice(0, 7);
 
 /**
- * Why the factory adds a loop label itself: docs/agents/software-factory.md,
- * "The review loop", says what each kind is for.
+ * Why the factory adds a loop label itself:
+ * docs/agents/software-factory-review-loop.md says what each kind is for.
  */
 export const ROUND_KINDS = ["review", "ci", "update", "unreviewed", "retry"] as const;
 
@@ -81,7 +88,7 @@ const tagLine = (tag: string) => `\`factory:${tag}\``;
 /**
  * Ends the comment the factory posts just before it adds a loop label itself,
  * since a label event can't tell the factory from the maintainer:
- * docs/agents/software-factory.md, "The review loop".
+ * docs/agents/software-factory-review-loop.md.
  */
 export const roundMarker = (kind: RoundKind, label: string) => tagLine(`round ${kind} ${label}`);
 
@@ -119,6 +126,32 @@ export const cleanMergeMarker = (merge: string, startedFrom: string) => tagLine(
  */
 export const readyMarker = (commit: string) => tagLine(`ready ${commit}`);
 
+/**
+ * Ends agent-ci-result.yml's comment when it makes a spec's final pull request
+ * a draft again, so it may mark the same commit ready once more: a draft
+ * without one is a person's.
+ */
+export const draftMarker = (commit: string) => tagLine(`draft ${commit}`);
+
+/** A merge of the base whose conflicts an agent resolved, and the head it merged into. */
+export interface ResolvedMarker {
+  merge: string;
+  startedFrom: string;
+}
+
+/**
+ * Ends update-branch's report on such a merge into a spec's final pull request, whose review covers only that. When
+ * that report is missing, agent-ci-result.yml's comment as it asks for the review.
+ */
+export const resolvedMarker = ({ merge, startedFrom }: ResolvedMarker) => tagLine(`resolved ${merge} ${startedFrom}`);
+
+/**
+ * Ends agent-ci-result.yml's comment when CI failed on a spec's final pull
+ * request, before it starts agent-fix-spec.yml: the commit CI failed on. Each
+ * is a round.
+ */
+export const fixMarker = (commit: string) => tagLine(`fix ${commit}`);
+
 /** What agent-ci-result.yml decided about merging a commit: merged it, saw GitHub refuse it, or left it to a person. */
 export const MERGE_KINDS = ["merge", "refused", "leave"] as const;
 export type MergeKind = (typeof MERGE_KINDS)[number];
@@ -151,6 +184,9 @@ const ROUND = /^factory:round (\S+) (\S+)$/;
 const REVIEWED = /^factory:reviewed ([0-9a-f]{40}) risk:(\S+) door:(\S+)$/;
 const CLEAN_MERGE = /^factory:clean-merge ([0-9a-f]{40}) ([0-9a-f]{40})$/;
 const READY = /^factory:ready ([0-9a-f]{40})$/;
+const DRAFT = /^factory:draft ([0-9a-f]{40})$/;
+const RESOLVED = /^factory:resolved ([0-9a-f]{40}) ([0-9a-f]{40})$/;
+const FIX = /^factory:fix ([0-9a-f]{40})$/;
 const MERGE = /^factory:merge (\S+) ([0-9a-f]{40})$/;
 
 /** The last tag of a comment's closing block that matches the pattern. */
@@ -191,6 +227,19 @@ export function readCleanMergeMarker(body: string): { merge: string; startedFrom
 
 export function readReadyMarker(body: string): string | null {
   return closingTag(body, READY)?.[1] ?? null;
+}
+
+export function readDraftMarker(body: string): string | null {
+  return closingTag(body, DRAFT)?.[1] ?? null;
+}
+
+export function readResolvedMarker(body: string): ResolvedMarker | null {
+  const match = closingTag(body, RESOLVED);
+  return match ? { merge: match[1], startedFrom: match[2] } : null;
+}
+
+export function readFixMarker(body: string): string | null {
+  return closingTag(body, FIX)?.[1] ?? null;
 }
 
 export function readMergeMarker(body: string): { kind: MergeKind; commit: string } | null {
