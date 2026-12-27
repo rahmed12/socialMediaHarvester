@@ -3,8 +3,8 @@
 // added the label, only CI counts: merge.ts decides which pull requests the
 // factory merges by itself. No GitHub calls: plain data in, an action and its
 // reason out. Node runs it with no packages.
-import { FACTORY_BRANCH_PREFIX, IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestState, short, whyNotTheFactorys } from "./factory.ts";
-import { type CiResult, FAILING, type ResultPullRequest, WAIT_LIMIT } from "./results.ts";
+import { FACTORY_BRANCH_PREFIX, IN_PROGRESS, lastAdded, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, short, whyNotTheFactorys } from "./factory.ts";
+import { type CiResult, FAILING, type ResultPullRequest } from "./results.ts";
 import type { JobResult } from "./review-run.ts";
 
 export interface MergeStepFacts {
@@ -18,6 +18,8 @@ export interface MergeStepFacts {
   unknownSince: string | null;
   /** How often GitHub refused to merge this head in this run. */
   refused: number;
+  /** Every label ever added, oldest first. Read only when `needs-a-human` is on, and empty otherwise. */
+  labelsAdded: PullRequestHistory["labelsAdded"];
   defaultBranch: string;
   pullRequest: Pick<
     ResultPullRequest,
@@ -40,6 +42,12 @@ export type MergeStep =
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
+
+/**
+ * How long an agent's run or a person's session may hold the merge up: the longest agent job is capped at 90 minutes.
+ * With the waits after it, it has to fit in agent-merge.yml's `timeout-minutes`, or a stop loses its own reason.
+ */
+export const AGENT_LIMIT = 3 * HOUR;
 
 /** How long CI may take to register on a head: it takes seconds. */
 export const CI_START_LIMIT = 15 * MINUTE;
@@ -65,15 +73,21 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   const notMerged = whyNotMergedHere(facts);
   if (notMerged) return { action: "decline", reason: `\`${MERGE}\` came off and nothing was merged. ${notMerged}` };
 
+  // By when the labels went on, not by what this run saw first: a stop can land before its first look. One in the same
+  // second counts as later, since not merging can be undone.
+  if (pr.labels.includes(PARKED) && lastAdded(facts, PARKED) >= lastAdded(facts, MERGE)) {
+    return stop(`\`${PARKED}\` went on after \`${MERGE}\`, so nothing was merged. If a run of the factory added it, that run's comment says why.`);
+  }
+
   const head = short(pr.head);
   const since = (at: string) => Date.parse(facts.now) - Date.parse(at);
   // Before the conflict: update-branch may be settling it.
   if (pr.labels.includes(IN_PROGRESS)) {
-    if (since(facts.labelsSince) <= WAIT_LIMIT) {
+    if (since(facts.labelsSince) <= AGENT_LIMIT) {
       return { action: "wait", reason: `It has \`${IN_PROGRESS}\`: a factory run or a person's session is working on it.` };
     }
     return stop(
-      `\`${IN_PROGRESS}\` has been on for ${WAIT_LIMIT / HOUR} hours, so nothing was merged. If nothing is working on it any more, take it off.`,
+      `\`${IN_PROGRESS}\` has been on for ${AGENT_LIMIT / HOUR} hours, so nothing was merged. If nothing is working on it any more, take it off.`,
     );
   }
   // Before CI: GitHub starts none on a conflict, so waiting for it would never end.
@@ -130,7 +144,7 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
 const stop = (reason: string): MergeStep => ({ action: "stop", reason });
 
 function whyNotMergedHere({ pullRequest: pr, defaultBranch }: MergeStepFacts): string | null {
-  // `needs-a-human` doesn't count: the maintainer puts `agent:merge` on a stopped one to approve it.
+  // `needs-a-human` doesn't count here: the maintainer puts `agent:merge` on a stopped one to approve it. A later stop does, in nextMergeStep.
   const notTheFactorys = whyNotTheFactorys({ ...pr, labels: pr.labels.filter((label) => label !== PARKED) });
   if (notTheFactorys) return `${notTheFactorys} Merge it yourself.`;
   if (pr.baseRefName !== defaultBranch) {

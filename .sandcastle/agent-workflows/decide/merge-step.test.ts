@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
-import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT, afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
+import { AGENT_LIMIT, CI_LIMIT, CI_START_LIMIT, LABEL_START_LIMIT, MERGEABLE_LIMIT, afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
 import { after, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
 
 const EARLIER_COMMIT = "1111111000000000000000000000000000000000";
@@ -14,6 +14,7 @@ function facts(overrides: Partial<MergeStepFacts> = {}, pullRequest: Partial<Mer
     labelsSince: after(NOW, -60_000),
     unknownSince: null,
     refused: 0,
+    labelsAdded: [],
     defaultBranch: "main",
     pullRequest: {
       state: "OPEN",
@@ -29,6 +30,9 @@ function facts(overrides: Partial<MergeStepFacts> = {}, pullRequest: Partial<Mer
     ...overrides,
   };
 }
+
+/** These labels added in this order, a minute apart. */
+const added = (...labels: string[]) => labels.map((label, i) => ({ label, at: after(NOW, (i - labels.length) * 60_000) }));
 
 const action = (...given: Parameters<typeof facts>) => nextMergeStep(facts(...given)).action;
 
@@ -117,8 +121,6 @@ describe("a conflict with the base", () => {
 });
 
 describe("something else at work on the pull request", () => {
-  const HOUR = 60 * 60 * 1000;
-
   test("a run or a person's session is waited for, green CI or a conflict notwithstanding", () => {
     for (const mergeable of ["MERGEABLE", "CONFLICTING"] as const) {
       const step = nextMergeStep(facts({}, { labels: [MERGE, IN_PROGRESS], mergeable }));
@@ -132,20 +134,20 @@ describe("something else at work on the pull request", () => {
     for (const label of [REVIEW, IMPLEMENT]) assert.equal(action({}, { labels: [MERGE, label] }), "wait");
   });
 
-  test("that never ends stops after four hours, naming the label", () => {
+  test("that never ends stops once its limit has passed, naming the label", () => {
     const busy = (ms: number) => facts({ labelsSince: after(NOW, -ms) }, { labels: [MERGE, IN_PROGRESS] });
 
-    assert.equal(nextMergeStep(busy(4 * HOUR)).action, "wait");
-    const step = nextMergeStep(busy(4 * HOUR + 1000));
+    assert.equal(nextMergeStep(busy(AGENT_LIMIT)).action, "wait");
+    const step = nextMergeStep(busy(AGENT_LIMIT + 1000));
     assert.equal(step.action, "stop");
-    assert.match(step.reason, /^`agent:in-progress` has been on for 4 hours, so nothing was merged/);
+    assert.match(step.reason, /^`agent:in-progress` has been on for 3 hours, so nothing was merged/);
   });
 
-  test("a label whose run never starts stops after 15 minutes, naming it", () => {
+  test("a label whose run never starts stops once its limit has passed, naming it", () => {
     const lost = (ms: number) => facts({ labelsSince: after(NOW, -ms) }, { labels: [MERGE, REVIEW] });
 
-    assert.equal(nextMergeStep(lost(HOUR / 4)).action, "wait");
-    const step = nextMergeStep(lost(HOUR / 4 + 1000));
+    assert.equal(nextMergeStep(lost(LABEL_START_LIMIT)).action, "wait");
+    const step = nextMergeStep(lost(LABEL_START_LIMIT + 1000));
     assert.equal(step.action, "stop");
     assert.match(step.reason, /^`agent:review` has been on for 15 minutes and its run has not started, so nothing was merged/);
   });
@@ -164,6 +166,36 @@ describe("a merge GitHub refused", () => {
   });
 });
 
+describe("a stop for a person after `agent:merge` went on", () => {
+  const stopped = { labelsAdded: added(PARKED, MERGE, PARKED) };
+
+  test("merges nothing although CI is green, and says why", () => {
+    assert.deepEqual(nextMergeStep(facts(stopped, { labels: [MERGE, PARKED] })), {
+      action: "stop",
+      reason: "`needs-a-human` went on after `agent:merge`, so nothing was merged. If a run of the factory added it, that run's comment says why.",
+    });
+  });
+
+  test("counts at once, whatever else the merge would wait or stop for", () => {
+    for (const label of [IN_PROGRESS, REVIEW]) {
+      const step = nextMergeStep(facts({ ...stopped, ci: null }, { labels: [MERGE, PARKED, label], mergeable: "CONFLICTING" }));
+
+      assert.equal(step.action, "stop");
+      assert.match(step.reason, /^`needs-a-human` went on after/);
+    }
+  });
+
+  test("in the same second counts as after it: GitHub's times can't tell, and not merging can be undone", () => {
+    const labelsAdded = [PARKED, MERGE].map((label) => ({ label, at: NOW }));
+
+    assert.equal(action({ labelsAdded }, { labels: [MERGE, PARKED] }), "stop");
+  });
+
+  test("taken off again by the next run no longer counts", () => {
+    assert.equal(action(stopped, { labels: [MERGE] }), "merge");
+  });
+});
+
 describe("whose pull request it is", () => {
   test("a person's, or one from a fork, is declined", () => {
     assert.match(nextMergeStep(facts({}, { headRefName: "fix-login" })).reason, /does not start `agent\/`/);
@@ -178,8 +210,10 @@ describe("whose pull request it is", () => {
     assert.match(step.reason, /goes into `agent\/spec-100`/);
   });
 
-  test("one that had stopped for a person is merged, since the maintainer's label is the approval", () => {
-    assert.equal(action({}, { labels: [MERGE, PARKED] }), "merge");
+  test("one that had stopped for a person before `agent:merge` went on is merged, since that label is the approval", () => {
+    assert.equal(action({ labelsAdded: added(PARKED, MERGE) }, { labels: [MERGE, PARKED] }), "merge");
+    // Stopped, approved, stopped again, approved again.
+    assert.equal(action({ labelsAdded: added(PARKED, MERGE, PARKED, MERGE) }, { labels: [MERGE, PARKED] }), "merge");
   });
 
   test("one closed or merged meanwhile, or whose label came off, is left alone", () => {

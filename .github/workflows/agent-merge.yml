@@ -18,9 +18,13 @@ name: Agent — Merge A Pull Request
 #   own reason. While an agent or a person's session is on the pull request,
 #   or an agent's run is about to start, it waits for that first.
 #
-#   Taking `agent:merge` off while it waits calls the merge off. Until it has
-#   merged or stopped, the run changes nothing on the pull request, so one
-#   called off is as it was, `needs-a-human` included.
+#   A `needs-a-human` that goes on after `agent:merge` stops the merge. One
+#   that was there before doesn't: the label is the approval.
+#
+#   Taking `agent:merge` off while it waits calls the merge off. Until it
+#   merges or stops, the run changes no label, so `needs-a-human` stays on one
+#   called off. Only a draft it marked ready before GitHub refused the merge
+#   stays ready.
 #
 #   Only the factory's own pull requests, into the default branch. On any
 #   other the label comes off again, with a comment. A fork's never starts it.
@@ -52,6 +56,7 @@ on:
 permissions:
   contents: read # the checkout of the decision module
   pull-requests: read
+  issues: read # when the labels went on
   actions: read # CI's runs
 
 # A group of its own, not the `agent-pr-<n>` of the workflows that push to the
@@ -75,7 +80,7 @@ jobs:
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    # The most GitHub allows: WAIT_LIMIT for an agent (results.ts), then CI_LIMIT for CI (merge-step.ts).
+    # The most GitHub allows, and more than the limits of merge-step.ts add up to, so a wait ends with its own reason.
     timeout-minutes: 360
 
     outputs:
@@ -107,6 +112,7 @@ jobs:
           pr="$RUNNER_TEMP/pr.json"
           ci="$RUNNER_TEMP/ci.json"
           answer="$RUNNER_TEMP/next.json"
+          added="$RUNNER_TEMP/labels-added.json"
 
           # `&&` throughout: `set -e` is off inside a function an `if` calls.
           read_pull_request() {
@@ -118,7 +124,18 @@ jobs:
                 --jq '.workflow_runs | sort_by(.created_at) | last
                       | if . == null then null else
                           {commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end),
-                           startedAt: .run_started_at, url: .html_url} end' > "$ci"
+                           startedAt: .run_started_at, url: .html_url} end' > "$ci" &&
+              read_labels_added
+          }
+
+          # Only with needs-a-human on: the times say whether it stopped before agent:merge went on, or after.
+          read_labels_added() {
+            if ! jq -e '.labels | index("needs-a-human")' "$pr" > /dev/null; then
+              echo "[]" > "$added"
+              return
+            fi
+            gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
+              --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' | jq -s . > "$added"
           }
 
           # A draft can't be merged, and the implementer opens drafts.
@@ -164,10 +181,10 @@ jobs:
             else
               unknown_since=""
             fi
-            jq -n --slurpfile pr "$pr" --slurpfile ci "$ci" --arg now "$now" --arg headSince "$head_since" \
+            jq -n --slurpfile pr "$pr" --slurpfile ci "$ci" --slurpfile added "$added" --arg now "$now" --arg headSince "$head_since" \
               --arg labelsSince "$labels_since" --arg unknownSince "$unknown_since" --argjson refused "$refused" --arg defaultBranch "$DEFAULT_BRANCH" \
               '{$now, $headSince, $labelsSince, unknownSince: (if $unknownSince == "" then null else $unknownSince end),
-                $refused, $defaultBranch, pullRequest: $pr[0], ci: $ci[0]}' \
+                $refused, $defaultBranch, labelsAdded: $added[0], pullRequest: $pr[0], ci: $ci[0]}' \
               | node .sandcastle/agent-workflows/decide/cli.ts merge-step > "$answer"
             action="$(jq -r .action "$answer")"
             # Once each: a wait asks every half minute.
