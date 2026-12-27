@@ -16,6 +16,8 @@ Uses checked:
 
 Name each use and say whether it needed a change and why. When nothing else uses the code, write `Uses checked: none`, and what you searched for.
 
+**When a second fix fails for the same reason**, stop before trying a third: write down what both fixes took for granted, and check that first.
+
 **A pull request behind its base**: the base may hold uses your branch doesn't have, so search it too, with `git grep <name> origin/<base>`. When one of those needs a change, merge the base in first and fix it here. A factory run can't push such a merge, so it lists the use as `needs a change, only on <base>`.
 
 **A use in a file you may not change**: list it as `needs a change, left for a person`.

@@ -48,6 +48,7 @@ Introduce an abstraction (an interface, a base class, a factory) only when it so
 - Database operations that must succeed or fail together run in one reactive transaction: a `@Transactional` service method returning `Mono`/`Flux`, or `TransactionalOperator` around only the part of a pipeline that needs it.
 - Transactional work executes within the same reactive pipeline and transaction context: it is composed into the returned `Mono`/`Flux`, never started in a separate `subscribe()` or on another pipeline.
 - `@Transactional` works through the Spring proxy, so a call from another method in the same class bypasses it. Put the transaction boundary on the service method other beans call, use `TransactionalOperator`, or move the transactional operation to another service when it belongs there.
+- Work that can run again (a scheduled job, a retry, a webhook, a startup step) is safe to run twice: a rerun, or a run after a crash halfway, ends in the same correct state.
 - A transaction stays open only around database work. Calls to an external API happen before or after it, so a slow external service never holds a database connection and its locks.
 
 ## Exception handling
