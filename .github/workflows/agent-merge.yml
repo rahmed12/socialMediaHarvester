@@ -1,0 +1,290 @@
+name: Agent — Merge A Pull Request
+
+# Merges a factory pull request into `main` once CI has passed on its newest
+# commit. No agent runs here.
+#
+# WHAT TRIGGERS IT
+#   The `agent:merge` label on a pull request. Whoever adds it, the step does
+#   the same: the maintainer's label is their approval, so only CI counts, not
+#   the points, the risk or the files.
+#
+# WHAT IT DOES
+#   Reads the pull request and CI's latest run on its head every half minute,
+#   asks the decision module (.sandcastle/agent-workflows/decide/merge-step.ts)
+#   each time, and carries out the answer. It merges exactly the commit CI
+#   passed on: GitHub refuses the merge when the head has moved, and the new
+#   head then waits for its own CI. Failed CI, a conflict with the base, and
+#   CI that never starts or never ends each stop at `needs-a-human` with their
+#   own reason. Taking `agent:merge` off while it waits calls the merge off.
+#
+#   Only the factory's own pull requests, into the default branch. On any
+#   other the label comes off again, with a comment. A fork's never starts it.
+#
+# WHEN THE LABEL STARTS NOTHING
+#   GitHub starts no `pull_request` workflow on a pull request that conflicts
+#   with its base, or whose newest commit says `[skip ci]`:
+#   docs/agents/software-factory-merging.md, "With `agent:merge`".
+#
+# WHAT IT NEEDS
+#   secrets.FACTORY_PAT — merges, labels and comments, on the steps that do.
+#     A merge made with GITHUB_TOKEN would start no CI on `main`.
+#   secrets.GITHUB_TOKEN — supplied by Actions, only reads.
+#   The `agent:merge` label: scripts/create-github-labels.
+#
+# WHOSE COPY RUNS
+#   `pull_request` runs the pull request's own copy of this file, with the
+#   default branch's decision module. Why that copy is no agent's code:
+#   docs/agents/software-factory.md, "The push job".
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read # the checkout of the decision module
+  pull-requests: read
+  actions: read # CI's runs
+
+# The group of the workflows that push to the pull request's branch, so it
+# never merges under an agent at work. Every other label gets a throwaway
+# group of its own.
+concurrency:
+  group: ${{ github.event.label.name == 'agent:merge' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  merge:
+    if: >-
+      github.event.label.name == 'agent:merge' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    # Above CI_LIMIT, which stops one CI run (merge-step.ts), and below WAIT_LIMIT
+    # (results.ts), when agent-ci-result.yml gives up on `agent:in-progress`.
+    timeout-minutes: 180
+
+    outputs:
+      claimed: ${{ steps.merge.outputs.claimed }}
+      action: ${{ steps.merge.outputs.action }}
+      reason: ${{ steps.merge.outputs.reason }}
+
+    steps:
+      - name: Checkout the decision module
+        # The default branch's, whatever the PR says.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Wait for CI on the head, then merge exactly that commit
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          pr="$RUNNER_TEMP/pr.json"
+          ci="$RUNNER_TEMP/ci.json"
+          answer="$RUNNER_TEMP/next.json"
+
+          # `&&` throughout: `set -e` is off inside a function an `if` calls.
+          read_pull_request() {
+            gh pr view "$PR_NUMBER" \
+              --json number,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,labels \
+              --jq '{number, state, isDraft, head: .headRefOid, headRefName, baseRefName, isCrossRepository, mergeable,
+                     labels: [.labels[].name]}' > "$pr" &&
+              gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$(jq -r .head "$pr")&event=pull_request&per_page=20" \
+                --jq '.workflow_runs | sort_by(.created_at) | last
+                      | if . == null then null else
+                          {commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end),
+                           startedAt: .run_started_at, url: .html_url} end' > "$ci"
+          }
+
+          # A draft can't be merged, and the implementer opens drafts.
+          merge() {
+            if [ "$(jq .isDraft "$pr")" = "true" ]; then
+              GH_TOKEN="$MERGE_TOKEN" gh pr ready "$PR_NUMBER" || return 1
+            fi
+            GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --squash --match-head-commit "$(jq -r .commit "$answer")"
+          }
+
+          # The other workflows leave the PR alone from here until `finish`.
+          claim() {
+            # A fresh clone of this repository does not have these labels yet.
+            GH_TOKEN="$MERGE_TOKEN" gh label create "agent:in-progress" --color FBCA04 \
+              --description "Something is working on this: a factory run or a person's session" 2> /dev/null || true
+            GH_TOKEN="$MERGE_TOKEN" gh label create "needs-a-human" --color FF69B4 \
+              --description "The factory stopped here. Its comment says why" 2> /dev/null || true
+            GH_TOKEN="$MERGE_TOKEN" gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
+            GH_TOKEN="$MERGE_TOKEN" gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+          }
+
+          finish() {
+            {
+              echo "action=$(jq -r .action "$answer")"
+              echo "reason=$(jq -r .reason "$answer")"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          head="" head_since="" unknown_since="" said="" claimed=false refused=0 unread=0
+          while true; do
+            if ! read_pull_request; then
+              unread=$((unread + 1))
+              if [ "$unread" -ge 5 ]; then
+                echo "::error::GitHub did not answer ${unread} times in a row."
+                exit 1
+              fi
+              sleep 30
+              continue
+            fi
+            unread=0
+            now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            if [ "$(jq -r .head "$pr")" != "$head" ]; then
+              head="$(jq -r .head "$pr")"
+              head_since="$now"
+              refused=0
+            fi
+            if [ "$(jq -r .mergeable "$pr")" = "UNKNOWN" ]; then
+              unknown_since="${unknown_since:-$now}"
+            else
+              unknown_since=""
+            fi
+            jq -n --slurpfile pr "$pr" --slurpfile ci "$ci" --arg now "$now" --arg headSince "$head_since" \
+              --arg unknownSince "$unknown_since" --argjson refused "$refused" --arg defaultBranch "$DEFAULT_BRANCH" \
+              '{$now, $headSince, unknownSince: (if $unknownSince == "" then null else $unknownSince end),
+                $refused, $defaultBranch, pullRequest: $pr[0], ci: $ci[0]}' \
+              | node .sandcastle/agent-workflows/decide/cli.ts merge-step > "$answer"
+            action="$(jq -r .action "$answer")"
+            # Once each: a wait asks every half minute.
+            if [ "$(cat "$answer")" != "$said" ]; then
+              said="$(cat "$answer")"
+              echo "${now} ${said}"
+            fi
+            case "$action" in
+              nothing | decline) finish ;;
+              wait | merge | stop) ;;
+              *)
+                echo "::error::The decision module answered \"$action\", which this step does not know."
+                exit 1
+                ;;
+            esac
+            if [ "$claimed" = false ]; then
+              claim
+              claimed=true
+              echo "claimed=true" >> "$GITHUB_OUTPUT"
+            fi
+            if [ "$action" = stop ]; then finish; fi
+            if [ "$action" = merge ]; then
+              if merge; then finish; fi
+              refused=$((refused + 1))
+              echo "::warning::GitHub refused the merge; the error is above."
+            fi
+            sleep 30
+          done
+
+  # The report on the pull request and the label steps, however the job above ended.
+  finish:
+    needs: merge
+    if: >-
+      always() &&
+      github.event.label.name == 'agent:merge' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the decision module
+
+    steps:
+      - name: Checkout the decision module
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Report back on the pull request
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JOB_RESULT: ${{ needs.merge.result }}
+          CLAIMED: ${{ needs.merge.outputs.claimed }}
+          ACTION: ${{ needs.merge.outputs.action }}
+          REASON: ${{ needs.merge.outputs.reason }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/after.json"
+          state="$(gh pr view "$PR_NUMBER" --json state --jq .state)"
+          jq -n --arg state "$state" --arg job "$JOB_RESULT" --arg claimed "$CLAIMED" --arg action "$ACTION" --arg reason "$REASON" \
+            '{$state, $job, claimed: ($claimed == "true"), answer: (if $action == "" then null else {$action, $reason} end)}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts merge-run > "$answer"
+          jq . "$answer"
+          case "$(jq -r .action "$answer")" in
+            nothing) exit 0 ;;
+            report) ;;
+            stop) gh pr edit "$PR_NUMBER" --add-label "needs-a-human" ;;
+            *)
+              echo "::error::The decision module gave an answer this step does not know."
+              exit 1
+              ;;
+          esac
+          {
+            jq -r .reason "$answer"
+            echo ""
+            printf '[Logs](%s).\n' "$RUN_URL"
+            echo ""
+            echo "\`factory:status\`"
+          } > "$RUNNER_TEMP/report.md"
+          if ! gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"; then
+            # Merged: needs-a-human on a merged pull request would ask a person for nothing.
+            [ "$state" = "MERGED" ] || exit 1
+            echo "::warning::It merged, but the comment saying so could not be posted; the error is above."
+          fi
+
+      - name: Stop for a person when reporting failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" != "MERGED" ] || exit 0
+          gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
+          printf '%s\n' "Reporting on the merge step failed — [logs](${RUN_URL}). The logs say what happened. Add \`agent:merge\` again to retry." "" \
+            "\`factory:status\`" > "$RUNNER_TEMP/report.md"
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"
+
+      - name: Always take agent:merge and agent:in-progress off
+        # Last, so agent-ci-result.yml and agent-check-conflicts.yml never see
+        # a stopped pull request without `needs-a-human`. With `agent:merge`
+        # off, adding it again starts a new run. On a pull request this run
+        # never claimed, `agent:in-progress` is someone else's.
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          CLAIMED: ${{ needs.merge.outputs.claimed }}
+          ACTION: ${{ needs.merge.outputs.action }}
+        run: |
+          gh pr edit "$PR_NUMBER" --remove-label "agent:merge" || true
+          # Without an answer, the run may have ended halfway through claiming.
+          if [ "$CLAIMED" = "true" ] || [ -z "$ACTION" ]; then
+            gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
+          fi

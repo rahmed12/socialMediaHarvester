@@ -9,6 +9,7 @@ import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mayFixSpec } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
 import { mergeOrLeave } from "./merge.ts";
+import { afterMergeRun, nextMergeStep } from "./merge-step.ts";
 import { pushOrRefuse } from "./push.ts";
 import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
@@ -24,6 +25,8 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   results: resultsAnswer,
   "fix-spec": mayFixSpec,
   merge: mergeOrLeave,
+  "merge-step": nextMergeStep,
+  "merge-run": afterMergeRun,
   "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
   "factory-pull-requests": factoryPullRequests,
   "final-description": finalDescription,

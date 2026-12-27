@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import { IN_PROGRESS, MERGE as MERGE_LABEL, PARKED, REVIEW } from "./factory.ts";
 import { afterUpdate, checkConflicts, mayUpdate, type OpenPullRequest, type UpdatedFacts } from "./update-branch.ts";
 
 const STARTED_FROM = "5a5a000000000000000000000000000000000000";
@@ -75,6 +75,15 @@ test("leaves a conflicting pull request the factory stopped on, or that an agent
     },
     { number: 309, reason: "An agent is working on it now; the next check looks again." },
   ]);
+});
+
+test("leaves a conflicting pull request with agent:merge, whose own step stops it for a person", () => {
+  const check = checkConflicts([
+    pullRequest(310, { mergeable: "CONFLICTING", labels: [MERGE_LABEL] }),
+    pullRequest(311, { mergeable: "UNKNOWN", labels: [MERGE_LABEL] }),
+  ]);
+
+  assert.deepEqual([check.update, check.recheck, numbers(check.leave)], [[], [], [310, 311]]);
 });
 
 test("a run started for an open pull request whose branch is in this repository updates it", () => {

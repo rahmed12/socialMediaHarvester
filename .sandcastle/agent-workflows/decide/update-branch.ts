@@ -9,6 +9,7 @@ import {
   resolvedMarker,
   REVIEW,
   roundMarker,
+  whyLeftToTheMergeStep,
   whyNotTheFactorys,
 } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
@@ -40,7 +41,7 @@ type Action = keyof ConflictCheck;
 
 function verdictOn(pr: OpenPullRequest): [Action, string] {
   // With `needs-a-human`, a run that failed or was refused ended here, so a timer would only repeat it.
-  const leftAlone = whyNotTheFactorys(pr);
+  const leftAlone = whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
   if (leftAlone) return ["leave", leftAlone];
   if (pr.labels.includes(IN_PROGRESS)) {
     return ["leave", "An agent is working on it now; the next check looks again."];

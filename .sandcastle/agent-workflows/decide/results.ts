@@ -24,6 +24,7 @@ import {
   resolvedMarker,
   roundMarker,
   short,
+  whyLeftToTheMergeStep,
   whyNotTheFactorys,
 } from "./factory.ts";
 import { owedReview, type SpecProgress, stillOpen } from "./final-pull-request.ts";
@@ -101,7 +102,7 @@ export type ResultStep =
 export const WAIT_LIMIT = 4 * 60 * 60 * 1000;
 
 /** GitHub's conclusions that say the code fails; `cancelled` is a newer push's or a person's. */
-const FAILING = ["failure", "timed_out"];
+export const FAILING = ["failure", "timed_out"];
 
 export function afterResults(facts: ResultFacts): ResultStep {
   const { pullRequest: pr, spec } = facts;
@@ -279,7 +280,7 @@ export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
 export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "isCrossRepository" | "labels">) {
   if (pr.state !== "OPEN") return `The pull request is ${pr.state.toLowerCase()}.`;
-  return whyNotTheFactorys(pr);
+  return whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
 }
 
 function fixCi(facts: ResultFacts, head: string): ResultStep {
