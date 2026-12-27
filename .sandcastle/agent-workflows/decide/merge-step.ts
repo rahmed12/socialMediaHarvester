@@ -3,8 +3,8 @@
 // added the label, only CI counts: merge.ts decides which pull requests the
 // factory merges by itself. No GitHub calls: plain data in, an action and its
 // reason out. Node runs it with no packages.
-import { FACTORY_BRANCH_PREFIX, MERGE, type Mergeable, PARKED, type PullRequestState, short, whyNotTheFactorys } from "./factory.ts";
-import { type CiResult, FAILING } from "./results.ts";
+import { FACTORY_BRANCH_PREFIX, IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestState, short, whyNotTheFactorys } from "./factory.ts";
+import { type CiResult, FAILING, type ResultPullRequest, WAIT_LIMIT } from "./results.ts";
 import type { JobResult } from "./review-run.ts";
 
 export interface MergeStepFacts {
@@ -12,21 +12,17 @@ export interface MergeStepFacts {
   now: string;
   /** When this run first saw the head: a commit's own date can be long before its push. */
   headSince: string;
+  /** Since when this run has seen the labels it has now. */
+  labelsSince: string;
   /** Since when GitHub has not said whether the head merges with its base; null when it has. */
   unknownSince: string | null;
   /** How often GitHub refused to merge this head in this run. */
   refused: number;
   defaultBranch: string;
-  pullRequest: {
-    number: number;
-    state: PullRequestState;
-    head: string;
-    headRefName: string;
-    baseRefName: string;
-    isCrossRepository: boolean;
-    mergeable: Mergeable;
-    labels: string[];
-  };
+  pullRequest: Pick<
+    ResultPullRequest,
+    "state" | "head" | "headRefName" | "baseRefName" | "isCrossRepository" | "mergeable" | "labels"
+  >;
   /** CI's latest run on the head; null when it has none. */
   ci: CiResult | null;
 }
@@ -43,12 +39,19 @@ export type MergeStep =
   | { action: "merge"; commit: string; reason: string };
 
 const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 
-/** How long CI may take to register on a head, or GitHub to work out whether it merges: both take seconds. */
+/** How long CI may take to register on a head: it takes seconds. */
 export const CI_START_LIMIT = 15 * MINUTE;
 
+/** How long GitHub may take to work out whether a head merges: it takes seconds. */
+export const MERGEABLE_LIMIT = 15 * MINUTE;
+
+/** How long a label may wait for its run while nothing is at work on the pull request: it takes a minute or two. */
+export const LABEL_START_LIMIT = 15 * MINUTE;
+
 /** How long a CI run may take: ci.yml's jobs that wait for one another are capped at 40 minutes each, plus time queued. */
-export const CI_LIMIT = 120 * MINUTE;
+export const CI_LIMIT = 2 * HOUR;
 
 /** Refusals of one head before it stops: a refusal can be GitHub not having caught up yet. */
 const REFUSALS = 3;
@@ -63,11 +66,30 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   if (notMerged) return { action: "decline", reason: `\`${MERGE}\` came off and nothing was merged. ${notMerged}` };
 
   const head = short(pr.head);
+  const since = (at: string) => Date.parse(facts.now) - Date.parse(at);
+  // Before the conflict: update-branch may be settling it.
+  if (pr.labels.includes(IN_PROGRESS)) {
+    if (since(facts.labelsSince) <= WAIT_LIMIT) {
+      return { action: "wait", reason: `It has \`${IN_PROGRESS}\`: a factory run or a person's session is working on it.` };
+    }
+    return stop(
+      `\`${IN_PROGRESS}\` has been on for ${WAIT_LIMIT / HOUR} hours, so nothing was merged. If nothing is working on it any more, take it off.`,
+    );
+  }
   // Before CI: GitHub starts none on a conflict, so waiting for it would never end.
   if (pr.mergeable === "CONFLICTING") {
     return stop(`${head} conflicts with \`${pr.baseRefName}\`, so nothing was merged, and GitHub starts no CI until that is settled.`);
   }
-  const since = (at: string) => Date.parse(facts.now) - Date.parse(at);
+  const starting = LOOP_LABELS.find((label) => pr.labels.includes(label));
+  if (starting) {
+    if (since(facts.labelsSince) <= LABEL_START_LIMIT) {
+      return { action: "wait", reason: `It has \`${starting}\`: an agent's run on it is about to start.` };
+    }
+    return stop(
+      `\`${starting}\` has been on for ${LABEL_START_LIMIT / MINUTE} minutes and its run has not started, so nothing was merged. ` +
+        "Take it off; for that run after all, put it on again.",
+    );
+  }
   if (!ci || ci.commit !== pr.head) {
     if (since(facts.headSince) <= CI_START_LIMIT) return { action: "wait", reason: `CI has not registered on ${head} yet.` };
     return stop(
@@ -80,7 +102,7 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
       return { action: "wait", reason: `CI is still running on ${head}.` };
     }
     return stop(
-      `[CI](${ci.url}) has not finished on ${head} in ${CI_LIMIT / (60 * MINUTE)} hours, so nothing was merged. Cancel it and re-run it.`,
+      `[CI](${ci.url}) has not finished on ${head} in ${CI_LIMIT / HOUR} hours, so nothing was merged. Cancel it and re-run it.`,
     );
   }
   if (FAILING.includes(ci.conclusion)) return stop(`[CI](${ci.url}) failed on ${head}, so nothing was merged.`);
@@ -88,11 +110,11 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
     return stop(`[CI](${ci.url}) ended \`${ci.conclusion}\` on ${head}, which says nothing about the code, so nothing was merged. Re-run it.`);
   }
   if (pr.mergeable !== "MERGEABLE") {
-    if (since(facts.unknownSince ?? facts.now) <= CI_START_LIMIT) {
+    if (since(facts.unknownSince ?? facts.now) <= MERGEABLE_LIMIT) {
       return { action: "wait", reason: `GitHub has not worked out yet whether ${head} merges with \`${pr.baseRefName}\`.` };
     }
     return stop(
-      `GitHub has not worked out in ${CI_START_LIMIT / MINUTE} minutes whether ${head} merges with \`${pr.baseRefName}\`, so nothing was merged.`,
+      `GitHub has not worked out in ${MERGEABLE_LIMIT / MINUTE} minutes whether ${head} merges with \`${pr.baseRefName}\`, so nothing was merged.`,
     );
   }
   if (facts.refused >= REFUSALS) {
@@ -121,8 +143,6 @@ export interface MergeRunFacts {
   /** The pull request's state once the merge job has ended. */
   state: PullRequestState;
   job: JobResult;
-  /** Whether that job got as far as marking the pull request in progress. */
-  claimed: boolean;
   /** What the job ended on, `merge` only once GitHub had merged; null when it ended without an answer. */
   answer: { action: "merge" | "stop" | "decline" | "nothing"; reason: string } | null;
 }
@@ -130,14 +150,14 @@ export interface MergeRunFacts {
 /** `report`: comment the reason. `stop`: `needs-a-human` too. `nothing`: only the log says it. */
 export type MergeRunStep = { action: "report" | "stop" | "nothing"; reason: string };
 
-export function afterMergeRun({ state, job, claimed, answer }: MergeRunFacts): MergeRunStep {
+export function afterMergeRun({ state, job, answer }: MergeRunFacts): MergeRunStep {
   if (answer?.action === "nothing") return { action: "nothing", reason: answer.reason };
-  if (answer?.action === "stop") {
-    return { action: "stop", reason: `${answer.reason}\n\nSettle it, then add \`${MERGE}\` again.` };
+  if (answer?.action === "merge" || answer?.action === "decline") return { action: "report", reason: answer.reason };
+  // Someone merged or closed it since the job read it.
+  if (state !== "OPEN") {
+    return { action: "nothing", reason: `The pull request is ${state.toLowerCase()}, so there is nothing to stop for.` };
   }
-  if (answer) return { action: "report", reason: answer.reason };
-  if (state === "MERGED") return { action: "nothing", reason: "The run ended early, but the pull request is merged." };
-  const step = claimed ? "Waiting for CI and merging" : "Reading or claiming the pull request";
+  if (answer) return { action: "stop", reason: `${answer.reason}\n\nSettle it, then add \`${MERGE}\` again.` };
   const how = job === "failure" ? "failed" : "was cancelled or ran out of time";
-  return { action: "stop", reason: `${step} ${how}, so nothing was merged. Add \`${MERGE}\` again to retry.` };
+  return { action: "stop", reason: `Waiting for CI and merging ${how}, so nothing was merged. Add \`${MERGE}\` again to retry.` };
 }

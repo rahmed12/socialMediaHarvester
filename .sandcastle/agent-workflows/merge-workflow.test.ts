@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,8 @@ interface Poll {
   ci?: string | null;
   /** GitHub refuses this poll's merge. */
   refuses?: boolean;
+  /** Its labels; `agent:merge` alone when left out. */
+  labels?: string[];
   /** Reading the pull request fails. */
   unread?: boolean;
 }
@@ -41,7 +43,7 @@ const line = args.join(" ");
 const root = process.env.RUNNER_TEMP;
 const polls = JSON.parse(readFileSync(root + "/polls.json", "utf8"));
 const slept = existsSync(root + "/slept") ? readFileSync(root + "/slept", "utf8").length : 0;
-const poll = { head: "${HEAD}", state: "OPEN", mergeable: "MERGEABLE", isDraft: false, ci: "success", ...polls[Math.min(slept, polls.length - 1)] };
+const poll = { head: "${HEAD}", state: "OPEN", mergeable: "MERGEABLE", isDraft: false, ci: "success", labels: ["agent:merge"], ...polls[Math.min(slept, polls.length - 1)] };
 const answer = (value) => {
   const jq = args.indexOf("--jq");
   const run = spawnSync("jq", ["-r", jq >= 0 ? args[jq + 1] : "."], { input: JSON.stringify(value), encoding: "utf8" });
@@ -53,13 +55,13 @@ if (line.startsWith("pr view 900")) {
   if (poll.unread) process.exit(1);
   answer({
     number: 900, state: poll.state, headRefOid: poll.head, headRefName: process.env.TEST_BRANCH, baseRefName: "main",
-    isCrossRepository: false, isDraft: poll.isDraft, mergeable: poll.mergeable, labels: [{ name: "agent:merge" }],
+    isCrossRepository: false, isDraft: poll.isDraft, mergeable: poll.mergeable, labels: poll.labels.map((name) => ({ name })),
   });
 }
 if (line.includes("workflows/ci.yml/runs?head_sha=" + poll.head + "&event=pull_request")) {
   const done = poll.ci !== "running";
   answer({ workflow_runs: poll.ci === null ? [] : [{
-    created_at: "2026-12-23T11:00:00Z", run_started_at: new Date().toISOString(), head_sha: poll.head,
+    created_at: "2026-12-23T11:00:00Z", run_started_at: process.env.TEST_CLOCK || new Date().toISOString(), head_sha: poll.head,
     status: done ? "completed" : "in_progress", conclusion: done ? poll.ci : null, html_url: "https://github.test/runs/2",
   }] });
 }
@@ -83,6 +85,15 @@ function runStep(
   };
   executable("gh", GH);
   executable("sleep", '#!/usr/bin/env bash\nprintf x >> "$RUNNER_TEMP/slept"\n');
+  // With TEST_CLOCK, a clock that each `sleep` moves on by a minute.
+  executable(
+    "date",
+    `#!/usr/bin/env bash
+[ -n "\${TEST_CLOCK:-}" ] || exec /usr/bin/env PATH="\${PATH#*:}" date "$@"
+slept="$(cat "$RUNNER_TEMP/slept" 2> /dev/null || true)"
+exec /usr/bin/env PATH="\${PATH#*:}" date -d "$TEST_CLOCK + \${#slept} minutes" "$@"
+`,
+  );
   writeFileSync(join(root, "polls.json"), JSON.stringify(polls));
   writeFileSync(join(root, "step.sh"), stepScript("agent-merge.yml", step));
   const run = spawnSync("bash", [join(root, "step.sh")], {
@@ -102,42 +113,68 @@ function runStep(
     },
   });
   const read = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8") : "");
-  return { ...run, calls: read("calls").split("\n").filter(Boolean), comments: read("comments"), output: read("output") };
+  return { ...run, calls: read("calls").split("\n").filter(Boolean), comments: read("comments"), output: read("output"), slept: read("slept").length };
 }
 
 const WAIT = "Wait for CI on the head, then merge exactly that commit";
 const wait = (t: Parameters<typeof runStep>[0], polls: Poll[], env: Record<string, string> = {}) =>
   runStep(t, { step: WAIT, polls, env: { GH_TOKEN: "reads", MERGE_TOKEN: "pat", ...env } });
 
-const CLAIM = ["pat: pr edit 900 --add-label agent:in-progress", "pat: pr edit 900 --remove-label needs-a-human"];
 const merge = (commit: string) => `pat: pr merge 900 --squash --match-head-commit ${commit}`;
 
 test("waits while CI registers and runs, then marks a draft ready and merges the commit CI passed on", (t) => {
   const run = wait(t, [{ ci: null }, { ci: "running" }, { ci: "success", isDraft: true }]);
 
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(run.calls, [...CLAIM, "pat: pr ready 900", merge(HEAD)]);
-  assert.match(run.output, /^claimed=true\naction=merge\nreason=Merged at c0ffee0/);
+  assert.deepEqual(run.calls, ["pat: pr ready 900", merge(HEAD)]);
+  assert.match(run.output, /^action=merge\nreason=Merged at c0ffee0/);
 });
 
 test("a commit pushed as it merges waits for its own CI", (t) => {
   const run = wait(t, [{ head: OLD_HEAD, refuses: true }, { ci: "running" }, { ci: "failure" }]);
 
-  assert.deepEqual(run.calls, [...CLAIM, merge(OLD_HEAD)]);
+  assert.deepEqual(run.calls, [merge(OLD_HEAD)]);
   assert.match(run.output, /action=stop\nreason=\[CI\]\(https:\/\/github.test\/runs\/2\) failed on c0ffee0/);
+});
+
+test("waits for the agent at work, then for the review that asked for, and merges what they left", (t) => {
+  const run = wait(t, [
+    { head: OLD_HEAD, labels: ["agent:merge", "agent:in-progress"] },
+    { ci: "running", labels: ["agent:merge", "agent:in-progress", "agent:review"] },
+    { labels: ["agent:merge", "agent:review"] },
+    { labels: ["agent:merge", "agent:in-progress"] },
+    {},
+  ]);
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.calls, [merge(HEAD)]);
+});
+
+test("no other workflow's run can replace a merge run that waits its turn: it shares its group with none", () => {
+  const groups = readdirSync(join(repository, ".github/workflows")).flatMap((file) =>
+    [...readFileSync(join(repository, ".github/workflows", file), "utf8").matchAll(/^ +group: (.*)$/gm)].map(([, group]) => ({
+      file,
+      prefixes: [...group.matchAll(/agent-[a-z-]+/g)].map(([prefix]) => prefix),
+    })),
+  );
+  const own = groups.filter(({ file }) => file === "agent-merge.yml").flatMap(({ prefixes }) => prefixes);
+  const others = groups.filter(({ file }) => file !== "agent-merge.yml").flatMap(({ prefixes }) => prefixes);
+
+  assert.ok(own.length > 0 && others.includes("agent-pr-"), "read no groups");
+  assert.deepEqual(own.filter((prefix) => others.includes(prefix)), []);
 });
 
 test("a merge GitHub keeps refusing stops after three tries", (t) => {
   const run = wait(t, [{ refuses: true }]);
 
-  assert.deepEqual(run.calls, [...CLAIM, merge(HEAD), merge(HEAD), merge(HEAD)]);
+  assert.deepEqual(run.calls, [merge(HEAD), merge(HEAD), merge(HEAD)]);
   assert.match(run.output, /action=stop\nreason=GitHub refused to merge c0ffee0 3 times/);
 });
 
 test("a conflict that appears while it waits is recognised, not waited out", (t) => {
   const run = wait(t, [{ ci: "running" }, { ci: "running", mergeable: "UNKNOWN" }, { ci: "running", mergeable: "CONFLICTING" }]);
 
-  assert.deepEqual(run.calls, CLAIM);
+  assert.deepEqual(run.calls, []);
   assert.match(run.output, /action=stop\nreason=c0ffee0 conflicts with `main`/);
 });
 
@@ -155,8 +192,24 @@ test("GitHub not answering is tried again, and fails the step in the end", (t) =
   assert.equal(run.output, "");
 });
 
+test("mergeability GitHub never works out stops after its limit, not at the job's", (t) => {
+  // Each poll is a minute after the last by this clock.
+  const run = wait(t, [{ ci: "running" }, { mergeable: "UNKNOWN" }], { TEST_CLOCK: "2026-12-23T11:00:00Z" });
+
+  assert.match(run.output, /action=stop\nreason=GitHub has not worked out in 15 minutes whether c0ffee0 merges/);
+  // One poll before it was unknown, then 15 minutes that are not over, then one more.
+  assert.equal(run.slept, 17);
+});
+
+test("mergeability worked out in between starts that limit again", (t) => {
+  const unknown = Array.from({ length: 10 }, () => ({ mergeable: "UNKNOWN" }));
+  const run = wait(t, [...unknown, { ci: "running" }, ...unknown, {}], { TEST_CLOCK: "2026-12-23T11:00:00Z" });
+
+  assert.match(run.output, /^action=merge\n/);
+});
+
 const finish = (t: Parameters<typeof runStep>[0], env: Record<string, string>, poll: Poll = {}) =>
-  runStep(t, { step: "Report back on the pull request", polls: [poll], env: { GH_TOKEN: "pat", JOB_RESULT: "success", CLAIMED: "true", ACTION: "", REASON: "", ...env } });
+  runStep(t, { step: "Report back on the pull request", polls: [poll], env: { GH_TOKEN: "pat", JOB_RESULT: "success", ACTION: "", REASON: "", ...env } });
 
 test("a stop puts needs-a-human on, with the reason", (t) => {
   const run = finish(t, { ACTION: "stop", REASON: "CI failed." });
@@ -173,18 +226,32 @@ test("a cancelled run puts needs-a-human on, naming the step that stopped", (t) 
   assert.match(run.comments, /^Waiting for CI and merging was cancelled/);
 });
 
-test("a merge is only commented on, and a run lost after its merge is not a stop", (t) => {
-  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, ["pat: pr comment 900"]);
-  assert.deepEqual(finish(t, { JOB_RESULT: "failure" }, { state: "MERGED" }).calls, []);
+test("a merge is commented on and takes needs-a-human off; a run lost after its merge says nothing", (t) => {
+  const unpark = "pat: pr edit 900 --remove-label needs-a-human";
+
+  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, [unpark, "pat: pr comment 900"]);
+  assert.deepEqual(finish(t, { JOB_RESULT: "failure" }, { state: "MERGED" }).calls, [unpark]);
 });
 
-test("agent:in-progress comes off only when the run put it on, or may have", (t) => {
-  const labels = (CLAIMED: string, ACTION: string) =>
-    runStep(t, { step: "Always take agent:merge and agent:in-progress off", env: { GH_TOKEN: "pat", CLAIMED, ACTION } }).calls;
-  const merge = "pat: pr edit 900 --remove-label agent:merge";
-  const inProgress = "pat: pr edit 900 --remove-label agent:in-progress";
+test("a stop on a pull request merged or closed by hand meanwhile asks no one for anything", (t) => {
+  assert.deepEqual(finish(t, { ACTION: "stop", REASON: "CI failed." }, { state: "CLOSED" }).calls, []);
+});
 
-  assert.deepEqual(labels("", "decline"), [merge]);
-  assert.deepEqual(labels("true", "stop"), [merge, inProgress]);
-  assert.deepEqual(labels("", ""), [merge, inProgress]);
+const labels = (t: Parameters<typeof runStep>[0], ACTION: string, poll: Poll = {}) =>
+  runStep(t, { step: "Always take agent:merge off", polls: [poll], env: { GH_TOKEN: "pat", ACTION } }).calls;
+
+test("calling the merge off leaves a pull request that had stopped for a person as it was", (t) => {
+  const run = wait(t, [{ ci: "running", labels: ["agent:merge", "needs-a-human"] }, { labels: ["needs-a-human"] }]);
+
+  assert.match(run.output, /^action=nothing\n/);
+  assert.deepEqual(run.calls, []);
+  assert.deepEqual(finish(t, { ACTION: "nothing", REASON: "Called off." }).calls, []);
+});
+
+test("agent:merge comes off however the run ended, but not one put on again after the merge was called off", (t) => {
+  const off = ["pat: pr edit 900 --remove-label agent:merge"];
+
+  for (const ACTION of ["merge", "stop", "decline", ""]) assert.deepEqual(labels(t, ACTION), off);
+  assert.deepEqual(labels(t, "nothing", { state: "CLOSED" }), off);
+  assert.deepEqual(labels(t, "nothing"), []);
 });

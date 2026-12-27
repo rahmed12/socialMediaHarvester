@@ -96,7 +96,7 @@ export type ResultStep =
 
 /**
  * How long a wait lasts before it stops for a person: longer than the longest
- * run on a pull request, by the timeout-minutes of the jobs in
+ * agent's run on a pull request, by the timeout-minutes of the jobs in
  * .github/workflows/agent-*.yml, with time queued.
  */
 export const WAIT_LIMIT = 4 * 60 * 60 * 1000;

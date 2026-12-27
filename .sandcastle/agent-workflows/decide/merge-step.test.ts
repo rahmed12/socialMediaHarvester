@@ -1,8 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { MERGE, PARKED } from "./factory.ts";
-import { CI_LIMIT, CI_START_LIMIT, afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
-import { after, CI_URL, ciRun, HEAD, NOW, PULL_REQUEST } from "./test-facts.ts";
+import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
+import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT, afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
+import { after, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
 
 const EARLIER_COMMIT = "1111111000000000000000000000000000000000";
 
@@ -11,11 +11,11 @@ function facts(overrides: Partial<MergeStepFacts> = {}, pullRequest: Partial<Mer
   return {
     now: NOW,
     headSince: after(NOW, -60_000),
+    labelsSince: after(NOW, -60_000),
     unknownSince: null,
     refused: 0,
     defaultBranch: "main",
     pullRequest: {
-      number: PULL_REQUEST,
       state: "OPEN",
       head: HEAD,
       headRefName: "agent/issue-101-1",
@@ -103,16 +103,55 @@ describe("a conflict with the base", () => {
   });
 
   test("not worked out yet is waited for, never merged, however long the head has been there", () => {
-    const unknown = { headSince: after(NOW, -CI_LIMIT), unknownSince: after(NOW, -CI_START_LIMIT) };
+    const unknown = { headSince: after(NOW, -CI_LIMIT), unknownSince: after(NOW, -MERGEABLE_LIMIT) };
 
     assert.equal(action(unknown, { mergeable: "UNKNOWN" }), "wait");
   });
 
   test("not worked out in the end stops with its own reason", () => {
-    const step = nextMergeStep(facts({ unknownSince: after(NOW, -CI_START_LIMIT - 1000) }, { mergeable: "UNKNOWN" }));
+    const step = nextMergeStep(facts({ unknownSince: after(NOW, -MERGEABLE_LIMIT - 1000) }, { mergeable: "UNKNOWN" }));
 
     assert.equal(step.action, "stop");
     assert.match(step.reason, /^GitHub has not worked out in 15 minutes whether c0ffee0 merges with `main`/);
+  });
+});
+
+describe("something else at work on the pull request", () => {
+  const HOUR = 60 * 60 * 1000;
+
+  test("a run or a person's session is waited for, green CI or a conflict notwithstanding", () => {
+    for (const mergeable of ["MERGEABLE", "CONFLICTING"] as const) {
+      const step = nextMergeStep(facts({}, { labels: [MERGE, IN_PROGRESS], mergeable }));
+
+      assert.equal(step.action, "wait");
+      assert.match(step.reason, /`agent:in-progress`/);
+    }
+  });
+
+  test("a review or a fix about to start is waited for", () => {
+    for (const label of [REVIEW, IMPLEMENT]) assert.equal(action({}, { labels: [MERGE, label] }), "wait");
+  });
+
+  test("that never ends stops after four hours, naming the label", () => {
+    const busy = (ms: number) => facts({ labelsSince: after(NOW, -ms) }, { labels: [MERGE, IN_PROGRESS] });
+
+    assert.equal(nextMergeStep(busy(4 * HOUR)).action, "wait");
+    const step = nextMergeStep(busy(4 * HOUR + 1000));
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /^`agent:in-progress` has been on for 4 hours, so nothing was merged/);
+  });
+
+  test("a label whose run never starts stops after 15 minutes, naming it", () => {
+    const lost = (ms: number) => facts({ labelsSince: after(NOW, -ms) }, { labels: [MERGE, REVIEW] });
+
+    assert.equal(nextMergeStep(lost(HOUR / 4)).action, "wait");
+    const step = nextMergeStep(lost(HOUR / 4 + 1000));
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /^`agent:review` has been on for 15 minutes and its run has not started, so nothing was merged/);
+  });
+
+  test("a conflict stops at once although a label waits, since GitHub starts no run for it", () => {
+    assert.equal(action({}, { labels: [MERGE, REVIEW], mergeable: "CONFLICTING" }), "stop");
   });
 });
 
@@ -152,7 +191,7 @@ describe("whose pull request it is", () => {
 
 describe("what the run comes to once its merge job has ended", () => {
   const run = (overrides: Partial<MergeRunFacts> = {}) =>
-    afterMergeRun({ state: "OPEN", job: "success", claimed: true, answer: null, ...overrides });
+    afterMergeRun({ state: "OPEN", job: "success", answer: null, ...overrides });
 
   test("a merge or a declined label is reported, and asks no one for anything", () => {
     assert.deepEqual(run({ state: "MERGED", answer: { action: "merge", reason: "Merged." } }), { action: "report", reason: "Merged." });
@@ -166,19 +205,21 @@ describe("what the run comes to once its merge job has ended", () => {
     });
   });
 
+  test("a stop decided just before someone merged or closed it asks no one for anything", () => {
+    for (const state of ["MERGED", "CLOSED"] as const) {
+      assert.equal(run({ state, answer: { action: "stop", reason: "CI failed." } }).action, "nothing");
+      assert.equal(run({ state, job: "cancelled" }).action, "nothing");
+    }
+  });
+
   test("a merge called off needs no comment", () => {
     assert.equal(run({ answer: { action: "nothing", reason: "Closed." } }).action, "nothing");
   });
 
   test("a run that ended without an answer goes to a person, naming the step that stopped", () => {
-    assert.match(run({ job: "failure", claimed: false }).reason, /^Reading or claiming the pull request failed/);
     assert.match(run({ job: "failure" }).reason, /^Waiting for CI and merging failed/);
     const cancelled = run({ job: "cancelled" });
     assert.equal(cancelled.action, "stop");
     assert.match(cancelled.reason, /^Waiting for CI and merging was cancelled or ran out of time/);
-  });
-
-  test("a run lost just after it merged asks no one for anything", () => {
-    assert.equal(run({ state: "MERGED", job: "cancelled" }).action, "nothing");
   });
 });
