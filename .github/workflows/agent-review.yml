@@ -54,19 +54,27 @@ name: Agent — Review A Pull Request
 #   `finish` asks the decision module
 #   (.sandcastle/agent-workflows/decide/review-run.ts) what the run comes to
 #   and carries out its answer, as
-#   docs/agents/software-factory-review-loop.md says. A pass records the
-#   commit it is for, with the risk and the door the review stated; on a factory PR only CI's result marks it
-#   ready, and merges it or leaves it to a person, and a person's PR, which
-#   agent-ci-result.yml leaves alone, goes ready here. However the run ends,
-#   `finish` last starts agent-ci-result.yml for the PR, since CI may have
-#   ended while this run was on it.
+#   docs/agents/software-factory-review-loop.md says.
+#
+#   On a single ticket's PR the `ci` job first waits for CI on the commit the
+#   review left, and the answer (decide/after-review.ts) starts the next step:
+#   the merge, the implementer or a fresh review, or it is left ready for the
+#   maintainer, or stops.
+#
+#   On a spec's PR a pass records the commit it is for, with the risk and the
+#   door the review stated, and `finish` last starts agent-ci-result.yml,
+#   since CI may have ended while this run was on it. A person's PR goes
+#   ready on a pass.
 #
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
 #   secrets.FACTORY_PAT — the factory's one token. It pushes the review's
 #     commits and posts its verdict and inline comments, so it needs
 #     Contents and Pull requests: write.
-#   secrets.GITHUB_TOKEN — supplied by Actions, used only for the checkouts.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, reading CI,
+#     and putting `agent:merge` on without starting a run.
+#   vars.FACTORY_MERGES_SMALL_SAFE_PRS — `false` leaves every merge into the
+#     default branch to the maintainer.
 #   The `agent:review` label. A fresh clone of this repository does not have
 #     it, and no workflow can create the label that starts it. Create it once
 #     with scripts/create-github-labels.
@@ -197,6 +205,9 @@ jobs:
     permissions:
       contents: read # the checkout of the renderer
 
+    outputs:
+      single: ${{ steps.single.outputs.single }}
+
     steps:
       - name: Transition labels
         # The trigger comes off, so putting it back on is how you retry.
@@ -264,6 +275,17 @@ jobs:
           set -euo pipefail
           node .sandcastle/agent-workflows/decide/cli.ts review-scope < "$RUNNER_TEMP/history.json" > /tmp/review-scope.json
           cat /tmp/review-scope.json
+
+      - name: Whether it is a single ticket's, whose own run waits for CI
+        id: single
+        env:
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          set -euo pipefail
+          jq -n --arg headRefName "$BRANCH" --arg baseRefName "$BASE_REF" --argjson isCrossRepository "$FORK" \
+            '{$headRefName, $baseRefName, $isCrossRepository}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts single-ticket > "$RUNNER_TEMP/single.json"
+          echo "single=$(jq -r .single "$RUNNER_TEMP/single.json")" >> "$GITHUB_OUTPUT"
 
       - name: Hand the ticket and the scope to the agent's job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -509,19 +531,87 @@ jobs:
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
 
+  # ── The wait for CI, on a single ticket's pull request ────────────────────
+  # A job of its own, not part of finish: a wait in an `always()` job goes on
+  # after a cancel, and a job that runs out of time can't report it.
+  # `agent:in-progress` stays on, so agent-merge.yml turns a merge away.
+  ci:
+    needs: [claim, push]
+    if: >-
+      !cancelled() && needs.claim.outputs.single == 'true' &&
+      needs.push.result == 'success' && needs.push.outputs.fallback != 'true'
+    runs-on: ubuntu-24.04
+    # The most GitHub allows, and more than the limits of decide/ci-wait.ts add up to, so a wait ends with its own reason.
+    timeout-minutes: 360
+
+    permissions:
+      contents: read # the checkout of the decision module
+      pull-requests: read
+      issues: read # when the labels went on
+      actions: read # CI's runs
+
+    outputs:
+      answer: ${{ steps.wait.outputs.answer }}
+
+    steps:
+      - name: Checkout the decision module and the scripts that ask it
+        # The default branch's, whatever the PR says.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ask-until-answered
+            .github/actions/review-result
+            .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Take the review's result
+        # By pattern, so a run that never handed over finds none, and goes on.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: agent-handover
+          path: ${{ runner.temp }}/handover
+          merge-multiple: true
+
+      - name: Wait for CI on the commit the review left, then decide what comes next
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
+          PUSHED_HEAD: ${{ needs.push.outputs.head }}
+        run: |
+          set -euo pipefail
+          .github/actions/review-result/read-review-result "$RUNNER_TEMP/handover/results" \
+            "$HEAD_SHA" "${PUSHED_HEAD:-$HEAD_SHA}" "$RUNNER_TEMP/review.json"
+          jq -n --slurpfile review "$RUNNER_TEMP/review.json" --arg defaultBranch "$DEFAULT_BRANCH" --arg mergeSwitch "$MERGE_SWITCH" \
+            '{review: $review[0], $defaultBranch, $mergeSwitch}' > "$RUNNER_TEMP/more.json"
+          .github/actions/ask-until-answered/ask-until-answered after-review "$PR_NUMBER" "$RUNNER_TEMP/more.json" "$RUNNER_TEMP/answer.json"
+          # One line: jq escapes the newlines in the reason.
+          echo "answer=$(jq -c . "$RUNNER_TEMP/answer.json")" >> "$GITHUB_OUTPUT"
+
   # The jobs above are one run, so the run's end is here. What the run comes
   # to, failures included, is the decision module's answer, where its tests
   # reach it.
   finish:
-    needs: [check, claim, review, push]
+    needs: [check, claim, review, push, ci]
     if: always() && github.event.label.name == 'agent:review' && needs.check.outputs.action != 'decline'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     # No agent, and nothing from the PR: the checkout is the default branch's
-    # decision module. Labels and comments go through FACTORY_PAT, on steps.
+    # decision module. Labels and comments go through FACTORY_PAT, on steps,
+    # except `agent:merge`: see the step that acts.
     permissions:
       contents: read # the checkout of the decision module
+      pull-requests: write # agent:merge
+      actions: read # the failing log
 
     steps:
       - name: Checkout the decision module and the history action
@@ -530,7 +620,9 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/failing-log
             .github/actions/pull-request-history
+            .github/actions/review-result
             .sandcastle/agent-workflows/decide
 
       # The decision module needs Node 22.18 or later, and none of the factory's packages.
@@ -560,6 +652,8 @@ jobs:
         # from the event and the push, not from the agent's job: what the
         # review started from, and what it left.
         env:
+          GH_TOKEN: ${{ github.token }}
+          WAITED: ${{ needs.ci.outputs.answer }}
           CLAIM_RESULT: ${{ needs.claim.result }}
           REVIEW_RESULT: ${{ needs.review.result }}
           PUSH_RESULT: ${{ needs.push.result }}
@@ -570,40 +664,99 @@ jobs:
           PUSHED_HEAD: ${{ needs.push.outputs.head }}
         run: |
           set -euo pipefail
-          # A verdict without its `## Standards:` heading is not a review, so it is no result either.
-          results="$RUNNER_TEMP/handover/results"
-          result="$results/review-result.json"
-          if [ ! -s "$result" ] || ! grep -qs '## Standards:' "$results/review-verdict.md"; then
-            echo null > "$RUNNER_TEMP/no-result.json"
-            result="$RUNNER_TEMP/no-result.json"
-          fi
+          result="$RUNNER_TEMP/review.json"
+          .github/actions/review-result/read-review-result "$RUNNER_TEMP/handover/results" \
+            "$HEAD_SHA" "${PUSHED_HEAD:-$HEAD_SHA}" "$result"
+          gh pr view "$PR_NUMBER" --json state,headRefName,baseRefName,isCrossRepository,labels \
+            --jq '.labels |= map(.name)' > "$RUNNER_TEMP/pr.json"
           jq -n --slurpfile review "$result" --slurpfile history "$RUNNER_TEMP/history.json" \
+            --slurpfile pullRequest "$RUNNER_TEMP/pr.json" --argjson waited "${WAITED:-null}" \
             --arg claimJob "$CLAIM_RESULT" --arg reviewJob "$REVIEW_RESULT" --arg pushJob "$PUSH_RESULT" \
             --arg decision "$DECISION" \
             --arg reason "$REASON" --arg fallback "$FALLBACK" --arg fallbackUrl "$FALLBACK_URL" \
             --arg branch "$BRANCH" --arg fallbackBranch "$FALLBACK_BRANCH" \
-            --arg reviewed "$HEAD_SHA" --arg head "${PUSHED_HEAD:-$HEAD_SHA}" \
             '{jobs: {claim: $claimJob, review: $reviewJob, push: $pushJob},
               push: {decision: (if $decision == "" then null else $decision end), $reason,
                      fallback: ($fallback == "true"), $fallbackUrl},
-              $branch, $fallbackBranch,
-              review: ($review[0] | if . == null then null else . + {reviewedCommit: $reviewed, $head} end)}
+              $branch, $fallbackBranch, $waited, pullRequest: $pullRequest[0], review: $review[0]}
               + $history[0]' > "$RUNNER_TEMP/facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts review-run < "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/next.json"
           jq . "$RUNNER_TEMP/next.json"
 
+      - name: Take the failing part of CI's log
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$(jq -r '.failedRun // empty' "$RUNNER_TEMP/next.json")"
+          [ -z "$run" ] || .github/actions/failing-log/failing-log "$run" "$RUNNER_TEMP/failing-log.md"
+
       - name: Act on the decision
-        # A fresh review is announced in a comment before its label goes on:
+        id: act
+        # On a single ticket's pull request, `merge`, `ready`, `implement`,
+        # `review`, `nothing` or `stop`. For a merge, `agent:in-progress`
+        # comes off first, since agent-merge.yml merges nothing under it. Then
+        # GITHUB_TOKEN puts `agent:merge` on, which starts no run, and the run
+        # is started with the commit that passed: a run the label starts takes
+        # it for the maintainer's and merges whatever CI passes on.
+        #
+        # On any other, `pass`, `review-again` or `stop`. A fresh review is announced in a comment before its label goes on:
         # the marker in its closing tags is how a later run tells the
         # factory's label from a person's. Every comment is tagged, so a later
         # run leaves it out of what its agent reads.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          LABEL_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           answer="$RUNNER_TEMP/next.json"
+          log="$RUNNER_TEMP/failing-log.md"
           action="$(jq -r .action "$answer")"
+
+          is_draft() { [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "true" ]; }
+
+          # The reason, CI's failing log if there is one, and the logs. Tagged,
+          # so no agent reads it, except with a log: the implementer needs that.
+          say() {
+            {
+              jq -r .reason "$answer"
+              echo ""
+              if [ -s "$log" ]; then cat "$log"; echo ""; fi
+              printf '[Logs](%s).\n' "$RUN_URL"
+              [ -s "$log" ] || printf '\n%s\n' "\`factory:status\`"
+            } > "$RUNNER_TEMP/said.md"
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"
+          }
+
+          # Off first: a label that is on already starts nothing when it is added again.
+          start() {
+            gh pr edit "$PR_NUMBER" --remove-label "$1" || true
+            gh pr edit "$PR_NUMBER" --add-label "$1"
+          }
+
           case "$action" in
+            nothing)
+              # Merged or closed by hand meanwhile: nobody needs to hear more.
+              if [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = "OPEN" ]; then say; fi
+              exit 0
+              ;;
+            ready | merge)
+              if is_draft; then gh pr ready "$PR_NUMBER"; fi
+              say
+              [ "$action" = "merge" ] || exit 0
+              gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress"
+              gh pr edit "$PR_NUMBER" --remove-label "agent:merge" || true
+              GH_TOKEN="$LABEL_TOKEN" gh api --method POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f "labels[]=agent:merge" --silent
+              gh workflow run agent-merge.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" -f commit="$(jq -r .commit "$answer")"
+              exit 0
+              ;;
+            implement | review)
+              is_draft || gh pr ready --undo "$PR_NUMBER"
+              say
+              start "agent:$action"
+              exit 0
+              ;;
             pass)
               {
                 jq -r .reason "$answer"
@@ -645,20 +798,22 @@ jobs:
               printf 'Review stopped for a person — [logs](%s).\n\n' "$RUN_URL"
               jq -r .reason "$answer"
               echo ""
-              echo "\`factory:status\`"
+              if [ -s "$log" ]; then cat "$log"; else echo "\`factory:status\`"; fi
             } > /tmp/stop.md
             gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
           fi
 
       - name: Stop for a person when no decision was made
         # Only when the steps above broke, so nobody said what the run came to.
-        if: failure()
+        # Not failure(), which is false when the job ran out of time.
+        if: always() && steps.act.outcome != 'success'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
+          gh pr edit "$PR_NUMBER" --remove-label "agent:merge" || true
           printf '%s\n' "Review run stopped — [logs](${RUN_URL})." "" \
-            "Deciding what this review means failed, so the logs say what happened. Re-add \`agent:review\` to retry." "" \
+            "Deciding what this review means, or starting what comes next, failed, so the logs say what happened. Re-add \`agent:review\` to retry." "" \
             "\`factory:status\`" > /tmp/report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/report.md
 
@@ -670,8 +825,9 @@ jobs:
 
       - name: Hand over to CI's result
         # Last, once no agent is on the PR: CI may have ended during the run,
-        # when agent-ci-result.yml waited for it.
-        if: always()
+        # when agent-ci-result.yml waited for it. A single ticket's has its next
+        # step already.
+        if: always() && needs.claim.outputs.single != 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}

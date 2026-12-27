@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# read-review-result <results directory> <commit the review started from> <head after its push> <JSON file to write>
+# Both commits come from the caller, not from the agent's job. `null` when there is no result.
+set -euo pipefail
+
+result="$1/review-result.json"
+# A verdict without its `## Standards:` heading is not a review, so it is no result either.
+if [ ! -s "$result" ] || ! grep -qs '## Standards:' "$1/review-verdict.md"; then
+  echo null > "$4"
+  exit 0
+fi
+jq --arg reviewed "$2" --arg head "$3" 'if . == null then null else . + {reviewedCommit: $reviewed, $head} end' "$result" > "$4"

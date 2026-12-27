@@ -6,7 +6,7 @@
 // that run it install no packages.
 import { readFileSync } from "node:fs";
 import { afterReview } from "./after-review.ts";
-import { sendToReview } from "./chain.ts";
+import { isSingleTickets, sendToReview } from "./chain.ts";
 import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mayFixSpec } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
@@ -39,6 +39,7 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   "after-review": afterReview,
   "review-run": afterReviewRun,
   "send-to-review": sendToReview,
+  "single-ticket": (pullRequest) => ({ single: isSingleTickets(pullRequest) }),
   conflicts: checkConflicts,
   "update-branch": mayUpdate,
   "after-update": afterUpdate,

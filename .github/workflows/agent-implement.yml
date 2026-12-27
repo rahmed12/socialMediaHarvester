@@ -315,7 +315,8 @@ jobs:
   push:
     needs: implement
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Longer than GitHub may take to say whether the pull request conflicts (MERGEABLE_LIMIT, decide/ci-wait.ts).
+    timeout-minutes: 25
 
     permissions:
       contents: read # the checkout of the push action and the decision module
@@ -333,7 +334,9 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/ask-until-answered
             .github/actions/push-agent-commits
+            .github/actions/send-to-review
             .sandcastle/agent-workflows/decide
 
       - name: Check and push the agent's commits
@@ -376,7 +379,7 @@ jobs:
             echo "---"
             echo ""
             echo "Closes #${ISSUE_NUMBER}. Built unattended by [this run](${RUN_URL})."
-            echo "The reviewer has been asked to read it. It stays a draft until its review and CI both pass for the same commit."
+            echo "The reviewer has been asked to read it. It stays a draft until its review and CI have both passed for the same commit."
           } >> "$body_file"
 
           # nullglob: no screenshots means no --attach, and the PR still opens.
@@ -403,11 +406,11 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           PR_URL: ${{ steps.pr.outputs.url }}
         run: |
-          set -euo pipefail
           # No `|| true` here, on purpose. If this fails, the chain has
-          # stopped at its last hop, and a red run says so. A green run over
-          # a chain that stopped says nothing.
-          gh pr edit "$PR_URL" --add-label "agent:review"
+          # stopped at its last hop, and a red run says so. `main` can have
+          # moved while the agent worked, so a conflict stops the pull request
+          # at `needs-a-human`: the label would start nothing on it.
+          .github/actions/send-to-review/send-to-review "${PR_URL##*/}"
 
   # The jobs above are one run, so the run's end is here: the report on the
   # ticket and the label steps, however the run ended.

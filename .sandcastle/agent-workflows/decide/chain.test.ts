@@ -11,9 +11,8 @@ const send = (overrides: Partial<SendFacts> = {}, pullRequest: Partial<SendFacts
   sendToReview({
     now: NOW,
     unknownSince: null,
-    labels: [IN_PROGRESS],
     labelsAdded: added(REVIEW, IMPLEMENT, IN_PROGRESS),
-    pullRequest: { state: "OPEN", head: HEAD, baseRefName: "main", mergeable: "MERGEABLE", ...pullRequest },
+    pullRequest: { state: "OPEN", head: HEAD, baseRefName: "main", mergeable: "MERGEABLE", labels: [IN_PROGRESS], ...pullRequest },
     ...overrides,
   });
 
@@ -31,14 +30,14 @@ test("a single ticket's pull request is the factory's, and neither a spec's fina
 describe("sending a pull request to review", () => {
   test("says which try it starts", () => {
     assert.deepEqual(send(), { action: "send", reason: "Try 2 of 3 starts: a fresh review checks c0ffee0." });
-    assert.match(send({ labels: [], labelsAdded: [] }).reason, /^Try 1 of 3/);
+    assert.match(send({ labelsAdded: [] }, { labels: [] }).reason, /^Try 1 of 3/);
   });
 
   test("the implementer's work is reviewed even past the limit, since only a person asks for it there", () => {
     const step = send({ labelsAdded: added(REVIEW, REVIEW, REVIEW, IMPLEMENT, IN_PROGRESS) });
 
     assert.equal(step.action, "send");
-    assert.match(step.reason, /^Try 4, past the usual 3 starts/);
+    assert.match(step.reason, /^Try 4, past the usual 3, starts/);
   });
 
   test("a conflict stops, since the label would start nothing", () => {
@@ -55,12 +54,12 @@ describe("sending a pull request to review", () => {
 
   test("a stop, or a label whose run comes next, is left as it is", () => {
     for (const label of [PARKED, REVIEW, IMPLEMENT]) {
-      assert.equal(send({ labels: [IN_PROGRESS, label], labelsAdded: added(REVIEW, IN_PROGRESS, label) }).action, "nothing");
+      assert.equal(send({ labelsAdded: added(REVIEW, IN_PROGRESS, label) }, { labels: [IN_PROGRESS, label] }).action, "nothing");
     }
   });
 
   test("a review's label whose own run was replaced is sent again", () => {
-    assert.equal(send({ labels: [REVIEW, IN_PROGRESS], labelsAdded: added(REVIEW, IMPLEMENT, IN_PROGRESS) }).action, "send");
+    assert.equal(send({ labelsAdded: added(REVIEW, IMPLEMENT, IN_PROGRESS) }, { labels: [REVIEW, IN_PROGRESS] }).action, "send");
   });
 
   test("a closed pull request gets none", () => {

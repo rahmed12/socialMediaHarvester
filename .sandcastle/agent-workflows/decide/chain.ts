@@ -37,7 +37,7 @@ export function triesUsed(history: Pick<PullRequestHistory, "labelsAdded">): num
 }
 
 /** `Try 2 of 3`. Past the limit only when a person asked for more. */
-export const tryNumber = (n: number) => (n <= TRIES ? `Try ${n} of ${TRIES}` : `Try ${n}, past the usual ${TRIES}`);
+export const tryNumber = (n: number) => (n <= TRIES ? `Try ${n} of ${TRIES}` : `Try ${n}, past the usual ${TRIES},`);
 
 /** The first paragraph of each comment that announced a try since the last stop, for a person to read. Nothing is decided by it. */
 export function triesSoFar(history: PullRequestHistory): string[] {
@@ -59,11 +59,11 @@ export function whyLeftToOthers(pr: Labels): string | null {
   return queued ? `\`${queued}\` went on during this run, so its own run comes next, and this one started nothing.` : null;
 }
 
-export interface SendFacts extends Labels {
+export interface SendFacts extends Pick<PullRequestHistory, "labelsAdded"> {
   now: string;
   /** Since when GitHub has not said whether the head merges with its base; null when it has. */
   unknownSince: string | null;
-  pullRequest: Pick<ResultPullRequest, "state" | "head" | "baseRefName" | "mergeable">;
+  pullRequest: Pick<ResultPullRequest, "state" | "head" | "baseRefName" | "mergeable" | "labels">;
 }
 
 /**
@@ -79,7 +79,7 @@ export function sendToReview(facts: SendFacts): SendAnswer {
   if (pr.mergeable === "CONFLICTING") return { action: "stop", reason: conflict(pr) };
   const unknown = unknownMergeability(facts, "so no review was started");
   if (unknown) return unknown;
-  const left = whyLeftToOthers(facts);
+  const left = whyLeftToOthers({ labels: pr.labels, labelsAdded: facts.labelsAdded });
   if (left) return { action: "nothing", reason: left };
   return { action: "send", reason: `${tryNumber(triesUsed(facts) + 1)} starts: a fresh review checks ${short(pr.head)}.` };
 }
