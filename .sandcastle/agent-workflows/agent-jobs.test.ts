@@ -156,7 +156,7 @@ const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml
  * The agent workflows that run no agent, named one by one: any other workflow with no agent job still fails, so
  * the check cannot pass by finding nothing.
  */
-const RUN_NO_AGENT = ["agent-check-conflicts.yml", "agent-ci-result.yml"];
+const RUN_NO_AGENT = ["agent-check-conflicts.yml", "agent-ci-result.yml", "agent-merge.yml"];
 
 test("reads every agent workflow", () => {
   assert.ok(agentWorkflows.length >= 8, `found only ${agentWorkflows.join(", ")}`);

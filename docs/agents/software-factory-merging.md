@@ -7,12 +7,25 @@ Part of [the software factory](software-factory.md).
 | One [into a spec's branch](#into-a-specs-branch) | When its review and CI passed |
 | [A spec's final one](#a-specs-final-pull-request), into `main` | When every small one was tiny and safe, and the switch is on |
 | Any other [factory pull request](software-factory.md) into `main` | When it is [tiny and safe](#into-main), and the switch is on |
+| Any factory pull request into `main` [with `agent:merge`](#with-agentmerge) | When CI passed, whatever else holds |
 
 Why: [ADR 0019](../adr/0019-the-factory-merges-small-safe-pull-requests.md) for `main`, [ADR 0020](../adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md) for a spec's branch.
 
 Whenever everything that makes a factory pull request ready has passed for its head, on the run that marks it ready and on every later one for that head, the hourly one included, `agent-ci-result.yml`, always `main`'s copy, asks the `merge` question (`decide/merge.ts`) and carries out the answer.
 
 It squash-merges exactly that head (`gh pr merge --squash --match-head-commit`), so a later push is never merged unchecked. Once it has merged, a comment says why, naming the commit CI passed on and, except on a spec's final one, the one the review passed on. When GitHub refuses the merge, because the head moved or a branch rule stops it, a comment says so, once per commit; the next run for that head tries again, and a new head gets its own CI and review, which decide again. Anything else is left to you: a comment says which conditions failed, once per commit.
+
+## With `agent:merge`
+
+Add `agent:merge` to a factory pull request into `main` and walk away: that is your approval, so only CI counts, not the points, the risk, the files or the switch. `agent-merge.yml` waits for CI on the newest commit and squash-merges exactly that commit, marking a draft ready first. A commit pushed while it waits needs its own CI. To call the merge off, take the label off: the other labels stay as they were, `needs-a-human` included, and a draft stays one unless GitHub had already refused a merge, which marks it ready first.
+
+**Add it once the agents have finished.** The step waits for CI only. When it finds `agent:in-progress`, `agent:review` or `agent:implement` on the pull request, at its start or while it waits, it takes `agent:merge` off, merges nothing, and comments to add it again when the agent has finished. That is not a stop: `needs-a-human` stays as it was, on or off.
+
+**`needs-a-human` stops the merge when it went on after `agent:merge`**, even when another run has taken it off since. One that was already on doesn't: adding `agent:merge` to a pull request that stopped is your approval.
+
+It also stops at `needs-a-human`, each time saying why, when CI failed or ended without a result, when the pull request conflicts with its base, when CI has not started after 15 minutes or finished after two hours, when GitHub has not worked out within 15 minutes whether it conflicts (`decide/merge-step.ts`), or when GitHub keeps refusing the merge. Settle it, then add `agent:merge` again. On a person's pull request, or one into a spec's branch, the label comes off with a comment.
+
+**On a pull request that already conflicts, the label does nothing**: GitHub starts no workflow for it, so the label stays on with no comment and no `needs-a-human`, and the workflows that react to conflicts and CI leave the pull request alone because of it. Settling the conflict doesn't start it later either. Settle the conflict first, then take `agent:merge` off and add it again. A pull request whose newest commit says `[skip ci]` is the same.
 
 ## Into `main`
 

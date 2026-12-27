@@ -8,6 +8,9 @@ export const REVIEW = "agent:review";
 /** The label that starts the implementer on a pull request, a CI fix included. */
 export const IMPLEMENT = "agent:implement";
 
+/** The label that merges a pull request once CI has passed on its head; a person's is their approval. */
+export const MERGE = "agent:merge";
+
 /** The label that puts a spec in the factory's queue. */
 export const IMPLEMENT_SPEC = "agent:implement-spec";
 
@@ -70,6 +73,13 @@ export function whyNotTheFactorys(pr: { headRefName: string; isCrossRepository: 
   if (pr.labels.includes(PARKED)) return `It has \`${PARKED}\`: a person decides what happens next.`;
   return null;
 }
+
+/**
+ * Why the workflows that react to conflicts and CI results leave a pull
+ * request to the merge step (merge-step.ts); null when they need not.
+ */
+export const whyLeftToTheMergeStep = ({ labels }: { labels: string[] }): string | null =>
+  labels.includes(MERGE) ? `It has \`${MERGE}\`: agent-merge.yml merges it, or says why not.` : null;
 
 export const short = (sha: string) => sha.slice(0, 7);
 
@@ -187,7 +197,7 @@ const READY = /^factory:ready ([0-9a-f]{40})$/;
 const DRAFT = /^factory:draft ([0-9a-f]{40})$/;
 const RESOLVED = /^factory:resolved ([0-9a-f]{40}) ([0-9a-f]{40})$/;
 const FIX = /^factory:fix ([0-9a-f]{40})$/;
-const MERGE = /^factory:merge (\S+) ([0-9a-f]{40})$/;
+const MERGE_DECISION = /^factory:merge (\S+) ([0-9a-f]{40})$/;
 
 /** The last tag of a comment's closing block that matches the pattern. */
 const closingTag = (body: string, pattern: RegExp) =>
@@ -243,7 +253,7 @@ export function readFixMarker(body: string): string | null {
 }
 
 export function readMergeMarker(body: string): { kind: MergeKind; commit: string } | null {
-  const match = closingTag(body, MERGE);
+  const match = closingTag(body, MERGE_DECISION);
   const kind = knownOrNull(MERGE_KINDS, match?.[1]);
   return match && kind ? { kind, commit: match[2] } : null;
 }

@@ -31,9 +31,9 @@ name: Agent — Act On A Pull Request's CI Result
 #   request's history, asks the decision module
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory-review-loop.md
-#   says. Only here does a factory pull request go ready, and then
-#   merge itself or wait for a person, as
-#   docs/agents/software-factory-merging.md says. After a merge into a spec's
+#   says. Without `agent:merge`, whose own step is agent-merge.yml, only here
+#   does a factory pull request go ready, and then merge itself or wait for a
+#   person, as docs/agents/software-factory-merging.md says. After a merge into a spec's
 #   branch it closes the ticket and starts agent-implement-spec.yml for the
 #   spec's next step. Only on a factory pull request, as the factory doc
 #   defines it, does this act.
