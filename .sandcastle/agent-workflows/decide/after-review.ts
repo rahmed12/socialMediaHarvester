@@ -4,7 +4,7 @@
 import { conflict, tryNumber, TRIES, triesUsed, whyLeftToOthers } from "./chain.ts";
 import { CI_START_LIMIT, type CiResult, ciOnHead, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequestHistory, REVIEW, short } from "./factory.ts";
-import { type Change, namedAfterASpec, SMALL_SAFE_MERGE_SWITCH, switchedOff, whyNotTinyAndSafe } from "./merge.ts";
+import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import type { ResultPullRequest } from "./results.ts";
 import { judge, type ReviewResult } from "./review-loop.ts";
 
@@ -61,10 +61,7 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
     if (pr.head === review.reviewedCommit && since(facts, facts.headSince) <= CI_START_LIMIT) {
       return { action: "wait", reason: `GitHub does not show the review's push of ${short(review.head)} yet.` };
     }
-    return again(facts, `${short(pr.head)} was pushed after the review of ${short(review.head)}`, (reason) => ({
-      action: "review",
-      reason: `${reason}, so a fresh review checks it.`,
-    }));
+    return pushedSince(facts, pr.head, review.head);
   }
   const ci = ciOnHead(facts, "so nothing was started");
   if (ci.action !== "passed" && ci.action !== "failed") return { action: ci.action, reason: ci.reason };
@@ -103,8 +100,15 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
   };
 }
 
+/** What follows when `head` was pushed after the review of `reviewed`. */
+export const pushedSince = (facts: Pick<AfterReviewFacts, "labelsAdded">, head: string, reviewed: string): AfterReview =>
+  again(facts, `${short(head)} was pushed after the review of ${short(reviewed)}`, (reason) => ({
+    action: "review",
+    reason: `${reason}, so a fresh review checks it.`,
+  }));
+
 /** Another try because of `why`, or a stop once they are used up. */
-function again(facts: AfterReviewFacts, why: string, next: (reason: string) => AfterReview, failedRun?: number): AfterReview {
+function again(facts: Pick<AfterReviewFacts, "labelsAdded">, why: string, next: (reason: string) => AfterReview, failedRun?: number): AfterReview {
   const used = triesUsed(facts);
   if (used < TRIES) return next(`${tryNumber(used + 1)}: ${why}`);
   return {
@@ -116,14 +120,12 @@ function again(facts: AfterReviewFacts, why: string, next: (reason: string) => A
 }
 
 /** The criteria for merging into the default branch that it does not meet; empty when it meets them all. */
-function whyLeftToTheMaintainer(facts: AfterReviewFacts, judged: Parameters<typeof whyNotTinyAndSafe>[1]): string[] {
+function whyLeftToTheMaintainer(facts: AfterReviewFacts, judged: Parameters<typeof whyNotSmallAndSafe>[1]): string[] {
   const { headRefName, baseRefName, labels } = facts.pullRequest;
   return [
     ...(baseRefName === facts.defaultBranch ? [] : [`it goes into \`${baseRefName}\`, not \`${facts.defaultBranch}\`.`]),
     ...namedAfterASpec(headRefName),
-    ...whyNotTinyAndSafe({ labels, files: facts.files, changedFiles: facts.changedFiles }, judged),
-    ...(switchedOff(facts.mergeSwitch)
-      ? [`merging small, safe pull requests is switched off: the repository variable \`${SMALL_SAFE_MERGE_SWITCH}\` is \`${facts.mergeSwitch}\`.`]
-      : []),
+    ...whyNotSmallAndSafe({ labels, files: facts.files, changedFiles: facts.changedFiles }, judged),
+    ...whySwitchedOff(facts.mergeSwitch),
   ];
 }

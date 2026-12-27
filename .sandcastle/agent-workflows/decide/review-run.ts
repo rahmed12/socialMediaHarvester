@@ -1,9 +1,10 @@
 // What agent-review.yml's finish job does once the run's jobs have ended:
 // stop for a person when the run did not get as far as the review's outcome,
-// and otherwise whatever that outcome means (review-loop.ts).
-import type { AfterReview } from "./after-review.ts";
-import { isSingleTickets, triesSoFar, whyLeftToOthers } from "./chain.ts";
-import { FACTORY_BRANCH_PREFIX, IMPLEMENT, REVIEW } from "./factory.ts";
+// and otherwise whatever that outcome means: review-loop.ts says it, or on a
+// single ticket's pull request after-review.ts, once CI has ended.
+import { type AfterReview, pushedSince } from "./after-review.ts";
+import { conflict, isSingleTickets, triesSoFar, whyLeftToOthers } from "./chain.ts";
+import { FACTORY_BRANCH_PREFIX, IMPLEMENT, REVIEW, short } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 import type { ResultPullRequest } from "./results.ts";
 import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
@@ -19,7 +20,7 @@ export interface ReviewRunFacts extends LoopFacts {
   branch: string;
   fallbackBranch: string;
   /** The pull request now, read again: the wait for CI can be long. */
-  pullRequest: Pick<ResultPullRequest, "state" | "headRefName" | "baseRefName" | "isCrossRepository" | "labels">;
+  pullRequest: Pick<ResultPullRequest, "state" | "head" | "headRefName" | "baseRefName" | "isCrossRepository" | "mergeable" | "labels">;
   /** What the wait for CI ended on; null when it ended without an answer, and on any but a single ticket's. */
   waited: AfterReview | null;
 }
@@ -54,19 +55,16 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterRevi
   };
 }
 
-/** A single ticket's: carry out what the wait for CI ended on, unless someone else took over since its last look. */
+/** A single ticket's: carry out what the wait for CI ended on, unless something changed since its last look. */
 function afterSingleTickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterReview {
-  const { waited, pullRequest, labelsAdded } = facts;
+  const { pullRequest } = facts;
   if (pullRequest.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pullRequest.state.toLowerCase()}.` };
   if (cutShort) return cutShort;
-  if (!waited) {
+  if (!facts.waited) {
     return { action: "stop", reason: `The review is done, but waiting for CI after it failed, was cancelled or ran out of time. ${RETRY}` };
   }
-  if (waited.action === "nothing") return waited;
-  if (waited.action !== "stop") {
-    const left = whyLeftToOthers({ labels: pullRequest.labels, labelsAdded });
-    return left ? { action: "nothing", reason: left } : waited;
-  }
+  const waited = sinceTheWait(facts, facts.waited);
+  if (waited.action !== "stop") return waited;
   const tries = waited.usedUp ? triesSoFar(facts) : [];
   return {
     ...waited,
@@ -76,6 +74,22 @@ function afterSingleTickets(facts: ReviewRunFacts, cutShort: Stop | null): After
       `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to have it changed, or \`${REVIEW}\` for a fresh review. The tries start again.`,
     ].join("\n\n"),
   };
+}
+
+/** The wait's answer, or another when the pull request changed in the half minute since. */
+function sinceTheWait({ pullRequest: pr, labelsAdded, review }: ReviewRunFacts, waited: AfterReview): AfterReview {
+  if (waited.action === "stop" || waited.action === "nothing") return waited;
+  if (pr.mergeable === "CONFLICTING") return { action: "stop", reason: conflict(pr) };
+  const left = whyLeftToOthers({ labels: pr.labels, labelsAdded });
+  if (left) return { action: "nothing", reason: left };
+  // The merge and the maintainer meet a conflict themselves; a label would start nothing, and nobody would hear of it.
+  if (pr.mergeable === "UNKNOWN" && (waited.action === "implement" || waited.action === "review")) {
+    return { action: "stop", reason: `GitHub has not said whether ${short(pr.head)} still merges with \`${pr.baseRefName}\`, so nothing was started.` };
+  }
+  if (review && pr.head !== review.head && (waited.action === "merge" || waited.action === "ready")) {
+    return pushedSince({ labelsAdded }, pr.head, review.head);
+  }
+  return waited;
 }
 
 type Stop = { action: "stop"; reason: string };

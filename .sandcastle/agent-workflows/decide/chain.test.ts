@@ -3,9 +3,7 @@ import assert from "node:assert/strict";
 import { isSingleTickets, type SendFacts, sendToReview } from "./chain.ts";
 import { MERGEABLE_LIMIT } from "./ci-wait.ts";
 import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
-import { after, HEAD, NOW } from "./test-facts.ts";
-
-const added = (...labels: string[]) => labels.map((label, i) => ({ label, at: after(NOW, (i - labels.length) * 60_000) }));
+import { added, after, HEAD, NOW } from "./test-facts.ts";
 
 const send = (overrides: Partial<SendFacts> = {}, pullRequest: Partial<SendFacts["pullRequest"]> = {}) =>
   sendToReview({

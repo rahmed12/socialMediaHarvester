@@ -69,6 +69,9 @@ export const NOW = "2026-12-23T12:00:00Z";
 /** The time `ms` after `at`, or before it when negative. */
 export const after = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
+/** These labels added in this order, a minute apart; the last one a minute before NOW. */
+export const added = (...labels: string[]) => labels.map((label, i) => ({ label, at: after(NOW, (i - labels.length) * 60_000) }));
+
 export const ciRun = (conclusion: string | null, commit = HEAD) => ({
   commit,
   conclusion,
@@ -206,7 +209,7 @@ export const resolvedMerge = (merge: string, startedFrom: string, at = "2026-12-
 
 export const green = ciRun("success");
 
-/** A small pull request merged into spec #100's branch that was tiny and safe: `commit` its squash, `head` what it squashed. */
+/** A small pull request merged into spec #100's branch that was small and safe: `commit` its squash, `head` what it squashed. */
 export function smallPullRequest(number: number, overrides: Partial<MergedPullRequest> = {}): MergedPullRequest {
   const head = `${number}`.padEnd(40, "a");
   return {

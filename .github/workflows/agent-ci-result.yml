@@ -1,8 +1,8 @@
 name: Agent — Act On A Pull Request's CI Result
 
-# Gets a failed CI run on a factory pull request fixed without anyone, marks
+# Gets a failed CI run on a spec's pull request fixed without anyone, marks
 # the pull request ready once its review and CI have both passed for the
-# same commit, and then merges it, if it is tiny and safe or goes into a
+# same commit, and then merges it, if it is small and safe or goes into a
 # spec's branch, or leaves it to a person, saying why. No agent runs here.
 #
 # WHAT TRIGGERS IT
@@ -14,7 +14,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   pull request by its number, which review, implement-pr, update-branch and
 #   fix-spec each start as their run's last step: CI may have ended while an
 #   agent was on the pull request, when this workflow only waited. And an hourly timer,
-#   which starts a run for each open factory pull request, so a wait that
+#   which starts a run for each open one of a spec's, so a wait that
 #   nothing else ends stops for a person once it has lasted too long. By hand,
 #   for one pull request or, with no number, for all of them:
 #     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
@@ -36,7 +36,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory-review-loop.md
 #   says. Without `agent:merge`, whose own step is agent-merge.yml, only here
-#   does a factory pull request go ready, and then merge itself or wait for a
+#   does a spec's pull request go ready, and then merge itself or wait for a
 #   person, as docs/agents/software-factory-merging.md says. After a merge into a spec's
 #   branch it closes the ticket and starts agent-implement-spec.yml for the
 #   spec's next step. Only on a factory pull request, as the factory doc
@@ -44,7 +44,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   On a spec's final pull request a failed CI run is fixed in a small pull
 #   request into the spec's branch, which agent-fix-spec.yml opens. No review counts but one of a conflict an
 #   agent resolved, and its description's list gets each small pull request
-#   that merged. It merges itself only when each of those was tiny and safe.
+#   that merged. It merges itself only when each of those was small and safe.
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label, the merge, closing a ticket

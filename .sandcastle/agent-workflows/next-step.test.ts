@@ -58,7 +58,7 @@ function runScript(t: { after: (fn: () => void) => void }, script: string, files
     },
   });
   const read = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8") : "");
-  return { ...run, calls: read("calls").split("\n").filter(Boolean), comments: read("comments") };
+  return { ...run, calls: read("calls").split("\n").filter(Boolean), comments: read("comments"), next: read("next.json") };
 }
 
 const act = (t: Parameters<typeof runScript>[0], next: object, files: Record<string, unknown> = {}, env = {}) =>
@@ -102,6 +102,49 @@ test("failed CI goes to the implementer in a comment its run reads: no tag that 
 test("one a person took over, or merged, keeps its labels", (t) => {
   assert.deepEqual(act(t, { action: "nothing", reason: "Left." }).calls, ["pat: pr comment 900"]);
   assert.deepEqual(act(t, { action: "nothing", reason: "Merged." }, { "pr.json": { state: "MERGED" } }).calls, []);
+});
+
+test("review's last job reads the head and the conflict afresh, not as the wait for CI left them", (t) => {
+  const pr = { state: "OPEN", headRefOid: HEAD, headRefName: "agent/issue-101-1", baseRefName: "main", isCrossRepository: false, mergeable: "MERGEABLE", labels: [] };
+  const after = (now: object) => {
+    const run = runScript(
+      t,
+      stepScript("agent-review.yml", "Decide what happens next"),
+      { "github.json": { ...pr, ...now }, "history.json": { labelsAdded: [], comments: [] } },
+      {
+        WAITED: JSON.stringify({ action: "implement", reason: "CI failed.", failedRun: 7 }),
+        CLAIM_RESULT: "success", REVIEW_RESULT: "success", PUSH_RESULT: "success",
+        DECISION: "nothing", REASON: "", FALLBACK: "", FALLBACK_URL: "", PUSHED_HEAD: "", HEAD_SHA: HEAD,
+        BRANCH: "agent/issue-101-1", FALLBACK_BRANCH: "agent/issue-101-1-7",
+      },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.next).action;
+  };
+
+  assert.equal(after({}), "implement");
+  assert.equal(after({ mergeable: "CONFLICTING" }), "stop");
+});
+
+/** What `failing-log 7` writes when gh prints `log`, or fails when it is null. */
+function failingLog(t: Parameters<typeof runScript>[0], log: string | null): string {
+  const root = mkdtempSync(join(tmpdir(), "failing-log-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, "log"), log ?? "");
+  writeFileSync(join(root, "gh"), `#!/usr/bin/env bash\ncat "$RUNNER_TEMP/log"\n${log === null ? "exit 1" : ""}\n`);
+  chmodSync(join(root, "gh"), 0o755);
+  const run = spawnSync("bash", [".github/actions/failing-log/failing-log", "7", join(root, "out.md")], {
+    cwd: repository,
+    encoding: "utf8",
+    env: { PATH: `${root}:${process.env.PATH}`, RUNNER_TEMP: root },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  return readFileSync(join(root, "out.md"), "utf8");
+}
+
+test("a failing log that is empty, as after a lost runner, says so like one that can't be read, so the implementer still hears of it", (t) => {
+  for (const log of [null, "", "\n \n"]) assert.match(failingLog(t, log), /^The failing log could not be read\.$/m, JSON.stringify(log));
+  assert.match(failingLog(t, "lint\tRun shellcheck\t2026-12-27T23:00:00.0Z SC2086\n"), /^#### lint \/ Run shellcheck\n\n~~~~~text\nSC2086\n/);
 });
 
 const send = (t: Parameters<typeof runScript>[0], mergeable: string) =>

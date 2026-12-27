@@ -1,6 +1,6 @@
 # The review loop
 
-Part of [the software factory](software-factory.md). Every factory pull request goes through it. On a single ticket's, one into `main` that is not a spec's final one, [each run starts the next](#a-single-tickets-pull-request). On [a spec's pull requests](#a-specs-pull-requests) `agent-ci-result.yml` still reacts to each result, until #281 moves them over.
+Part of [the software factory](software-factory.md). Every factory pull request goes through it. On a single ticket's, any that is neither a spec's final one nor into a spec's branch, [each run starts the next](#a-single-tickets-pull-request). On [a spec's pull requests](#a-specs-pull-requests) `agent-ci-result.yml` still reacts to each result, until #281 moves them over.
 
 ## A single ticket's pull request
 
@@ -23,7 +23,9 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 
 **The implementer's run on a pull request always ends in a review**, whether or not it pushed anything, or at `needs-a-human` when it failed, was refused or the pull request conflicts. So does a new pull request from `agent-implement.yml`.
 
-**Tries.** A pull request gets three: the first review and two more. The number is how often `agent:review` went on since `needs-a-human` last did, from GitHub's own history. Each new one has a comment, "Try 2 of 3", saying why. After a stop, answer in a comment and add `agent:implement`, or `agent:review` when nothing has to change; the count starts again. Work you ask for with `agent:implement` is always reviewed once, past the third too.
+**Tries.** A pull request gets three: the first review and two more. The number is how often `agent:review` went on since `needs-a-human` last did, from GitHub's own history; a label logged twice within seconds counts once. Each new one has a comment, "Try 2 of 3", saying why. After a stop, answer in a comment and add `agent:implement`, or `agent:review` when nothing has to change; the count starts again. Work you ask for with `agent:implement` is always reviewed once, past the third too.
+
+**A label whose run does nothing.** A run for `agent:implement` or `agent:review`, on a ticket too, first checks that its label is still on and that no `needs-a-human` went on after it (`decide/may-start.ts`). Otherwise it changes no label and posts no comment; only its log says why. So a label GitHub logged twice starts one run, and a stop you add while a run is queued stands. The label then stays on next to your `needs-a-human`: to go on, take it off and add it again.
 
 A run that is cancelled or fails ends at `needs-a-human` too. While a run is on the pull request, its CI wait included, `agent:in-progress` is on, and `agent:merge` is turned away.
 

@@ -19,6 +19,8 @@ function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
       baseRefName: "agent/spec-100",
       isCrossRepository: false,
       labels: [],
+      head: "a1b2c3d4e5",
+      mergeable: "MERGEABLE",
     },
     waited: null,
     ...overrides,
@@ -199,7 +201,15 @@ describe("a run that got as far as the review's outcome", () => {
 });
 
 describe("a single ticket's pull request", () => {
-  const PULL_REQUEST = { state: "OPEN" as const, headRefName: "agent/issue-101-1", baseRefName: "main", isCrossRepository: false, labels: [IN_PROGRESS] };
+  const PULL_REQUEST: ReviewRunFacts["pullRequest"] = {
+    state: "OPEN",
+    headRefName: "agent/issue-101-1",
+    baseRefName: "main",
+    isCrossRepository: false,
+    labels: [IN_PROGRESS],
+    head: "a1b2c3d4e5",
+    mergeable: "MERGEABLE",
+  };
   const merge: AfterReview = { action: "merge", commit: "a1b2c3d4e5", reason: "Both passed." };
   const at = (time: string) => `2026-12-23T${time}:00Z`;
   const claimed = [{ label: REVIEW, at: at("10:00") }, { label: IN_PROGRESS, at: at("10:01") }];
@@ -226,6 +236,39 @@ describe("a single ticket's pull request", () => {
     const step = single({ labelsAdded: [...claimed, { label: PARKED, at: at("11:00") }] }, [IN_PROGRESS, PARKED]);
 
     assert.equal(step.action, "nothing");
+  });
+
+  const GOING_ON: AfterReview[] = [
+    merge,
+    { action: "ready", reason: "Yours." },
+    { action: "review", reason: "Try 2 of 3." },
+    { action: "implement", reason: "Try 2 of 3.", failedRun: 7 },
+  ];
+
+  test("a conflict that appeared since the wait's last look stops, since a label would start nothing on it", () => {
+    for (const waited of GOING_ON) {
+      const step = single({ waited, pullRequest: { ...PULL_REQUEST, mergeable: "CONFLICTING" } });
+
+      assert.equal(step.action, "stop", waited.action);
+      assert.match(step.reason, /^a1b2c3d conflicts with `main`/);
+    }
+  });
+
+  test("a label does not go on while GitHub can't say whether there is a conflict; what needs none goes on", () => {
+    const actions = GOING_ON.map((waited) => single({ waited, pullRequest: { ...PULL_REQUEST, mergeable: "UNKNOWN" } }).action);
+
+    assert.deepEqual(actions, ["merge", "ready", "stop", "stop"]);
+  });
+
+  test("a commit pushed since the wait's last look goes to a fresh review, not ready or merged", () => {
+    const pushed = { ...PULL_REQUEST, head: "0ddba11000" };
+    for (const waited of GOING_ON.slice(0, 2)) {
+      assert.deepEqual(single({ waited, pullRequest: pushed }), {
+        action: "review",
+        reason: "Try 2 of 3: 0ddba11 was pushed after the review of a1b2c3d, so a fresh review checks it.",
+      });
+    }
+    assert.deepEqual(single({ waited: GOING_ON[3], pullRequest: pushed }), GOING_ON[3]);
   });
 
   test("merged or closed by hand meanwhile, nothing follows, even a stop", () => {

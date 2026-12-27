@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
 import { afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
-import { after, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
+import { added, after, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
 
 const EARLIER_COMMIT = "1111111000000000000000000000000000000000";
 
@@ -31,9 +31,6 @@ function facts(overrides: Partial<MergeStepFacts> = {}, pullRequest: Partial<Mer
     ...overrides,
   };
 }
-
-/** These labels added in this order, a minute apart. */
-const added = (...labels: string[]) => labels.map((label, i) => ({ label, at: after(NOW, (i - labels.length) * 60_000) }));
 
 const action = (...given: Parameters<typeof facts>) => nextMergeStep(facts(...given)).action;
 

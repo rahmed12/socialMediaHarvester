@@ -5,7 +5,7 @@ import { afterReview } from "./after-review.ts";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
 import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import type { Finding } from "./review-loop.ts";
-import { after, afterReviewFacts, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
+import { added, after, afterReviewFacts, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
 
 const OTHER = "0ddba11000000000000000000000000000000000";
 const next = (...given: Parameters<typeof afterReviewFacts>) => afterReview(afterReviewFacts(...given));
@@ -17,9 +17,6 @@ const found = (...findings: Partial<Finding>[]) => ({
   ...afterReviewFacts().review!,
   findings: findings.map((finding) => ({ summary: "a race", severity: "serious" as const, fixed: true, stop: null, ...finding })),
 });
-
-/** These labels added in this order, a minute apart; the last one a minute ago. */
-const added = (...labels: string[]) => labels.map((label, i) => ({ label, at: after(NOW, (i - labels.length) * 60_000) }));
 
 describe("nothing left to do and CI green", () => {
   test("small and safe merges exactly the commit both passed for, with what the review judged", () => {
@@ -123,6 +120,16 @@ describe("the limit of tries", () => {
 
   test("the second still gets another", () => {
     assert.match(next({ labelsAdded: added(REVIEW, IMPLEMENT, REVIEW, IN_PROGRESS), ci: ci("failure") }).reason, /^Try 3 of 3: /);
+  });
+
+  test("a label GitHub logged twice within seconds is one try, since the second run does nothing", () => {
+    const twice = [
+      { label: REVIEW, at: after(NOW, -600_000) },
+      { label: REVIEW, at: after(NOW, -599_000) },
+      { label: IN_PROGRESS, at: after(NOW, -580_000) },
+    ];
+
+    assert.match(next({ labelsAdded: twice, ci: ci("failure") }).reason, /^Try 2 of 3: /);
   });
 
   test("a third that passes merges", () => {

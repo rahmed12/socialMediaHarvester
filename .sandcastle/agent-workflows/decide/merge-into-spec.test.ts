@@ -6,13 +6,9 @@ import { eligible, leftBecause, onlyReason } from "./merge-test-facts.ts";
 import { WAIT_LIMIT } from "./results.ts";
 import { after, green, HEAD, markedReady, NOW, passedReview, REVIEWED } from "./test-facts.ts";
 
-/** eligible(), but into spec #100's branch. */
-const intoSpec = (overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}) =>
-  eligible(overrides, { baseRefName: "agent/spec-100", ...pullRequest });
-
 describe("a small pull request into a spec's branch", () => {
   test("merges there on a passing review and a green CI for the head, then closes its ticket and goes on with the spec", () => {
-    assert.deepEqual(mergeOrLeave(intoSpec()), {
+    assert.deepEqual(mergeOrLeave(eligible()), {
       action: "merge",
       commit: HEAD,
       merged: {
@@ -35,13 +31,13 @@ describe("a small pull request into a spec's branch", () => {
 
   test("merges whatever its points, risk, door, files and the switch", () => {
     const cases: MergeFacts[] = [
-      intoSpec({}, { labels: [] }),
-      intoSpec({}, { labels: ["points:13"] }),
-      intoSpec({ comments: [passedReview(HEAD, "high", "one-way")] }),
-      intoSpec({ comments: [passedReview(HEAD, "none", "none")] }),
-      intoSpec({ files: [{ path: "pom.xml", previousPath: null }] }),
-      intoSpec({ changedFiles: 5000 }),
-      intoSpec({ mergeSwitch: "" }),
+      eligible({}, { labels: [] }),
+      eligible({}, { labels: ["points:13"] }),
+      eligible({ comments: [passedReview(HEAD, "high", "one-way")] }),
+      eligible({ comments: [passedReview(HEAD, "none", "none")] }),
+      eligible({ files: [{ path: "pom.xml", previousPath: null }] }),
+      eligible({ changedFiles: 5000 }),
+      eligible({ mergeSwitch: "" }),
     ];
 
     for (const facts of cases) assert.equal(mergeOrLeave(facts).action, "merge");
@@ -49,12 +45,12 @@ describe("a small pull request into a spec's branch", () => {
 
   test("waits without a passing review, or a green CI, for the head", () => {
     const cases: MergeFacts[] = [
-      intoSpec({ comments: [] }),
-      intoSpec({ comments: [passedReview(REVIEWED)] }),
-      intoSpec({ ci: null }),
-      intoSpec({ ci: { ...green, conclusion: null } }),
-      intoSpec({ ci: { ...green, conclusion: "failure" } }),
-      intoSpec({ ci: { ...green, commit: REVIEWED } }),
+      eligible({ comments: [] }),
+      eligible({ comments: [passedReview(REVIEWED)] }),
+      eligible({ ci: null }),
+      eligible({ ci: { ...green, conclusion: null } }),
+      eligible({ ci: { ...green, conclusion: "failure" } }),
+      eligible({ ci: { ...green, commit: REVIEWED } }),
     ];
 
     for (const facts of cases) assert.match(leftBecause(facts), /^Left to a person: review and CI have not both passed for c0ffee0\./);
@@ -62,19 +58,19 @@ describe("a small pull request into a spec's branch", () => {
 
   test("that a person made a draft after it went ready is left to them", () => {
     assert.match(
-      onlyReason(intoSpec({ isDraft: true, comments: [passedReview(HEAD), markedReady(HEAD)] })),
+      onlyReason(eligible({ isDraft: true, comments: [passedReview(HEAD), markedReady(HEAD)] })),
       /- it is a draft: a person made it one after the factory marked it ready\.$/,
     );
   });
 
   test("that names no ticket merges, and closes none", () => {
-    const answer = mergeOrLeave(intoSpec({ body: "Part of #100. Repairs what #101 and #102 break together." }));
+    const answer = mergeOrLeave(eligible({ body: "Part of #100. Repairs what #101 and #102 break together." }));
 
     assert.deepEqual(answer.action === "merge" && answer.intoSpec, { spec: 100, ticket: null });
   });
 
   test("that names the spec closes no ticket: the final pull request closes the spec", () => {
-    const answer = mergeOrLeave(intoSpec({ body: "Closes #100." }));
+    const answer = mergeOrLeave(eligible({ body: "Closes #100." }));
 
     assert.deepEqual(answer.action === "merge" && answer.intoSpec, { spec: 100, ticket: null });
   });
@@ -85,7 +81,7 @@ describe("a small pull request while an agent works on the spec's final one, who
   /** With these labels put on final pull request #900 at the given times, and `on` still there. */
   const whileFinalHas = (on: string[], added: Record<string, string>) =>
     mergeOrLeave(
-      intoSpec({
+      eligible({
         finalPullRequest: { number: 900, labels: on, labelsAdded: Object.entries(added).map(([label, at]) => ({ label, at })) },
       }),
     );

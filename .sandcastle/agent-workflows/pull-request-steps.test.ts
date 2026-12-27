@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ticketNamedIn } from "./decide/spec-step.ts";
-import { HEAD, resolvedMerge, REVIEWED } from "./decide/test-facts.ts";
+import { added, HEAD, resolvedMerge, REVIEWED } from "./decide/test-facts.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -93,19 +93,22 @@ describe("the pull request opened for a review's rejected push", () => {
   });
 });
 
-describe("a label that starts nothing", () => {
+describe("whether a label starts a run", () => {
   const REVIEW_STEPS = ["Decide whether the label starts a review", "Decline the label"];
   const IMPLEMENT_STEPS = ["Decide whether the label starts the implementer", "Decline the label"];
-  const history = { labelsAdded: [], comments: [resolvedMerge(HEAD, REVIEWED)] };
+  /** What pull-request-history wrote: the label on since a minute before NOW, and `later` after it. */
+  const history = (label: string, { labels, later = [], comments = [] }: { labels?: string[]; later?: string[]; comments?: object[] } = {}) => ({
+    "history.json": { labels: labels ?? [label, ...later], labelsAdded: added(label, ...later), comments },
+  });
   const parent = (labels: string[]) => ({
     "api-graphql.json": {
       data: { repository: { issue: { parent: { number: 100, state: "OPEN", labels: { nodes: labels.map((name) => ({ name })) } } } } },
     },
   });
+  const noParent = { "api-graphql.json": { data: { repository: { issue: { parent: null } } } } };
 
   test("agent:review on a spec's final pull request comes off, with a comment", (t) => {
-    const files = { "history.json": { labelsAdded: [], comments: [] } };
-    const run = runSteps(t, "agent-review.yml", REVIEW_STEPS, files, { BRANCH: "agent/spec-100" });
+    const run = runSteps(t, "agent-review.yml", REVIEW_STEPS, history("agent:review"), { BRANCH: "agent/spec-100" });
 
     assert.equal(run.output, "action=decline\n");
     assert.match(run.calls, /^pr edit 900 --remove-label agent:review\npr comment 900 /);
@@ -113,13 +116,14 @@ describe("a label that starts nothing", () => {
   });
 
   test("agent:review of a conflict an agent resolved there starts", (t) => {
-    const run = runSteps(t, "agent-review.yml", [REVIEW_STEPS[0]], { "history.json": history }, { BRANCH: "agent/spec-100" });
+    const files = history("agent:review", { comments: [resolvedMerge(HEAD, REVIEWED)] });
+    const run = runSteps(t, "agent-review.yml", [REVIEW_STEPS[0]], files, { BRANCH: "agent/spec-100" });
 
     assert.equal(run.output, "action=start\n");
   });
 
   test("agent:implement on a spec's final pull request comes off, with a comment", (t) => {
-    const run = runSteps(t, "agent-implement-pr.yml", IMPLEMENT_STEPS, {}, { BRANCH: "agent/spec-100" });
+    const run = runSteps(t, "agent-implement-pr.yml", IMPLEMENT_STEPS, history("agent:implement"), { BRANCH: "agent/spec-100" });
 
     assert.equal(run.output, "action=decline\n");
     assert.match(run.calls, /^pr edit 900 --remove-label agent:implement\npr comment 900 /);
@@ -127,7 +131,8 @@ describe("a label that starts nothing", () => {
   });
 
   test("agent:implement on a ticket whose spec is being built comes off, with a comment", (t) => {
-    const run = runSteps(t, "agent-implement.yml", IMPLEMENT_STEPS, parent(["agent:implement-spec"]));
+    const files = { ...history("agent:implement"), ...parent(["agent:implement-spec"]) };
+    const run = runSteps(t, "agent-implement.yml", IMPLEMENT_STEPS, files);
 
     assert.equal(run.output, "action=decline\n");
     assert.match(run.calls, /\nissue edit 101 --remove-label agent:implement\nissue comment 101 /);
@@ -135,9 +140,83 @@ describe("a label that starts nothing", () => {
   });
 
   test("agent:implement on any other ticket starts", (t) => {
-    const noParent = { "api-graphql.json": { data: { repository: { issue: { parent: null } } } } };
     for (const files of [parent(["points:5"]), noParent]) {
-      assert.equal(runSteps(t, "agent-implement.yml", [IMPLEMENT_STEPS[0]], files).output, "action=start\n");
+      const run = runSteps(t, "agent-implement.yml", [IMPLEMENT_STEPS[0]], { ...history("agent:implement"), ...files });
+
+      assert.equal(run.output, "action=start\n");
     }
+  });
+
+  const ALL = [
+    { workflow: "agent-implement.yml", label: "agent:implement", decide: IMPLEMENT_STEPS[0] },
+    { workflow: "agent-implement-pr.yml", label: "agent:implement", decide: IMPLEMENT_STEPS[0] },
+    { workflow: "agent-review.yml", label: "agent:review", decide: REVIEW_STEPS[0] },
+  ];
+  for (const { workflow, label, decide } of ALL) {
+    test(`${workflow}: a run whose label is off, or was followed by needs-a-human, is \`nothing\` and calls nothing that writes`, (t) => {
+      for (const facts of [history(label, { labels: [] }), history(label, { later: ["needs-a-human"] })]) {
+        const run = runSteps(t, workflow, [decide], { ...facts, ...noParent }, { BRANCH: "agent/issue-101-7" });
+
+        assert.equal(run.output, "action=nothing\n");
+        assert.doesNotMatch(run.calls, /^(issue|pr|label) /m);
+      }
+    });
+
+    test(`${workflow}: nothing changes before the decision, and only a start goes past the first job`, () => {
+      const text = readFileSync(join(repository, ".github/workflows", workflow), "utf8");
+      const jobs = Object.fromEntries(
+        text.slice(text.indexOf("\njobs:\n")).split(/\n(?=  [a-z-]+:\n)/).slice(1).map((job) => [job.slice(2, job.indexOf(":")), job]),
+      );
+      const steps = jobs.check.split(/\n(?=      - )/).slice(1);
+      const decided = steps.findIndex((step) => step.includes(`- name: ${decide}\n`));
+
+      assert.ok(decided > 0);
+      assert.doesNotMatch(steps.slice(0, decided + 1).join("\n"), /gh (issue|pr) (edit|comment)|gh label/);
+      assert.deepEqual(
+        steps.slice(decided + 1).map((step) => /if: (.*)/.exec(step)?.[1]),
+        ["steps.decide.outputs.action == 'decline'", "steps.decide.outputs.action == 'start'"],
+      );
+      assert.match(jobs.claim, /\n    needs: check\n    if: needs\.check\.outputs\.action == 'start'\n/);
+      const finishIf = jobs.finish.slice(0, jobs.finish.indexOf("runs-on"));
+      for (const action of ["decline", "nothing"]) assert.ok(finishIf.includes(`needs.check.outputs.action != '${action}'`), action);
+    });
+  }
+});
+
+test("a history holds the labels that are on, every one that ever went on, and only trusted comments", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "history-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const at = "2026-12-23T10:00:00Z";
+  const comment = (author_association: string, body: string) => ({ author_association, body, created_at: at });
+  const answers = {
+    issue: { labels: [{ name: "agent:review" }, { name: "points:2" }] },
+    events: [{ event: "labeled", label: { name: "agent:review" }, created_at: at }, { event: "unlabeled", label: { name: "x" }, created_at: at }],
+    comments: [comment("OWNER", "Mine"), comment("NONE", "A stranger's")],
+  };
+  for (const [name, content] of Object.entries(answers)) writeFileSync(join(root, `${name}.json`), JSON.stringify(content));
+  writeFileSync(
+    join(root, "gh"),
+    `#!/usr/bin/env bash
+case "$*" in
+  *repos/o/r/issues/900/events*) answer=events ;;
+  *repos/o/r/issues/900/comments*) answer=comments ;;
+  *repos/o/r/issues/900\\ *) answer=issue ;;
+  *) exit 1 ;;
+esac
+jq -r "\${*: -1}" "$RUNNER_TEMP/$answer.json"
+`,
+  );
+  chmodSync(join(root, "gh"), 0o755);
+  const run = spawnSync(".github/actions/pull-request-history/read-history", ["900", join(root, "out.json")], {
+    cwd: repository,
+    encoding: "utf8",
+    env: { PATH: `${root}:${process.env.PATH}`, RUNNER_TEMP: root, GH_REPO: "o/r" },
+  });
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, "out.json"), "utf8")), {
+    labels: ["agent:review", "points:2"],
+    labelsAdded: [{ label: "agent:review", at }],
+    comments: [{ body: "Mine", at }],
   });
 });

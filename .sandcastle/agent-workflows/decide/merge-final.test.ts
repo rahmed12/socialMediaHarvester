@@ -20,7 +20,7 @@ import {
   squashOf,
 } from "./test-facts.ts";
 
-/** Spec #100's final pull request, ready, built from #801 and #802, both tiny and safe; each test changes one fact. */
+/** Spec #100's final pull request, ready, built from #801 and #802, both small and safe; each test changes one fact. */
 function final(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
   return {
     ...finalFacts({}, pullRequest),
@@ -52,7 +52,7 @@ const SWITCH_OFF =
   "- merging small, safe pull requests is switched off: the repository variable `FACTORY_MERGES_SMALL_SAFE_PRS` is `false`.";
 
 describe("a factory-built spec's final pull request", () => {
-  test("merges itself when every small pull request was tiny and safe, saying why", () => {
+  test("merges itself when every small pull request was small and safe, saying why", () => {
     assert.deepEqual(mergeOrLeave(final()), {
       action: "merge",
       commit: HEAD,

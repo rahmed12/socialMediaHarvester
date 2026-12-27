@@ -30,10 +30,15 @@ export const isSingleTickets = (pr: { headRefName: string; baseRefName: string; 
 /** Why the workflows that react to CI results and conflicts leave such a pull request alone. */
 export const LEFT_TO_ITS_OWN_RUNS = "It is a single ticket's: each run on it starts the next, or stops for a person.";
 
+/** GitHub can log one label twice within seconds. The second starts no review (may-start.ts), and no review is this short. */
+const SAME_LABEL = 10_000;
+
 /** How often the pull request was sent to review since it last got `needs-a-human`. */
 export function triesUsed(history: Pick<PullRequestHistory, "labelsAdded">): number {
   const stoppedAt = lastAdded(history, PARKED);
-  return history.labelsAdded.filter(({ label, at }) => label === REVIEW && Date.parse(at) > stoppedAt).length;
+  return history.labelsAdded
+    .filter(({ label, at }) => label === REVIEW && Date.parse(at) > stoppedAt)
+    .filter(({ at }, i, reviews) => i === 0 || Date.parse(at) - Date.parse(reviews[i - 1].at) > SAME_LABEL).length;
 }
 
 /** `Try 2 of 3`. Past the limit only when a person asked for more. */

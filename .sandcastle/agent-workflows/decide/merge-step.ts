@@ -4,7 +4,7 @@
 // factory merges by itself. No GitHub calls: plain data in, an action and its
 // reason out. Node runs it with no packages.
 import { ciOnHead, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { FACTORY_BRANCH_PREFIX, IN_PROGRESS, lastAdded, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, REVIEW, short, whyNotTheFactorys } from "./factory.ts";
+import { FACTORY_BRANCH_PREFIX, IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
 import type { ResultPullRequest } from "./results.ts";
 import type { JobResult } from "./review-run.ts";
 
@@ -48,12 +48,8 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   const declined = whyDeclined(facts);
   if (declined) return { action: "decline", reason: `\`${MERGE}\` came off and nothing was merged. ${declined}` };
 
-  // By when the labels went on, not by what is on now: a stop can land before this run's first look, and another run can
-  // take it off again between two. One in the same second counts as later, since not merging can be undone.
-  const stoppedAt = lastAdded(facts, PARKED);
-  const later = stoppedAt !== -Infinity && stoppedAt >= lastAdded(facts, MERGE);
-  // The review takes it off as it starts, so on a merge the review asked for, one that is on came later too.
-  if (later || (pr.labels.includes(PARKED) && (approved !== null || stoppedAt === -Infinity))) {
+  // The review takes a stop off as it starts, so on a merge the review asked for, one that is on came later too.
+  if (stoppedSince(MERGE, { labels: pr.labels, labelsAdded: facts.labelsAdded }) || (approved !== null && pr.labels.includes(PARKED))) {
     return stop(`\`${PARKED}\` went on after \`${MERGE}\`, so nothing was merged. If a run of the factory added it, that run's comment says why.`);
   }
 

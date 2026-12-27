@@ -404,11 +404,11 @@ function alreadyMarkedReady(facts: ResultFacts): boolean {
 
 /** Whether the label started nothing, by the rule its workflow asked as it went on: from the comments there were then. */
 function wasDeclined(facts: ResultFacts, { label, at }: PullRequestHistory["labelsAdded"][number]): boolean {
-  const { headRefName } = facts.pullRequest;
-  if (label === IMPLEMENT) return mayImplementPullRequest({ headRefName }).action === "decline";
+  const asItWentOn = { headRefName: facts.pullRequest.headRefName, labels: [label], labelsAdded: [{ label, at }] };
+  if (label === IMPLEMENT) return mayImplementPullRequest(asItWentOn).action === "decline";
   if (label !== REVIEW) return false;
   const comments = facts.comments.filter((comment) => Date.parse(comment.at) <= Date.parse(at));
-  return mayReview({ headRefName, comments }).action === "decline";
+  return mayReview({ ...asItWentOn, comments }).action === "decline";
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */

@@ -5,7 +5,7 @@ Part of [the software factory](software-factory.md).
 | Pull request | Merges itself |
 | --- | --- |
 | One [into a spec's branch](#into-a-specs-branch) | When its review and CI passed |
-| [A spec's final one](#a-specs-final-pull-request), into `main` | When every small one was tiny and safe, and the switch is not off |
+| [A spec's final one](#a-specs-final-pull-request), into `main` | When every small one was small and safe, and the switch is not off |
 | A single ticket's, into `main` | When it is [small and safe](#into-main), and the switch is not off |
 | Any factory pull request into `main` [with `agent:merge`](#with-agentmerge) | When CI passed, whatever else holds |
 

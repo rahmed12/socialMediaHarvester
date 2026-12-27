@@ -318,8 +318,8 @@ test("when reporting failed or ran out of time, a person is asked, unless it is 
   assert.match(condition(step), /^always\(\) &&/);
 });
 
-const labels = (t: Parameters<typeof runStep>[0], ACTION: string, poll: Poll = {}) =>
-  runStep(t, { step: "Always take agent:merge off", polls: [poll], env: { GH_TOKEN: "pat", ACTION } }).calls;
+const labels = (t: Parameters<typeof runStep>[0], ACTION: string, poll: Poll = {}, ANSWERED = "1") =>
+  runStep(t, { step: "Always take agent:merge off", polls: [poll], env: { GH_TOKEN: "pat", ACTION, ANSWERED } }).calls;
 
 test("calling the merge off leaves a pull request that had stopped for a person as it was", (t) => {
   const added = ["needs-a-human", "agent:merge"];
@@ -333,8 +333,21 @@ test("calling the merge off leaves a pull request that had stopped for a person 
 test("agent:merge comes off however the run ended, but not one put on again after the merge was called off", (t) => {
   const off = ["pat: pr edit 900 --remove-label agent:merge"];
 
-  for (const ACTION of ["merge", "stop", "decline", ""]) assert.deepEqual(labels(t, ACTION), off);
+  for (const ACTION of ["merge", "stop", "decline"]) assert.deepEqual(labels(t, ACTION), off);
+  assert.deepEqual(labels(t, "", {}, ""), off);
   assert.deepEqual(labels(t, "nothing", { state: "CLOSED" }), off);
   assert.deepEqual(labels(t, "nothing"), []);
   assert.equal(condition("Always take agent:merge off"), "always()");
+});
+
+test("an agent:merge that went on after the run's last look stays, since its own run waits for this one", (t) => {
+  // The maintainer's label is turned away while the review ends, and the review then asks for the merge itself.
+  const busy = { labels: ["agent:merge", "agent:in-progress"], added: ["agent:in-progress", "agent:merge"] };
+  const run = wait(t, [busy]);
+  assert.match(run.output, /^action=decline\n[^]*\nanswered=1\n$/);
+
+  const again = { added: [...busy.added, "agent:merge"] };
+  assert.deepEqual(labels(t, "decline", again), []);
+  assert.deepEqual(labels(t, "stop", again), []);
+  assert.deepEqual(labels(t, "decline", busy), ["pat: pr edit 900 --remove-label agent:merge"]);
 });

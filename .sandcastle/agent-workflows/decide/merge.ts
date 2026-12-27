@@ -95,7 +95,13 @@ export type MergeAnswer =
 export const SMALL_SAFE_MERGE_SWITCH = "FACTORY_MERGES_SMALL_SAFE_PRS";
 
 /** Not set is on, and so is `true`. Anything else is off: whoever set it meant to stop something. */
-export const switchedOff = (value: string): boolean => !["", "true"].includes(value.trim().toLowerCase());
+const switchedOff = (value: string): boolean => !["", "true"].includes(value.trim().toLowerCase());
+
+/** Why the switch leaves a pull request to a person; empty when it is on. */
+export const whySwitchedOff = (value: string): string[] =>
+  switchedOff(value)
+    ? [`merging small, safe pull requests is switched off: the repository variable \`${SMALL_SAFE_MERGE_SWITCH}\` is \`${value}\`.`]
+    : [];
 
 /**
  * Starts a spec's own branch, whose final pull request is decided before this is looked at, and any named after it,
@@ -159,9 +165,6 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   if (!bothPassed(results)) {
     return leave(`review and CI have not both passed for ${short(head)}. ${results.reason}`);
   }
-  const switchIsOff =
-    switchedOff(facts.mergeSwitch) &&
-    `merging small, safe pull requests is switched off: the repository variable \`${SMALL_SAFE_MERGE_SWITCH}\` is \`${facts.mergeSwitch}\`.`;
   const review = lastPass(facts);
   const passed = passedFor(head, review?.commit ?? head);
   // The factory's own draft goes ready this run; a draft after that is a person's.
@@ -182,7 +185,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   });
   if (facts.spec) {
     const green = `CI is green on ${short(head)} and nothing of spec #${facts.spec.number} is open`;
-    const reasons = [aPersonsDraft, ...notAllTinyAndSafe(facts, facts.spec), switchIsOff].filter(isReason);
+    const reasons = [aPersonsDraft, ...notAllSmallAndSafe(facts, facts.spec), ...whySwitchedOff(facts.mergeSwitch)].filter(isReason);
     if (reasons.length > 0) return leave(`${green}, but\n\n${listed(reasons)}`);
     return merge(
       `This pull request merged itself: ${green}. Every pull request merged into its branch ` +
@@ -227,7 +230,7 @@ const isReason = (reason: string | false): reason is string => typeof reason ===
 const listed = (reasons: string[]) => reasons.map((reason) => `- ${reason}`).join("\n");
 
 /** Why a change's size, review or files leave it to a person; empty when they don't. */
-export function whyNotTinyAndSafe(change: Change, review: Pick<ReviewedMarker, "risk" | "door"> | null): string[] {
+export function whyNotSmallAndSafe(change: Change, review: Pick<ReviewedMarker, "risk" | "door"> | null): string[] {
   const points = pointsOf(change.labels);
   const protectedFiles = touchedProtected(change.files);
   return [
@@ -251,18 +254,18 @@ const mergedOf = ({ pullRequests }: SpecProgress) =>
   pullRequests.filter(({ state }) => state === "MERGED").map(({ number }) => number);
 
 /**
- * Why a spec's final pull request is not made only of tiny and safe
+ * Why a spec's final pull request is not made only of small and safe
  * ones. Each merged one is held to the rules for merging into the default
  * branch, and each commit has to be one of theirs or a clean merge of the base,
  * so nothing gets there that no small pull request's review saw.
  */
-function notAllTinyAndSafe(facts: MergeFacts, spec: SpecProgress): string[] {
+function notAllSmallAndSafe(facts: MergeFacts, spec: SpecProgress): string[] {
   const { specWork: work, comments } = facts;
   if (!work) return ["what it is built from could not be read."];
   const numbers = mergedOf(spec);
   const perPullRequest = numbers.flatMap((number) => {
     const small = work.pullRequests.find((pr) => pr.number === number);
-    return (small ? whyMergedOneNotTinyAndSafe(small) : ["it could not be read."]).map((reason) => `#${number}: ${reason}`);
+    return (small ? whyMergedOneNotSmallAndSafe(small) : ["it could not be read."]).map((reason) => `#${number}: ${reason}`);
   });
   const resolved = markersIn(comments, readResolvedMarker).map(({ marker }) => marker.merge);
   const known = [
@@ -282,7 +285,7 @@ function notAllTinyAndSafe(facts: MergeFacts, spec: SpecProgress): string[] {
   ].filter(isReason);
 }
 
-function whyMergedOneNotTinyAndSafe(small: MergedPullRequest): string[] {
+function whyMergedOneNotSmallAndSafe(small: MergedPullRequest): string[] {
   const notTheFactorys = whyNotTheFactorys(small);
   const pass = lastPass(small);
   // The pass counts only for what merged, as it does before a merge.
@@ -290,13 +293,13 @@ function whyMergedOneNotTinyAndSafe(small: MergedPullRequest): string[] {
   return [
     notTheFactorys !== null && `${notTheFactorys[0].toLowerCase()}${notTheFactorys.slice(1)}`,
     ...(review
-      ? whyNotTinyAndSafe(small, review)
+      ? whyNotSmallAndSafe(small, review)
       : [
           pass?.outdated
             ? "a factory review started after the last one that passed, and did not pass."
             : `no factory review of ${short(small.head)}, the commit that merged, passed.`,
           // What needs no review to know. The line above already leaves it, so this risk and door decide nothing.
-          ...whyNotTinyAndSafe(small, { risk: "low", door: "two-way" }),
+          ...whyNotSmallAndSafe(small, { risk: "low", door: "two-way" }),
         ]),
   ].filter(isReason);
 }

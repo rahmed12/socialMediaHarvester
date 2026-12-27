@@ -5,8 +5,10 @@ set -uo pipefail
 
 run="$1"
 out="$2"
-gh run view "$run" --log-failed > "$RUNNER_TEMP/failed.log" \
-  || echo "The failing log could not be read." > "$RUNNER_TEMP/failed.log"
+# An empty log too, as after a lost runner: the caller hides a comment without a log from the implementer.
+if ! gh run view "$run" --log-failed > "$RUNNER_TEMP/failed.log" || ! grep -q '[^[:space:]]' "$RUNNER_TEMP/failed.log"; then
+  echo "The failing log could not be read." > "$RUNNER_TEMP/failed.log"
+fi
 excerpt() {
   awk -F'\t' -v keep="$1" '
     NF < 3 { print; next }
