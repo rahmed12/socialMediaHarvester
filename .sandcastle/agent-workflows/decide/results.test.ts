@@ -108,7 +108,7 @@ describe("whether the pull request is the factory's, asked on its own when gathe
   test("one with agent:merge is left to its own step, so a failed CI run starts no fix behind it", () => {
     assert.deepEqual(afterResults(facts({}, { labels: [MERGE] })), {
       action: "nothing",
-      reason: "It has `agent:merge`: agent-merge.yml merges it, or stops for a person.",
+      reason: "It has `agent:merge`: agent-merge.yml merges it, or says why not.",
     });
   });
 

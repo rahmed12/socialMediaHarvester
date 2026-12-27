@@ -79,7 +79,7 @@ export function whyNotTheFactorys(pr: { headRefName: string; isCrossRepository: 
  * request to the merge step (merge-step.ts); null when they need not.
  */
 export const whyLeftToTheMergeStep = ({ labels }: { labels: string[] }): string | null =>
-  labels.includes(MERGE) ? `It has \`${MERGE}\`: agent-merge.yml merges it, or stops for a person.` : null;
+  labels.includes(MERGE) ? `It has \`${MERGE}\`: agent-merge.yml merges it, or says why not.` : null;
 
 export const short = (sha: string) => sha.slice(0, 7);
 

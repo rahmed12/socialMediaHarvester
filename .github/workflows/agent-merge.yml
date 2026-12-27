@@ -15,11 +15,15 @@ name: Agent — Merge A Pull Request
 #   passed on: GitHub refuses the merge when the head has moved, and the new
 #   head then waits for its own CI. Failed CI, a conflict with the base, and
 #   CI that never starts or never ends each stop at `needs-a-human` with their
-#   own reason. While an agent or a person's session is on the pull request,
-#   or an agent's run is about to start, it waits for that first.
+#   own reason.
 #
-#   A `needs-a-human` that goes on after `agent:merge` stops the merge. One
-#   that was there before doesn't: the label is the approval.
+#   It waits for CI only, never for an agent. When a look finds
+#   `agent:in-progress`, `agent:review` or `agent:implement`, `agent:merge`
+#   comes off with a comment to add it again once the agent has finished.
+#
+#   A `needs-a-human` that goes on after `agent:merge` stops the merge, even
+#   when it is off again by the next look. One that was there before doesn't:
+#   the label is the approval.
 #
 #   Taking `agent:merge` off while it waits calls the merge off. Until it
 #   merges or stops, the run changes no label, so `needs-a-human` stays on one
@@ -61,8 +65,7 @@ permissions:
 
 # A group of its own, not the `agent-pr-<n>` of the workflows that push to the
 # branch: GitHub drops a waiting run when another queues behind it, and a
-# dropped run can't even say so. It waits for those workflows by their labels
-# instead (merge-step.ts). Every other label gets a throwaway group.
+# dropped run can't even say so. Every other label gets a throwaway group.
 concurrency:
   group: ${{ github.event.label.name == 'agent:merge' && format('agent-merge-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -125,17 +128,8 @@ jobs:
                       | if . == null then null else
                           {commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end),
                            startedAt: .run_started_at, url: .html_url} end' > "$ci" &&
-              read_labels_added
-          }
-
-          # Only with needs-a-human on: the times say whether it stopped before agent:merge went on, or after.
-          read_labels_added() {
-            if ! jq -e '.labels | index("needs-a-human")' "$pr" > /dev/null; then
-              echo "[]" > "$added"
-              return
-            fi
-            gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
-              --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' | jq -s . > "$added"
+              gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
+                --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' | jq -s . > "$added"
           }
 
           # A draft can't be merged, and the implementer opens drafts.
@@ -154,7 +148,7 @@ jobs:
             exit 0
           }
 
-          head="" head_since="" labels="" labels_since="" unknown_since="" said="" refused=0 unread=0
+          head="" head_since="" unknown_since="" said="" refused=0 unread=0
           while true; do
             if ! read_pull_request; then
               unread=$((unread + 1))
@@ -172,18 +166,14 @@ jobs:
               head_since="$now"
               refused=0
             fi
-            if [ "$(jq -c '.labels | sort' "$pr")" != "$labels" ]; then
-              labels="$(jq -c '.labels | sort' "$pr")"
-              labels_since="$now"
-            fi
             if [ "$(jq -r .mergeable "$pr")" = "UNKNOWN" ]; then
               unknown_since="${unknown_since:-$now}"
             else
               unknown_since=""
             fi
             jq -n --slurpfile pr "$pr" --slurpfile ci "$ci" --slurpfile added "$added" --arg now "$now" --arg headSince "$head_since" \
-              --arg labelsSince "$labels_since" --arg unknownSince "$unknown_since" --argjson refused "$refused" --arg defaultBranch "$DEFAULT_BRANCH" \
-              '{$now, $headSince, $labelsSince, unknownSince: (if $unknownSince == "" then null else $unknownSince end),
+              --arg unknownSince "$unknown_since" --argjson refused "$refused" --arg defaultBranch "$DEFAULT_BRANCH" \
+              '{$now, $headSince, unknownSince: (if $unknownSince == "" then null else $unknownSince end),
                 $refused, $defaultBranch, labelsAdded: $added[0], pullRequest: $pr[0], ci: $ci[0]}' \
               | node .sandcastle/agent-workflows/decide/cli.ts merge-step > "$answer"
             action="$(jq -r .action "$answer")"

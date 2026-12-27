@@ -12,13 +12,11 @@ export interface MergeStepFacts {
   now: string;
   /** When this run first saw the head: a commit's own date can be long before its push. */
   headSince: string;
-  /** Since when this run has seen the labels it has now. */
-  labelsSince: string;
   /** Since when GitHub has not said whether the head merges with its base; null when it has. */
   unknownSince: string | null;
   /** How often GitHub refused to merge this head in this run. */
   refused: number;
-  /** Every label ever added, oldest first. Read only when `needs-a-human` is on, and empty otherwise. */
+  /** Every label ever added, oldest first. */
   labelsAdded: PullRequestHistory["labelsAdded"];
   defaultBranch: string;
   pullRequest: Pick<
@@ -33,7 +31,7 @@ export interface MergeStepFacts {
  * `wait`: ask again shortly, with facts read afresh.
  * `merge`: merge `commit` and nothing else; `reason` is for after it.
  * `stop`: `needs-a-human`, with the reason.
- * `decline`: not one this step merges; the label comes off and a comment says why.
+ * `decline`: not one this step merges, or an agent is on it; the label comes off and a comment says why.
  * `nothing`: closed, merged or called off meanwhile.
  */
 export type MergeStep =
@@ -43,20 +41,12 @@ export type MergeStep =
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
-/**
- * How long an agent's run or a person's session may hold the merge up: the longest agent job is capped at 90 minutes.
- * With the waits after it, it has to fit in agent-merge.yml's `timeout-minutes`, or a stop loses its own reason.
- */
-export const AGENT_LIMIT = 3 * HOUR;
-
+// Together these have to fit in agent-merge.yml's `timeout-minutes`, or a stop loses its own reason.
 /** How long CI may take to register on a head: it takes seconds. */
 export const CI_START_LIMIT = 15 * MINUTE;
 
 /** How long GitHub may take to work out whether a head merges: it takes seconds. */
 export const MERGEABLE_LIMIT = 15 * MINUTE;
-
-/** How long a label may wait for its run while nothing is at work on the pull request: it takes a minute or two. */
-export const LABEL_START_LIMIT = 15 * MINUTE;
 
 /** How long a CI run may take: ci.yml's jobs that wait for one another are capped at 40 minutes each, plus time queued. */
 export const CI_LIMIT = 2 * HOUR;
@@ -73,36 +63,18 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   const notMerged = whyNotMergedHere(facts);
   if (notMerged) return { action: "decline", reason: `\`${MERGE}\` came off and nothing was merged. ${notMerged}` };
 
-  // By when the labels went on, not by what this run saw first: a stop can land before its first look. One in the same
-  // second counts as later, since not merging can be undone.
-  if (pr.labels.includes(PARKED) && lastAdded(facts, PARKED) >= lastAdded(facts, MERGE)) {
+  // By when the labels went on, not by what is on now: a stop can land before this run's first look, and another run can
+  // take it off again between two. One in the same second counts as later, since not merging can be undone.
+  const stoppedAt = lastAdded(facts, PARKED);
+  if (stoppedAt === -Infinity ? pr.labels.includes(PARKED) : stoppedAt >= lastAdded(facts, MERGE)) {
     return stop(`\`${PARKED}\` went on after \`${MERGE}\`, so nothing was merged. If a run of the factory added it, that run's comment says why.`);
   }
 
   const head = short(pr.head);
   const since = (at: string) => Date.parse(facts.now) - Date.parse(at);
-  // Before the conflict: update-branch may be settling it.
-  if (pr.labels.includes(IN_PROGRESS)) {
-    if (since(facts.labelsSince) <= AGENT_LIMIT) {
-      return { action: "wait", reason: `It has \`${IN_PROGRESS}\`: a factory run or a person's session is working on it.` };
-    }
-    return stop(
-      `\`${IN_PROGRESS}\` has been on for ${AGENT_LIMIT / HOUR} hours, so nothing was merged. If nothing is working on it any more, take it off.`,
-    );
-  }
   // Before CI: GitHub starts none on a conflict, so waiting for it would never end.
   if (pr.mergeable === "CONFLICTING") {
     return stop(`${head} conflicts with \`${pr.baseRefName}\`, so nothing was merged, and GitHub starts no CI until that is settled.`);
-  }
-  const starting = LOOP_LABELS.find((label) => pr.labels.includes(label));
-  if (starting) {
-    if (since(facts.labelsSince) <= LABEL_START_LIMIT) {
-      return { action: "wait", reason: `It has \`${starting}\`: an agent's run on it is about to start.` };
-    }
-    return stop(
-      `\`${starting}\` has been on for ${LABEL_START_LIMIT / MINUTE} minutes and its run has not started, so nothing was merged. ` +
-        "Take it off; for that run after all, put it on again.",
-    );
   }
   if (!ci || ci.commit !== pr.head) {
     if (since(facts.headSince) <= CI_START_LIMIT) return { action: "wait", reason: `CI has not registered on ${head} yet.` };
@@ -150,6 +122,8 @@ function whyNotMergedHere({ pullRequest: pr, defaultBranch }: MergeStepFacts): s
   if (pr.baseRefName !== defaultBranch) {
     return `It goes into \`${pr.baseRefName}\`, and this step merges only the factory's \`${FACTORY_BRANCH_PREFIX}…\` branches into \`${defaultBranch}\`.`;
   }
+  const agent = [IN_PROGRESS, ...LOOP_LABELS].find((label) => pr.labels.includes(label));
+  if (agent) return `It has \`${agent}\`, so an agent is still working on it. Add \`${MERGE}\` again when it has finished.`;
   return null;
 }
 
