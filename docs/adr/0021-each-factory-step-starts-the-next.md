@@ -1,0 +1,31 @@
+# Each factory step starts the next one
+
+On a single ticket's pull request, the last job of every run starts the next step itself, or stops at `needs-a-human` with the reason. The implementer sends every pull request to review. The review waits for CI on the commit it left, then asks for the merge, sends the pull request round again, or leaves it ready for the maintainer. Nothing waits for another workflow to notice that a run ended. [The review loop](../agents/software-factory-review-loop.md) lists what follows what. A spec's pull requests still work the older way, below, until #281 moves them over.
+
+**Why not react.** Before this, a run ended, and `agent-ci-result.yml` or `agent-check-conflicts.yml` had to notice: a CI run ending, a push, a timer. That failed in ways nobody saw:
+
+- GitHub blocks one of the triggers, `pull_request_target`, on public repositories by default.
+- The timers meant as a backup ran 3 to 9 hours apart, not every 15 to 60 minutes.
+- Labels, draft states and comment tags had to agree, since every reaction worked out again what the last run already knew.
+- A new step had to fit in with everything that reacts to it.
+
+**What the count is.** A pull request gets three tries: how often `agent:review` went on since `needs-a-human` last did. That is GitHub's own history, so no comment has to be written or read to count it. A failed CI run counts because a review follows its fix.
+
+**How a merge names its commit.** The factory's token acts as the maintainer, so a label can't say who added it, and the two mean different things: the maintainer's `agent:merge` approves whatever commit CI passes on, the factory's only the commit that was reviewed. So the review puts the label on with `GITHUB_TOKEN`, which starts no workflow, and starts `agent-merge.yml` with that commit.
+
+This replaces, for single tickets:
+
+- in [ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md), that `agent-ci-result.yml` asks whether a pull request merges, and that a draft a person made after it went ready keeps it from merging: `needs-a-human` does that. For every pull request into `main`, also **The switch**: merging is on unless the variable turns it off. Its conditions and the reasons for them stand.
+- in [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md), nothing yet.
+
+An agent no longer resolves a single ticket's conflict with `main`: it stops for the maintainer.
+
+Considered and not chosen:
+
+- **Reacting to CI with `workflow_run` only.** It covers CI, but not a conflict, on which GitHub starts no CI, nor a run that is lost.
+- **A comment or commit status that says whose merge it is.** Another thing to keep in step with the labels, and a comment's wording would decide a merge.
+
+The costs:
+
+- **A job that only waits.** The review holds a runner while CI runs, usually a few minutes and at most two hours, and other agents on that pull request queue behind it.
+- **A lost run is not picked up.** When GitHub loses a runner, the pull request keeps `agent:in-progress` until someone takes it off and adds the label again.

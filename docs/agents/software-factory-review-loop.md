@@ -1,6 +1,33 @@
 # The review loop
 
-Part of [the software factory](software-factory.md). It runs the same on every factory pull request, whether it goes into `main` or into a spec's branch; only [a spec's final one](#a-specs-final-pull-request) differs.
+Part of [the software factory](software-factory.md). Every factory pull request goes through it. On a single ticket's, one into `main` that is not a spec's final one, [each run starts the next](#a-single-tickets-pull-request). On [a spec's pull requests](#a-specs-pull-requests) `agent-ci-result.yml` still reacts to each result, until #281 moves them over.
+
+## A single ticket's pull request
+
+Why it works this way: [ADR 0021](../adr/0021-each-factory-step-starts-the-next.md).
+
+After a review, `agent-review.yml` waits for CI on the commit the review left, asking the decision module's `after-review` question (`decide/after-review.ts`) every half minute. Its last job then starts what follows:
+
+| What the review and CI say | What follows |
+| --- | --- |
+| Nothing serious left, CI passed, and it is [small and safe](software-factory-merging.md#into-main) | It goes ready, and `agent:merge` merges exactly that commit |
+| The same, but it is not small and safe | It goes ready for you, with a comment saying why. Merge it, or add `agent:merge` |
+| CI failed | `agent:implement`, with the failing part of the log in a comment; then a fresh review |
+| CI passed, and the review fixed something serious | `agent:review`, for a fresh review |
+| A commit was pushed after the review | `agent:review`, since nobody reviewed that commit |
+| A [stop reason](software-factory.md#stop-reasons), or a serious finding left unfixed | `needs-a-human` |
+| A conflict with the base; GitHub starts nothing on one | `needs-a-human`: settle it on the branch, then add `agent:review` |
+| CI that never starts, never ends or ends without a result (`decide/ci-wait.ts` has the limits) | `needs-a-human`, saying which |
+| Any of the above that needs another try after the third | `needs-a-human`, listing what each try was for |
+| `needs-a-human`, `agent:implement` or `agent:review` went on meanwhile | Nothing more from this run: a person or that label's own run goes on |
+
+**The implementer's run on a pull request always ends in a review**, whether or not it pushed anything, or at `needs-a-human` when it failed, was refused or the pull request conflicts. So does a new pull request from `agent-implement.yml`.
+
+**Tries.** A pull request gets three: the first review and two more. The number is how often `agent:review` went on since `needs-a-human` last did, from GitHub's own history. Each new one has a comment, "Try 2 of 3", saying why. After a stop, answer in a comment and add `agent:implement`, or `agent:review` when nothing has to change; the count starts again. Work you ask for with `agent:implement` is always reviewed once, past the third too.
+
+A run that is cancelled or fails ends at `needs-a-human` too. While a run is on the pull request, its CI wait included, `agent:in-progress` is on, and `agent:merge` is turned away.
+
+## A spec's pull requests
 
 Only serious findings and stops hold a pull request up, and every loop ends. The review marks each finding serious or minor, as its prompt (`review/prompt.md`) defines them, and its result records the commit it reviewed and the head after its own fixes. Once the run's jobs end, review's finish job asks the decision module's `review-run` question (`decide/review-run.ts`) and carries out the answer. A run that failed, was cancelled, was refused or went to a fallback branch stops for a person; otherwise the answer comes from the review's result and the rounds used (`decide/review-loop.ts`):
 
@@ -9,7 +36,7 @@ Only serious findings and stops hold a pull request up, and every loop ends. The
 - **A finding left with a [stop reason](software-factory.md#stop-reasons), whatever its severity, or a serious one left without**: `needs-a-human`. The verdict's `## Stops` is written from exactly those findings.
 - **Serious findings fixed again after two extra rounds**: `needs-a-human`, with a summary of each round.
 
-## What follows CI
+### What follows CI
 
 A result belongs to one commit. Each `agent-ci-result.yml` run asks the `results` question (`decide/results.ts`) about the head and carries out the answer, acting only on known mergeability, which it asks GitHub for a few times.
 
@@ -20,11 +47,11 @@ A result belongs to one commit. Each `agent-ci-result.yml` run asks the `results
 - **Wait**: while an agent is on the pull request (`agent:in-progress`, or a loop label waiting for its run), CI has not started or is running on the head, the head conflicts with its base (GitHub then starts no `pull_request` workflow on it, CI included), or its mergeability is unknown. Whatever ends next asks again, or the hourly run does. A result for an older commit never counts for the head. Past `WAIT_LIMIT` (`decide/results.ts`), timed from when the label went on, CI started, or either side's latest commit (or the pull request opening, if that was later): `needs-a-human`, saying what it waited for since when, and what to do.
 - **A loop label whose run never started**: one that went on before the last `agent:in-progress` did and is still on. It is taken off and put on again, with kind `retry`, which is not a round; its comment says why it never started.
 
-## How rounds are counted
+### How rounds are counted
 
 Rounds are counted from the factory's own comments, so the count survives between runs. `FACTORY_PAT` acts as the maintainer, so a label event cannot say who added it (a GitHub App of the factory's own would; [Setting it up](software-factory.md#setting-it-up) uses the one PAT instead): before the factory adds a round's label, its comment is tagged `factory:round <kind> <label>`, and the label it announces must follow within ten minutes. Any other `agent:review` or `agent:implement` added to the pull request is a person's, and starts the count again. The kinds: `review` and `ci` are rounds; `update`, the review `agent-update-branch.yml` starts after an agent resolved a conflict, is the factory's label but not a round, since its base moving caused it, and so are `unreviewed` and `retry`. Each tag is a line of its own in a code span, and counts only in the comment's closing block (`closingTags`, `decide/factory.ts`).
 
-## A spec's final pull request
+### A spec's final pull request
 
 It gets [no review of the whole](software-factory-building-a-spec.md#the-final-pull-request). So two answers differ, and the rest are as above:
 

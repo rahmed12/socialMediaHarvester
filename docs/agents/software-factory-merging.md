@@ -5,19 +5,21 @@ Part of [the software factory](software-factory.md).
 | Pull request | Merges itself |
 | --- | --- |
 | One [into a spec's branch](#into-a-specs-branch) | When its review and CI passed |
-| [A spec's final one](#a-specs-final-pull-request), into `main` | When every small one was tiny and safe, and the switch is on |
-| Any other [factory pull request](software-factory.md) into `main` | When it is [tiny and safe](#into-main), and the switch is on |
+| [A spec's final one](#a-specs-final-pull-request), into `main` | When every small one was tiny and safe, and the switch is not off |
+| A single ticket's, into `main` | When it is [small and safe](#into-main), and the switch is not off |
 | Any factory pull request into `main` [with `agent:merge`](#with-agentmerge) | When CI passed, whatever else holds |
 
-Why: [ADR 0019](../adr/0019-the-factory-merges-small-safe-pull-requests.md) for `main`, [ADR 0020](../adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md) for a spec's branch.
+Why: [ADR 0019](../adr/0019-the-factory-merges-small-safe-pull-requests.md) for `main`, [ADR 0020](../adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md) for a spec's branch, [ADR 0021](../adr/0021-each-factory-step-starts-the-next.md) for who starts the merge.
 
-Whenever everything that makes a factory pull request ready has passed for its head, on the run that marks it ready and on every later one for that head, the hourly one included, `agent-ci-result.yml`, always `main`'s copy, asks the `merge` question (`decide/merge.ts`) and carries out the answer.
+A single ticket's is decided by its [review](software-factory-review-loop.md#a-single-tickets-pull-request), which asks `agent-merge.yml` to merge exactly the commit that passed. The rest of this section is about a spec's.
+
+Whenever everything that makes a spec's pull request ready has passed for its head, on the run that marks it ready and on every later one for that head, the hourly one included, `agent-ci-result.yml`, always `main`'s copy, asks the `merge` question (`decide/merge.ts`) and carries out the answer.
 
 It squash-merges exactly that head (`gh pr merge --squash --match-head-commit`), so a later push is never merged unchecked. Once it has merged, a comment says why, naming the commit CI passed on and, except on a spec's final one, the one the review passed on. When GitHub refuses the merge, because the head moved or a branch rule stops it, a comment says so, once per commit; the next run for that head tries again, and a new head gets its own CI and review, which decide again. Anything else is left to you: a comment says which conditions failed, once per commit.
 
 ## With `agent:merge`
 
-Add `agent:merge` to a factory pull request into `main` and walk away: that is your approval, so only CI counts, not the points, the risk, the files or the switch. `agent-merge.yml` waits for CI on the newest commit and squash-merges exactly that commit, marking a draft ready first. A commit pushed while it waits needs its own CI. To call the merge off, take the label off: the other labels stay as they were, `needs-a-human` included, and a draft stays one unless GitHub had already refused a merge, which marks it ready first.
+Add `agent:merge` to a factory pull request into `main` and walk away: that is your approval, so only CI counts, not the points, the risk, the files or the switch. The factory's own `agent:merge` is for one commit, the one its review and CI passed for: a commit pushed after that stops the merge at `needs-a-human`, and so does any `needs-a-human`. `agent-merge.yml` waits for CI on the newest commit and squash-merges exactly that commit, marking a draft ready first. A commit pushed while it waits needs its own CI. To call the merge off, take the label off: the other labels stay as they were, `needs-a-human` included, and a draft stays one unless GitHub had already refused a merge, which marks it ready first.
 
 **Add it once the agents have finished.** The step waits for CI only. When it finds `agent:in-progress`, `agent:review` or `agent:implement` on the pull request, at its start or while it waits, it takes `agent:merge` off, merges nothing, and comments to add it again when the agent has finished. That is not a stop: `needs-a-human` stays as it was, on or off.
 
@@ -29,15 +31,14 @@ It also stops at `needs-a-human`, each time saying why, when CI failed or ended 
 
 ## Into `main`
 
-A pull request that is not a spec's final one merges only when it is tiny and safe, which is when all of these hold:
+A single ticket's pull request merges itself only when it is small and safe, which is when all of these hold:
 
-- CI is green on the head, and the review passed, with nothing serious and no stop, on the head or on a commit the head only merges the base into cleanly;
+- CI is green on the head, and the review passed on that same commit, with nothing serious and no stop;
 - the pull request has one `points:` label, 1 or 2; implement copies it from the ticket;
 - the passing review judged it low risk and a two-way door; a risk or door it did not state, or stated as anything else, leaves it to you;
 - it changes no file only a person merges: workflows and agent scripts, the scripts the agents and CI run, skills and Claude Code settings, agent instructions, the standards the review judges by, dependencies and build plugins, and migrations. `ONLY_A_PERSON_MERGES` in `decide/merge.ts` lists the paths;
 - its branch isn't named after a spec's, as a review's fallback branch `agent/spec-<n>-<run id>` is;
-- it is not a draft: one you made after it went ready is yours;
-- the switch is on ([Setting it up](software-factory.md#setting-it-up), step 4).
+- the switch is not off ([Setting it up](software-factory.md#setting-it-up), step 4).
 
 There is no limit on lines changed.
 
@@ -52,7 +53,7 @@ Once it is [ready](software-factory-building-a-spec.md#the-final-pull-request), 
 - every pull request merged into the spec's branch, whoever merged it, is a factory pull request with one `points:` label, 1 or 2, a passing review of the commit that merged that judged it low risk and a two-way door, and no file only a person merges. One without points or a factory review, such as a CI fix that belongs to no ticket or a change made in a chat session, leaves the final one to you;
 - no agent resolved a conflict with `main` on it, reviewed or not;
 - each of its commits is a small pull request's squash or update-branch's clean merge of `main`, so a commit pushed or merged onto the spec's branch any other way leaves it to you;
-- it is not a draft you made after it went ready, and the switch is on.
+- it is not a draft you made after it went ready, and the switch is not off.
 
 One built with `/implement-spec`, from `spec/<n>`, is always yours: the factory acts only on branches that start `agent/`.
 
