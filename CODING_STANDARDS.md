@@ -24,6 +24,12 @@ Use the documented mechanism of the framework or library, or what most projects 
 - A test sets up its input from the code's constants and settings, and writes out the result it expects.
 - Test data is made up, never copied from the live project. A helper fills in the defaults, and the test names what matters to it by role (`BLOCKED_TICKET`).
 
+## Data and change
+
+- **Make wrong combinations impossible.** Give each state its own type holding only that state's data (a sealed interface, a tagged union), not one type whose flags and empty fields can contradict each other.
+- **Check data once, where it enters.** Validate and convert it at the edge (a request, a Platform's answer, a file, a setting) into a type the rest of the code can trust, and don't check it again inside. Database constraints still guard what is stored.
+- **Replace, don't keep both.** A new way of doing something moves every caller and deletes the old way in the same change. An old way that has to stay for now names the ticket that removes it.
+
 ## Comments
 
 Make the code say what it does. When a comment explains *what* or *how*, rename and extract (a well-named variable, method or constant) until the comment is unnecessary, then delete it. This is the Comments smell in Fowler's _Refactoring_, ch. 3: a comment that compensates for unclear code.
