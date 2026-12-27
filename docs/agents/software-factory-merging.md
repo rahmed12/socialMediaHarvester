@@ -21,6 +21,8 @@ Add `agent:merge` to a factory pull request into `main` and walk away: that is y
 
 It stops at `needs-a-human`, each time saying why, when CI failed or ended without a result, when the pull request conflicts with its base, when CI has not started after 15 minutes or finished after two hours (`decide/merge-step.ts`), or when GitHub keeps refusing the merge. Settle it, then add `agent:merge` again. On a person's pull request, or one into a spec's branch, the label comes off with a comment.
 
+**On a pull request that already conflicts, the label does nothing**: GitHub starts no workflow for it, so the label stays on with no comment and no `needs-a-human`, and the workflows that react to conflicts and CI leave the pull request alone because of it. Settling the conflict doesn't start it later either. Settle the conflict first, then take `agent:merge` off and add it again. A pull request whose newest commit says `[skip ci]` is the same.
+
 ## Into `main`
 
 A pull request that is not a spec's final one merges only when it is tiny and safe, which is when all of these hold:
