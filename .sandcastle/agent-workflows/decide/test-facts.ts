@@ -1,6 +1,7 @@
-import { FACTORY_COMMITTER, IMPLEMENT_SPEC, REVIEW, type RoundKind } from "./factory.ts";
+import { FACTORY_COMMITTER, IMPLEMENT_SPEC, IN_PROGRESS, REVIEW, type RoundKind } from "./factory.ts";
 import type { SpecCommit, SpecProgress } from "./final-pull-request.ts";
 import type { MergedPullRequest, SpecWork } from "./merge.ts";
+import type { AfterReviewFacts } from "./after-review.ts";
 import type { ResultFacts } from "./results.ts";
 import type { SpecFacts, Ticket, PullRequestIntoBranch } from "./spec-step.ts";
 
@@ -59,7 +60,7 @@ export function factoryRound(summary: string, kind: RoundKind, label: string, at
   };
 }
 
-// agent-ci-result.yml's facts, for results*.test.ts: a factory pull request whose CI failed on its head.
+// agent-ci-result.yml's facts, for results*.test.ts: a pull request into spec #100's branch whose CI failed on its head.
 
 export const HEAD = "c0ffee0000000000000000000000000000000000";
 export const CI_URL = "https://github.test/runs/1";
@@ -86,7 +87,7 @@ export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: P
       headCommittedAt: "2026-12-23T11:20:00Z",
       baseCommittedAt: "2026-12-23T09:00:00Z",
       headRefName: "agent/issue-101-1",
-      baseRefName: "main",
+      baseRefName: "agent/spec-100",
       isCrossRepository: false,
       mergeable: "MERGEABLE",
       labels: [],
@@ -151,7 +152,7 @@ export const mergeOfMain = (startedFrom: string, sha = HEAD, author = FACTORY_CO
 export function finalFacts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
   return resultFacts(
     { ci: ciRun("success"), labelsAdded: [], spec: specProgress(), ...overrides },
-    { headRefName: "agent/spec-100", ...pullRequest },
+    { headRefName: "agent/spec-100", baseRefName: "main", ...pullRequest },
   );
 }
 
@@ -229,4 +230,46 @@ export const squashOf = (number: number) => `${number}`.padEnd(40, "c");
 /** The small pull requests spec #100's final one is built from. */
 export function specWork(pullRequests = [smallPullRequest(801), smallPullRequest(802)]): SpecWork {
   return { pullRequests };
+}
+
+/**
+ * A single ticket's pull request, right after its first review found nothing
+ * and CI passed: small and safe, so it merges. Each test changes the one fact
+ * it is about.
+ */
+export function afterReviewFacts(
+  overrides: Partial<AfterReviewFacts> = {},
+  pullRequest: Partial<AfterReviewFacts["pullRequest"]> = {},
+): AfterReviewFacts {
+  return {
+    now: NOW,
+    headSince: after(NOW, -60_000),
+    unknownSince: null,
+    labelsAdded: [
+      { label: REVIEW, at: "2026-12-23T11:00:00Z" },
+      { label: IN_PROGRESS, at: "2026-12-23T11:00:20Z" },
+    ],
+    review: {
+      reviewedCommit: HEAD,
+      head: HEAD,
+      findings: [],
+      risk: { value: "low", reason: "A message." },
+      door: { value: "two-way", reason: "A revert." },
+    },
+    defaultBranch: "main",
+    pullRequest: {
+      state: "OPEN",
+      head: HEAD,
+      headRefName: "agent/issue-101-1",
+      baseRefName: "main",
+      mergeable: "MERGEABLE",
+      labels: ["points:2", IN_PROGRESS],
+      ...pullRequest,
+    },
+    ci: { ...ciRun("success"), id: 1 },
+    files: [{ path: "src/main/java/App.java", previousPath: null }],
+    changedFiles: 1,
+    mergeSwitch: "",
+    ...overrides,
+  };
 }

@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { REVIEW } from "./factory.ts";
+import type { AfterReview } from "./after-review.ts";
+import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
 function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
@@ -12,6 +13,14 @@ function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
     review: { reviewedCommit: "a1b2c3d4e5", head: "a1b2c3d4e5", findings: [], risk: null, door: null },
     labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
+    pullRequest: {
+      state: "OPEN",
+      headRefName: overrides.branch ?? "agent/issue-101-1",
+      baseRefName: "agent/spec-100",
+      isCrossRepository: false,
+      labels: [],
+    },
+    waited: null,
     ...overrides,
   };
 }
@@ -186,5 +195,58 @@ describe("a run that got as far as the review's outcome", () => {
         "The review of a1b2c3d left 1 finding for a person: A null id throws (a contradiction in the ticket or spec).\n\n" +
         "Settle it, then re-add `agent:review`: a label you add starts the round count again.",
     });
+  });
+});
+
+describe("a single ticket's pull request", () => {
+  const PULL_REQUEST = { state: "OPEN" as const, headRefName: "agent/issue-101-1", baseRefName: "main", isCrossRepository: false, labels: [IN_PROGRESS] };
+  const merge: AfterReview = { action: "merge", commit: "a1b2c3d4e5", reason: "Both passed." };
+  const at = (time: string) => `2026-12-23T${time}:00Z`;
+  const claimed = [{ label: REVIEW, at: at("10:00") }, { label: IN_PROGRESS, at: at("10:01") }];
+  const single = (overrides: Partial<ReviewRunFacts> = {}, labels = PULL_REQUEST.labels) =>
+    afterReviewRun(run({ pullRequest: { ...PULL_REQUEST, labels }, labelsAdded: claimed, waited: merge, ...overrides }));
+
+  test("goes on as the wait for CI ended", () => {
+    assert.deepEqual(single(), merge);
+  });
+
+  test("a wait that was cancelled, failed or ran out of time stops, since nothing would start the next step", () => {
+    const step = single({ waited: null });
+
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /waiting for CI after it failed, was cancelled or ran out of time.*Re-add `agent:review`/);
+  });
+
+  test("a run that did not get as far as a review stops, whatever its result says", () => {
+    assert.equal(single({ jobs: { claim: "success", review: "cancelled", push: "skipped" }, waited: null }).action, "stop");
+    assert.equal(single({ push: { decision: "push", reason: "", fallback: true, fallbackUrl: "" }, waited: null }).action, "stop");
+  });
+
+  test("needs-a-human added since the wait's last look keeps the merge from starting", () => {
+    const step = single({ labelsAdded: [...claimed, { label: PARKED, at: at("11:00") }] }, [IN_PROGRESS, PARKED]);
+
+    assert.equal(step.action, "nothing");
+  });
+
+  test("merged or closed by hand meanwhile, nothing follows, even a stop", () => {
+    const merged = { ...PULL_REQUEST, state: "MERGED" as const };
+
+    assert.equal(single({ pullRequest: merged, waited: { action: "stop", reason: "CI." } }).action, "nothing");
+    assert.equal(single({ pullRequest: merged, waited: null }).action, "nothing");
+  });
+
+  test("the stop once the tries are used up lists what each try was for, since the last stop only", () => {
+    const step = single({
+      waited: { action: "stop", usedUp: true, reason: "All 3 tries are used up." },
+      labelsAdded: [{ label: PARKED, at: at("09:00") }, ...claimed],
+      comments: [
+        { body: "Try 2 of 3: from before.\n\nLogs", at: at("08:00") },
+        { body: "Try 2 of 3: CI failed.\n\nThe log", at: at("10:10") },
+        { body: "A person's comment.", at: at("10:20") },
+        { body: "Try 3 of 3: a push.\n\nLogs", at: at("10:30") },
+      ],
+    });
+
+    assert.match(step.reason, /^All 3 tries are used up\.\n\n- Try 2 of 3: CI failed\.\n- Try 3 of 3: a push\.\n\nAnswer in a comment/);
   });
 });

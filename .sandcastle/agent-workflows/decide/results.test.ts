@@ -108,8 +108,17 @@ describe("whether the pull request is the factory's, asked on its own when gathe
   test("one with agent:merge is left to its own step, so a failed CI run starts no fix behind it", () => {
     assert.deepEqual(afterResults(facts({}, { labels: [MERGE] })), {
       action: "nothing",
-      reason: "It has `agent:merge`: agent-merge.yml merges it, or says why not.",
+      reason: "It has `agent:merge`: merging it is agent-merge.yml's.",
     });
+  });
+
+  test("a single ticket's is not acted on, whatever CI says: its own runs start what follows", () => {
+    for (const labels of [[], [IN_PROGRESS], [PARKED], [REVIEW]]) {
+      assert.deepEqual(afterResults(facts({}, { baseRefName: "main", labels })), {
+        action: "nothing",
+        reason: "It is a single ticket's: each run on it starts the next, or stops for a person.",
+      });
+    }
   });
 
   test("one with needs-a-human is not, nor a closed one", () => {

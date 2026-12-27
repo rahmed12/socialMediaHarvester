@@ -243,6 +243,7 @@ describe("the hourly run", () => {
       number,
       state: "OPEN" as const,
       headRefName: `agent/issue-${number}-1`,
+      baseRefName: "agent/spec-100",
       isCrossRepository: false,
       labels: [],
       ...overrides,
@@ -255,6 +256,7 @@ describe("the hourly run", () => {
         pr(3, { headRefName: "fix-login" }),
         pr(4, { isCrossRepository: true }),
         pr(5, { labels: [PARKED] }),
+        pr(6, { baseRefName: "main" }),
       ]),
       [1, 2],
     );

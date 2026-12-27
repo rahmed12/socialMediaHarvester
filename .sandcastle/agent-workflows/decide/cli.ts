@@ -5,6 +5,8 @@
 // The module imports only Node's own modules, so the jobs and the push action
 // that run it install no packages.
 import { readFileSync } from "node:fs";
+import { afterReview } from "./after-review.ts";
+import { sendToReview } from "./chain.ts";
 import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mayFixSpec } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
@@ -34,7 +36,9 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   "may-implement-ticket": mayImplementTicket,
   "may-review": mayReview,
   "review-scope": reviewScope,
+  "after-review": afterReview,
   "review-run": afterReviewRun,
+  "send-to-review": sendToReview,
   conflicts: checkConflicts,
   "update-branch": mayUpdate,
   "after-update": afterUpdate,

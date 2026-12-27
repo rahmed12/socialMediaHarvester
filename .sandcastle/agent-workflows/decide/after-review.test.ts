@@ -1,0 +1,187 @@
+// Each row of #281's table of what follows a review. What leaves one that passed to the maintainer: merge-criteria.test.ts.
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { afterReview } from "./after-review.ts";
+import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
+import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import type { Finding } from "./review-loop.ts";
+import { after, afterReviewFacts, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
+
+const OTHER = "0ddba11000000000000000000000000000000000";
+const next = (...given: Parameters<typeof afterReviewFacts>) => afterReview(afterReviewFacts(...given));
+
+const ci = (conclusion: string | null, commit = HEAD) => ({ ...ciRun(conclusion, commit), id: 7 });
+
+/** The review's result with these findings. */
+const found = (...findings: Partial<Finding>[]) => ({
+  ...afterReviewFacts().review!,
+  findings: findings.map((finding) => ({ summary: "a race", severity: "serious" as const, fixed: true, stop: null, ...finding })),
+});
+
+/** These labels added in this order, a minute apart; the last one a minute ago. */
+const added = (...labels: string[]) => labels.map((label, i) => ({ label, at: after(NOW, (i - labels.length) * 60_000) }));
+
+describe("nothing left to do and CI green", () => {
+  test("small and safe merges exactly the commit both passed for, with what the review judged", () => {
+    const step = next();
+
+    assert.equal(step.action === "merge" && step.commit, HEAD);
+    assert.match(step.reason, /both passed for c0ffee0\. It is small and safe, so `agent:merge` goes on/);
+    assert.match(step.reason, /Risk: low\. A message\.\nDoor: two-way\. A revert\.$/);
+  });
+
+  test("anything else is ready for the maintainer, saying why", () => {
+    const step = next({}, { labels: ["points:5", IN_PROGRESS] });
+
+    assert.equal(step.action, "ready");
+    assert.match(step.reason, /yours to merge, since\n\n- it is 5 points; only 1 or 2 merge themselves\.\n\nMerge it, or add `agent:merge`/);
+  });
+
+  test("a minor finding holds nothing up", () => {
+    assert.equal(next({ review: found({ severity: "minor", fixed: false }) }).action, "merge");
+  });
+});
+
+describe("waiting for CI on the commit the review left", () => {
+  test("not registered yet, or still running, is waited for", () => {
+    assert.equal(next({ ci: null }).action, "wait");
+    assert.equal(next({ ci: ci("success", OTHER) }).action, "wait");
+    assert.equal(next({ ci: ci(null) }).action, "wait");
+  });
+
+  test("CI that never starts or never ends stops, each with its own reason", () => {
+    const neverStarts = next({ ci: null, headSince: after(NOW, -CI_START_LIMIT - 1000) });
+    const neverEnds = next({ ci: { ...ci(null), startedAt: after(NOW, -CI_LIMIT - 1000) } });
+
+    assert.equal(neverStarts.action, "stop");
+    assert.match(neverStarts.reason, /CI has not started on c0ffee0 in 15 minutes, so nothing was started/);
+    assert.equal(neverEnds.action, "stop");
+    assert.match(neverEnds.reason, /has not finished on c0ffee0 in 2 hours/);
+  });
+
+  test("CI that ended without a result stops", () => {
+    assert.equal(next({ ci: ci("cancelled") }).action, "stop");
+  });
+
+  test("mergeability GitHub has not worked out is waited for, then stops", () => {
+    assert.equal(next({ unknownSince: NOW }, { mergeable: "UNKNOWN" }).action, "wait");
+    assert.equal(next({ unknownSince: after(NOW, -MERGEABLE_LIMIT - 1000) }, { mergeable: "UNKNOWN" }).action, "stop");
+  });
+});
+
+describe("another try", () => {
+  test("CI failed: the implementer, with that run's log, saying which try it is and why", () => {
+    for (const conclusion of ["failure", "timed_out"]) {
+      assert.deepEqual(next({ ci: ci(conclusion) }), {
+        action: "implement",
+        failedRun: 7,
+        reason: `Try 2 of 3: [CI](${CI_URL}) failed on c0ffee0, so the implementer fixes it, then a fresh review checks the result.`,
+      });
+    }
+  });
+
+  test("serious findings the review fixed: a fresh review", () => {
+    assert.deepEqual(next({ review: found({}) }), {
+      action: "review",
+      reason: "Try 2 of 3: the review of c0ffee0 fixed 1 serious finding, so a fresh review checks c0ffee0. Fixed: a race.",
+    });
+  });
+
+  test("serious findings the review fixed, but CI failed: the implementer first", () => {
+    assert.equal(next({ review: found({}), ci: ci("failure") }).action, "implement");
+  });
+
+  test("a commit pushed after the review is not reviewed: a fresh review, though CI passed on it", () => {
+    const step = next({ ci: ci("success", OTHER) }, { head: OTHER });
+
+    assert.equal(step.action, "review");
+    assert.match(step.reason, /^Try 2 of 3: 0ddba11 was pushed after the review of c0ffee0/);
+  });
+
+  test("the review's own push that GitHub does not show yet is not one", () => {
+    const review = { ...afterReviewFacts().review!, reviewedCommit: OTHER };
+
+    assert.equal(next({ review }, { head: OTHER }).action, "wait");
+  });
+});
+
+describe("the limit of tries", () => {
+  const thrice = added(REVIEW, IMPLEMENT, REVIEW, REVIEW, IN_PROGRESS);
+
+  test("review rounds and failed CI count together, and the third is the last", () => {
+    const step = next({ labelsAdded: thrice, ci: ci("failure") });
+
+    assert.deepEqual(step, {
+      action: "stop",
+      usedUp: true,
+      failedRun: 7,
+      reason: `All 3 tries are used up, and [CI](${CI_URL}) failed on c0ffee0, so a person takes over.`,
+    });
+    assert.equal(next({ labelsAdded: thrice, review: found({}) }).action, "stop");
+    assert.equal(next({ labelsAdded: thrice }, { head: OTHER }).action, "stop");
+  });
+
+  test("the second still gets another", () => {
+    assert.match(next({ labelsAdded: added(REVIEW, IMPLEMENT, REVIEW, IN_PROGRESS), ci: ci("failure") }).reason, /^Try 3 of 3: /);
+  });
+
+  test("a third that passes merges", () => {
+    assert.equal(next({ labelsAdded: thrice }).action, "merge");
+  });
+
+  test("the count starts again after needs-a-human", () => {
+    const labelsAdded = added(REVIEW, REVIEW, REVIEW, PARKED, IMPLEMENT, REVIEW, IN_PROGRESS);
+
+    assert.match(next({ labelsAdded, ci: ci("failure") }).reason, /^Try 2 of 3: /);
+  });
+});
+
+describe("what stops it", () => {
+  test("a stop reason, before CI is waited for", () => {
+    const step = next({ review: found({ severity: "minor", fixed: false, stop: "one-way-door" }), ci: null });
+
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /left 1 finding for a person: a race \(a one-way door\)/);
+  });
+
+  test("a review with no result", () => {
+    assert.equal(next({ review: null }).action, "stop");
+  });
+
+  test("a conflict with the base, on which GitHub starts no CI and no label's run", () => {
+    for (const facts of [{ ci: null }, { ci: ci("failure") }, { review: found({}) }]) {
+      const step = next(facts, { mergeable: "CONFLICTING" });
+
+      assert.equal(step.action, "stop");
+      assert.match(step.reason, /c0ffee0 conflicts with `main`/);
+    }
+  });
+
+  test("a conflict stops it too when a label is waiting, whose run would never start", () => {
+    const labelsAdded = added(REVIEW, IN_PROGRESS, IMPLEMENT);
+
+    assert.equal(next({ labelsAdded }, { mergeable: "CONFLICTING", labels: [IN_PROGRESS, IMPLEMENT] }).action, "stop");
+  });
+});
+
+describe("what others do while it waits", () => {
+  test("needs-a-human, or a label whose run comes next, is left to them", () => {
+    for (const label of [PARKED, IMPLEMENT, REVIEW]) {
+      const step = next({ labelsAdded: added(REVIEW, IN_PROGRESS, label) }, { labels: [IN_PROGRESS, label] });
+
+      assert.equal(step.action, "nothing", label);
+      assert.match(step.reason, new RegExp(`\`${label}\` went on during this run`));
+    }
+  });
+
+  test("a label whose run this one replaced in the queue stops, since nothing would ever start it", () => {
+    const step = next({ labelsAdded: added(IMPLEMENT, REVIEW, IN_PROGRESS) }, { labels: [IN_PROGRESS, IMPLEMENT] });
+
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /`agent:implement` went on before this run/);
+  });
+
+  test("closed or merged by hand ends it", () => {
+    assert.equal(next({ review: null }, { state: "MERGED" }).action, "nothing");
+  });
+});

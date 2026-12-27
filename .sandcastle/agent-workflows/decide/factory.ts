@@ -76,10 +76,12 @@ export function whyNotTheFactorys(pr: { headRefName: string; isCrossRepository: 
 
 /**
  * Why the workflows that react to conflicts and CI results leave a pull
- * request to the merge step (merge-step.ts); null when they need not.
+ * request to the merge step (merge-step.ts); null when they need not. The step
+ * says nothing on one that already conflicted when the label went on, since
+ * GitHub starts no run there.
  */
 export const whyLeftToTheMergeStep = ({ labels }: { labels: string[] }): string | null =>
-  labels.includes(MERGE) ? `It has \`${MERGE}\`: agent-merge.yml merges it, or says why not.` : null;
+  labels.includes(MERGE) ? `It has \`${MERGE}\`: merging it is agent-merge.yml's.` : null;
 
 export const short = (sha: string) => sha.slice(0, 7);
 

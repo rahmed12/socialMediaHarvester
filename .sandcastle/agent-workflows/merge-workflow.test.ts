@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./decide/merge-step.ts";
+import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./decide/ci-wait.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
@@ -119,6 +119,7 @@ exec /usr/bin/env PATH="\${PATH#*:}" date -d "$TEST_CLOCK + \${#slept} minutes" 
       RUN_URL: "https://github.test/runs/1",
       DEFAULT_BRANCH: "main",
       TEST_BRANCH: "agent/issue-101-1",
+      APPROVED: "",
       ...env,
     },
   });
@@ -155,7 +156,7 @@ test("an agent label there at the first look, or added while it waits for CI, en
 
       assert.equal(run.status, 0, run.stderr);
       assert.deepEqual(run.calls, []);
-      assert.match(run.output, new RegExp(`^action=decline\nreason=.*It has \`${label}\`, so an agent is still working on it`));
+      assert.match(run.output, new RegExp(`^action=decline\nreason=.*It has \`${label}\`, so something is still working on it`));
     }
   }
 });
@@ -170,15 +171,23 @@ test("a stop that another run took off again between two looks still stops the m
   assert.deepEqual(run.calls, []);
 });
 
-test("a review that stops for a person while the merge waits stops the merge", (t) => {
+test("needs-a-human added while the merge waits stops the merge", (t) => {
   const run = wait(t, [
     { ci: "running" },
-    { isDraft: true, labels: ["agent:merge", "needs-a-human"], added: ["agent:review", "agent:merge", "agent:in-progress", "needs-a-human"] },
+    { isDraft: true, labels: ["agent:merge", "needs-a-human"], added: ["agent:merge", "needs-a-human"] },
   ]);
 
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.calls, []);
   assert.match(run.output, /^action=stop\nreason=`needs-a-human` went on after `agent:merge`/);
+});
+
+test("a commit pushed after the review that asked for the merge is not merged, though CI passed on it", (t) => {
+  const run = wait(t, [{ ci: "success" }], { APPROVED: OLD_HEAD });
+
+  assert.deepEqual(run.calls, []);
+  assert.match(run.output, /^action=stop\nreason=c0ffee0 was pushed after the review of 1111111/);
+  assert.deepEqual(wait(t, [{ ci: "success" }], { APPROVED: HEAD }).calls, [merge(HEAD)]);
 });
 
 test("needs-a-human there at the first look counts by when it went on: after agent:merge it stops, before it merges", (t) => {

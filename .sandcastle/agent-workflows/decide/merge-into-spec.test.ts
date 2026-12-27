@@ -78,12 +78,6 @@ describe("a small pull request into a spec's branch", () => {
 
     assert.deepEqual(answer.action === "merge" && answer.intoSpec, { spec: 100, ticket: null });
   });
-
-  test("into a branch that only starts like a spec's keeps the rules for main", () => {
-    for (const baseRefName of ["agent/spec-100-12345", "agent/spec-", "spec-100"]) {
-      assert.match(onlyReason(intoSpec({ mergeSwitch: "" }, { baseRefName })), /the switch .* is off/);
-    }
-  });
 });
 
 describe("a small pull request while an agent works on the spec's final one, whose branch it would move", () => {

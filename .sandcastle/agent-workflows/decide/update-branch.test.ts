@@ -15,12 +15,15 @@ function pullRequest(number: number, overrides: Partial<OpenPullRequest> = {}): 
   return {
     number,
     headRefName: `agent/issue-${number}-12345`,
+    baseRefName: "agent/spec-100",
     isCrossRepository: false,
     mergeable: "MERGEABLE",
     labels: [],
     ...overrides,
   };
 }
+
+const INTO_SPEC = { headRefName: "agent/issue-101-1", baseRefName: "agent/spec-100" };
 
 const numbers = (entries: { number: number }[]) => entries.map(({ number }) => number);
 
@@ -77,7 +80,7 @@ test("leaves a conflicting pull request the factory stopped on, or that an agent
   ]);
 });
 
-test("leaves a conflicting pull request with agent:merge, whose own step stops it for a person", () => {
+test("leaves a conflicting pull request with agent:merge to its own step", () => {
   const check = checkConflicts([
     pullRequest(310, { mergeable: "CONFLICTING", labels: [MERGE_LABEL] }),
     pullRequest(311, { mergeable: "UNKNOWN", labels: [MERGE_LABEL] }),
@@ -87,19 +90,19 @@ test("leaves a conflicting pull request with agent:merge, whose own step stops i
 });
 
 test("a run started for an open pull request whose branch is in this repository updates it", () => {
-  assert.equal(mayUpdate({ state: "OPEN", isCrossRepository: false }).action, "update");
+  assert.equal(mayUpdate({ ...INTO_SPEC, state: "OPEN", isCrossRepository: false }).action, "update");
 });
 
 test("a run started for a closed or merged pull request, or one from another repository, refuses it", () => {
-  assert.deepEqual(mayUpdate({ state: "CLOSED", isCrossRepository: false }), {
+  assert.deepEqual(mayUpdate({ ...INTO_SPEC, state: "CLOSED", isCrossRepository: false }), {
     action: "refuse",
     reason: "The pull request is closed, so there is nothing to bring up to date.",
   });
-  assert.deepEqual(mayUpdate({ state: "MERGED", isCrossRepository: false }), {
+  assert.deepEqual(mayUpdate({ ...INTO_SPEC, state: "MERGED", isCrossRepository: false }), {
     action: "refuse",
     reason: "The pull request is merged, so there is nothing to bring up to date.",
   });
-  assert.deepEqual(mayUpdate({ state: "OPEN", isCrossRepository: true }), {
+  assert.deepEqual(mayUpdate({ ...INTO_SPEC, state: "OPEN", isCrossRepository: true }), {
     action: "refuse",
     reason:
       "The pull request's branch is in another repository. The run checks out the branch's code and runs it with this repository's secrets, so it never runs on one.",
@@ -160,4 +163,11 @@ test("a clean merge starts the review the pull request was waiting for, which it
       "Its `agent:review` never started while it had conflicts; with them gone, it starts now.",
     marker: "`factory:round update agent:review`",
   });
+});
+
+test("a single ticket's conflicting pull request is left to its own runs, whoever asks", () => {
+  const single = pullRequest(1, { baseRefName: "main", mergeable: "CONFLICTING" });
+
+  assert.deepEqual(checkConflicts([single]).update, []);
+  assert.equal(mayUpdate({ ...single, state: "OPEN" }).action, "refuse");
 });

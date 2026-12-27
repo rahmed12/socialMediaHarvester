@@ -1,6 +1,7 @@
 // Which pull requests update-branch merges the base into, and whether a review
 // follows. No GitHub calls, no environment, no files: plain data in, an action
 // and its reason out. Node runs it with no packages.
+import { isSingleTickets, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
 import {
   cleanMergeMarker,
   IN_PROGRESS,
@@ -18,6 +19,7 @@ import { specOfBranch } from "./spec-step.ts";
 export interface OpenPullRequest {
   number: number;
   headRefName: string;
+  baseRefName: string;
   isCrossRepository: boolean;
   mergeable: Mergeable;
   labels: string[];
@@ -41,7 +43,7 @@ type Action = keyof ConflictCheck;
 
 function verdictOn(pr: OpenPullRequest): [Action, string] {
   // With `needs-a-human`, a run that failed or was refused ended here, so a timer would only repeat it.
-  const leftAlone = whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
+  const leftAlone = (isSingleTickets(pr) ? LEFT_TO_ITS_OWN_RUNS : null) ?? whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
   if (leftAlone) return ["leave", leftAlone];
   if (pr.labels.includes(IN_PROGRESS)) {
     return ["leave", "An agent is working on it now; the next check looks again."];
@@ -64,6 +66,8 @@ export function checkConflicts(pullRequests: OpenPullRequest[]): ConflictCheck {
 
 export interface DispatchedPullRequest {
   state: PullRequestState;
+  headRefName: string;
+  baseRefName: string;
   isCrossRepository: boolean;
 }
 
@@ -72,7 +76,8 @@ export type UpdateAnswer = { action: "update" | "refuse"; reason: string };
 /**
  * Whether a run of update-branch, started for one pull request by the check
  * above or by hand, goes on with it. By hand, any branch in this repository
- * may be updated: the person asked.
+ * may be updated, since the person asked, except a single ticket's: nothing
+ * would start its next step after the update.
  */
 export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
   if (pr.state !== "OPEN") {
@@ -86,6 +91,12 @@ export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
       action: "refuse",
       reason:
         "The pull request's branch is in another repository. The run checks out the branch's code and runs it with this repository's secrets, so it never runs on one.",
+    };
+  }
+  if (isSingleTickets(pr)) {
+    return {
+      action: "refuse",
+      reason: `It is a single ticket's pull request, whose conflicts are yours to settle: do it on the branch, then add \`${REVIEW}\`.`,
     };
   }
   return { action: "update", reason: "The pull request is open and its branch is in this repository." };

@@ -1,5 +1,5 @@
-// Whether a factory pull request that passed merges itself, or is left to a
-// person: docs/agents/software-factory-merging.md has the rules. No GitHub calls:
+// Whether a spec's pull request that passed merges itself, or is left to a
+// person, and what makes any change small and safe: docs/agents/software-factory-merging.md has the rules. No GitHub calls:
 // plain data in, an action and its reason out. Node runs it with no packages.
 // Why the factory merges these itself, and why GitHub's auto-merge, rulesets and
 // CODEOWNERS don't fit: docs/adr/0019-the-factory-merges-small-safe-pull-requests.md
@@ -24,7 +24,7 @@ import { afterResults, bothPassed, keptThrough, lastPass, type ResultFacts, WAIT
 import { specOfBranch, ticketNamedIn } from "./spec-step.ts";
 
 /** What a pull request's size and safety are judged by, with its review. */
-interface Change {
+export interface Change {
   labels: string[];
   /** GitHub's list of the pull request's files; a rename's old path too. */
   files: { path: string; previousPath: string | null }[];
@@ -91,14 +91,23 @@ export type MergeAnswer =
   | { action: "hold"; reason: string }
   | ({ action: "leave" } & MergeComment);
 
-/** The repository variable that turns on merging small, safe pull requests, with the value `true`. */
-const SMALL_SAFE_MERGE_SWITCH = "FACTORY_MERGES_SMALL_SAFE_PRS";
+/** The repository variable that turns merging small, safe pull requests into the default branch off. */
+export const SMALL_SAFE_MERGE_SWITCH = "FACTORY_MERGES_SMALL_SAFE_PRS";
+
+/** Not set is on, and so is `true`. Anything else is off: whoever set it meant to stop something. */
+export const switchedOff = (value: string): boolean => !["", "true"].includes(value.trim().toLowerCase());
 
 /**
  * Starts a spec's own branch, whose final pull request is decided before this is looked at, and any named after it,
  * such as a review's fallback, `agent/spec-<n>-<run id>`, which holds the whole spec's commits.
  */
 const SPEC_BRANCH_PREFIX = "agent/spec-";
+
+/** Why a pull request from a branch named after a spec's is left to a person; empty for any other. */
+export const namedAfterASpec = (headRefName: string): string[] =>
+  headRefName.startsWith(SPEC_BRANCH_PREFIX)
+    ? [`its branch, \`${headRefName}\`, is named after a spec's, as a review's fallback is, so it can hold the whole spec's work.`]
+    : [];
 
 interface Protected {
   what: string;
@@ -150,9 +159,9 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   if (!bothPassed(results)) {
     return leave(`review and CI have not both passed for ${short(head)}. ${results.reason}`);
   }
-  const unlessSwitchedOn =
-    facts.mergeSwitch !== "true" &&
-    `the switch for merging small, safe pull requests is off: the repository variable \`${SMALL_SAFE_MERGE_SWITCH}\` is not \`true\`.`;
+  const switchIsOff =
+    switchedOff(facts.mergeSwitch) &&
+    `merging small, safe pull requests is switched off: the repository variable \`${SMALL_SAFE_MERGE_SWITCH}\` is \`${facts.mergeSwitch}\`.`;
   const review = lastPass(facts);
   const passed = passedFor(head, review?.commit ?? head);
   // The factory's own draft goes ready this run; a draft after that is a person's.
@@ -173,7 +182,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
   });
   if (facts.spec) {
     const green = `CI is green on ${short(head)} and nothing of spec #${facts.spec.number} is open`;
-    const reasons = [aPersonsDraft, ...notAllTinyAndSafe(facts, facts.spec), unlessSwitchedOn].filter(isReason);
+    const reasons = [aPersonsDraft, ...notAllTinyAndSafe(facts, facts.spec), switchIsOff].filter(isReason);
     if (reasons.length > 0) return leave(`${green}, but\n\n${listed(reasons)}`);
     return merge(
       `This pull request merged itself: ${green}. Every pull request merged into its branch ` +
@@ -195,20 +204,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
       intoSpec: { spec, ticket: named === spec ? null : named },
     };
   }
-  const { labels } = facts.pullRequest;
-  const reasons = [
-    aPersonsDraft,
-    facts.pullRequest.headRefName.startsWith(SPEC_BRANCH_PREFIX) &&
-      `its branch, \`${facts.pullRequest.headRefName}\`, is named after a spec's, as a review's fallback is, so it can hold the whole spec's work.`,
-    ...whyNotTinyAndSafe({ labels, files: facts.files, changedFiles: facts.changedFiles }, review),
-    unlessSwitchedOn,
-  ].filter(isReason);
-  if (reasons.length > 0) return leave(`${passed}, but\n\n${listed(reasons)}`);
-  return merge(
-    `This pull request merged itself: ${passed}. ` +
-      `It is ${pointsOf(labels)[0] === 1 ? "1 point" : `${pointsOf(labels)[0]} points`}, the review judged it low risk and a two-way ` +
-      `door, it changes no file only a person merges, and the switch for merging small, safe pull requests is on (\`${SMALL_SAFE_MERGE_SWITCH}\`).`,
-  );
+  return leave("it is neither a spec's final pull request nor one into a spec's branch, and after-review.ts decides on the rest.");
 }
 
 /**
@@ -231,7 +227,7 @@ const isReason = (reason: string | false): reason is string => typeof reason ===
 const listed = (reasons: string[]) => reasons.map((reason) => `- ${reason}`).join("\n");
 
 /** Why a change's size, review or files leave it to a person; empty when they don't. */
-function whyNotTinyAndSafe(change: Change, review: Pick<ReviewedMarker, "risk" | "door"> | null): string[] {
+export function whyNotTinyAndSafe(change: Change, review: Pick<ReviewedMarker, "risk" | "door"> | null): string[] {
   const points = pointsOf(change.labels);
   const protectedFiles = touchedProtected(change.files);
   return [

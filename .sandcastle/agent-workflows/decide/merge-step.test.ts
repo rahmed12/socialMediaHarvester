@@ -1,7 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
-import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT, afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
+import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
+import { afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
 import { after, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
 
 const EARLIER_COMMIT = "1111111000000000000000000000000000000000";
@@ -12,6 +13,7 @@ function facts(overrides: Partial<MergeStepFacts> = {}, pullRequest: Partial<Mer
     now: NOW,
     headSince: after(NOW, -60_000),
     unknownSince: null,
+    approved: null,
     refused: 0,
     labelsAdded: added(MERGE),
     defaultBranch: "main",
@@ -126,7 +128,7 @@ describe("an agent on the pull request", () => {
         for (const mergeable of ["MERGEABLE", "CONFLICTING"] as const) {
           assert.deepEqual(nextMergeStep(facts({ labelsAdded: added(MERGE, PARKED) }, { labels, mergeable })), {
             action: "decline",
-            reason: `\`agent:merge\` came off and nothing was merged. It has \`${label}\`, so an agent is still working on it. Add \`agent:merge\` again when it has finished.`,
+            reason: `\`agent:merge\` came off and nothing was merged. It has \`${label}\`, so something is still working on it. Add \`agent:merge\` again when it has finished.`,
           });
         }
       }
@@ -233,5 +235,30 @@ describe("what the run comes to once its merge job has ended", () => {
     const cancelled = run({ job: "cancelled" });
     assert.equal(cancelled.action, "stop");
     assert.match(cancelled.reason, /^Waiting for CI and merging was cancelled or ran out of time/);
+  });
+});
+
+describe("a merge the review asked for", () => {
+  test("merges the commit it approved", () => {
+    assert.equal(action({ approved: HEAD }), "merge");
+  });
+
+  test("never merges a commit pushed since, though CI passed on it: nobody reviewed it", () => {
+    const step = nextMergeStep(facts({ approved: EARLIER_COMMIT }));
+
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /c0ffee0 was pushed after the review of 1111111.*Add `agent:review` for a fresh review/);
+  });
+
+  test("the maintainer's own label merges such a commit on CI alone", () => {
+    assert.equal(action({ approved: null }), "merge");
+  });
+
+  test("stops for needs-a-human that went on just before agent:merge, which on the maintainer's own label is their approval", () => {
+    const stopped = { labelsAdded: added(PARKED, MERGE) };
+    const labels = [PARKED, MERGE];
+
+    assert.equal(action({ ...stopped, approved: HEAD }, { labels }), "stop");
+    assert.equal(action({ ...stopped, approved: null }, { labels }), "merge");
   });
 });
