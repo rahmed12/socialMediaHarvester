@@ -141,7 +141,9 @@ describe("a wait that lasts too long stops for a person", () => {
   test("the limit is longer than a run on a pull request can take, its jobs' timeouts together", () => {
     for (const workflow of ["agent-review.yml", "agent-implement-pr.yml", "agent-update-branch.yml"]) {
       const text = readFileSync(new URL(`../../../.github/workflows/${workflow}`, import.meta.url), "utf8");
-      const minutes = [...text.matchAll(/^\s+timeout-minutes: (\d+)$/gm)].reduce((sum, [, n]) => sum + Number(n), 0);
+      // Review's wait for CI is on single tickets' pull requests only, which this limit is not for.
+      const onASpecs = text.replace(/^  ci:\n[\s\S]*?(?=^  finish:$)/m, "");
+      const minutes = [...onASpecs.matchAll(/^\s+timeout-minutes: (\d+)$/gm)].reduce((sum, [, n]) => sum + Number(n), 0);
 
       assert.ok(minutes > 0 && minutes * 60 * 1000 < WAIT_LIMIT, `${workflow}: ${minutes} minutes`);
     }
@@ -243,6 +245,7 @@ describe("the hourly run", () => {
       number,
       state: "OPEN" as const,
       headRefName: `agent/issue-${number}-1`,
+      baseRefName: "agent/spec-100",
       isCrossRepository: false,
       labels: [],
       ...overrides,
@@ -255,6 +258,7 @@ describe("the hourly run", () => {
         pr(3, { headRefName: "fix-login" }),
         pr(4, { isCrossRepository: true }),
         pr(5, { labels: [PARKED] }),
+        pr(6, { baseRefName: "main" }),
       ]),
       [1, 2],
     );

@@ -4,16 +4,23 @@ name: Agent — Merge A Pull Request
 # commit. No agent runs here.
 #
 # WHAT TRIGGERS IT
-#   The `agent:merge` label on a pull request. Whoever adds it, the step does
-#   the same: the maintainer's label is their approval, so only CI counts, not
+#   The `agent:merge` label on a pull request. The maintainer's label is their
+#   approval of whatever commit CI passes on, so only CI counts, not
 #   the points, the risk or the files.
+#
+#   agent-review.yml asks for a merge the same way once a small, safe pull
+#   request passed, but names the commit: it puts the label on with
+#   GITHUB_TOKEN, which starts nothing, and starts this workflow with the
+#   commit. Only that commit may merge, since nobody reviewed a later one. The
+#   label alone can't say whose it is: FACTORY_PAT acts as the maintainer.
 #
 # WHAT IT DOES
 #   Reads the pull request and CI's latest run on its head every half minute,
 #   asks the decision module (.sandcastle/agent-workflows/decide/merge-step.ts)
 #   each time, and carries out the answer. It merges exactly the commit CI
-#   passed on: GitHub refuses the merge when the head has moved, and the new
-#   head then waits for its own CI. Failed CI, a conflict with the base, and
+#   passed on: GitHub refuses the merge when the head has moved. On the
+#   maintainer's label the new head then waits for its own CI; a merge the
+#   review asked for stops, since nobody reviewed that head. Failed CI, a conflict with the base, and
 #   CI that never starts or never ends each stop at `needs-a-human` with their
 #   own reason.
 #
@@ -22,12 +29,12 @@ name: Agent — Merge A Pull Request
 #   comes off with a comment to add it again once the agent has finished.
 #
 #   A `needs-a-human` that goes on after `agent:merge` stops the merge, even
-#   when it is off again by the next look. One that was there before doesn't:
-#   the label is the approval.
+#   when it is off again by the next look. One that was there before the
+#   maintainer's label doesn't: that label is the approval.
 #
 #   Taking `agent:merge` off while it waits calls the merge off. Until it
-#   merges or stops, the run changes no label, so `needs-a-human` stays on one
-#   called off. Only a draft it marked ready before GitHub refused the merge
+#   merges, stops or turns the merge away, the run changes no label, so
+#   `needs-a-human` stays on one called off. Only a draft it marked ready before GitHub refused the merge
 #   stays ready.
 #
 #   Only the factory's own pull requests, into the default branch. On any
@@ -49,13 +56,24 @@ name: Agent — Merge A Pull Request
 #   The `agent:merge` label: scripts/create-github-labels.
 #
 # WHOSE COPY RUNS
-#   `pull_request` runs the pull request's own copy of this file, with the
-#   default branch's decision module. Why that copy is no agent's code:
+#   `workflow_dispatch` runs the default branch's copy of this file, and
+#   `pull_request` the pull request's own, both with the default branch's
+#   decision module. Why that copy is no agent's code:
 #   docs/agents/software-factory.md, "The push job".
 
 on:
   pull_request:
     types: [labeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request's number; `agent:merge` has to be on it
+        required: true
+        type: string
+      commit:
+        description: The commit whose review and CI passed; no other is merged
+        required: true
+        type: string
 
 permissions:
   contents: read # the checkout of the decision module
@@ -67,21 +85,24 @@ permissions:
 # branch: GitHub drops a waiting run when another queues behind it, and a
 # dropped run can't even say so. Every other label gets a throwaway group.
 concurrency:
-  group: ${{ github.event.label.name == 'agent:merge' && format('agent-merge-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'agent:merge') && format('agent-merge-{0}', github.event.pull_request.number || inputs.pr) || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
 
 env:
   GH_REPO: ${{ github.repository }}
-  PR_NUMBER: ${{ github.event.pull_request.number }}
+  PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+  # The commit the review step asked to merge; empty when the label started the run.
+  APPROVED: ${{ inputs.commit }}
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
   merge:
     if: >-
+      github.event_name == 'workflow_dispatch' || (
       github.event.label.name == 'agent:merge' &&
       github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     # The most GitHub allows, and more than the limits of merge-step.ts add up to, so a wait ends with its own reason.
     timeout-minutes: 360
@@ -89,6 +110,7 @@ jobs:
     outputs:
       action: ${{ steps.merge.outputs.action }}
       reason: ${{ steps.merge.outputs.reason }}
+      answered: ${{ steps.merge.outputs.answered }}
 
     steps:
       - name: Checkout the decision module
@@ -144,6 +166,8 @@ jobs:
             {
               echo "action=$(jq -r .action "$answer")"
               echo "reason=$(jq -r .reason "$answer")"
+              # How often agent:merge had gone on by this look: finish leaves a later one on for its own run.
+              echo "answered=$(jq '[.[] | select(.label == "agent:merge")] | length' "$added")"
             } >> "$GITHUB_OUTPUT"
             exit 0
           }
@@ -172,9 +196,9 @@ jobs:
               unknown_since=""
             fi
             jq -n --slurpfile pr "$pr" --slurpfile ci "$ci" --slurpfile added "$added" --arg now "$now" --arg headSince "$head_since" \
-              --arg unknownSince "$unknown_since" --argjson refused "$refused" --arg defaultBranch "$DEFAULT_BRANCH" \
+              --arg unknownSince "$unknown_since" --argjson refused "$refused" --arg defaultBranch "$DEFAULT_BRANCH" --arg approved "$APPROVED" \
               '{$now, $headSince, unknownSince: (if $unknownSince == "" then null else $unknownSince end),
-                $refused, $defaultBranch, labelsAdded: $added[0], pullRequest: $pr[0], ci: $ci[0]}' \
+                approved: (if $approved == "" then null else $approved end), $refused, $defaultBranch, labelsAdded: $added[0], pullRequest: $pr[0], ci: $ci[0]}' \
               | node .sandcastle/agent-workflows/decide/cli.ts merge-step > "$answer"
             action="$(jq -r .action "$answer")"
             # Once each: a wait asks every half minute.
@@ -202,10 +226,10 @@ jobs:
   finish:
     needs: merge
     if: >-
-      always() &&
+      always() && (github.event_name == 'workflow_dispatch' || (
       github.event.label.name == 'agent:merge' &&
       github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -292,7 +316,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           ACTION: ${{ needs.merge.outputs.action }}
+          ANSWERED: ${{ needs.merge.outputs.answered }}
         run: |
+          # Went on again since the last look, such as by the review that has just ended: its own run waits for this one.
+          if [ -n "$ANSWERED" ]; then
+            added="$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "agent:merge") | .created_at' | wc -l)"
+            if [ "$added" -gt "$ANSWERED" ]; then exit 0; fi
+          fi
           # Called off: the label is off already, or on again for the next run, which waits for this one.
           if [ "$ACTION" = "nothing" ] && [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" = "OPEN" ]; then
             exit 0

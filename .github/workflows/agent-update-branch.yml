@@ -5,8 +5,9 @@ name: Agent — Bring A Pull Request Up To Date
 # WHAT TRIGGERS IT
 #   A run started for one pull request, by its number. After every change to
 #   `main` or a spec's branch, agent-check-conflicts.yml starts one for each
-#   of the factory's pull requests that conflicts with its base. You can start one by hand for
-#   any pull request whose branch is in this repository:
+#   of a spec's pull requests that conflicts with its base. You can start one
+#   by hand for a spec's or a person's pull request whose branch is in this
+#   repository; a single ticket's is refused, since its own runs stop for you:
 #     gh workflow run agent-update-branch.yml --ref main -f pr=<number>
 #   or Run workflow on this workflow's page in the Actions tab.
 #

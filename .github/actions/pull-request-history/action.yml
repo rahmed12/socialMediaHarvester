@@ -1,13 +1,13 @@
-# What the decision module counts a pull request's rounds from, for review's finish job and agent-ci-result.yml.
+# For counting a pull request's rounds, and for whether a label still starts a run, on an issue too.
 # One copy, since its comment filter decides whose comments the count trusts.
 name: Read a pull request's history
 description: >-
-  Writes the pull request's label events and its comments from people with write access as one JSON object,
-  {labelsAdded, comments}, the decision module's facts of those names.
+  Writes the labels on a pull request or issue, its label events and its comments from people with write access as one
+  JSON object, {labels, labelsAdded, comments}, the decision module's facts of those names.
 
 inputs:
   pull-request:
-    description: The pull request's number.
+    description: The pull request's number, or an issue's.
     required: true
   path:
     description: The JSON file to write.

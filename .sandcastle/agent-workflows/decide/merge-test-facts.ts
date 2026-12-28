@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mergeOrLeave, type MergeFacts } from "./merge.ts";
 import { green, HEAD, passedReview, resultFacts } from "./test-facts.ts";
 
-/** A factory pull request that merges itself; each test changes the one fact it is about. */
+/** A pull request into spec #100's branch that merges itself; each test changes the one fact it is about. */
 export function eligible(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
   return {
     ...resultFacts(

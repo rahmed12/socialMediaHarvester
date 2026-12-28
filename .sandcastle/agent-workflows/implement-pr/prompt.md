@@ -34,6 +34,8 @@ some of it is already done. Then:
   migration instead.
 - Leave a clean working tree. The workflow pushes your commits and posts what
   you say. You have no GitHub access: do not push, comment or edit labels.
+- Don't merge or rebase onto the base branch: the workflow can't push that. A
+  conflict with it is the workflow's to report.
 - Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
   `.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
 

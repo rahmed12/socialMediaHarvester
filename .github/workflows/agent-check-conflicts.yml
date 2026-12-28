@@ -1,6 +1,6 @@
 name: Agent — Find Factory Pull Requests With Conflicts
 
-# Keeps the factory's pull requests mergeable without anyone noticing a
+# Keeps the pull requests of the factory's specs mergeable without anyone noticing a
 # conflict.
 #
 # WHAT TRIGGERS IT
@@ -19,8 +19,10 @@ name: Agent — Find Factory Pull Requests With Conflicts
 #   know about yet is asked about again a few times, then by the next run.
 #   No agent runs here.
 #
-#   Only factory pull requests, as docs/agents/software-factory.md defines
-#   them; a person can start update-branch on any other by hand.
+#   Only factory pull requests of a spec, as docs/agents/software-factory.md
+#   defines them, and none with `agent:merge` on, which agent-merge.yml looks
+#   after. A conflict on a single ticket's stops for a person instead, in the
+#   run that finds it. A person can start update-branch on their own by hand.
 #
 #   Not a marketplace conflict-label action, such as
 #   eps1lon/actions-label-merge-conflict: they label a conflicting pull
@@ -86,7 +88,7 @@ jobs:
           for attempt in 1 2 3 4; do
             [ "$attempt" -gt 1 ] && sleep 30
             gh pr list --state open --limit 500 \
-              --json number,headRefName,isCrossRepository,mergeable,labels \
+              --json number,headRefName,baseRefName,isCrossRepository,mergeable,labels \
               --jq 'map(.labels |= map(.name))' > "$prs"
             node .sandcastle/agent-workflows/decide/cli.ts conflicts < "$prs" > "$answer"
             echo "Attempt ${attempt}:"

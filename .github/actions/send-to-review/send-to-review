@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# send-to-review <pull request>. Needs GH_REPO, RUNNER_TEMP, RUN_URL, and FACTORY_PAT as GH_TOKEN:
+# a label added with GITHUB_TOKEN starts no workflow.
+set -euo pipefail
+
+number="$1"
+answer="$RUNNER_TEMP/send.json"
+echo '{}' > "$RUNNER_TEMP/no-more-facts.json"
+.github/actions/ask-until-answered/ask-until-answered send-to-review "$number" "$RUNNER_TEMP/no-more-facts.json" "$answer"
+
+action="$(jq -r .action "$answer")"
+case "$action" in
+  send | stop | nothing) ;;
+  *)
+    echo "::error::The decision module answered \"$action\", which this script does not know."
+    exit 1
+    ;;
+esac
+# Merged or closed by hand meanwhile: nobody needs to hear more.
+[ "$(jq -r .state "$RUNNER_TEMP/now-pr.json")" = "OPEN" ] || exit 0
+if [ "$action" = "stop" ]; then
+  # A fresh clone of this repository does not have this label yet.
+  gh label create "needs-a-human" --color FF69B4 --description "The factory stopped here. Its comment says why" 2> /dev/null || true
+  # Off first: left on, neither would start anything when you add it again.
+  gh pr edit "$number" --remove-label "agent:implement" || true
+  gh pr edit "$number" --remove-label "agent:review" || true
+  gh pr edit "$number" --add-label "needs-a-human"
+fi
+{
+  jq -r .reason "$answer"
+  echo ""
+  printf '[Logs](%s).\n' "$RUN_URL"
+  echo ""
+  echo "\`factory:status\`"
+} > "$RUNNER_TEMP/send.md"
+gh pr comment "$number" --body-file "$RUNNER_TEMP/send.md"
+if [ "$action" = "send" ]; then
+  # Off first: a label that is on already starts nothing when it is added again.
+  gh pr edit "$number" --remove-label "agent:review" || true
+  # Read once more: a run takes off a `needs-a-human` that is older than its label.
+  if gh pr view "$number" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
+    printf '%s\n' "\`needs-a-human\` went on meanwhile, so \`agent:review\` did not." "" "\`factory:status\`" > "$RUNNER_TEMP/held.md"
+    gh pr comment "$number" --body-file "$RUNNER_TEMP/held.md"
+    exit 0
+  fi
+  gh pr edit "$number" --add-label "agent:review"
+fi

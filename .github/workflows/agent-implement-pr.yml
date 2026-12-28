@@ -9,7 +9,9 @@ name: Agent — Work Through A Pull Request's Feedback
 #   a label on a pull request only as `pull_request`. So one label, two jobs,
 #   and neither ever sees the other's events.
 #   On a spec's final pull request, whose branch is the spec's own, `check`
-#   declines it (.sandcastle/agent-workflows/decide/may-start.ts).
+#   declines it (.sandcastle/agent-workflows/decide/may-start.ts). A run whose
+#   label is off by its turn does nothing; one whose label was followed by
+#   `needs-a-human` takes the label off and does nothing else.
 #
 # WHAT IT DOES
 #   Reads the PR's feedback from people with write access: the unresolved
@@ -27,11 +29,14 @@ name: Agent — Work Through A Pull Request's Feedback
 #   A typical loop: `agent:review` leaves findings, you add your own
 #   comments, then `agent:implement` on the PR works through all of it.
 #
-#   agent-ci-result.yml adds the label too, after a CI failure on a factory
-#   PR (but a spec's final one: agent-fix-spec.yml), with the failing part of the log in a comment the agent reads as
-#   feedback. However the run ends, `finish` last starts agent-ci-result.yml
-#   for the PR: CI on the fix decides what comes next, and a run that pushed
-#   nothing leaves the failure as it was, for another round or a person.
+#   agent-review.yml adds the label too, after a CI failure on a single
+#   ticket's PR, with the failing part of the log in a comment the agent reads
+#   as feedback; on a PR into a spec's branch agent-ci-result.yml does.
+#
+#   Every run ends by sending the PR to a fresh review, one that pushed
+#   nothing included, or by stopping at `needs-a-human`. Only on a PR into a
+#   spec's branch does `finish` start agent-ci-result.yml instead, which
+#   decides what comes next there.
 #
 #   The agent itself is a Sandcastle script:
 #   .sandcastle/agent-workflows/implement-pr/implement-pr.ts, with its prompt
@@ -39,9 +44,10 @@ name: Agent — Work Through A Pull Request's Feedback
 #
 # A PR WITH MERGE CONFLICTS
 #   GitHub sends no `pull_request` event for a PR it cannot merge, so this
-#   workflow does not start on one. agent-check-conflicts.yml brings the
-#   factory's own PRs up to date after each change to their base; for any other,
-#   start agent-update-branch.yml by hand first, then label it again.
+#   workflow does not start on one. On a single ticket's, settle the conflict on
+#   the branch, then take the label off and add it again. On a spec's,
+#   agent-check-conflicts.yml brings the branch up to date after each change to
+#   its base; on a person's, start agent-update-branch.yml by hand first.
 #
 # THE PUSH IS NEVER FORCED
 #   If someone pushed to the branch during the run, GitHub rejects the push.
@@ -104,32 +110,32 @@ env:
 
 jobs:
   # ── Whether the label starts anything ─────────────────────────────────────
-  # Only for a branch that may be a spec's, so on every other pull request the
-  # claim job marks it in progress first, before agent-ci-result.yml looks.
-  # The jobs after a skipped one need an `if` of their own to run.
+  # By decide/may-start.ts. Unless it answers `start`, no later job runs,
+  # `finish` included.
   check:
     if: >-
       github.event.label.name == 'agent:implement' &&
       github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'agent/spec-')
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
     permissions:
-      contents: read # the checkout of the decision module
+      contents: read # the checkout of the decision module and the history action
 
     outputs:
       action: ${{ steps.decide.outputs.action }}
 
     steps:
-      - name: Checkout the decision module
+      - name: Checkout the decision module and the history action
         # The default branch's, whatever the PR says.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .sandcastle/agent-workflows/decide
 
       # The decision module needs Node 22.18 or later, and none of the factory's packages.
       - name: Setup Node.js 22
@@ -137,14 +143,23 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Read the PR's labels, and when each went on
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.PR_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ secrets.FACTORY_PAT }}
+
       - name: Decide whether the label starts the implementer
         id: decide
         run: |
           set -euo pipefail
-          jq -n --arg headRefName "$BRANCH" '{$headRefName}' \
+          jq --arg headRefName "$BRANCH" '. + {$headRefName}' "$RUNNER_TEMP/history.json" \
             | node .sandcastle/agent-workflows/decide/cli.ts may-implement-pull-request > "$RUNNER_TEMP/start.json"
           jq . "$RUNNER_TEMP/start.json"
-          echo "action=$(jq -r .action "$RUNNER_TEMP/start.json")" >> "$GITHUB_OUTPUT"
+          action="$(jq -r .action "$RUNNER_TEMP/start.json")"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          if [ "$action" = "nothing" ] || [ "$action" = "withdraw" ]; then echo "::notice::$(jq -r .reason "$RUNNER_TEMP/start.json")"; fi
 
       - name: Decline the label
         if: steps.decide.outputs.action == 'decline'
@@ -162,25 +177,24 @@ jobs:
           } > "$RUNNER_TEMP/declined.md"
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
-  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
-  claim:
-    needs: check
-    if: >-
-      !cancelled() &&
-      github.event.label.name == 'agent:implement' &&
-      github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (needs.check.result == 'skipped' || needs.check.outputs.action == 'start')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+      - name: Take the label off after a stop
+        # And nothing else: the stop has had its comment. Left on, the label
+        # would start nothing when you add it again.
+        if: steps.decide.outputs.action == 'withdraw'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          for label in $(jq -r '.labels[]' "$RUNNER_TEMP/start.json"); do
+            gh pr edit "$PR_NUMBER" --remove-label "$label"
+          done
 
-    permissions:
-      contents: read # the checkout of the renderer
-
-    steps:
       - name: Transition labels
-        # The trigger comes off, so putting it back on is how you retry.
+        # The trigger comes off, so a second run for it does nothing, and
+        # putting it back on is how you retry. `needs-a-human` comes off only
+        # when it was on at the decision: one added since is a new stop.
         # `agent:in-progress` goes on until the run ends, however it ends.
+        if: steps.decide.outputs.action == 'start'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
@@ -191,9 +205,22 @@ jobs:
             --description "The factory stopped here. Its comment says why" || true
           # First, so the PR never looks idle to agent-ci-result.yml in between.
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
-          gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
-          gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+          gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
+          if jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; then
+            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+          fi
 
+  # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
+  claim:
+    needs: check
+    if: needs.check.outputs.action == 'start'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read # the checkout of the renderer
+
+    steps:
       - name: Checkout the renderer
         # The default branch's, whatever the PR says: its comment filter too.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -265,7 +292,6 @@ jobs:
 
   implement-pr:
     needs: claim
-    if: ${{ !cancelled() && needs.claim.result == 'success' }}
     runs-on: ubuntu-24.04
     # The agent ends with `./mvnw clean verify`, which alone takes a while.
     timeout-minutes: 90
@@ -354,7 +380,6 @@ jobs:
   # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
     needs: implement-pr
-    if: ${{ !cancelled() && needs.implement-pr.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -446,17 +471,38 @@ jobs:
       github.event.label.name == 'agent:implement' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      needs.check.outputs.action != 'decline'
+      needs.check.outputs.action != 'decline' && needs.check.outputs.action != 'withdraw' &&
+      needs.check.outputs.action != 'nothing'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Longer than GitHub may take to say whether the PR conflicts (MERGEABLE_LIMIT, decide/ci-wait.ts).
+    timeout-minutes: 25
 
-    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
-    permissions: {}
+    # No agent, and nothing from the PR: the checkout is the default branch's.
+    # It writes labels and comments with FACTORY_PAT.
+    permissions:
+      contents: read # the checkout of the decision module
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
 
     steps:
+      - name: Checkout the decision module and the scripts that ask it
+        # The default branch's, whatever the PR says.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ask-until-answered
+            .github/actions/send-to-review
+            .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
       - name: Take the agent's summary
         # By pattern, so a run that never handed over (the agent's job
         # failed) finds nothing and still reports.
@@ -467,6 +513,7 @@ jobs:
           merge-multiple: true
 
       - name: Report back on the pull request
+        id: report
         env:
           CLAIM_RESULT: ${{ needs.claim.result }}
           IMPLEMENT_RESULT: ${{ needs.implement-pr.result }}
@@ -506,6 +553,9 @@ jobs:
           fi
           # The same label as any other stop: a person decides what happens next.
           if [ -n "$why" ]; then
+            # Off first: left on, neither would start anything when you add it again.
+            gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
+            gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
             gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
           fi
 
@@ -518,7 +568,34 @@ jobs:
             echo ""
             echo "\`factory:status\`"
           } > /tmp/pr-report.md
-          gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md || exit 1
+          if [ -n "$why" ]; then echo "stopped=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Send it to a fresh review
+        id: send
+        # Whatever the run did, an answer without a commit included: every run
+        # on a PR ends in a review or at `needs-a-human`. Not on one into a
+        # spec's branch, where agent-ci-result.yml decides.
+        if: steps.report.outcome == 'success' && steps.report.outputs.stopped != 'true'
+        run: |
+          set -euo pipefail
+          if [ -n "$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$BASE_REF")" ]; then
+            echo "into-spec=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          .github/actions/send-to-review/send-to-review "$PR_NUMBER"
+
+      - name: Stop for a person when reporting or the review's start failed
+        # Not failure(), which is false when the job ran out of time.
+        if: always() && (steps.report.outcome != 'success' || steps.send.outcome == 'failure' || steps.send.outcome == 'cancelled')
+        run: |
+          # Off first: left on, neither would start anything when you add it again.
+          gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
+          gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
+          gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
+          printf '%s\n' "The implementer's run ended, but reporting on it or starting the review failed — [logs](${RUN_URL}). Add \`agent:review\` to go on." "" \
+            "\`factory:status\`" > /tmp/stopped.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/stopped.md
 
       - name: Always remove in-progress
         if: always()
@@ -526,8 +603,8 @@ jobs:
 
       - name: Hand over to CI's result
         # Last, once no agent is on the PR: CI may have ended during the run,
-        # when agent-ci-result.yml waited for it.
-        if: always()
+        # when agent-ci-result.yml waited for it. Only into a spec's branch.
+        if: always() && steps.send.outputs.into-spec == 'true'
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |

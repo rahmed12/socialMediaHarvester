@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./decide/merge-step.ts";
+import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./decide/ci-wait.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
@@ -119,6 +119,7 @@ exec /usr/bin/env PATH="\${PATH#*:}" date -d "$TEST_CLOCK + \${#slept} minutes" 
       RUN_URL: "https://github.test/runs/1",
       DEFAULT_BRANCH: "main",
       TEST_BRANCH: "agent/issue-101-1",
+      APPROVED: "",
       ...env,
     },
   });
@@ -155,7 +156,7 @@ test("an agent label there at the first look, or added while it waits for CI, en
 
       assert.equal(run.status, 0, run.stderr);
       assert.deepEqual(run.calls, []);
-      assert.match(run.output, new RegExp(`^action=decline\nreason=.*It has \`${label}\`, so an agent is still working on it`));
+      assert.match(run.output, new RegExp(`^action=decline\nreason=.*It has \`${label}\`, so something is still working on it`));
     }
   }
 });
@@ -170,15 +171,23 @@ test("a stop that another run took off again between two looks still stops the m
   assert.deepEqual(run.calls, []);
 });
 
-test("a review that stops for a person while the merge waits stops the merge", (t) => {
+test("needs-a-human added while the merge waits stops the merge", (t) => {
   const run = wait(t, [
     { ci: "running" },
-    { isDraft: true, labels: ["agent:merge", "needs-a-human"], added: ["agent:review", "agent:merge", "agent:in-progress", "needs-a-human"] },
+    { isDraft: true, labels: ["agent:merge", "needs-a-human"], added: ["agent:merge", "needs-a-human"] },
   ]);
 
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.calls, []);
   assert.match(run.output, /^action=stop\nreason=`needs-a-human` went on after `agent:merge`/);
+});
+
+test("a commit pushed after the review that asked for the merge is not merged, though CI passed on it", (t) => {
+  const run = wait(t, [{ ci: "success" }], { APPROVED: OLD_HEAD });
+
+  assert.deepEqual(run.calls, []);
+  assert.match(run.output, /^action=stop\nreason=c0ffee0 was pushed after the review of 1111111/);
+  assert.deepEqual(wait(t, [{ ci: "success" }], { APPROVED: HEAD }).calls, [merge(HEAD)]);
 });
 
 test("needs-a-human there at the first look counts by when it went on: after agent:merge it stops, before it merges", (t) => {
@@ -309,8 +318,8 @@ test("when reporting failed or ran out of time, a person is asked, unless it is 
   assert.match(condition(step), /^always\(\) &&/);
 });
 
-const labels = (t: Parameters<typeof runStep>[0], ACTION: string, poll: Poll = {}) =>
-  runStep(t, { step: "Always take agent:merge off", polls: [poll], env: { GH_TOKEN: "pat", ACTION } }).calls;
+const labels = (t: Parameters<typeof runStep>[0], ACTION: string, poll: Poll = {}, ANSWERED = "1") =>
+  runStep(t, { step: "Always take agent:merge off", polls: [poll], env: { GH_TOKEN: "pat", ACTION, ANSWERED } }).calls;
 
 test("calling the merge off leaves a pull request that had stopped for a person as it was", (t) => {
   const added = ["needs-a-human", "agent:merge"];
@@ -324,8 +333,21 @@ test("calling the merge off leaves a pull request that had stopped for a person 
 test("agent:merge comes off however the run ended, but not one put on again after the merge was called off", (t) => {
   const off = ["pat: pr edit 900 --remove-label agent:merge"];
 
-  for (const ACTION of ["merge", "stop", "decline", ""]) assert.deepEqual(labels(t, ACTION), off);
+  for (const ACTION of ["merge", "stop", "decline"]) assert.deepEqual(labels(t, ACTION), off);
+  assert.deepEqual(labels(t, "", {}, ""), off);
   assert.deepEqual(labels(t, "nothing", { state: "CLOSED" }), off);
   assert.deepEqual(labels(t, "nothing"), []);
   assert.equal(condition("Always take agent:merge off"), "always()");
+});
+
+test("an agent:merge that went on after the run's last look stays, since its own run waits for this one", (t) => {
+  // The maintainer's label is turned away while the review ends, and the review then asks for the merge itself.
+  const busy = { labels: ["agent:merge", "agent:in-progress"], added: ["agent:in-progress", "agent:merge"] };
+  const run = wait(t, [busy]);
+  assert.match(run.output, /^action=decline\n[^]*\nanswered=1\n$/);
+
+  const again = { added: [...busy.added, "agent:merge"] };
+  assert.deepEqual(labels(t, "decline", again), []);
+  assert.deepEqual(labels(t, "stop", again), []);
+  assert.deepEqual(labels(t, "decline", busy), ["pat: pr edit 900 --remove-label agent:merge"]);
 });

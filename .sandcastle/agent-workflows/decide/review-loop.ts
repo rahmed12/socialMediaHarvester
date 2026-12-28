@@ -80,41 +80,37 @@ export const leftForAPerson = ({ severity, fixed, stop }: Pick<Finding, "severit
 const withItsReason = ({ summary, stop }: Pick<Finding, "summary" | "stop">) =>
   `${summary} (${stop ? STOP_REASONS[stop] : "no reason given"})`;
 
-export function nextLoopStep(facts: LoopFacts): LoopStep {
-  const { review } = facts;
-  if (!review) return { action: "stop", reason: "The review produced no result, so nothing says it passed." };
+/**
+ * What a review's result says, whatever CI does. `fixed`: it fixed serious
+ * findings, so its fixes need a fresh review. The reason starts a sentence for
+ * `stop` and `passed`, and goes inside one for `fixed`.
+ */
+export type Judged =
+  | { verdict: "stop"; reason: string }
+  | { verdict: "fixed"; reason: string; fixed: string }
+  | { verdict: "passed"; reason: string; risk: Risk | null; door: Door | null };
+
+export function judge(review: ReviewResult | null): Judged {
+  if (!review) return { verdict: "stop", reason: "The review produced no result, so nothing says it passed." };
   const reviewOf = `review of ${short(review.reviewedCommit)}`;
   const left = review.findings.filter(leftForAPerson);
   if (left.length > 0) {
     return {
-      action: "stop",
+      verdict: "stop",
       reason: `The ${reviewOf} left ${count(left.length, "finding")} for a person: ${left.map(withItsReason).join("; ")}.`,
     };
   }
   const serious = review.findings.filter((finding) => finding.severity === "serious");
   if (serious.length > 0) {
-    const fixed = `fixed ${count(serious.length, "serious finding")}`;
-    const what = serious.map((finding) => finding.summary).join("; ");
-    const rounds = roundsUsed(facts);
-    if (rounds.length >= EXTRA_ROUNDS) {
-      return roundsUsedUp(rounds, `the ${reviewOf} ${fixed} again`, `This review: fixed ${what}, now at ${short(review.head)}.`);
-    }
-    const round = rounds.length + 1;
     return {
-      action: "review-again",
-      round,
-      label: REVIEW,
-      marker: roundMarker("review", REVIEW),
-      reason:
-        `Round ${round} of ${EXTRA_ROUNDS}: the ${reviewOf} ${fixed}, so a fresh review checks ` +
-        `${short(review.head)}. Fixed: ${what}.`,
+      verdict: "fixed",
+      reason: `${reviewOf} fixed ${count(serious.length, "serious finding")}`,
+      fixed: serious.map((finding) => finding.summary).join("; "),
     };
   }
-  // The reviewer's own minor fixes are in the result, so it is for the head after them.
   // The result comes from the agent's job, so only a known risk or door counts.
   const risk = review.risk && knownOrNull(RISKS, review.risk.value) ? review.risk : null;
   const door = review.door && knownOrNull(DOORS, review.door.value) ? review.door : null;
-  const marker = reviewedMarker({ commit: review.head, risk: risk?.value ?? null, door: door?.value ?? null });
   const judged = [
     risk ? `Risk: ${risk.value}. ${risk.reason}` : "Risk: not stated, so the review cannot count as low risk.",
     door ? `Door: ${door.value}. ${door.reason}` : "Door: not stated, so the review cannot count as a two-way door.",
@@ -125,7 +121,33 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
       ? `The ${reviewOf} found nothing.`
       : `The ${reviewOf} found nothing serious: ` +
         `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`;
-  return { action: "pass", marker, reason: `${found}\n\n${judged}` };
+  return { verdict: "passed", risk: risk?.value ?? null, door: door?.value ?? null, reason: `${found}\n\n${judged}` };
+}
+
+/** What follows on a spec's pull request or a person's; on a single ticket's, after-review.ts decides. */
+export function nextLoopStep(facts: LoopFacts): LoopStep {
+  const { review } = facts;
+  const judged = judge(review);
+  if (judged.verdict === "stop" || !review) return { action: "stop", reason: judged.reason };
+  if (judged.verdict === "fixed") {
+    const rounds = roundsUsed(facts);
+    if (rounds.length >= EXTRA_ROUNDS) {
+      return roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: fixed ${judged.fixed}, now at ${short(review.head)}.`);
+    }
+    const round = rounds.length + 1;
+    return {
+      action: "review-again",
+      round,
+      label: REVIEW,
+      marker: roundMarker("review", REVIEW),
+      reason:
+        `Round ${round} of ${EXTRA_ROUNDS}: the ${judged.reason}, so a fresh review checks ` +
+        `${short(review.head)}. Fixed: ${judged.fixed}.`,
+    };
+  }
+  // The reviewer's own minor fixes are in the result, so it is for the head after them.
+  const marker = reviewedMarker({ commit: review.head, risk: judged.risk, door: judged.door });
+  return { action: "pass", marker, reason: judged.reason };
 }
 
 /** A finding as the review's structured output gives it, where it was left included. */

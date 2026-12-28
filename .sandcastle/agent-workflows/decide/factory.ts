@@ -61,6 +61,23 @@ export interface PullRequestHistory {
 export const lastAdded = ({ labelsAdded }: Pick<PullRequestHistory, "labelsAdded">, ...labels: string[]): number =>
   Math.max(-Infinity, ...labelsAdded.filter(({ label }) => labels.includes(label)).map(({ at }) => Date.parse(at)));
 
+/** An issue or pull request with its labels now, and every one it ever got. */
+export interface Labelled extends Pick<PullRequestHistory, "labelsAdded"> {
+  labels: string[];
+}
+
+/**
+ * Whether `needs-a-human` went on after `label` last did: a later stop beats what the label asks for, an earlier one is
+ * answered by it. By when the labels went on, not by what is on now, since another run can have taken the stop off
+ * again. One in the same second counts as later, since not starting can be undone.
+ */
+export function stoppedSince(label: string, { labels, labelsAdded }: Labelled): boolean {
+  const stoppedAt = lastAdded({ labelsAdded }, PARKED);
+  // On, with no event for it yet: it has only just gone on.
+  if (stoppedAt === -Infinity) return labels.includes(PARKED);
+  return stoppedAt >= lastAdded({ labelsAdded }, label);
+}
+
 /**
  * Why a pull request is not a factory pull request, which
  * docs/agents/software-factory.md defines; null when it is one.
@@ -76,10 +93,12 @@ export function whyNotTheFactorys(pr: { headRefName: string; isCrossRepository: 
 
 /**
  * Why the workflows that react to conflicts and CI results leave a pull
- * request to the merge step (merge-step.ts); null when they need not.
+ * request to the merge step (merge-step.ts); null when they need not. The step
+ * says nothing on one that already conflicted when the label went on, since
+ * GitHub starts no run there.
  */
 export const whyLeftToTheMergeStep = ({ labels }: { labels: string[] }): string | null =>
-  labels.includes(MERGE) ? `It has \`${MERGE}\`: agent-merge.yml merges it, or says why not.` : null;
+  labels.includes(MERGE) ? `It has \`${MERGE}\`: merging it is agent-merge.yml's.` : null;
 
 export const short = (sha: string) => sha.slice(0, 7);
 

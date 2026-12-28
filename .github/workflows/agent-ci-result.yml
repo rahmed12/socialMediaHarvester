@@ -1,16 +1,20 @@
 name: Agent — Act On A Pull Request's CI Result
 
-# Gets a failed CI run on a factory pull request fixed without anyone, marks
+# Gets a failed CI run on a spec's pull request fixed without anyone, marks
 # the pull request ready once its review and CI have both passed for the
-# same commit, and then merges it, if it is tiny and safe or goes into a
+# same commit, and then merges it, if it is small and safe or goes into a
 # spec's branch, or leaves it to a person, saying why. No agent runs here.
 #
 # WHAT TRIGGERS IT
+#   A single ticket's pull request, one that is neither a spec's final one nor
+#   into a spec's branch, is left alone: agent-review.yml waits for its CI and
+#   starts what follows (docs/adr/0021-each-factory-step-starts-the-next.md).
+#
 #   Every CI run on a pull request, when it ends. Also a run started for one
 #   pull request by its number, which review, implement-pr, update-branch and
 #   fix-spec each start as their run's last step: CI may have ended while an
 #   agent was on the pull request, when this workflow only waited. And an hourly timer,
-#   which starts a run for each open factory pull request, so a wait that
+#   which starts a run for each open one of a spec's, so a wait that
 #   nothing else ends stops for a person once it has lasted too long. By hand,
 #   for one pull request or, with no number, for all of them:
 #     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
@@ -32,7 +36,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory-review-loop.md
 #   says. Without `agent:merge`, whose own step is agent-merge.yml, only here
-#   does a factory pull request go ready, and then merge itself or wait for a
+#   does a spec's pull request go ready, and then merge itself or wait for a
 #   person, as docs/agents/software-factory-merging.md says. After a merge into a spec's
 #   branch it closes the ticket and starts agent-implement-spec.yml for the
 #   spec's next step. Only on a factory pull request, as the factory doc
@@ -40,7 +44,7 @@ name: Agent — Act On A Pull Request's CI Result
 #   On a spec's final pull request a failed CI run is fixed in a small pull
 #   request into the spec's branch, which agent-fix-spec.yml opens. No review counts but one of a conflict an
 #   agent resolved, and its description's list gets each small pull request
-#   that merged. It merges itself only when each of those was tiny and safe.
+#   that merged. It merges itself only when each of those was small and safe.
 #
 # WHAT IT NEEDS
 #   secrets.FACTORY_PAT — every comment and label, the merge, closing a ticket
@@ -135,7 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           gh pr list --state open --limit 500 \
-            --json number,state,headRefName,isCrossRepository,labels \
+            --json number,state,headRefName,baseRefName,isCrossRepository,labels \
             --jq 'map(.labels |= map(.name))' > "$RUNNER_TEMP/pull-requests.json"
           node .sandcastle/agent-workflows/decide/cli.ts factory-pull-requests \
             < "$RUNNER_TEMP/pull-requests.json" > "$RUNNER_TEMP/numbers.json"
@@ -222,6 +226,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/failing-log
             .github/actions/pull-request-history
             .sandcastle/agent-workflows/decide
 
@@ -415,9 +420,6 @@ jobs:
           jq . "$RUNNER_TEMP/merge.json"
 
       - name: Take the failing part of CI's log
-        # The last lines of each failed step, where Maven and the test runner
-        # sum up. Runs of five tildes are broken up, so no line of the log can
-        # close the comment's fence early.
         if: >-
           steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.action == 'fix-spec' ||
           steps.decide.outputs.failing-log == 'true'
@@ -426,39 +428,7 @@ jobs:
           CI_RUN: ${{ steps.decide.outputs.ci-run }}
         run: |
           set -uo pipefail
-          gh run view "$CI_RUN" --log-failed > "$RUNNER_TEMP/failed.log" \
-            || echo "The failing log could not be read." > "$RUNNER_TEMP/failed.log"
-          excerpt() {
-            awk -F'\t' -v keep="$1" '
-              NF < 3 { print; next }
-              {
-                key = $1 " / " $2
-                if (!(key in n)) order[++k] = key
-                line = $0
-                sub(/^[^\t]*\t[^\t]*\t/, "", line)
-                sub(/^[0-9-]+T[0-9:.]+Z ?/, "", line)
-                gsub(/\033\[[0-9;]*m/, "", line)
-                gsub(/~~~~~/, "~ ~ ~", line)
-                lines[key, ++n[key]] = line
-              }
-              END {
-                for (i = 1; i <= k; i++) {
-                  key = order[i]
-                  printf "#### %s\n\n~~~~~text\n", key
-                  for (j = (n[key] > keep ? n[key] - keep + 1 : 1); j <= n[key]; j++) print lines[key, j]
-                  print "~~~~~\n"
-                }
-              }' "$RUNNER_TEMP/failed.log"
-          }
-          # A comment holds at most 65536 characters.
-          for keep in 120 60 25; do
-            excerpt "$keep" > "$RUNNER_TEMP/excerpt.md"
-            [ "$(wc -c < "$RUNNER_TEMP/excerpt.md")" -le 50000 ] && break
-          done
-          if [ "$(wc -c < "$RUNNER_TEMP/excerpt.md")" -gt 50000 ]; then
-            { head -c 50000 "$RUNNER_TEMP/excerpt.md"; printf '\n~~~~~\n\n(cut short)\n'; } > "$RUNNER_TEMP/cut.md"
-            mv "$RUNNER_TEMP/cut.md" "$RUNNER_TEMP/excerpt.md"
-          fi
+          .github/actions/failing-log/failing-log "$CI_RUN" "$RUNNER_TEMP/excerpt.md"
           cat "$RUNNER_TEMP/excerpt.md"
 
       - name: Act on the decision

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# failing-log <CI run> <Markdown file to write>. Needs GH_TOKEN, GH_REPO and RUNNER_TEMP.
+# The end of each failed step, where Maven sums up. Five tildes are broken up: no log line may close the fence.
+set -uo pipefail
+
+run="$1"
+out="$2"
+# An empty log too, as after a lost runner: the caller hides a comment without a log from the implementer.
+if ! gh run view "$run" --log-failed > "$RUNNER_TEMP/failed.log" || ! grep -q '[^[:space:]]' "$RUNNER_TEMP/failed.log"; then
+  echo "The failing log could not be read." > "$RUNNER_TEMP/failed.log"
+fi
+excerpt() {
+  awk -F'\t' -v keep="$1" '
+    NF < 3 { print; next }
+    {
+      key = $1 " / " $2
+      if (!(key in n)) order[++k] = key
+      line = $0
+      sub(/^[^\t]*\t[^\t]*\t/, "", line)
+      sub(/^[0-9-]+T[0-9:.]+Z ?/, "", line)
+      gsub(/\033\[[0-9;]*m/, "", line)
+      gsub(/~~~~~/, "~ ~ ~", line)
+      lines[key, ++n[key]] = line
+    }
+    END {
+      for (i = 1; i <= k; i++) {
+        key = order[i]
+        printf "#### %s\n\n~~~~~text\n", key
+        for (j = (n[key] > keep ? n[key] - keep + 1 : 1); j <= n[key]; j++) print lines[key, j]
+        print "~~~~~\n"
+      }
+    }' "$RUNNER_TEMP/failed.log"
+}
+# A comment holds at most 65536 characters.
+for keep in 120 60 25; do
+  excerpt "$keep" > "$out"
+  [ "$(wc -c < "$out")" -le 50000 ] && break
+done
+if [ "$(wc -c < "$out")" -gt 50000 ]; then
+  { head -c 50000 "$out"; printf '\n~~~~~\n\n(cut short)\n'; } > "$RUNNER_TEMP/cut.md"
+  mv "$RUNNER_TEMP/cut.md" "$out"
+fi

@@ -135,6 +135,7 @@ function mergeDecision(t: { after: (fn: () => void) => void }, finals: unknown[]
       "pr list --head agent/spec-100": finals,
       "issues/900/events": [{ event: "labeled", label: { name: "agent:in-progress" }, created_at: "2026-12-23T11:50:00Z" }],
       "issues/900/comments": [],
+      "issues/900 ": { labels: [{ name: "agent:in-progress" }] },
       "pr view 801": { changedFiles: 0, isDraft: true, body: "Closes #101." },
     },
     env: { PR_NUMBER: "801", SMALL_SAFE_MERGE_SWITCH: "" },

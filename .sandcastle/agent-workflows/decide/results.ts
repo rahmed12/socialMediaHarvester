@@ -3,6 +3,8 @@
 // review's result, CI's, the commit each is for, the rounds used and how long
 // it has waited. No GitHub calls: plain data in, an action and its reason
 // out. Node runs it with no packages.
+import { isSingleTickets, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
+import { type CiResult, FAILING } from "./ci-wait.ts";
 import {
   draftMarker,
   IMPLEMENT,
@@ -31,16 +33,6 @@ import { owedReview, type SpecProgress, stillOpen } from "./final-pull-request.t
 import { nextFix } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
-
-export interface CiResult {
-  /** The commit CI's latest run on the pull request ran on. */
-  commit: string;
-  /** How that run ended, as GitHub reports it; null while it runs. */
-  conclusion: string | null;
-  /** When the run started, or its latest re-run did. */
-  startedAt: string;
-  url: string;
-}
 
 export interface ResultPullRequest {
   number: number;
@@ -100,9 +92,6 @@ export type ResultStep =
  * .github/workflows/agent-*.yml, with time queued.
  */
 export const WAIT_LIMIT = 4 * 60 * 60 * 1000;
-
-/** GitHub's conclusions that say the code fails; `cancelled` is a newer push's or a person's. */
-export const FAILING = ["failure", "timed_out"];
 
 export function afterResults(facts: ResultFacts): ResultStep {
   const { pullRequest: pr, spec } = facts;
@@ -278,8 +267,9 @@ export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean
 }
 
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
-export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "isCrossRepository" | "labels">) {
+export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "baseRefName" | "isCrossRepository" | "labels">) {
   if (pr.state !== "OPEN") return `The pull request is ${pr.state.toLowerCase()}.`;
+  if (isSingleTickets(pr)) return LEFT_TO_ITS_OWN_RUNS;
   return whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
 }
 
@@ -414,11 +404,11 @@ function alreadyMarkedReady(facts: ResultFacts): boolean {
 
 /** Whether the label started nothing, by the rule its workflow asked as it went on: from the comments there were then. */
 function wasDeclined(facts: ResultFacts, { label, at }: PullRequestHistory["labelsAdded"][number]): boolean {
-  const { headRefName } = facts.pullRequest;
-  if (label === IMPLEMENT) return mayImplementPullRequest({ headRefName }).action === "decline";
+  const asItWentOn = { headRefName: facts.pullRequest.headRefName, labels: [label], labelsAdded: [{ label, at }] };
+  if (label === IMPLEMENT) return mayImplementPullRequest(asItWentOn).action === "decline";
   if (label !== REVIEW) return false;
   const comments = facts.comments.filter((comment) => Date.parse(comment.at) <= Date.parse(at));
-  return mayReview({ headRefName, comments }).action === "decline";
+  return mayReview({ ...asItWentOn, comments }).action === "decline";
 }
 
 /** Whether head is reviewed itself, or clean merges of the base lead to it from reviewed. */

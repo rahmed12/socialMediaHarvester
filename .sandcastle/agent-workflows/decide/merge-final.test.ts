@@ -20,7 +20,7 @@ import {
   squashOf,
 } from "./test-facts.ts";
 
-/** Spec #100's final pull request, ready, built from #801 and #802, both tiny and safe; each test changes one fact. */
+/** Spec #100's final pull request, ready, built from #801 and #802, both small and safe; each test changes one fact. */
 function final(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
   return {
     ...finalFacts({}, pullRequest),
@@ -49,10 +49,10 @@ function reasons(facts: MergeFacts): string[] {
 }
 
 const SWITCH_OFF =
-  "- the switch for merging small, safe pull requests is off: the repository variable `FACTORY_MERGES_SMALL_SAFE_PRS` is not `true`.";
+  "- merging small, safe pull requests is switched off: the repository variable `FACTORY_MERGES_SMALL_SAFE_PRS` is `false`.";
 
 describe("a factory-built spec's final pull request", () => {
-  test("merges itself when every small pull request was tiny and safe, saying why", () => {
+  test("merges itself when every small pull request was small and safe, saying why", () => {
     assert.deepEqual(mergeOrLeave(final()), {
       action: "merge",
       commit: HEAD,
@@ -114,7 +114,7 @@ describe("a factory-built spec's final pull request", () => {
   test("marked ready already merges once the switch is on, and says a leave of the same commit once", () => {
     const recorded = { body: `Left to a person: …\n\n\`factory:merge leave ${HEAD}\``, at: "2026-12-23T11:51:00Z" };
     const facts = { isDraft: false, comments: [markedReady(HEAD), recorded] };
-    const off = mergeOrLeave(final({ ...facts, mergeSwitch: "" }));
+    const off = mergeOrLeave(final({ ...facts, mergeSwitch: "false" }));
 
     assert.equal(mergeOrLeave(final(facts)).action, "merge");
     assert.equal(off.action === "leave" && off.alreadyOnRecord, true);
@@ -123,7 +123,7 @@ describe("a factory-built spec's final pull request", () => {
 
 describe("each single reason that leaves a spec's final pull request to a person", () => {
   test("the switch is off, said with what passed", () => {
-    assert.deepEqual(mergeOrLeave(final({ mergeSwitch: "" })), {
+    assert.deepEqual(mergeOrLeave(final({ mergeSwitch: "false" })), {
       action: "leave",
       reason: `Left to a person: CI is green on c0ffee0 and nothing of spec #100 is open, but\n\n${SWITCH_OFF}`,
       marker: `\`factory:merge leave ${HEAD}\``,
@@ -222,7 +222,7 @@ describe("each single reason that leaves a spec's final pull request to a person
 test("every reason is listed, each small pull request's under its number", () => {
   const work = specWork([smallPullRequest(801, { labels: ["points:5"] }), smallPullRequest(802, { labels: [], comments: [] })]);
 
-  assert.deepEqual(reasons(final({ mergeSwitch: "", specWork: work })), [
+  assert.deepEqual(reasons(final({ mergeSwitch: "false", specWork: work })), [
     "- #801: it is 5 points; only 1 or 2 merge themselves.",
     "- #802: no factory review of 802aaaa, the commit that merged, passed.",
     "- #802: it has no `points:` label, so its size is unknown.",

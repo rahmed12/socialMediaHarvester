@@ -1,8 +1,12 @@
 // What agent-review.yml's finish job does once the run's jobs have ended:
 // stop for a person when the run did not get as far as the review's outcome,
-// and otherwise whatever that outcome means (review-loop.ts).
-import { FACTORY_BRANCH_PREFIX, REVIEW } from "./factory.ts";
+// and otherwise whatever that outcome means: review-loop.ts says it, or on a
+// single ticket's pull request after-review.ts, once CI has ended.
+import { type AfterReview, pushedSince } from "./after-review.ts";
+import { conflict, isSingleTickets, triesSoFar, whyLeftToOthers } from "./chain.ts";
+import { FACTORY_BRANCH_PREFIX, IMPLEMENT, REVIEW, short } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
+import type { ResultPullRequest } from "./results.ts";
 import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
 
 /** A job's result as GitHub Actions reports it in `needs.<job>.result`. */
@@ -15,6 +19,10 @@ export interface ReviewRunFacts extends LoopFacts {
   /** The pull request's branch, and where the fixes go when its push is rejected. */
   branch: string;
   fallbackBranch: string;
+  /** The pull request now, read again: the wait for CI can be long. */
+  pullRequest: Pick<ResultPullRequest, "state" | "head" | "headRefName" | "baseRefName" | "isCrossRepository" | "mergeable" | "labels">;
+  /** What the wait for CI ended on; null when it ended without an answer, and on any but a single ticket's. */
+  waited: AfterReview | null;
 }
 
 /**
@@ -27,7 +35,67 @@ export type ReviewRunStep =
 
 const RETRY = `Re-add \`${REVIEW}\` to retry.`;
 
-export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
+export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterReview {
+  const cutShort = whyCutShort(facts);
+  if (isSingleTickets(facts.pullRequest)) return afterSingleTickets(facts, cutShort);
+  if (cutShort) return cutShort;
+  const step = nextLoopStep(facts);
+  if (step.action === "pass") {
+    const ready = !facts.branch.startsWith(FACTORY_BRANCH_PREFIX);
+    const next = ready
+      ? "Not a factory branch, so it goes ready; the merge is yours."
+      : "CI on this commit decides what comes next.";
+    // The reason ends with the risk and the door, a line each.
+    return { ...step, ready, reason: `${step.reason}\n\n${next}` };
+  }
+  if (step.action !== "stop") return step;
+  return {
+    action: "stop",
+    reason: `${step.reason}\n\nSettle it, then re-add \`${REVIEW}\`: a label you add starts the round count again.`,
+  };
+}
+
+/** A single ticket's: carry out what the wait for CI ended on, unless something changed since its last look. */
+function afterSingleTickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterReview {
+  const { pullRequest } = facts;
+  if (pullRequest.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pullRequest.state.toLowerCase()}.` };
+  if (cutShort) return cutShort;
+  if (!facts.waited) {
+    return { action: "stop", reason: `The review is done, but waiting for CI after it failed, was cancelled or ran out of time. ${RETRY}` };
+  }
+  const waited = sinceTheWait(facts, facts.waited);
+  if (waited.action !== "stop") return waited;
+  const tries = waited.usedUp ? triesSoFar(facts) : [];
+  return {
+    ...waited,
+    reason: [
+      waited.reason,
+      ...(tries.length > 0 ? [tries.map((line) => `- ${line}`).join("\n")] : []),
+      `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to have it changed, or \`${REVIEW}\` for a fresh review. The tries start again.`,
+    ].join("\n\n"),
+  };
+}
+
+/** The wait's answer, or another when the pull request changed in the half minute since. */
+function sinceTheWait({ pullRequest: pr, labelsAdded, review }: ReviewRunFacts, waited: AfterReview): AfterReview {
+  if (waited.action === "stop" || waited.action === "nothing") return waited;
+  if (pr.mergeable === "CONFLICTING") return { action: "stop", reason: conflict(pr) };
+  const left = whyLeftToOthers({ labels: pr.labels, labelsAdded });
+  if (left) return { action: "nothing", reason: left };
+  // The merge and the maintainer meet a conflict themselves; a label would start nothing, and nobody would hear of it.
+  if (pr.mergeable === "UNKNOWN" && (waited.action === "implement" || waited.action === "review")) {
+    return { action: "stop", reason: `GitHub has not said whether ${short(pr.head)} still merges with \`${pr.baseRefName}\`, so nothing was started.` };
+  }
+  if (review && pr.head !== review.head && (waited.action === "merge" || waited.action === "ready")) {
+    return pushedSince({ labelsAdded }, pr.head, review.head);
+  }
+  return waited;
+}
+
+type Stop = { action: "stop"; reason: string };
+
+/** The stop when the run did not get as far as a review of commits that are on the pull request; null when it did. */
+function whyCutShort(facts: ReviewRunFacts): Stop | null {
   const { push } = facts;
   if (push.decision === "refuse") {
     return {
@@ -79,18 +147,5 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep {
         "Keep one of the two pull requests and close the other.",
     };
   }
-  const step = nextLoopStep(facts);
-  if (step.action === "pass") {
-    const ready = !facts.branch.startsWith(FACTORY_BRANCH_PREFIX);
-    const next = ready
-      ? "Not a factory branch, so it goes ready; the merge is yours."
-      : "CI on this commit decides what comes next.";
-    // The reason ends with the risk and the door, a line each.
-    return { ...step, ready, reason: `${step.reason}\n\n${next}` };
-  }
-  if (step.action !== "stop") return step;
-  return {
-    action: "stop",
-    reason: `${step.reason}\n\nSettle it, then re-add \`${REVIEW}\`: a label you add starts the round count again.`,
-  };
+  return null;
 }
