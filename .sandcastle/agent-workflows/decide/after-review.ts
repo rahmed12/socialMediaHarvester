@@ -6,7 +6,7 @@ import { CI_START_LIMIT, type CiResult, ciOnHead, since, unknownMergeability, ty
 import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequestHistory, REVIEW, short } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import type { ResultPullRequest } from "./results.ts";
-import { judge, type ReviewResult } from "./review-loop.ts";
+import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";
 
 export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "labelsAdded"> {
   review: ReviewResult | null;
@@ -24,7 +24,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
  * `wait`: ask again shortly, with facts read afresh.
  * `merge`: ready, then `agent:merge` for `commit` and no other.
  * `ready`: ready, and the maintainer merges it.
- * `implement`: `agent:implement`, with the failing log of CI run `failedRun`.
+ * `implement`: `agent:implement`, with the failing log when there is a `failedRun`. What the review left is in its verdict.
  * `review`: `agent:review`, for a fresh review.
  * `stop`: `needs-a-human`; with the log when there is a `failedRun`, and the tries so far when `usedUp`.
  * `nothing`: someone else decides what comes next.
@@ -32,7 +32,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
 export type AfterReview =
   | { action: "wait" | "ready" | "review" | "nothing"; reason: string }
   | { action: "merge"; commit: string; reason: string }
-  | { action: "implement"; reason: string; failedRun: number }
+  | { action: "implement"; reason: string; failedRun?: number }
   | { action: "stop"; reason: string; failedRun?: number; usedUp?: true };
 
 export function afterReview(facts: AfterReviewFacts): AfterReview {
@@ -67,12 +67,16 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
   if (ci.action !== "passed" && ci.action !== "failed") return { action: ci.action, reason: ci.reason };
   if (ci.action === "failed") {
     const failedRun = ci.ci.id;
+    const left = judged.verdict === "left" ? `, and the ${judged.reason}` : "";
     return again(
       facts,
-      `[CI](${ci.ci.url}) failed on ${short(pr.head)}`,
+      `[CI](${ci.ci.url}) failed on ${short(pr.head)}${left}`,
       (reason) => ({ action: "implement", failedRun, reason: `${reason}, so the implementer fixes it, then a fresh review checks the result.` }),
       failedRun,
     );
+  }
+  if (judged.verdict === "left") {
+    return again(facts, `the ${judged.reason}`, (reason) => ({ action: "implement", reason: `${reason}, ${BUILDS_ITS_ANSWERS}` }));
   }
   if (judged.verdict === "fixed") {
     return again(facts, `the ${judged.reason}`, (reason) => ({

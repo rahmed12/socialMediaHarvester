@@ -168,7 +168,7 @@ describe("a run that got as far as the review's outcome", () => {
         review: {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
-          findings: [{ summary: "The new column needs a migration", severity: "minor", fixed: false, stop: "one-way-door" }],
+          findings: [{ summary: "The new column needs a migration", severity: "minor", fixed: false, stop: "one-way-door", answer: null }],
           risk: null,
           door: null,
         },
@@ -184,7 +184,7 @@ describe("a run that got as far as the review's outcome", () => {
         review: {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
-          findings: [{ summary: "A null id throws", severity: "serious", fixed: false, stop: "contradiction" }],
+          findings: [{ summary: "A null id throws", severity: "serious", fixed: false, stop: "contradiction", answer: null }],
           risk: null,
           door: null,
         },
@@ -194,7 +194,7 @@ describe("a run that got as far as the review's outcome", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "The review of a1b2c3d left 1 finding for a person: A null id throws (a contradiction in the ticket or spec).\n\n" +
+        "The review of a1b2c3d left 1 finding for a person:\n\n- A null id throws (a contradiction in the ticket or spec). The review named no option.\n\n" +
         "Settle it, then re-add `agent:review`: a label you add starts the round count again.",
     });
   });

@@ -181,8 +181,8 @@ jobs:
           gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
       - name: Take the label off after a stop
-        # And nothing else: the stop has had its comment. Left on, the label
-        # would start nothing when you add it again.
+        # And nothing else: a run's stop has its comment, and yours needs none.
+        # Left on, the label would start nothing when you add it again.
         if: steps.decide.outputs.action == 'withdraw'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
@@ -370,6 +370,7 @@ jobs:
           sparse-checkout: |
             .github/actions/ask-until-answered
             .github/actions/push-agent-commits
+            .github/actions/labels
             .github/actions/send-to-review
             .sandcastle/agent-workflows/decide
 

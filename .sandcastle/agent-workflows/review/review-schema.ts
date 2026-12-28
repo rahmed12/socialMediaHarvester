@@ -6,7 +6,8 @@ const stopReasons = Object.keys(STOP_REASONS) as [StopReason, ...StopReason[]];
 
 // Every finding the review made, fixed or left, and its judgement of the
 // change as a whole. The decision module decides from the severities whether
-// the pull request passes, gets a fresh review or stops for a person, and
+// the pull request passes, goes to the implementer, gets a fresh review or
+// stops for a person, and
 // from the risk and the door whether a passing one may merge itself; the
 // workflow posts each finding left on a line of the diff as an inline
 // comment there.
@@ -22,13 +23,24 @@ export const reviewSchema = z
           severity: z
             .enum(["serious", "minor"])
             .describe("Serious or minor, as the prompt defines them, the same as in your verdict."),
-          fixed: z.boolean().describe("true when one of your commits fixes it."),
+          fixed: z
+            .boolean()
+            .describe("true when one of your commits fixes it, or your verdict gives the missing list of a fix's uses."),
           stop: z
             .enum(stopReasons)
             .nullable()
             .describe(
-              'For a finding you left unfixed, its stop reason, from docs/agents/software-factory.md, "Stop ' +
-                'reasons": protected-file is reason 5, A file the factory may not change. null for a fixed finding.'
+              'For a finding you left for a person, its stop reason, from docs/agents/software-factory.md, "Stop ' +
+                'reasons": protected-file is reason 5, A file the factory may not change. null for a finding you ' +
+                "fixed or left for the implementer."
+            ),
+          answer: z
+            .string()
+            .min(1)
+            .nullable()
+            .describe(
+              "For a finding you left, one or two sentences. For the implementer: what to build, as you decided it. " +
+                "For a person: the option you would take, so they can answer it in one line. null for a fixed one."
             ),
           path: z
             .string()
@@ -52,8 +64,8 @@ export const reviewSchema = z
             .min(1)
             .nullable()
             .describe(
-              "For a finding you left: the inline comment, in Markdown: the rule or spec line it breaks, and what " +
-                "to do instead. null for a fixed one."
+              "For a finding you left: the inline comment, in Markdown: the rule or spec line it breaks, or what " +
+                "is open. `answer` is added below it. null for a fixed one."
             ),
         })
       )

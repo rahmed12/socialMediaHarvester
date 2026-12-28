@@ -9,7 +9,7 @@ import { extractionPrompt } from "../shared/extraction-prompt";
 import { runWithExtraction } from "../shared/run-with-extraction";
 import { diffLines } from "../shared/diff-lines";
 import type { reviewScope } from "../decide/final-pull-request.ts";
-import { type ReviewResult, withStops } from "../decide/review-loop.ts";
+import { commentOn, type ReviewResult, withFindingsLeft } from "../decide/review-loop.ts";
 import { reviewSchema } from "./review-schema";
 
 const BASE_REF = required("BASE_REF");
@@ -68,7 +68,7 @@ const head = git("rev-parse", "HEAD").trim();
 
 // Only the findings, the risk and the door: the finish job takes the result's two commits from the event and the push.
 const review: Pick<ReviewResult, "findings" | "risk" | "door"> = {
-  findings: findings.map(({ summary, severity, fixed, stop }) => ({ summary, severity, fixed, stop })),
+  findings: findings.map(({ summary, severity, fixed, stop, answer }) => ({ summary, severity, fixed, stop, answer })),
   risk,
   door,
 };
@@ -76,11 +76,12 @@ writeJson("review-result.json", review);
 
 // With no verdict there is no review, which the finish job stops for.
 const verdict = path.join(outputDir(), "review-verdict.md");
-if (fs.existsSync(verdict)) fs.writeFileSync(verdict, withStops(fs.readFileSync(verdict, "utf8"), findings));
+if (fs.existsSync(verdict)) fs.writeFileSync(verdict, withFindingsLeft(fs.readFileSync(verdict, "utf8"), findings));
 
-const comments = findings.flatMap(({ fixed, path: file, line, body }) => {
+const comments = findings.flatMap((finding) => {
+  const { fixed, path: file, line, body } = finding;
   if (fixed || file === null || line === null || body === null) return [];
-  if (hunks.get(file)?.has(line)) return [{ path: file, line, body, side: "RIGHT" }];
+  if (hunks.get(file)?.has(line)) return [{ path: file, line, body: commentOn(finding), side: "RIGHT" }];
   console.error(`Dropping the comment on ${file}:${line}: not in the diff.`);
   return [];
 });
@@ -89,6 +90,6 @@ const comments = findings.flatMap(({ fixed, path: file, line, body }) => {
 writeJson("review-comments.json", {
   commit_id: head,
   event: "COMMENT",
-  body: "The findings this review left for you, on their lines. The verdict is in its own comment.",
+  body: "The findings this review left, on their lines. The verdict is in its own comment.",
   comments,
 });

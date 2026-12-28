@@ -10,7 +10,7 @@ import { type IssueState, specOfBranch } from "./spec-step.ts";
 /**
  * `decline`: take the label off and comment the reason, which says what to do instead.
  * `withdraw`: take `labels` off and change nothing else, so adding one again starts a run; only the log says why.
- * `nothing`: change nothing at all, since another run took the label; only the log says why.
+ * `nothing`: change nothing at all, since another run or a person took the label off; only the log says why.
  */
 export type StartAnswer =
   | { action: "start" | "decline" | "nothing"; reason: string }

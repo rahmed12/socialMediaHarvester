@@ -94,7 +94,7 @@ test("one left to the maintainer goes ready, with the reason and no label", (t) 
 test("failed CI goes to the implementer in a comment its run reads: no tag that would hide it", (t) => {
   const run = act(t, { action: "implement", failedRun: 7, reason: "Try 2 of 3: CI failed." }, { "failing-log.md": "the log\n" });
 
-  assert.deepEqual(run.calls.slice(-2), ["pat: pr edit 900 --remove-label agent:implement", "pat: pr edit 900 --add-label agent:implement"]);
+  assert.deepEqual(run.calls.slice(-3), ["pat: pr edit 900 --remove-label agent:implement", "pat: pr edit 900 --add-label agent:implement", "pat: pr comment 900"]);
   assert.match(run.comments, /^Try 2 of 3: CI failed\.\n\nthe log\n/);
   assert.doesNotMatch(run.comments, /factory:status/);
 });
@@ -153,8 +153,29 @@ test("a stop since the decision keeps the next label off, and a comment says so"
 
     assert.equal(run.status, 0, run.stderr);
     assert.ok(run.calls.every((call) => !call.includes("--add-label")), action);
-    assert.match(run.comments, new RegExp(`\\n\`needs-a-human\` went on meanwhile, so \`agent:${action}\` did not\\.`));
+    // Not a comment that starts "Try", which a later stop would list as a try.
+    assert.match(run.comments, new RegExp(`^\`needs-a-human\` went on meanwhile, so \`agent:${action}\` did not\\.\n\nTry 2 of 3`));
   }
+});
+
+test("a last look for a stop that fails puts no label on, and fails the step", (t) => {
+  const run = runScript(t, `gh() { [ "$1 $2" != "pr view" ] && command gh "$@"; }; export -f gh; .github/actions/labels/start-next 900 agent:implement "$RUNNER_TEMP/said.md"`, {
+    "said.md": "Try 2 of 3.",
+  });
+
+  assert.notEqual(run.status, 0);
+  assert.deepEqual(run.calls, ["pat: pr edit 900 --remove-label agent:implement"]);
+});
+
+test("a stop names the label it took off, and none that was not on", (t) => {
+  const stop = (labels: string[]) => {
+    const run = act(t, { action: "stop", reason: "A stop reason." }, { "github.json": { isDraft: true, labels: labels.map((name) => ({ name })) } });
+    assert.equal(run.status, 0, run.stderr);
+    return run.comments;
+  };
+
+  assert.match(stop(["agent:implement"]), /A stop reason\.\n\n`agent:implement` was waiting and came off with this stop\. Add it again if you still want it\.\n\n`factory:status`\n$/);
+  assert.doesNotMatch(stop(["agent:in-progress"]), /came off/);
 });
 
 const send = (t: Parameters<typeof runScript>[0], mergeable: string) =>
@@ -166,7 +187,7 @@ test("a pull request goes to review with a comment saying which try it is", (t) 
   const run = send(t, "MERGEABLE");
 
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(run.calls, ["pat: pr comment 900", "pat: pr edit 900 --remove-label agent:review", "pat: pr edit 900 --add-label agent:review"]);
+  assert.deepEqual(run.calls, ["pat: pr edit 900 --remove-label agent:review", "pat: pr edit 900 --add-label agent:review", "pat: pr comment 900"]);
   assert.match(run.comments, /^Try 1 of 3 starts/);
 });
 
@@ -190,5 +211,5 @@ test("a stop between the answer and the label keeps agent:review off, and a comm
 
   assert.equal(run.status, 0, run.stderr);
   assert.ok(run.calls.every((call) => !call.includes("--add-label")));
-  assert.match(run.comments, /\n`needs-a-human` went on meanwhile, so `agent:review` did not\./);
+  assert.match(run.comments, /^`needs-a-human` went on meanwhile, so `agent:review` did not\./);
 });

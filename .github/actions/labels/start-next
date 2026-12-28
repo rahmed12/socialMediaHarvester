@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# start-next <pull request> <agent:implement or agent:review> <comment to post>. Needs GH_REPO, RUNNER_TEMP, and
+# FACTORY_PAT as GH_TOKEN: a label added with GITHUB_TOKEN starts no workflow.
+set -euo pipefail
+
+number="$1"
+label="$2"
+comment="$3"
+# Off first: a label that is on already starts nothing when it is added again.
+gh pr edit "$number" --remove-label "$label" || true
+# Read last: a run takes off a `needs-a-human` that is older than its label. A read that fails starts nothing.
+on="$(gh pr view "$number" --json labels --jq '.labels[].name')"
+if grep -qx "needs-a-human" <<< "$on"; then
+  { printf '%s\n\n' "\`needs-a-human\` went on meanwhile, so \`$label\` did not."; cat "$comment"; } > "$RUNNER_TEMP/held.md"
+  gh pr comment "$number" --body-file "$RUNNER_TEMP/held.md"
+  exit 0
+fi
+gh pr edit "$number" --add-label "$label"
+# After the label, so a comment never announces a try that did not start.
+gh pr comment "$number" --body-file "$comment"
