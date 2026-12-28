@@ -156,10 +156,10 @@ test("a spec's ticket that was not built says how to put it back in line, since 
 
 test("after the agent's own job failed, the comment says to read the log before a retry", (t) => {
   const env = {
-    CLAIM_RESULT: "success", IMPLEMENT_RESULT: "failure", FIX_RESULT: "failure", UPDATE_RESULT: "failure", EXPLORE_RESULT: "failure",
+    CLAIM_RESULT: "success", IMPLEMENT_RESULT: "failure", FIX_RESULT: "failure", UPDATE_RESULT: "failure", EXPLORE_RESULT: "failure", CREATE_TICKETS: "failure",
     PUSH_RESULT: "skipped", APPLY_RESULT: "skipped", PROBLEM: "", PROBLEMS: "", CHECK_OUTCOME: "", DECISION: "", REASON: "", PR_URL: "", HELD: "",
     FALLBACK: "", FALLBACK_BRANCH: "", BRANCH: "b", BASE_REF: "main", SPEC: "", SPEC_BRANCH: "agent/spec-100", ISSUE_NUMBER: "101", PR_NUMBER: "900",
-    REVIEW_MARKER: "", REVIEW_REASON: "", BATCH: "[101]",
+    REVIEW_MARKER: "", REVIEW_REASON: "", BATCH: "[101]", CREATED: "", PUBLISH: "skipped", SUB_ISSUE_LIMIT: "50",
   };
   for (const [workflow, step] of [
     ["agent-implement.yml", "Report back on the ticket"],
@@ -167,10 +167,16 @@ test("after the agent's own job failed, the comment says to read the log before 
     ["agent-fix-spec.yml", "Report back on the final pull request, and stop it when there is no fix"],
     ["agent-update-branch.yml", "Report back on the pull request"],
     ["agent-explore.yml", "Stop for a person on failure"],
+    ["agent-implement-spec.yml", "Comment what was created"],
   ]) {
-    const answers = { "issue view 101": { labels: [{ name: "agent:in-progress" }] }, "pr view 900": { labels: [] } };
+    const answers = { "api graphql": {}, "issue view 101": { labels: [{ name: "agent:in-progress" }] }, "pr view 900": { labels: [] } };
     const { comments, stderr } = run(t, stepScript(workflow, step), answers, { env });
 
     assert.match(comments, /Read the log before a retry: the same error twice means its cause has to be fixed first\./, `${workflow}: ${stderr}`);
   }
+  const refused = run(t, stepScript("agent-implement-spec.yml", "Comment what was created"), { "api graphql": {} }, {
+    env: { ...env, CREATE_TICKETS: "success", PUBLISH: "failure", PROBLEMS: "- No tickets." },
+  });
+  assert.match(refused.comments, /- No tickets\./);
+  assert.doesNotMatch(refused.comments, /Read the log/);
 });

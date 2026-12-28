@@ -218,6 +218,17 @@ test("a failed browser smoke test is named, with its message, also when gh print
   );
 });
 
+test("a failing log leaves out only the clean-up after a failure, not a later step's output or what follows a harmless error", (t) => {
+  const log = (...lines: string[]) => failingLog(t, lines.map((text) => `Build\tUNKNOWN STEP\t2026-12-28T17:41:26.8607699Z ${text}\n`).join(""));
+  const part = (...lines: string[]) => `#### Build / UNKNOWN STEP\n\n~~~~~text\n${lines.join("\n")}\n~~~~~\n\n`;
+  const upload = "##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
+  const summary = ["##[error]Process completed with exit code 1.", '##[group]Run summary="$RUNNER_TEMP/test-summary.txt"', "Java (Surefire): 900 tests, 1 failed"];
+
+  assert.equal(log(...summary, upload, "Post job cleanup."), part(...summary));
+  assert.equal(log("##[error]harmless", "the runner's last line"), part("##[error]harmless", "the runner's last line"));
+  assert.equal(log(upload, "##[error]No space left", "Post job cleanup."), part(upload, "##[error]No space left"));
+});
+
 test("a stop since the decision keeps the next label off, and a comment says so", (t) => {
   for (const action of ["implement", "review"]) {
     const run = act(t, { action, reason: "Try 2 of 3: CI failed." }, { "github.json": { isDraft: true, labels: [{ name: "needs-a-human" }] } });

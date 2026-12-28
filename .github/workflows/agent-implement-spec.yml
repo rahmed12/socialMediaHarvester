@@ -726,6 +726,7 @@ jobs:
           # Partly an agent's words, so they go through env into a file.
           PROBLEMS: ${{ needs.publish-tickets.outputs.problems }}
           CREATED: ${{ needs.publish-tickets.outputs.created }}
+          CREATE_TICKETS: ${{ needs.create-tickets.result }}
           PUBLISH: ${{ needs.publish-tickets.result }}
         run: |
           set -euo pipefail
@@ -796,6 +797,10 @@ jobs:
               fi
             fi
             echo ""
+            if [ "$CREATE_TICKETS" = failure ]; then
+              echo "Read the log before a retry: the same error twice means its cause has to be fixed first."
+              echo ""
+            fi
             echo "Tidy up, take \`agent:creating-tickets\` and \`needs-a-human\` off, then put \`agent:implement-spec\` on again: a spec with sub-issues has them built, one with none gets its tickets written again."
             echo ""
             echo "\`factory:status\`"
