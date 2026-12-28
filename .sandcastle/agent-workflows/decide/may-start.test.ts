@@ -165,7 +165,7 @@ describe("agent:implement on a ticket", () => {
       }
     }
     const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"] } });
-    assert.match(onTicket(FIRST_TICKET, closed).reason, /Reopen #100/);
+    assert.match(onTicket(FIRST_TICKET, closed).reason, /Reopen this ticket if it is closed, then #100, and put `agent:implement-spec` on that/);
   });
 
   test("is declined while its open spec lacks the label, with or without a branch, and the comment names the label and where it goes", () => {
@@ -175,8 +175,9 @@ describe("agent:implement on a ticket", () => {
         reason:
           "`agent:implement` came off and nothing was started: its spec, #100, is open but does not carry `agent:implement-spec`, so the factory is not building it. " +
           "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.\n\n" +
-          "Put `agent:implement-spec` on #100, and the factory builds this ticket when it is its turn. If it carries `needs-a-human`, take that off too. " +
-          "If Claude built the spec in a chat session, ask there instead.",
+          "If Claude built the spec in a chat session, ask there. Otherwise reopen this ticket if it is closed and wait a minute, then put `agent:implement-spec` on #100, " +
+          "and the factory builds this ticket when it is its turn. If it carries `needs-a-human`, take that off too. " +
+          "If #100 is not a spec, take this ticket out of it and add `agent:implement` again.",
       });
     }
   });

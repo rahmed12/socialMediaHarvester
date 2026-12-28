@@ -292,6 +292,9 @@ jobs:
               # shellcheck disable=SC2016 # the backticks are Markdown
               printf 'Closes #%s.\n\nEvery ticket of the spec, built by the factory on `%s`, each in a small pull request of its own that was reviewed and tested before it merged there.\n' \
                 "$SPEC" "$branch" > "$RUNNER_TEMP/pr-body.md"
+              # The spec was reopened after that one merged.
+              jq -r '.newestPullRequest // empty | "\n#\(.number) is merged already, so this one brings only what was built since."' \
+                "$RUNNER_TEMP/facts.json" >> "$RUNNER_TEMP/pr-body.md"
               url="$(gh pr create --draft --base "$DEFAULT_BRANCH" --head "$branch" \
                 --title "$(gh issue view "$SPEC" --json title --jq .title)" --body-file "$RUNNER_TEMP/pr-body.md")"
               echo "$url"
@@ -359,7 +362,11 @@ jobs:
           # The spec's label answers a stop, as every step's does. One that goes on from here is a new stop.
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
           if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then gh pr ready --undo "$PR_NUMBER"; fi
-          gh pr list --base "$branch" --state merged --limit 500 --json number,title > "$RUNNER_TEMP/merged.json"
+          # On a spec reopened after an earlier final one merged, only what came after that.
+          earlier="$(gh pr list --head "$branch" --state merged --json mergedAt,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not) | .mergedAt) | max // ""')"
+          gh pr list --base "$branch" --state merged --limit 500 --json number,title,mergedAt > "$RUNNER_TEMP/into-branch.json"
+          jq --arg earlier "$earlier" 'map(select(.mergedAt > $earlier) | {number, title})' "$RUNNER_TEMP/into-branch.json" > "$RUNNER_TEMP/merged.json"
           # The description is read just before it is written, so a box a person ticks meanwhile is kept.
           gh pr view "$PR_NUMBER" --json body \
             | jq --slurpfile merged "$RUNNER_TEMP/merged.json" '{description: .body, merged: $merged[0]}' \

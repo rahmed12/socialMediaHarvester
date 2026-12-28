@@ -100,7 +100,7 @@ export function mayImplementTicket(facts: TicketFacts): StartAnswer {
     return declined(
       IMPLEMENT,
       `its spec, #${number}, is closed, but its branch, \`${specBranch(number)}\`, is not merged yet. ${INTO_THE_DEFAULT_BRANCH}`,
-      `Reopen #${number} and put \`${IMPLEMENT_SPEC}\` on it if it is off, and the factory builds this ticket when it is its turn. ` +
+      `Reopen this ticket if it is closed, then #${number}, and put \`${IMPLEMENT_SPEC}\` on that if it is off, and the factory builds this ticket when it is its turn. ` +
         "If you gave the spec up, delete that branch first.",
     );
   }
@@ -128,8 +128,9 @@ export function mayImplementTicket(facts: TicketFacts): StartAnswer {
   return declined(
     IMPLEMENT,
     `its spec, #${number}, is open but does not carry \`${IMPLEMENT_SPEC}\`, so the factory is not building it. ${INTO_THE_DEFAULT_BRANCH}`,
-    `Put \`${IMPLEMENT_SPEC}\` on #${number}, and the factory builds this ticket when it is its turn. If it carries \`${PARKED}\`, take that off too. ` +
-      "If Claude built the spec in a chat session, ask there instead.",
+    "If Claude built the spec in a chat session, ask there. Otherwise reopen this ticket if it is closed and wait a minute, " +
+      `then put \`${IMPLEMENT_SPEC}\` on #${number}, and the factory builds this ticket when it is its turn. If it carries \`${PARKED}\`, take that off too. ` +
+      `If #${number} is not a spec, take this ticket out of it and add \`${IMPLEMENT}\` again.`,
   );
 }
 

@@ -104,9 +104,10 @@ test("facts that could not all be read decide nothing", (t) => {
 });
 
 /** The step before the wait; `mergeRuns` are the runs of agent-merge.yml that a label on the final one started. */
-const start = (t: Test, mergeRuns: string[], env = {}) =>
+const start = (t: Test, mergeRuns: string[], env = {}, earlier: object[] = []) =>
   run(t, stepScript("agent-implement-spec.yml", "Make it a draft with every small pull request listed"), {
-    "pr view 950": { ...github()["pr view 950"], isDraft: false }, "pr list --base agent/spec-100 --state merged": [{ number: 900, title: "A" }],
+    "pr view 950": { ...github()["pr view 950"], isDraft: false }, "pr list --base agent/spec-100 --state merged": [{ number: 900, title: "A", mergedAt: LATER }],
+    "pr list --head agent/spec-100 --state merged": earlier,
     "run list --workflow agent-merge.yml --branch agent/spec-100 --event pull_request": mergeRuns.map((status) => ({ status })),
   }, { env: { PR_NUMBER: "950", ...env } });
 
@@ -116,6 +117,16 @@ test("before the wait it is a draft again, without the old stop or a leftover ag
   assert.equal(status, 0, stderr);
   assert.deepEqual(calls, [...off("pr", 950, "agent:merge", "needs-a-human"), "pr ready --undo 950", "pr edit 950"]);
   assert.match(comments, /Closes #100\.[^]*- \[ \] #900 A/);
+});
+
+test("a reopened spec's second one lists only what merged into the branch after the first had merged", (t) => {
+  const listed = (...earlier: object[]) => start(t, [], {}, earlier).calls.includes("pr edit 950");
+
+  assert.equal(listed({ mergedAt: "2026-12-23T11:30:00Z", isCrossRepository: false }, { mergedAt: AT, isCrossRepository: false }), false);
+  assert.equal(listed({ mergedAt: AT, isCrossRepository: false }), true);
+  // A fork's branch can have the same name.
+  assert.equal(listed({ mergedAt: "2026-12-23T11:30:00Z", isCrossRepository: true }), true);
+  assert.notEqual(start(t, [], { FAILS: "--head" }).status, 0);
 });
 
 test("the maintainer's agent:merge stays while its run waits, and one whose runs could not be read fails the step", (t) => {

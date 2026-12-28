@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS } from "./factory.ts";
 import { holdSpec } from "./hold-spec.ts";
 import { nextSpecStep, type SpecFacts } from "./spec-step.ts";
-import { added, FIRST_TICKET, PULL_REQUEST, SECOND_TICKET, SPEC, spec, specFacts, ticket } from "./test-facts.ts";
+import { added, FIRST_TICKET, HEAD, PULL_REQUEST, SECOND_TICKET, SPEC, spec, specFacts, ticket } from "./test-facts.ts";
 
 /** Ticket 101 was merged and closed, and has just been reopened. */
 const reopened = ticket(FIRST_TICKET, { lastReopenedAt: "2026-12-23T11:59:00Z" });
@@ -50,7 +50,7 @@ describe("a reopened ticket holds its spec", () => {
 
 test("reopening changes nothing when the spec has merged, is built by hand, or was never started", () => {
   // The final merge deletes the branch, and closes the spec unless a person reopened it.
-  const merged = { newestPullRequest: { number: PULL_REQUEST, state: "MERGED" }, branchExists: false } as const;
+  const merged = { newestPullRequest: { number: PULL_REQUEST, state: "MERGED", head: HEAD, mergedAt: "2026-12-23T10:00:00Z" }, branchExists: false, branchTip: null } as const;
   for (const none of [
     { spec: { ...spec(SPEC), state: "CLOSED" as const } },
     { spec: unlabelled, ...merged },

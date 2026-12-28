@@ -78,15 +78,15 @@ export const ticket = (number: number, more: object = {}) => ({
   reopenings: { nodes: [] }, unlabelings: { nodes: [] }, labelings: { nodes: [] }, ...more,
 });
 
-/** What GitHub says of spec 100; `final` is the state of its final pull request, 950. */
-export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP as string | null, into = [] as object[], events = {}, final = null as string | null } = {}): Record<string, unknown> {
+/** What GitHub says of spec 100; `final` is the state of its final pull request, 950, and `finalHead` its newest commit. */
+export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP as string | null, into = [] as object[], events = {}, final = null as string | null, finalHead = TIP } = {}): Record<string, unknown> {
   return {
     "query($owner: String!, $repo: String!, $n: Int!, $branch": {
       data: {
         repository: {
           defaultBranchRef: { name: "main" },
           ref: tip && { target: { oid: tip } },
-          pullRequests: { nodes: final ? [{ number: 950, state: final, headRepository: { nameWithOwner: "o/r" } }] : [] },
+          pullRequests: { nodes: final ? [{ number: 950, state: final, headRefOid: finalHead, mergedAt: final === "MERGED" ? AT : null, headRepository: { nameWithOwner: "o/r" } }] : [] },
           issue: {
             number: 100, state: "OPEN", labels: labels(...on), comments: { nodes: [] },
             subIssues: { totalCount: tickets.length, nodes: tickets },

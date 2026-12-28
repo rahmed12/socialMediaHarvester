@@ -57,8 +57,8 @@ export function finalStep(facts: FinalStepFacts): FinalStep {
       action: "stop",
       failedRun: ci.ci.id,
       reason:
-        `${ci.reason} No agent fixes that here. Say what is wrong on the ticket it belongs to and reopen that ticket and wait for the factory's comment there, ` +
-        `or write a new one in the spec. Then add \`${IMPLEMENT_SPEC}\` to #${number}. If the code is right, re-run CI and add \`${MERGE}\` to this pull request.`,
+        `${ci.reason} No agent fixes that here. Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, ` +
+        `or write a new ticket in the spec. Then add \`${IMPLEMENT_SPEC}\` to #${number}. If the code is right, re-run CI and add \`${MERGE}\` to this pull request.`,
     };
   }
   const unknown = unknownMergeability(facts, "so this pull request is not ready");
