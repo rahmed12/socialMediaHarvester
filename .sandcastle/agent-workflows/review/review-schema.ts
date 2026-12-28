@@ -19,7 +19,7 @@ export const reviewSchema = z
           summary: z
             .string()
             .min(1)
-            .describe("One line: what was wrong. A person reads it in a list of rounds."),
+            .describe("One line: what was wrong. A person reads it in a list of tries."),
           severity: z
             .enum(["serious", "minor"])
             .describe("Serious or minor, as the prompt defines them, the same as in your verdict."),

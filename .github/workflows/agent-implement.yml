@@ -49,9 +49,9 @@ name: Agent — Implement A Ticket
 #     agent or how it is billed, see
 #     .sandcastle/agent-workflows/shared/common.ts.
 #   secrets.FACTORY_PAT — a fine-grained PAT on this repository with Issues,
-#     Pull requests, Contents, Workflows and Actions, all read/write. Every
-#     step that talks to GitHub uses it: reading the ticket, pushing, opening
-#     the pull request, commenting. One token for the whole factory, because some
+#     Pull requests, Contents, Workflows and Actions, all read/write. It
+#     reads the ticket, pushes, opens the pull request and moves the labels.
+#     One token for the whole factory, because some
 #     hops need it anyway — by default the built-in GITHUB_TOKEN cannot open a
 #     pull request at all, and a label it applies starts no workflow. That
 #     second hop is `agent:review`, the label that starts the reviewer.

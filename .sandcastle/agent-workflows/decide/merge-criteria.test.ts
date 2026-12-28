@@ -92,10 +92,10 @@ describe("each single reason that leaves the merge to a person", () => {
     );
   });
 
-  test("a pull request from a branch named after a spec's, such as a review's fallback", () => {
+  test("a pull request from a branch named after a spec's", () => {
     assert.match(
       onlyReason({}, { headRefName: "agent/spec-100-12345" }),
-      /- its branch, `agent\/spec-100-12345`, is named after a spec's, as a review's fallback is, so it can hold the whole spec's work\.$/,
+      /- its branch, `agent\/spec-100-12345`, is named after a spec's, so it can hold the whole spec's work\.$/,
     );
   });
 

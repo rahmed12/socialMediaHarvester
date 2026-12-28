@@ -46,10 +46,12 @@ name: Agent — Implement A Spec
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the ticket writer's auth token, in
 #     `create-tickets` only.
-#   secrets.FACTORY_PAT — every step that talks to GitHub, in no job that runs
-#     an agent: a label added with GITHUB_TOKEN would start no build.
-#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, and for the
-#     final pull request's facts and its `agent:merge`.
+#   secrets.FACTORY_PAT — for the labels, the tickets and the final pull
+#     request, in no job that runs an agent: a label added with GITHUB_TOKEN
+#     would start no build.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, the comments
+#     that no agent reads, and the final pull request's facts and its
+#     `agent:merge`.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging a small, safe
 #     spec's (docs/agents/software-factory.md, "Setting it up").
 #   The `agent:implement-spec` label: scripts/create-github-labels.

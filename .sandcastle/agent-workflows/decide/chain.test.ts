@@ -19,7 +19,7 @@ test("a ticket's pull request, or a fix's, is the factory's to change, and neith
 
   assert.equal(ours("agent/issue-101-1"), true);
   assert.equal(ours("agent/fix-100-7"), true);
-  assert.equal(ours("agent/spec-100-12345"), true, "a review's fallback of a spec's");
+  assert.equal(ours("agent/spec-100-12345"), true, "named after a spec's, but not its own");
   assert.equal(ours("agent/spec-100"), false);
   assert.equal(ours("fix-login"), false);
   assert.equal(ours("agent/issue-101-1", true), false);

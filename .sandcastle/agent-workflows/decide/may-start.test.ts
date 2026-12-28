@@ -5,7 +5,7 @@ import type { SpecFacts, Ticket } from "./spec-step.ts";
 import { added, FIRST_TICKET, pullRequestFor, SECOND_TICKET, SPEC, specFacts, ticket } from "./test-facts.ts";
 
 const FINAL = "agent/spec-100";
-/** Factory branches that are not a spec's own: a ticket's, a CI fix's, and a review's fallback from a spec's. */
+/** Branches that are not a spec's own, one named after a spec's included. */
 const OTHERS = ["agent/issue-101-7", "agent/fix-100-7", "agent/spec-100-7", "fix-the-login"];
 
 /** The label that started the run is on, and nothing went on after it. */

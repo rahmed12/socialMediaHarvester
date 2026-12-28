@@ -497,6 +497,14 @@ jobs:
           FALLBACK: ${{ needs.push.outputs.fallback }}
         run: |
           set -uo pipefail
+          # Merged or closed by hand meanwhile: nobody needs to hear more, and github-actions[bot] can't comment on a
+          # locked pull request. A read that fails reports as usual.
+          case "$(gh pr view "$PR_NUMBER" --json state --jq .state)" in
+            MERGED | CLOSED)
+              echo "stopped=true" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
           if [[ " $CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT " == *" failure "* ]]; then
             status=failure
           elif [ "$CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT" = "success success success" ]; then

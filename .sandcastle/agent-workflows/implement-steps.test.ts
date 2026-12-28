@@ -1,5 +1,6 @@
 // Runs agent-implement.yml's steps that differ for a spec's ticket: where it starts from, where it goes, and
-// what follows. Also what every workflow's report says after its agent's own job failed.
+// what follows. Also what every workflow's report says after its agent's own job failed, how a run on a pull request
+// ends once that merged or closed, and where explore sends a ticket.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -170,4 +171,46 @@ test("after the agent's own job failed, the comment says to read the log before 
   });
   assert.match(refused.comments, /- No tickets\./);
   assert.doesNotMatch(refused.comments, /Read the log/);
+});
+
+test("a pull request merged or closed during the implementer's run gets no comment, no label and no review", (t) => {
+  const report = (state: string) =>
+    run(t, stepScript("agent-implement-pr.yml", "Report back on the pull request"), { "pr view 900": { state, labels: [] } }, {
+      env: { CLAIM_RESULT: "success", IMPLEMENT_RESULT: "success", PUSH_RESULT: "failure", DECISION: "push", REASON: "", FALLBACK: "", BRANCH: "b", FALLBACK_BRANCH: "b-7", PR_NUMBER: "900" },
+    });
+
+  for (const state of ["MERGED", "CLOSED"]) {
+    const { status, calls, read } = report(state);
+    assert.deepEqual([status, calls, read("output")], [0, [], "stopped=true\n"], state);
+  }
+  assert.ok(report("OPEN").calls.includes(on("pr", 900, "needs-a-human")));
+});
+
+/** What explore's last step does with ticket 101, an easy call, with these labels on it by then. */
+const explored = (t: Test, onTicket: string[], env = {}) =>
+  run(t, stepScript("agent-explore.yml", "Apply the plan"), { "issue view 101": { labels: onTicket.map((name) => ({ name })) } }, {
+    env,
+    files: { "plan.json": { issues: [{ number: 101, tag: "easy-call", comment: "The findings." }] } },
+  });
+
+test("an easy call goes from explore to the implementer", (t) => {
+  const { status, stderr, calls, comments } = explored(t, ["agent:in-progress"]);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, ["issue comment 101", "issue edit 101 --remove-label agent:in-progress --add-label agent:implement"]);
+  assert.match(comments, /^The findings\.[^]*Handed to the implementer\./);
+});
+
+test("needs-a-human put on a ticket while it is explored stays, and nothing is built", (t) => {
+  const { status, stderr, calls, comments } = explored(t, ["agent:in-progress", "needs-a-human"]);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, ["issue comment 101", "issue edit 101 --remove-label agent:in-progress --add-label needs-a-human"]);
+  assert.match(comments, /^The findings\.[^]*`needs-a-human` went on meanwhile, so nothing was started\. To go on, label `agent:implement` yourself\./);
+});
+
+test("a ticket whose labels explore could not read is not built", (t) => {
+  const { status, calls } = explored(t, [], { FAILS: "issue view" });
+
+  assert.deepEqual([status, calls], [1, []]);
 });

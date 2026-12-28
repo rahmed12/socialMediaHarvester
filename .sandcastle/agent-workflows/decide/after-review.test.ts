@@ -95,7 +95,7 @@ describe("another try", () => {
     });
   });
 
-  test("findings left and CI failed is one round, with the log", () => {
+  test("findings left and CI failed is one try, with the log", () => {
     const step = next({ review: found({ fixed: false, answer: "Lock it." }), ci: ci("failure") });
 
     assert.equal(step.action === "implement" && step.failedRun, 7);
@@ -127,7 +127,7 @@ describe("another try", () => {
 describe("the limit of tries", () => {
   const thrice = added(REVIEW, IMPLEMENT, REVIEW, REVIEW, IN_PROGRESS);
 
-  test("review rounds and failed CI count together, and the third is the last", () => {
+  test("reviews and failed CI count together, and the third is the last", () => {
     const step = next({ labelsAdded: thrice, ci: ci("failure") });
 
     assert.deepEqual(step, {
@@ -239,7 +239,7 @@ describe("a pass on a pull request into a spec's branch", () => {
     assert.equal(next({}, { headRefName: "agent/fix-100-7", baseRefName: "agent/spec-100", labels: [IN_PROGRESS] }).action, "merge");
   });
 
-  test("starts the same rounds as a single ticket's when CI fails or it conflicts", () => {
+  test("starts the same tries as a single ticket's when CI fails or it conflicts", () => {
     const base = { baseRefName: "agent/spec-100" };
     assert.equal(next({ ci: ci("failure") }, base).action, "implement");
     assert.equal(next({}, { ...base, mergeable: "CONFLICTING" }).action, "stop");
