@@ -44,7 +44,7 @@ describe("a spec's final pull request, while the spec's run waits on it", () => 
 
     assert.equal(stopped.action, "stop");
     assert.equal(stopped.action === "stop" && stopped.failedRun, 7);
-    assert.match(stopped.reason, /failed on c0ffee0[^]*reopen that ticket[^]*`agent:implement-spec` to #100/);
+    assert.match(stopped.reason, /failed on c0ffee0[^]*Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, or write a new ticket in the spec\. Then add `agent:implement-spec` to #100/);
   });
 
   test("stops at once on a conflict with main, on which GitHub starts no CI", () => {

@@ -49,6 +49,13 @@ test("a spec with no branch yet has no tip, and nothing ahead of the default bra
   assert.deepEqual([facts.branchExists, facts.branchTip, facts.commitsAheadOfDefault], [false, null, 0]);
 });
 
+test("the facts of a final pull request that merged say when, and from which commit", (t) => {
+  const newest = (final: string) => JSON.parse(run(t, READ, spec({ final })).read("facts.json")).newestPullRequest;
+
+  assert.deepEqual(newest("MERGED"), { number: 950, state: "MERGED", head: TIP, mergedAt: AT });
+  assert.deepEqual(newest("OPEN"), { number: 950, state: "OPEN" });
+});
+
 test("facts that could not all be read fail, rather than leave one out", (t) => {
   for (const FAILS of ["graphql", "compare/", "pr list", "issues/900/events"]) {
     assert.notEqual(run(t, READ, spec({ into: [pullRequest()] }), { env: { FAILS } }).status, 0, FAILS);
@@ -247,6 +254,17 @@ test("with every ticket closed the final pull request opens as a draft", (t) => 
   assert.deepEqual(opened.calls, ["pr create --draft --base main --head agent/spec-100 --title S"]);
   assert.match(opened.comments, /^Closes #100\.\n\nEvery ticket of the spec, built by the factory on `agent\/spec-100`/);
   assert.match(opened.read("output"), /^final=950$/m);
+});
+
+test("a reopened spec's second final pull request names the first, and one whose first has just merged opens none", (t) => {
+  const closed = { tickets: [ticket(101, { state: "CLOSED" })], final: "MERGED" };
+  const second = specRun(t, spec({ ...closed, finalHead: MAIN }));
+
+  assert.equal(second.calls.length, 1, second.stderr);
+  assert.match(second.calls[0], /^pr create --draft --base main --head agent\/spec-100 /);
+  assert.match(second.comments, /^Closes #100\.[^]*#950 is merged already, so this one brings only what was built since\./);
+  // Merged long ago: said on the spec, and its label comes off.
+  assert.deepEqual(specRun(t, spec(closed)).calls, [...off("issue", 100, "agent:implement-spec"), "issue comment 100"]);
 });
 
 test("a ticket added or reopened once the final pull request is open makes that a draft again before it is built", (t) => {

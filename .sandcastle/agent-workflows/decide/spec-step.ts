@@ -52,9 +52,15 @@ export interface SpecFacts {
   subIssueCount: number;
   lastBuiltByHandNoticeBody: string | null;
   /** The newest pull request from the spec's branch: the one that takes the whole spec to the default branch. */
-  newestPullRequest: { number: number; state: PullRequestState } | null;
+  newestPullRequest:
+    | { number: number; state: "OPEN" | "CLOSED" }
+    /** `head`: the commit it merged, of its own branch. */
+    | { number: number; state: "MERGED"; head: string; mergedAt: string }
+    | null;
   /** Whether the spec's branch is there: the spec's run cuts it before the first build, and the final merge deletes it. */
   branchExists: boolean;
+  /** The branch's latest commit, or null when it is not there. */
+  branchTip: string | null;
   commitsAheadOfDefault: number;
   /** Every one, open or not, in any order. */
   pullRequestsIntoBranch: PullRequestIntoBranch[];
@@ -90,6 +96,9 @@ type Stopped = { kind: "pr" | "issue"; number: number };
  * part of its set.
  */
 export const SUB_ISSUE_LIMIT = 50;
+
+/** How long after its final pull request merged a spec may still be open by itself: GitHub closes it within seconds. */
+const CLOSING_LIMIT = 2 * 60_000;
 
 /** The one branch every ticket's pull request of a spec merges into. */
 export function specBranch(spec: number): string {
@@ -233,8 +242,17 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const todo = `Reopen #${final.number} if you still want it.`;
     return { action: "stop", reason, todo };
   }
-  if (final?.state === "MERGED") {
-    return { action: "nothing", reason: `${allClosedReason}, and its pull request #${final.number} is merged.` };
+  // After it, only a person has a spec open. A squash leaves the merged commits ahead of the default branch until the
+  // branch is deleted, so on the commit that merged nothing is new either.
+  if (final?.state === "MERGED" && (facts.commitsAheadOfDefault === 0 || facts.branchTip === final.head)) {
+    if (Date.parse(facts.now) - Date.parse(final.mergedAt) < CLOSING_LIMIT) {
+      return { action: "nothing", reason: `${allClosedReason}, and its pull request #${final.number} has just merged, which closes the spec.` };
+    }
+    const reason = `${allClosedReason}, and nothing was built since its pull request #${final.number} merged.`;
+    const todo =
+      "If nothing is left to build, close the spec. Otherwise reopen the tickets still to be built, or write new ones in the spec, " +
+      "and wait a minute, since reopening takes the label off.";
+    return { action: "stop", reason, todo };
   }
   const intoBranch = facts.pullRequestsIntoBranch.filter((pr) => pr.state === "OPEN");
   if (intoBranch.length > 0) {
@@ -244,10 +262,10 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const todo = "Merge or close each: they are left to you.";
     return { action: "stop", reason, todo };
   }
-  if (final) return { action: "finish", pullRequest: final.number, reason: `${allClosedReason}, and its pull request #${final.number} is open.` };
+  if (final?.state === "OPEN") return { action: "finish", pullRequest: final.number, reason: `${allClosedReason}, and its pull request #${final.number} is open.` };
   if (facts.commitsAheadOfDefault === 0) {
     const reason = `${allClosedReason}, and ${branch} has no commits to open a pull request with.`;
-    const todo = "Reopen the tickets still to be built. If they were built elsewhere, close the spec.";
+    const todo = "Reopen the tickets still to be built, and wait a minute, since reopening takes the label off. If they were built elsewhere, close the spec.";
     return { action: "stop", reason, todo };
   }
   return { action: "open-pr", reason: `${allClosedReason}.` };

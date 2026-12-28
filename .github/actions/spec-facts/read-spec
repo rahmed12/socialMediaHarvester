@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# read-spec <spec> <JSON file to write>: the `spec-step` question's facts, and `branchTip`, the spec's branch's latest
-# commit or null. Needs GH_TOKEN, GH_REPO, RUNNER_TEMP, and decide/ and render-issue/ in the checkout.
+# read-spec <spec> <JSON file to write>: the `spec-step` question's facts. Needs GH_TOKEN, GH_REPO, RUNNER_TEMP, and decide/ and render-issue/ in the checkout.
 set -euo pipefail
 
 spec="$1"
@@ -21,7 +20,7 @@ gh api graphql \
         defaultBranchRef { name }
         ref(qualifiedName: $ref) { target { oid } }
         pullRequests(headRefName: $branch, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
-          nodes { number state headRepository { nameWithOwner } }
+          nodes { number state headRefOid mergedAt headRepository { nameWithOwner } }
         }
         issue(number: $n) {
           number
@@ -93,7 +92,7 @@ jq -L .github/actions/render-issue --arg now "$now" --arg repo "$GH_REPO" --argj
         | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
         | select(.body | tagged("factory:built-by-hand")) ] | last | .body // null),
       newestPullRequest: ([ $r.pullRequests.nodes[] | select(.headRepository.nameWithOwner == $repo) ]
-        | first | if . then { number, state } else null end),
+        | first | if . then { number, state } + (if .state == "MERGED" then { head: .headRefOid, mergedAt } else {} end) else null end),
       branchExists: ($r.ref != null),
       branchTip: ($r.ref.target.oid // null),
       commitsAheadOfDefault: $commits,

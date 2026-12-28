@@ -277,17 +277,6 @@ describe("a finished spec", () => {
     }
   });
 
-  test("a finished spec whose pull request merged changes nothing", () => {
-    const step = nextSpecStep(
-      specFacts({ tickets: finished, newestPullRequest: { number: PULL_REQUEST, state: "MERGED" } }),
-    );
-
-    assert.deepEqual(step, {
-      action: "nothing",
-      reason: "Every ticket of spec #100 is closed, and its pull request #900 is merged.",
-    });
-  });
-
   test("waits with the spec's pull request while one of the factory's into its branch is on its way", () => {
     const step = nextSpecStep(
       specFacts({ tickets: finished, pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { number: 805 })] }),
@@ -333,7 +322,7 @@ describe("a finished spec", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason: noCommits,
-      todo: "Reopen the tickets still to be built. If they were built elsewhere, close the spec.",
+      todo: "Reopen the tickets still to be built, and wait a minute, since reopening takes the label off. If they were built elsewhere, close the spec.",
     });
   });
 });

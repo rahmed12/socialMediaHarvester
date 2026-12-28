@@ -7,7 +7,8 @@ name: Agent — Implement A Ticket
 #   interface. No comment, no trigger phrase, no @mention — one label.
 #   agent-explore.yml adds it to a clear ticket, and agent-implement-spec.yml to
 #   a spec's next one. On a spec's ticket whose turn it is not, or whose spec is
-#   built by hand, `check` declines it
+#   open without its label, built by hand, or closed with its branch not merged
+#   yet, `check` declines it
 #   (.sandcastle/agent-workflows/decide/may-start.ts). A run whose
 #   label is off by its turn does nothing: GitHub can log one label twice and
 #   start two runs. One whose label was followed by `needs-a-human` takes the

@@ -42,6 +42,7 @@ export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
     lastBuiltByHandNoticeBody: null,
     newestPullRequest: null,
     branchExists: true,
+    branchTip: HEAD,
     commitsAheadOfDefault: 4,
     pullRequestsIntoBranch: [],
     ...overrides,

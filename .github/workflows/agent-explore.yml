@@ -49,7 +49,8 @@ name: Agent — Explore The Tickets
 #     anything else   →  `needs-a-human`, and it stops for a person
 #                        (docs/agents/software-factory.md, "Stop reasons").
 #                        You answer it, and label `agent:implement`
-#                        yourself, or leave it.
+#                        yourself, or leave it. On a ticket of an open spec
+#                        its comment names the spec's label instead.
 #     a duplicate     →  closed, whatever its tag.
 #
 #   That is an if/else in the apply job, on a value the agent chose, not a
@@ -367,7 +368,7 @@ jobs:
             elif [ "$tag" = "easy-call" ]; then
               next="Easy call. Handed to the implementer. Nobody is being asked first."
             else
-              next="Stopped at \`$tag\` for the reason above. Answer it, then label \`agent:implement\` yourself."
+              next="Stopped at \`$tag\` for the reason above. Answer it, then label \`agent:implement\` yourself. On a ticket of an open spec, take \`needs-a-human\` off instead, and put \`agent:implement-spec\` on the spec if it is off."
             fi
 
             jq -r '.comment' <<< "$entry" > /tmp/comment.md
