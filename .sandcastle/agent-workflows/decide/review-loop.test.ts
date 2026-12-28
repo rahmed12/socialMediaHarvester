@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { IMPLEMENT, REVIEW } from "./factory.ts";
+import { REVIEW } from "./factory.ts";
 import { nextLoopStep, withFindingsLeft, type Finding, type LoopFacts, type ReviewResult, type VerdictFinding } from "./review-loop.ts";
 import { factoryRound } from "./test-facts.ts";
 
@@ -32,7 +32,6 @@ function facts(overrides: Partial<LoopFacts> = {}): LoopFacts {
     review: review(),
     labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
-    implementerFollows: true,
     ...overrides,
   };
 }
@@ -134,23 +133,7 @@ describe("a serious finding the review fixed", () => {
   });
 });
 
-describe("a finding the review left for the implementer", () => {
-  test("is a round that starts the implementer, whose work gets a fresh review", () => {
-    const step = nextLoopStep(facts({ review: review({ findings: [minor("Which code for a gone post", { fixed: false, answer: "Answer 404." })] }) }));
-
-    assert.deepEqual(step, {
-      action: "review-again",
-      round: 1,
-      label: "agent:implement",
-      marker: "`factory:round review agent:implement`",
-      reason:
-        "Round 1 of 2: the review of a1b2c3d left 1 finding for the implementer: Which code for a gone post, so the implementer " +
-        "builds its answers, then a fresh review checks the result.",
-    });
-  });
-});
-
-describe("a finding left where no implementer follows", () => {
+describe("a finding the review left for the implementer, which only a ticket's pull request starts by itself", () => {
   test("stops for a person with each finding and the option the factory would take, and starts nothing", () => {
     const findings = [
       minor("Which code for a gone post.", { fixed: false, answer: "Answer 404." }),
@@ -158,7 +141,7 @@ describe("a finding left where no implementer follows", () => {
       serious("A null id throws"),
     ];
 
-    assert.deepEqual(nextLoopStep(facts({ implementerFollows: false, review: review({ findings }) })), {
+    assert.deepEqual(nextLoopStep(facts({ review: review({ findings }) })), {
       action: "stop",
       reason:
         "The review of a1b2c3d left 2 findings, and no implementer starts by itself on this pull request:\n\n" +
@@ -169,14 +152,12 @@ describe("a finding left where no implementer follows", () => {
 
   test("a question left has one mark at its end, not two", () => {
     const findings = [minor("Which order for equal posts?", { fixed: false, answer: "By id." })];
-    const reason = (overrides: Partial<LoopFacts>) => nextLoopStep(facts({ review: review({ findings }), ...overrides })).reason;
 
-    assert.match(reason({ implementerFollows: false }), /\n- Which order for equal posts\? The factory would take: By id\.$/);
-    assert.match(reason({}), /for the implementer: Which order for equal posts, so the implementer/);
+    assert.match(nextLoopStep(facts({ review: review({ findings }) })).reason, /\n- Which order for equal posts\? The factory would take: By id\.$/);
   });
 
   test("a serious finding the review fixed still gets a fresh review", () => {
-    const step = nextLoopStep(facts({ implementerFollows: false, review: review({ findings: [serious("A null id throws")] }) }));
+    const step = nextLoopStep(facts({ review: review({ findings: [serious("A null id throws")] }) }));
 
     assert.equal(step.action === "review-again" && step.label, REVIEW);
   });
@@ -342,34 +323,13 @@ describe("rounds", () => {
     });
   });
 
-  test("after two extra rounds, a finding left stops the same way, in a sentence that still reads", () => {
-    const findings = [minor("Which order for equal posts?", { fixed: false, answer: "By id." })];
-    const { action, reason } = nextLoopStep(
-      facts({ review: review({ findings }), labelsAdded: [personLabel, first.label, second.label], comments: [first.comment, second.comment] }),
-    );
-
-    assert.equal(action, "stop");
-    assert.match(
-      reason,
-      /^The 2 extra rounds are used up, and the review of a1b2c3d left 1 finding for the implementer: Which order for equal posts, so a person takes over\./,
-    );
-  });
-
-  test("a CI fix the factory started is a round too, counted with the reviews", () => {
-    const ciFix = {
-      body: "Round 2 of 2: CI failed on 3333333.\n\n[Logs](https://example.test).\n\n`factory:round ci agent:implement`",
-      at: "2026-12-23T11:00:00Z",
-    };
+  test("a label put back since its run never started is not a round", () => {
+    const retry = factoryRound("`agent:review` goes on again.", "retry", REVIEW, "2026-12-23T11:00:00Z");
     const step = nextLoopStep(
-      facts({
-        review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: IMPLEMENT, at: "2026-12-23T11:00:05Z" }],
-        comments: [first.comment, ciFix],
-      }),
+      facts({ review: fixedAgain, labelsAdded: [personLabel, first.label, retry.label], comments: [first.comment, retry.comment] }),
     );
 
-    assert.equal(step.action, "stop");
-    assert.match(step.reason, /- Round 2 of 2: CI failed on 3333333\.\n/);
+    assert.equal(step.action === "review-again" && step.round, 2);
   });
 
   test("a review of commits no passing review is for, which CI's check starts, is not a round", () => {

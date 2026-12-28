@@ -14,15 +14,17 @@ export const TICKET_OUTSIDE_THE_SPEC = 500;
 export const PULL_REQUEST = 900;
 
 export function ticket(number: number, overrides: Partial<Ticket> = {}): Ticket {
-  return { number, state: "OPEN", labels: [], blockedBy: [], lastReopenedAt: null, lastUnparkedAt: null, ...overrides };
+  return { number, state: "OPEN", labels: [], labelsAdded: [], labelsRemoved: [], blockedBy: [], lastReopenedAt: null, lastUnparkedAt: null, ...overrides };
 }
 
-/** A pull request into the spec's branch for this ticket, as agent-implement-spec.yml opens it. */
+/** A pull request into the spec's branch for this ticket, as agent-implement.yml opens it: just now, with its review asked for. */
 export function pullRequestFor(ticket: number, overrides: Partial<PullRequestIntoBranch> = {}): PullRequestIntoBranch {
   return {
     number: PULL_REQUEST,
     state: "OPEN",
-    labels: [],
+    headRefName: `agent/issue-${ticket}-1`,
+    labels: [REVIEW],
+    labelsAdded: [{ label: REVIEW, at: after(NOW, -60_000) }],
     body: `Closes #${ticket}, a ticket.`,
     createdAt: "2026-12-23T10:00:00Z",
     closedAt: null,
@@ -33,12 +35,13 @@ export function pullRequestFor(ticket: number, overrides: Partial<PullRequestInt
 export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
   const tickets = overrides.tickets ?? [];
   return {
+    now: NOW,
     spec: spec(SPEC),
     tickets,
     subIssueCount: tickets.length,
-    lastStopNoticeBody: null,
     lastBuiltByHandNoticeBody: null,
     newestPullRequest: null,
+    branchExists: true,
     commitsAheadOfDefault: 4,
     pullRequestsIntoBranch: [],
     ...overrides,
@@ -60,8 +63,6 @@ export function factoryRound(summary: string, kind: RoundKind, label: string, at
   };
 }
 
-// agent-ci-result.yml's facts, for results*.test.ts: a pull request into spec #100's branch whose CI failed on its head.
-
 export const HEAD = "c0ffee0000000000000000000000000000000000";
 export const CI_URL = "https://github.test/runs/1";
 export const NOW = "2026-12-23T12:00:00Z";
@@ -78,31 +79,6 @@ export const ciRun = (conclusion: string | null, commit = HEAD) => ({
   startedAt: "2026-12-23T11:30:00Z",
   url: CI_URL,
 });
-
-export function resultFacts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
-  return {
-    now: NOW,
-    pullRequest: {
-      number: PULL_REQUEST,
-      state: "OPEN",
-      head: HEAD,
-      createdAt: "2026-12-20T09:00:00Z",
-      headCommittedAt: "2026-12-23T11:20:00Z",
-      baseCommittedAt: "2026-12-23T09:00:00Z",
-      headRefName: "agent/issue-101-1",
-      baseRefName: "agent/spec-100",
-      isCrossRepository: false,
-      mergeable: "MERGEABLE",
-      labels: [],
-      ...pullRequest,
-    },
-    ci: ciRun("failure"),
-    spec: null,
-    labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
-    comments: [],
-    ...overrides,
-  };
-}
 
 /** A pull request into spec #100's branch, merged before CI ran on the final one's head. */
 export function intoSpecBranch(overrides: Partial<SpecProgress["pullRequests"][number]> = {}): SpecProgress["pullRequests"][number] {
@@ -151,13 +127,34 @@ export const mergeOfMain = (startedFrom: string, sha = HEAD, author = FACTORY_CO
   author,
 });
 
-/** The final pull request of spec #100, CI green on its head and never reviewed. */
+/** agent-ci-result.yml's facts: the final pull request of spec #100, CI green on its head and never reviewed. */
 export function finalFacts(overrides: Partial<ResultFacts> = {}, pullRequest: Partial<ResultFacts["pullRequest"]> = {}): ResultFacts {
-  return resultFacts(
-    { ci: ciRun("success"), labelsAdded: [], spec: specProgress(), ...overrides },
-    { headRefName: "agent/spec-100", baseRefName: "main", ...pullRequest },
-  );
+  return {
+    now: NOW,
+    pullRequest: {
+      number: PULL_REQUEST,
+      state: "OPEN",
+      head: HEAD,
+      createdAt: "2026-12-20T09:00:00Z",
+      headCommittedAt: "2026-12-23T11:20:00Z",
+      baseCommittedAt: "2026-12-23T09:00:00Z",
+      headRefName: "agent/spec-100",
+      baseRefName: "main",
+      isCrossRepository: false,
+      mergeable: "MERGEABLE",
+      labels: [],
+      ...pullRequest,
+    },
+    ci: ciRun("success"),
+    spec: specProgress(),
+    labelsAdded: [],
+    comments: [],
+    ...overrides,
+  };
 }
+
+/** Only for final-pull-request-steps.test.ts, until its test of the removed hold goes. */
+export const resultFacts = finalFacts;
 
 export const REVIEWED = "b0b0000000000000000000000000000000000000";
 
@@ -236,7 +233,7 @@ export function specWork(pullRequests = [smallPullRequest(801), smallPullRequest
 }
 
 /**
- * A single ticket's pull request, right after its first review found nothing
+ * A single ticket's pull request into main, right after its first review found nothing
  * and CI passed: small and safe, so it merges. Each test changes the one fact
  * it is about.
  */

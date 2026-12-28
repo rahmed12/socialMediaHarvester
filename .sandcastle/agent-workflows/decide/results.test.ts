@@ -5,72 +5,27 @@ import { afterResults, whyLeftAlone } from "./results.ts";
 import {
   CI_URL,
   ciRun,
-  cleanMerge,
-  factoryRound,
   green,
   HEAD,
-  passedReview,
-  resultFacts as facts,
+  finalFacts as facts,
   REVIEWED,
 } from "./test-facts.ts";
 
+// What a failed CI run starts: fix-spec.test.ts. What keeps it a draft, or ready: final-pull-request.test.ts.
+
+const DRAFT_MARKER = `\`factory:draft ${HEAD}\``;
 
 describe("CI failing on the head", () => {
-  test("on a factory branch, starts the implementer on the pull request, announcing the label", () => {
-    assert.deepEqual(afterResults(facts()), {
-      action: "fix-ci",
-      round: 1,
-      label: "agent:implement",
-      marker: "`factory:round ci agent:implement`",
-      reason: "Round 1 of 2: CI failed on c0ffee0, so the implementer fixes it on this pull request.",
-    });
-  });
-});
-
-describe("CI failing on the head, continued", () => {
-  const ciRound = factoryRound("Round 1 of 2: CI failed on 1111111.", "ci", IMPLEMENT, "2026-12-23T10:30:00Z");
-  const reviewRound = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", REVIEW, "2026-12-23T11:00:00Z");
-
-  test("a CI round the factory started counts, so the next one is the second", () => {
-    const step = afterResults(facts({ labelsAdded: [ciRound.label], comments: [ciRound.comment] }));
-
-    assert.equal(step.action === "fix-ci" && step.round, 2);
-  });
-
-  test("once review and CI rounds together use up the two, stops for a person with a summary of each", () => {
-    const step = afterResults(
-      facts({ labelsAdded: [ciRound.label, reviewRound.label], comments: [ciRound.comment, reviewRound.comment] }),
-    );
-
-    assert.deepEqual(step, {
-      action: "stop",
-      failingLog: true,
-      reason: [
-        "The 2 extra rounds are used up, and CI failed again on c0ffee0, so a person takes over. The rounds:",
-        "",
-        "- Round 1 of 2: CI failed on 1111111.",
-        "- Round 2 of 2: the review of 2222222 fixed 1 serious finding.",
-        "- This CI run: failed on c0ffee0.",
-      ].join("\n"),
-    });
-  });
-
-  test("a loop label a person adds restarts the count", () => {
-    const person = { label: IMPLEMENT, at: "2026-12-23T12:00:00Z" };
-    const step = afterResults(
-      facts({ labelsAdded: [ciRound.label, reviewRound.label, person], comments: [ciRound.comment, reviewRound.comment] }),
-    );
-
-    assert.equal(step.action === "fix-ci" && step.round, 1);
-  });
+  const failing = (conclusion: string, pullRequest = {}) => afterResults(facts({ ci: ciRun(conclusion) }, pullRequest));
 
   test("a run that timed out fails too", () => {
-    assert.equal(afterResults(facts({ ci: ciRun("timed_out") })).action, "fix-ci");
+    for (const conclusion of ["failure", "timed_out"]) assert.equal(failing(conclusion).action, "fix-spec", conclusion);
   });
 
-  test("on a pull request with conflicts, waits for update-branch, since the label would start nothing", () => {
-    assert.deepEqual(afterResults(facts({}, { mergeable: "CONFLICTING" })), {
+  test("on a pull request with conflicts, waits for update-branch, whose merge gets its own CI", () => {
+    assert.deepEqual(failing("failure", { mergeable: "CONFLICTING" }), {
       action: "wait",
+      marker: DRAFT_MARKER,
       reason: "c0ffee0 conflicts with its base: agent-check-conflicts.yml starts update-branch, and CI on its merge asks again.",
     });
   });
@@ -91,6 +46,10 @@ describe("pull requests the factory leaves alone", () => {
     });
   });
 
+  test("one whose spec was not read, since it is no final one", () => {
+    assert.deepEqual(afterResults(facts({ spec: null })), { action: "nothing", reason: "It is not a spec's final pull request." });
+  });
+
   test("one that has needs-a-human", () => {
     assert.equal(afterResults(facts({}, { labels: [PARKED] })).action, "nothing");
   });
@@ -101,7 +60,7 @@ describe("pull requests the factory leaves alone", () => {
 });
 
 describe("whether the pull request is the factory's, asked on its own when gathering the other facts failed", () => {
-  test("an open factory pull request is", () => {
+  test("a spec's open final one is", () => {
     assert.equal(whyLeftAlone(facts().pullRequest), null);
   });
 
@@ -112,12 +71,16 @@ describe("whether the pull request is the factory's, asked on its own when gathe
     });
   });
 
-  test("a single ticket's is not acted on, whatever CI says: its own runs start what follows", () => {
-    for (const labels of [[], [IN_PROGRESS], [PARKED], [REVIEW]]) {
-      assert.deepEqual(afterResults(facts({}, { baseRefName: "main", labels })), {
-        action: "nothing",
-        reason: "It is a single ticket's: each run on it starts the next, or stops for a person.",
-      });
+  test("a ticket's is not acted on, a spec's or a single one, whatever CI says: its own runs start what follows", () => {
+    for (const baseRefName of ["main", "agent/spec-100"]) {
+      for (const labels of [[], [IN_PROGRESS], [PARKED], [REVIEW]]) {
+        for (const ci of [green, ciRun("failure"), null]) {
+          assert.deepEqual(afterResults(facts({ ci, spec: null }, { headRefName: "agent/issue-101-1", baseRefName, labels })), {
+            action: "nothing",
+            reason: "It is a ticket's: each run on it starts the next, or stops for a person.",
+          });
+        }
+      }
     }
   });
 
@@ -162,12 +125,11 @@ describe("waiting for a result", () => {
 });
 
 describe("a loop label whose run never started", () => {
-  // CI failed on a head GitHub had not yet found conflicting, so the label started nothing;
-  // update-branch then ran, and ended.
-  const ciRound = factoryRound("Round 1 of 2: CI failed on c0ffee0.", "ci", IMPLEMENT, "2026-12-23T10:30:00Z");
+  // It went on while the pull request conflicted, so it started nothing; update-branch then ran, and ended.
+  const lost = { label: IMPLEMENT, at: "2026-12-23T10:30:00Z" };
   const updateStarted = { label: IN_PROGRESS, at: "2026-12-23T10:40:00Z" };
   const orphaned = facts(
-    { labelsAdded: [ciRound.label, updateStarted], comments: [ciRound.comment] },
+    { labelsAdded: [lost, updateStarted] },
     { labels: [IMPLEMENT] },
   );
 
@@ -187,22 +149,10 @@ describe("a loop label whose run never started", () => {
     const review = { label: REVIEW, at: "2026-12-23T10:10:00Z" };
     const updateStarted = { label: IN_PROGRESS, at: "2026-12-23T10:30:00Z" };
     const step = afterResults(
-      facts({ ci: green, labelsAdded: [running, review, updateStarted] }, { labels: [REVIEW] }),
+      facts({ labelsAdded: [running, review, updateStarted] }, { labels: [REVIEW] }),
     );
 
     assert.equal(step.action === "retry" && step.label, "agent:review");
-  });
-
-  test("putting it back is no round, so the CI failure after it is still the second", () => {
-    const retry = factoryRound("`agent:implement` goes on again.", "retry", IMPLEMENT, "2026-12-23T10:50:00Z");
-    const step = afterResults(
-      facts({
-        labelsAdded: [ciRound.label, updateStarted, retry.label],
-        comments: [ciRound.comment, retry.comment],
-      }),
-    );
-
-    assert.equal(step.action === "fix-ci" && step.round, 2);
   });
 
   test("waits while the pull request conflicts with its base, since the label would start nothing", () => {
@@ -225,6 +175,7 @@ describe("waiting for a result, continued", () => {
   test("a failure for an older commit does not count for the head", () => {
     assert.deepEqual(afterResults(facts({ ci: ciRun("failure", REVIEWED) })), {
       action: "wait",
+      marker: DRAFT_MARKER,
       reason: "CI has no result for c0ffee0, the head, yet; its run asks again when it ends.",
     });
   });
@@ -232,7 +183,6 @@ describe("waiting for a result, continued", () => {
   test("while CI runs on the head", () => {
     assert.equal(afterResults(facts({ ci: ciRun(null) })).action, "wait");
   });
-
 });
 
 describe("CI that ended without a result on the head", () => {
@@ -254,68 +204,7 @@ describe("CI that ended without a result on the head", () => {
 });
 
 describe("CI green on the head", () => {
-  test("with a passing review of the head, marks it ready, recording the commit", () => {
-    assert.deepEqual(afterResults(facts({ ci: green, comments: [passedReview(HEAD)] })), {
-      action: "mark-ready",
-      marker: `\`factory:ready ${HEAD}\``,
-      reason: "The review passed and CI is green, both for c0ffee0.",
-    });
-  });
-
-  test("a passing review of an older commit does not count: new code gets a fresh review, not a round", () => {
-    assert.deepEqual(afterResults(facts({ ci: green, comments: [passedReview(REVIEWED)] })), {
-      action: "review-again",
-      label: "agent:review",
-      marker: "`factory:round unreviewed agent:review`",
-      reason:
-        "CI is green on c0ffee0, but the last passing review was of b0b0000: the commits since are new code, so a fresh review checks them.",
-    });
-  });
-
-  test("with no passing review at all, gets one", () => {
-    assert.equal(afterResults(facts({ ci: green })).action, "review-again");
-  });
-
-  test("with conflicts, waits for update-branch even with both results passing, since it cannot merge", () => {
-    const step = afterResults(facts({ ci: green, comments: [passedReview(HEAD)] }, { mergeable: "CONFLICTING" }));
-
-    assert.equal(step.action, "wait");
-  });
-
-  test("a clean merge of the base keeps the review it merged into", () => {
-    assert.deepEqual(
-      afterResults(facts({ ci: green, comments: [passedReview(REVIEWED), cleanMerge(HEAD, REVIEWED)] })),
-      {
-        action: "mark-ready",
-        marker: `\`factory:ready ${HEAD}\``,
-        reason: "The review passed and CI is green, both for c0ffee0, kept through a clean merge of the base since b0b0000.",
-      },
-    );
-  });
-
-  test("a clean merge into a commit no review passed keeps nothing", () => {
-    const other = "dddd000000000000000000000000000000000000";
-    const step = afterResults(facts({ ci: green, comments: [passedReview(REVIEWED), cleanMerge(HEAD, other)] }));
-
-    assert.equal(step.action, "review-again");
-  });
-
-  test("a review started after the pass, such as one that then stopped for a person, outdates it", () => {
-    const later = { label: REVIEW, at: "2026-12-23T10:30:00Z" };
-    const step = afterResults(facts({ ci: green, labelsAdded: [later], comments: [passedReview(HEAD)] }));
-
-    assert.deepEqual(step, {
-      action: "review-again",
-      label: "agent:review",
-      marker: "`factory:round unreviewed agent:review`",
-      reason:
-        "CI is green on c0ffee0, but a review started after the last one that passed, and did not pass, so a fresh review checks it.",
-    });
-  });
-
-  test("a marker a comment only mentions, rather than ending it with, is no review", () => {
-    const mentioned = { body: `See \`factory:reviewed ${HEAD}\` above.`, at: "2026-12-23T10:50:00Z" };
-
-    assert.equal(afterResults(facts({ ci: green, comments: [mentioned] })).action, "review-again");
+  test("with conflicts, waits for update-branch, since it cannot merge", () => {
+    assert.equal(afterResults(facts({}, { mergeable: "CONFLICTING" })).action, "wait");
   });
 });

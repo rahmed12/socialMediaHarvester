@@ -1,24 +1,39 @@
-import { IMPLEMENT_SPEC, IN_PROGRESS, PARKED, type PullRequestState } from "./factory.ts";
+import {
+  FACTORY_BRANCH_PREFIX,
+  IMPLEMENT,
+  IMPLEMENT_SPEC,
+  IN_PROGRESS,
+  type Labelled,
+  MERGE,
+  PARKED,
+  type PullRequestHistory,
+  type PullRequestState,
+  REVIEW,
+  startsSinceStop,
+  TRIES,
+} from "./factory.ts";
+import { isAPersonsWork, isStopped, runOn } from "./run-state.ts";
 
 export type IssueState = "OPEN" | "CLOSED";
 
-export interface Ticket {
+export interface Ticket extends Labelled {
   number: number;
   state: IssueState;
-  labels: string[];
   /** Native "blocked by" links, including issues outside the spec. */
   blockedBy: { number: number; state: IssueState }[];
   /** When a person last reopened it, or null: work from before then no longer counts. */
   lastReopenedAt: string | null;
+  /** Its last labels to come off, oldest first. */
+  labelsRemoved: PullRequestHistory["labelsAdded"];
   /** When PARKED was last taken off it, or null. */
   lastUnparkedAt: string | null;
 }
 
 /** A pull request from this repository into the spec's branch, whoever opened it. */
-export interface PullRequestIntoBranch {
+export interface PullRequestIntoBranch extends Labelled {
   number: number;
   state: PullRequestState;
-  labels: string[];
+  headRefName: string;
   /** Its description, which names its ticket: ticketNamedIn. */
   body: string;
   createdAt: string;
@@ -27,31 +42,43 @@ export interface PullRequestIntoBranch {
 }
 
 export interface SpecFacts {
+  /** When the facts were read. */
+  now: string;
   spec: { number: number; state: IssueState; labels: string[] };
   /** The spec's sub-issues, in sub-issue order: the first SUB_ISSUE_LIMIT of them. */
   tickets: Ticket[];
   /** How many sub-issues the spec has, read or not. */
   subIssueCount: number;
-  lastStopNoticeBody: string | null;
   lastBuiltByHandNoticeBody: string | null;
   /** The newest pull request from the spec's branch: the one that takes the whole spec to the default branch. */
   newestPullRequest: { number: number; state: PullRequestState } | null;
+  /** Whether the spec's branch is there: the spec's run cuts it before the first build, and the final merge deletes it. */
+  branchExists: boolean;
   commitsAheadOfDefault: number;
   /** Every one, open or not, in any order. */
   pullRequestsIntoBranch: PullRequestIntoBranch[];
 }
 
 export type SpecStep =
+  /** Start the implementer on the ticket. */
   | { action: "build"; ticket: number; reason: string }
   | { action: "close"; ticket: number; pullRequest: number; reason: string }
-  /** Put PARKED on the ticket: its pull request stopped, or a person closed it. `todo` as in a stop. */
-  | { action: "park"; ticket: number; pullRequest: number; reason: string; todo: string }
+  /** Put PARKED on the ticket: its pull request stopped or was closed by a person, or, with none, its builds got lost. */
+  | { action: "park"; ticket: number; pullRequest: number | null; reason: string; todo: string }
+  /** The run on a pull request was lost: start a fresh review of it. `give-up`: put PARKED on it instead, after TRIES, or at once when its ticket has it. */
+  | { action: "resume" | "give-up"; pullRequest: number; reason: string }
   | { action: "nothing"; reason: string }
   | { action: "built-by-hand"; reason: string }
   | { action: "create-tickets"; reason: string }
-  /** `todo` says what a person can do about it, after the reason. */
-  | { action: "stop"; reason: string; todo: string }
+  /**
+   * Say why on the spec and take its label off, so it is said once. `todo`: what a person can do, before
+   * labelling it again. `stopped`: where the factory's last comment says why each ticket stopped.
+   */
+  | { action: "stop"; reason: string; todo: string; stopped?: Stopped[] }
   | { action: "open-pr"; reason: string };
+
+/** Where a ticket's `needs-a-human` is: on its pull request, or on the ticket when none is open. */
+type Stopped = { kind: "pr" | "issue"; number: number };
 
 /**
  * The most sub-issues of a spec the factory reads, and so the most tickets
@@ -77,8 +104,8 @@ export function specOfBranch(branch: string): number | null {
  * branch. The same pattern is written out in .github/actions/render-issue, and
  * in the steps "Collect the pull request and its ticket" of
  * agent-update-branch.yml and "Open a pull request for the rejected push" of
- * agent-review.yml, and in docs/agents/building-a-spec-by-hand.md: change them
- * together.
+ * agent-review.yml, in .github/actions/next-spec-step/next-spec-step, and in
+ * docs/agents/building-a-spec-by-hand.md: change them together.
  */
 export function ticketNamedIn(description: string): number | null {
   const match = /(?:closes|fixes|resolves) #([0-9]+)/i.exec(description);
@@ -110,18 +137,22 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   }
   if (facts.spec.labels.includes(IN_PROGRESS)) {
     const reason = `${specName} carries ${IN_PROGRESS}: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.`;
-    return saidOnce({ action: "built-by-hand", reason }, facts.lastBuiltByHandNoticeBody);
+    // Its label stays on, so a timer run would say it again.
+    if (facts.lastBuiltByHandNoticeBody?.includes(reason)) return { action: "nothing", reason: `${reason} The spec already says so.` };
+    return { action: "built-by-hand", reason };
   }
+  // The run that writes them holds the spec's concurrency group until it ends, so with the label on, it was lost.
   if (facts.spec.labels.includes(CREATING_TICKETS)) {
     return {
-      action: "nothing",
-      reason: `${specName}'s tickets are still being written: ${CREATING_TICKETS} is on. If that run failed, its comment says what was created.`,
+      action: "stop",
+      reason: `The run that wrote ${specName}'s tickets ended without finishing: ${CREATING_TICKETS} is still on, so none of them is built.`,
+      todo: `Check the spec's sub-issues, or delete them to have them written again, and take \`${CREATING_TICKETS}\` off.`,
     };
   }
   if (facts.subIssueCount > facts.tickets.length) {
     const reason = `${specName} has ${facts.subIssueCount} sub-issues, more than the ${SUB_ISSUE_LIMIT} the factory reads, so none of them is built.`;
-    const todo = `Split it into specs of at most ${SUB_ISSUE_LIMIT} tickets, or remove \`${IMPLEMENT_SPEC}\` and build it by hand.`;
-    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
+    const todo = `Split it into specs of at most ${SUB_ISSUE_LIMIT} tickets.`;
+    return { action: "stop", reason, todo };
   }
   if (facts.tickets.length === 0) {
     return {
@@ -144,13 +175,13 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     }
   }
   for (const { ticket, pullRequest } of inOrder) {
-    if (pullRequest?.state === "OPEN" && pullRequest.labels.includes(PARKED) && !ticket.labels.includes(PARKED)) {
+    if (pullRequest?.state === "OPEN" && isStopped(pullRequest, facts.now) && !ticket.labels.includes(PARKED)) {
       return {
         action: "park",
         ticket: ticket.number,
         pullRequest: pullRequest.number,
         reason: `#${ticket.number}'s pull request #${pullRequest.number} carries ${PARKED}, so its ticket waits for a person too.`,
-        todo: `Settle it there and take \`${PARKED}\` off the pull request; this ticket closes when that merges.`,
+        todo: `${restart(pullRequest)} This ticket closes when that merges.`,
       };
     }
     if (pullRequest?.state === "CLOSED" && !ticket.labels.includes(PARKED) && !askedForAgain(ticket, pullRequest)) {
@@ -160,11 +191,13 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
         pullRequest: pullRequest.number,
         reason: `#${ticket.number}'s pull request #${pullRequest.number} was closed without merging, so its ticket waits for a person.`,
         todo:
-          `To have it built again, say here what should be different, then take \`${PARKED}\` off this ticket. ` +
-          `To go on with #${pullRequest.number} instead, reopen it.`,
+          `To have it built again, say here what should be different, then take \`${PARKED}\` off this ticket and put \`${IMPLEMENT_SPEC}\` on the spec if it is off. ` +
+          `To go on with #${pullRequest.number} instead, reopen it and add \`${REVIEW}\` to it.`,
       };
     }
   }
+  const running = runUnderWay(facts, inOrder);
+  if (running) return running;
   const next = inOrder.find(({ ticket, pullRequest }) => whyNotBuilt(ticket, pullRequest) === null);
   if (next) {
     return {
@@ -175,16 +208,18 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   }
   if (open.length > 0) {
     const whyNone = inOrder.map(({ ticket, pullRequest }) => whyNotBuilt(ticket, pullRequest)).join("; ");
-    // Its merge starts the spec's next step, so nobody is called for yet.
-    if (inOrder.some(({ pullRequest }) => pullRequest?.state === "OPEN" && !pullRequest.labels.includes(PARKED))) {
-      return { action: "nothing", reason: `${specName} waits for its open pull requests: ${whyNone}.` };
-    }
     const count = open.length === 1 ? "1 open ticket" : `${open.length} open tickets`;
     const reason = `${specName} has ${count} and none can be built: ${whyNone}.`;
-    const todo =
-      `The chain waits here until one of them can be built: take \`${PARKED}\` off a ticket to rebuild it, ` +
-      "or off its open pull request to go on with that, or settle what holds it back.";
-    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
+    const onPullRequests = inOrder.flatMap(({ pullRequest: pr }) => (pr?.state === "OPEN" && pr.labels.includes(PARKED) ? [pr] : []));
+    const onTickets = inOrder.flatMap(({ ticket, pullRequest: pr }) => (pr?.state !== "OPEN" && ticket.labels.includes(PARKED) ? [ticket.number] : []));
+    const todo = onPullRequests.map(restart);
+    if (onTickets.length > 0) todo.push(`Take \`${PARKED}\` off ${onTickets.map((n) => `#${n}`).join(", ")} to have it built again.`);
+    if (todo.length === 0) todo.push("Settle what holds them back.");
+    const stopped = [
+      ...onPullRequests.map(({ number }) => ({ kind: "pr" as const, number })),
+      ...onTickets.map((number) => ({ kind: "issue" as const, number })),
+    ];
+    return { action: "stop", reason, todo: todo.join(" "), stopped };
   }
   const allClosedReason = `Every ticket of spec #${facts.spec.number} is closed`;
   // Once opened, the spec's one pull request is the person's: a closed one
@@ -193,8 +228,8 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const { number, state } = facts.newestPullRequest;
     if (state === "CLOSED") {
       const reason = `${allClosedReason}, and its pull request #${number} was closed without merging.`;
-      const todo = `Reopen #${number}, or remove \`${IMPLEMENT_SPEC}\` from the spec.`;
-      return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
+      const todo = `Reopen #${number} if you still want it.`;
+      return { action: "stop", reason, todo };
     }
     return {
       action: "nothing",
@@ -205,28 +240,74 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   if (intoBranch.length > 0) {
     const numbers = intoBranch.map(({ number }) => `#${number}`).join(", ");
     const reason = `${allClosedReason}, but the spec's pull request waits for open ones into ${branch}: ${numbers}.`;
-    // One on its way to merging moves the spec on by itself.
-    if (!intoBranch.every((pr) => pr.labels.includes(PARKED))) return { action: "nothing", reason };
-    const todo = `Merge or close each: with \`${PARKED}\` on, the factory leaves them to you.`;
-    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
+    // The factory's own on its way to merging was found above.
+    const todo = "Merge or close each: they are left to you.";
+    return { action: "stop", reason, todo };
   }
   if (facts.commitsAheadOfDefault === 0) {
     const reason = `${allClosedReason}, and ${branch} has no commits to open a pull request with.`;
-    const todo = `Reopen the tickets still to be built, or, if they were built elsewhere, remove \`${IMPLEMENT_SPEC}\` from the spec.`;
-    return saidOnce({ action: "stop", reason, todo }, facts.lastStopNoticeBody);
+    const todo = "Reopen the tickets still to be built. If they were built elsewhere, close the spec.";
+    return { action: "stop", reason, todo };
   }
   return { action: "open-pr", reason: `${allClosedReason}.` };
 }
 
+/** Which label starts a stopped pull request again; the factory merges none of a person's. */
+const restart = ({ number, headRefName }: PullRequestIntoBranch): string =>
+  headRefName.startsWith(FACTORY_BRANCH_PREFIX)
+    ? `Add \`${MERGE}\` to #${number} after a merge problem, or \`${IMPLEMENT}\` or \`${REVIEW}\` after a review problem.`
+    : `Merge #${number} yourself, or add \`${IMPLEMENT}\` or \`${REVIEW}\` to it.`;
+
 /**
- * A notice goes on the spec once: when the spec's last one already says the
- * same, a timer run leaves the spec alone instead of repeating it.
+ * One ticket at a time: `nothing` while a run is on a ticket or on one of the
+ * factory's pull requests into the branch, or about to be. When that run was
+ * lost, the answer that starts it again, or gives up: after TRIES, or when a
+ * stop is on its ticket. Only the backup timer finds one. Null when nothing is under way.
  */
-function saidOnce(step: SpecStep, lastNotice: string | null): SpecStep {
-  if (lastNotice?.includes(step.reason)) {
-    return { action: "nothing", reason: `${step.reason} The spec already says so.` };
+function runUnderWay(facts: SpecFacts, open: { ticket: Ticket; pullRequest: PullRequestIntoBranch | null }[]): SpecStep | null {
+  const lost: SpecStep[] = [];
+  const waitsFor = (what: string): SpecStep => ({
+    action: "nothing",
+    reason: `Spec #${facts.spec.number} builds one ticket at a time and waits for ${what}.`,
+  });
+  for (const { ticket, pullRequest } of open) {
+    if (![IN_PROGRESS, IMPLEMENT].some((label) => ticket.labels.includes(label)) || isAPersonsWork(ticket)) continue;
+    const run = runOn(ticket, facts.now, facts.now);
+    if (!run.lost) return waitsFor(`#${ticket.number}: it ${run.what}`);
+    // The build got as far as its pull request, which is looked at below, or a stop was put on the ticket meanwhile.
+    if (pullRequest?.state === "OPEN" || ticket.labels.includes(PARKED)) continue;
+    if (startsSinceStop(ticket, IMPLEMENT) < TRIES) {
+      lost.push({ action: "build", ticket: ticket.number, reason: `#${ticket.number} still ${run.what}, but its run was lost, so it is built again.` });
+    } else {
+      lost.push({
+        action: "park",
+        ticket: ticket.number,
+        pullRequest: null,
+        reason: `The run that builds #${ticket.number} was lost without saying why, and it was started ${TRIES} times or more since its last stop.`,
+        todo: `Look at the runs of agent-implement.yml, then take \`${PARKED}\` off this ticket and put \`${IMPLEMENT_SPEC}\` on the spec if it is off.`,
+      });
+    }
   }
-  return step;
+  for (const pr of facts.pullRequestsIntoBranch) {
+    if (pr.state !== "OPEN" || isStopped(pr, facts.now) || !pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) continue;
+    const run = runOn(pr, facts.now, pr.createdAt);
+    const named = ticketNamedIn(pr.body);
+    const whose = named === null ? `pull request #${pr.number}: it` : `#${named}: its pull request #${pr.number}`;
+    if (!run.lost) return waitsFor(`${whose} ${run.what}`);
+    const reason = `This pull request ${run.what}, for longer than a run would leave it so, and so its run was lost.`;
+    // Perhaps put there during the build, by a run that was lost before it could hand the stop on (agent-implement.yml).
+    const ticket = facts.tickets.find(({ number }) => number === named);
+    if (ticket?.labels.includes(PARKED)) {
+      lost.push({ action: "give-up", pullRequest: pr.number, reason: `${reason} No fresh review starts, since its ticket, #${ticket.number}, has \`${PARKED}\`.` });
+      continue;
+    }
+    lost.push(
+      startsSinceStop(pr, REVIEW) < TRIES
+        ? { action: "resume", pullRequest: pr.number, reason: `${reason} A fresh review goes on from here.` }
+        : { action: "give-up", pullRequest: pr.number, reason: `${reason} All ${TRIES} tries are used up, so a person takes over.` },
+    );
+  }
+  return lost[0] ?? null;
 }
 
 /**
@@ -243,7 +324,7 @@ function currentFor(ticket: Ticket, pullRequests: PullRequestIntoBranch[]): Pull
 }
 
 /** Whether its merge finished the ticket: not when the ticket was reopened after it was opened. */
-function settles({ state, createdAt }: PullRequestIntoBranch, ticket: Ticket): boolean {
+export function settles({ state, createdAt }: Pick<PullRequestIntoBranch, "state" | "createdAt">, ticket: Pick<Ticket, "lastReopenedAt">): boolean {
   return state === "MERGED" && !isLater(ticket.lastReopenedAt, createdAt);
 }
 
@@ -260,14 +341,18 @@ function isLater(at: string | null, than: string): boolean {
 /** Why an open ticket cannot be built now, or null when it can. */
 function whyNotBuilt(ticket: Ticket, pullRequest: PullRequestIntoBranch | null): string | null {
   if (pullRequest?.state === "OPEN") {
-    const state = pullRequest.labels.includes(PARKED) ? `parked with ${PARKED}` : "open";
-    return `#${ticket.number}'s pull request #${pullRequest.number} is ${state}`;
+    return pullRequest.labels.includes(PARKED)
+      ? `#${ticket.number} stopped, with \`${PARKED}\` on its pull request #${pullRequest.number}`
+      : `#${ticket.number}'s pull request #${pullRequest.number} is a person's to merge`;
   }
   if (ticket.labels.includes(PARKED)) {
-    return `#${ticket.number} is parked with ${PARKED}`;
+    return `#${ticket.number} stopped, with \`${PARKED}\` on it`;
   }
   if (ticket.labels.includes(FOR_A_PERSON)) {
     return `#${ticket.number} is labelled ${FOR_A_PERSON}`;
+  }
+  if (isAPersonsWork(ticket)) {
+    return `#${ticket.number} carries ${IN_PROGRESS}, so someone is working on it`;
   }
   const blockers = ticket.blockedBy.filter((b) => b.state === "OPEN");
   if (blockers.length > 0) {

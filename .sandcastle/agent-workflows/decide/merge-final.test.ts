@@ -2,10 +2,10 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { REVIEW } from "./factory.ts";
 import { type MergedPullRequest, mergeOrLeave, type MergeFacts } from "./merge.ts";
+import { final } from "./merge-test-facts.ts";
 import {
   branchCommits,
   cleanMerge,
-  finalFacts,
   green,
   HEAD,
   intoSpecBranch,
@@ -19,21 +19,6 @@ import {
   specWork,
   squashOf,
 } from "./test-facts.ts";
-
-/** Spec #100's final pull request, ready, built from #801 and #802, both small and safe; each test changes one fact. */
-function final(overrides: Partial<MergeFacts> = {}, pullRequest: Partial<MergeFacts["pullRequest"]> = {}): MergeFacts {
-  return {
-    ...finalFacts({}, pullRequest),
-    files: [{ path: "src/main/java/App.java", previousPath: null }],
-    changedFiles: 1,
-    mergeSwitch: "true",
-    isDraft: true,
-    body: "Closes #100.",
-    specWork: specWork(),
-    finalPullRequest: null,
-    ...overrides,
-  };
-}
 
 /** final(), with #802 as given. */
 const withSecond = (overrides: Partial<MergedPullRequest>) =>
@@ -148,6 +133,16 @@ describe("each single reason that leaves a spec's final pull request to a person
     [
       "a review of an older commit than the one that merged",
       { comments: [passedReview(REVIEWED)] },
+      "no factory review of 802aaaa, the commit that merged, passed.",
+    ],
+    [
+      "a clean merge into a commit no review passed",
+      { comments: [passedReview(REVIEWED), cleanMerge(small.head, HEAD)] },
+      "no factory review of 802aaaa, the commit that merged, passed.",
+    ],
+    [
+      "a review's marker that a comment only mentions",
+      { comments: [{ body: `See \`factory:reviewed ${small.head} risk:low door:two-way\` above.`, at: "2026-12-23T10:50:00Z" }] },
       "no factory review of 802aaaa, the commit that merged, passed.",
     ],
     [

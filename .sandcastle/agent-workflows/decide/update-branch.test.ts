@@ -6,16 +6,17 @@ import { afterUpdate, checkConflicts, mayUpdate, type OpenPullRequest, type Upda
 const STARTED_FROM = "5a5a000000000000000000000000000000000000";
 const MERGE = "3e3e000000000000000000000000000000000000";
 
-/** A clean merge pushed onto the pull request, each test overriding what it is about. */
+/** A clean merge pushed onto a person's pull request, each test overriding what it is about. */
 function updated(overrides: Partial<UpdatedFacts> = {}): UpdatedFacts {
-  return { headRefName: "agent/issue-101-1", decision: "push", agentChangedFiles: [], labels: [], startedFrom: STARTED_FROM, head: MERGE, ...overrides };
+  return { headRefName: "my-feature", decision: "push", agentChangedFiles: [], labels: [], startedFrom: STARTED_FROM, head: MERGE, ...overrides };
 }
 
+/** The final pull request of spec #<number>. */
 function pullRequest(number: number, overrides: Partial<OpenPullRequest> = {}): OpenPullRequest {
   return {
     number,
-    headRefName: `agent/issue-${number}-12345`,
-    baseRefName: "agent/spec-100",
+    headRefName: `agent/spec-${number}`,
+    baseRefName: "main",
     isCrossRepository: false,
     mergeable: "MERGEABLE",
     labels: [],
@@ -23,15 +24,15 @@ function pullRequest(number: number, overrides: Partial<OpenPullRequest> = {}): 
   };
 }
 
-const INTO_SPEC = { headRefName: "agent/issue-101-1", baseRefName: "agent/spec-100" };
+const FINAL = { headRefName: "agent/spec-100", baseRefName: "main" };
 
 const numbers = (entries: { number: number }[]) => entries.map(({ number }) => number);
 
-test("updates each factory pull request that conflicts with its base, and leaves the mergeable ones", () => {
+test("updates each spec's final pull request that conflicts with its base, and leaves the mergeable ones", () => {
   const check = checkConflicts([
     pullRequest(301, { mergeable: "CONFLICTING" }),
     pullRequest(302),
-    pullRequest(303, { headRefName: "agent/spec-100", mergeable: "CONFLICTING" }),
+    pullRequest(303, { mergeable: "CONFLICTING" }),
   ]);
 
   assert.deepEqual(numbers(check.update), [301, 303]);
@@ -90,19 +91,21 @@ test("leaves a conflicting pull request with agent:merge to its own step", () =>
 });
 
 test("a run started for an open pull request whose branch is in this repository updates it", () => {
-  assert.equal(mayUpdate({ ...INTO_SPEC, state: "OPEN", isCrossRepository: false }).action, "update");
+  for (const branches of [FINAL, { ...FINAL, headRefName: "my-feature" }]) {
+    assert.equal(mayUpdate({ ...branches, state: "OPEN", isCrossRepository: false }).action, "update");
+  }
 });
 
 test("a run started for a closed or merged pull request, or one from another repository, refuses it", () => {
-  assert.deepEqual(mayUpdate({ ...INTO_SPEC, state: "CLOSED", isCrossRepository: false }), {
+  assert.deepEqual(mayUpdate({ ...FINAL, state: "CLOSED", isCrossRepository: false }), {
     action: "refuse",
     reason: "The pull request is closed, so there is nothing to bring up to date.",
   });
-  assert.deepEqual(mayUpdate({ ...INTO_SPEC, state: "MERGED", isCrossRepository: false }), {
+  assert.deepEqual(mayUpdate({ ...FINAL, state: "MERGED", isCrossRepository: false }), {
     action: "refuse",
     reason: "The pull request is merged, so there is nothing to bring up to date.",
   });
-  assert.deepEqual(mayUpdate({ ...INTO_SPEC, state: "OPEN", isCrossRepository: true }), {
+  assert.deepEqual(mayUpdate({ ...FINAL, state: "OPEN", isCrossRepository: true }), {
     action: "refuse",
     reason:
       "The pull request's branch is in another repository. The run checks out the branch's code and runs it with this repository's secrets, so it never runs on one.",
@@ -165,9 +168,11 @@ test("a clean merge starts the review the pull request was waiting for, which it
   });
 });
 
-test("a single ticket's conflicting pull request is left to its own runs, whoever asks", () => {
-  const single = pullRequest(1, { baseRefName: "main", mergeable: "CONFLICTING" });
+test("a ticket's conflicting pull request is left to its own runs, whoever asks and wherever it goes", () => {
+  for (const baseRefName of ["main", "agent/spec-100"]) {
+    const tickets = pullRequest(1, { headRefName: "agent/issue-101-1", baseRefName, mergeable: "CONFLICTING" });
 
-  assert.deepEqual(checkConflicts([single]).update, []);
-  assert.equal(mayUpdate({ ...single, state: "OPEN" }).action, "refuse");
+    assert.deepEqual(checkConflicts([tickets]).update, []);
+    assert.equal(mayUpdate({ ...tickets, state: "OPEN" }).action, "refuse");
+  }
 });

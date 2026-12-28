@@ -1,20 +1,20 @@
 name: Agent — Act On A Pull Request's CI Result
 
-# Gets a failed CI run on a spec's pull request fixed without anyone, marks
-# the pull request ready once its review and CI have both passed for the
-# same commit, and then merges it, if it is small and safe or goes into a
-# spec's branch, or leaves it to a person, saying why. No agent runs here.
+# On a spec's final pull request: gets a failed CI run fixed, marks it ready
+# once CI has passed and nothing of the spec is open, and then merges it, if
+# all of it is small and safe, or leaves it to a person, saying why. No agent
+# runs here.
 #
 # WHAT TRIGGERS IT
-#   A single ticket's pull request, one that is neither a spec's final one nor
-#   into a spec's branch, is left alone: agent-review.yml waits for its CI and
-#   starts what follows (docs/adr/0021-each-factory-step-starts-the-next.md).
+#   A ticket's pull request, a single one's or one into a spec's branch, is
+#   left alone: agent-review.yml waits for its CI and starts what follows
+#   (docs/adr/0021-each-factory-step-starts-the-next.md).
 #
 #   Every CI run on a pull request, when it ends. Also a run started for one
-#   pull request by its number, which review, implement-pr, update-branch and
-#   fix-spec each start as their run's last step: CI may have ended while an
+#   pull request by its number, which review, update-branch and fix-spec each
+#   start as their run's last step: CI may have ended while an
 #   agent was on the pull request, when this workflow only waited. And an hourly timer,
-#   which starts a run for each open one of a spec's, so a wait that
+#   which starts a run for each open final one, so a wait that
 #   nothing else ends stops for a person once it has lasted too long. By hand,
 #   for one pull request or, with no number, for all of them:
 #     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
@@ -36,19 +36,16 @@ name: Agent — Act On A Pull Request's CI Result
 #   (.sandcastle/agent-workflows/decide/results.ts) what comes next, and
 #   carries out the answer, as docs/agents/software-factory-review-loop.md
 #   says. Without `agent:merge`, whose own step is agent-merge.yml, only here
-#   does a spec's pull request go ready, and then merge itself or wait for a
-#   person, as docs/agents/software-factory-merging.md says. After a merge into a spec's
-#   branch it closes the ticket and starts agent-implement-spec.yml for the
-#   spec's next step. Only on a factory pull request, as the factory doc
+#   does a spec's final pull request go ready, and then merge itself or wait for
+#   a person, as docs/agents/software-factory-merging.md says. Only on a factory pull request, as the factory doc
 #   defines it, does this act.
-#   On a spec's final pull request a failed CI run is fixed in a small pull
+#   A failed CI run is fixed in a small pull
 #   request into the spec's branch, which agent-fix-spec.yml opens. No review counts but one of a conflict an
 #   agent resolved, and its description's list gets each small pull request
 #   that merged. It merges itself only when each of those was small and safe.
 #
 # WHAT IT NEEDS
-#   secrets.FACTORY_PAT — every comment and label, the merge, closing a ticket
-#     and starting its spec's next step. A label added with GITHUB_TOKEN would
+#   secrets.FACTORY_PAT — every comment and label, and the merge. A label added with GITHUB_TOKEN would
 #     start no workflow, nor would a merge made with it start any on the base;
 #     and a comment from it would not be one of the factory's, which the round
 #     count reads. Starting agent-fix-spec.yml too.
@@ -367,10 +364,8 @@ jobs:
         # run or already, so a merge GitHub refused is tried again on a later
         # run, the hourly one included. The files are read after the head, so
         # a push in between changes the head, and the merge of the old one is
-        # refused. For a spec's final pull request, also the same facts of
-        # every pull request merged into the spec's branch. For one into a
-        # spec's branch, the labels of the spec's final one: an agent on that
-        # holds this merge up.
+        # refused. Also the same facts of every pull request merged into the
+        # spec's branch.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -396,33 +391,19 @@ jobs:
             done
             jq -n --slurpfile small "$RUNNER_TEMP/small.jsonl" '{pullRequests: $small}' > "$RUNNER_TEMP/spec-work.json"
           fi
-          echo null > "$RUNNER_TEMP/final.json"
-          base="$(jq -r .pullRequest.baseRefName "$RUNNER_TEMP/facts.json")"
-          if [ -n "$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$base")" ]; then
-            gh pr list --head "$base" --state open --json number,isCrossRepository,labels \
-              --jq 'map(select(.isCrossRepository | not)) | .[0] // null
-                    | if . == null then null else {number, labels: [.labels[].name]} end' > "$RUNNER_TEMP/final.json"
-            final="$(jq -r '.number // empty' "$RUNNER_TEMP/final.json")"
-            if [ -n "$final" ]; then
-              .github/actions/pull-request-history/read-history "$final" "$RUNNER_TEMP/final-history.json"
-              jq --slurpfile history "$RUNNER_TEMP/final-history.json" '. + {labelsAdded: $history[0].labelsAdded}' \
-                "$RUNNER_TEMP/final.json" > "$RUNNER_TEMP/final-with-history.json"
-              mv "$RUNNER_TEMP/final-with-history.json" "$RUNNER_TEMP/final.json"
-            fi
-          fi
-          gh pr view "$PR_NUMBER" --json changedFiles,isDraft,body > "$RUNNER_TEMP/more-of-pr.json"
+          gh pr view "$PR_NUMBER" --json changedFiles,isDraft > "$RUNNER_TEMP/more-of-pr.json"
           jq --slurpfile files "$RUNNER_TEMP/files.json" --slurpfile pr "$RUNNER_TEMP/more-of-pr.json" \
-            --slurpfile specWork "$RUNNER_TEMP/spec-work.json" --slurpfile final "$RUNNER_TEMP/final.json" \
+            --slurpfile specWork "$RUNNER_TEMP/spec-work.json" \
             --arg mergeSwitch "$SMALL_SAFE_MERGE_SWITCH" \
-            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft, body: $pr[0].body,
-                  specWork: $specWork[0], finalPullRequest: $final[0], $mergeSwitch}' \
+            '. + {files: $files[0], changedFiles: $pr[0].changedFiles, isDraft: $pr[0].isDraft,
+                  specWork: $specWork[0], $mergeSwitch}' \
             "$RUNNER_TEMP/facts.json" > "$RUNNER_TEMP/merge-facts.json"
           node .sandcastle/agent-workflows/decide/cli.ts merge < "$RUNNER_TEMP/merge-facts.json" > "$RUNNER_TEMP/merge.json"
           jq . "$RUNNER_TEMP/merge.json"
 
       - name: Take the failing part of CI's log
         if: >-
-          steps.decide.outputs.action == 'fix-ci' || steps.decide.outputs.action == 'fix-spec' ||
+          steps.decide.outputs.action == 'fix-spec' ||
           steps.decide.outputs.failing-log == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -434,7 +415,7 @@ jobs:
 
       - name: Act on the decision
         id: act
-        # Every comment but a CI failure's (fix-ci, fix-spec) is tagged, so the
+        # Every comment but a CI failure's (fix-spec) is tagged, so the
         # implementer leaves it out of what it reads; that one is what it reads.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
@@ -481,7 +462,7 @@ jobs:
               gh pr comment "$PR_NUMBER" --body-file /tmp/ready.md
               exit 0
               ;;
-            fix-ci | fix-spec | review-again | retry | stop) ;;
+            fix-spec | review-again | retry | stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
@@ -492,19 +473,6 @@ jobs:
             gh pr ready --undo "$PR_NUMBER"
           fi
           case "$action" in
-            fix-ci)
-              {
-                jq -r .reason "$answer"
-                echo ""
-                # shellcheck disable=SC2016 # the backticks are Markdown
-                printf 'Fix the failure on the branch of this pull request. Below is the failing part of the log of [the CI run](%s); the run has the whole log and the test reports (artifact `build-test-reports`). Started by [this run](%s).\n\n' "$ci_url" "$RUN_URL"
-                cat "$RUNNER_TEMP/excerpt.md"
-                echo ""
-                jq -r .marker "$answer"
-              } > /tmp/round.md
-              gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
-              gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
-              ;;
             fix-spec)
               # The comment first: its marker is what keeps a second run from
               # asking for a second fix.
@@ -570,26 +538,19 @@ jobs:
           esac
 
       - name: Merge it, or leave it to a person
-        id: merge
         # One comment per decision on a commit; a refused merge is tried
-        # again each run, and commented on once. One on hold is asked about
-        # again each run too, and only the log says so.
+        # again each run, and commented on once.
         if: steps.decide.outputs.passed == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
           merge="$RUNNER_TEMP/merge.json"
-          if [ "$(jq -r .action "$merge")" = "hold" ]; then
-            jq -r .reason "$merge"
-            exit 0
-          fi
           decision=""
           if [ "$(jq -r .action "$merge")" = "merge" ]; then
             # Exactly the commit review and CI passed: GitHub refuses it if the head has moved since.
             if gh pr merge "$PR_NUMBER" --squash --match-head-commit "$(jq -r .commit "$merge")"; then
               decision=.merged
-              echo "merged=true" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::GitHub refused the merge; the error is above."
               decision=.refused
@@ -612,37 +573,6 @@ jobs:
             [ "$decision" = .merged ] || exit 1
             echo "::warning::It merged, but the comment saying why could not be posted; the error is above."
           fi
-
-      - name: Close its ticket and start the spec's next step
-        # After a merge into a spec's branch, where GitHub closes no issue.
-        # Only warnings: the pull request is merged, so `needs-a-human` on it
-        # would ask a person for nothing, and the spec's timer runs go on
-        # from what is merged and closed.
-        if: steps.merge.outputs.merged == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          spec="$(jq -r '.intoSpec.spec // empty' "$RUNNER_TEMP/merge.json")"
-          ticket="$(jq -r '.intoSpec.ticket // empty' "$RUNNER_TEMP/merge.json")"
-          if [ -z "$spec" ]; then
-            echo "Not into a spec's branch, so GitHub closes its ticket."
-            exit 0
-          fi
-          if [ -n "$ticket" ]; then
-            printf '%s\n' "Closed: #${PR_NUMBER} merged into spec #${spec}'s branch. [Logs](${RUN_URL})." \
-              "" "\`factory:status\`" > /tmp/closed.md
-            if gh issue close "$ticket" --comment "$(cat /tmp/closed.md)"; then
-              # There when this pull request had stopped for a person before.
-              gh issue edit "$ticket" --remove-label "needs-a-human" || true
-            else
-              echo "::warning::#${PR_NUMBER} merged, but its ticket #${ticket} could not be closed; the error is above. The spec's next step closes it."
-            fi
-          else
-            echo "It names no ticket, so none is closed."
-          fi
-          gh workflow run agent-implement-spec.yml --ref "$GITHUB_REF_NAME" -f spec_issue="$spec" \
-            || echo "::warning::Could not start spec #${spec}'s next step; its next timer run takes it."
 
       - name: Stop for a person when deciding or acting failed
         # Only on a factory pull request, so nobody is left thinking a fix or

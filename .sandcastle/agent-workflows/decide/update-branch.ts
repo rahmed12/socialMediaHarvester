@@ -1,7 +1,7 @@
 // Which pull requests update-branch merges the base into, and whether a review
 // follows. No GitHub calls, no environment, no files: plain data in, an action
 // and its reason out. Node runs it with no packages.
-import { isSingleTickets, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
+import { isTheFactorysToChange, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
 import {
   cleanMergeMarker,
   IN_PROGRESS,
@@ -43,7 +43,7 @@ type Action = keyof ConflictCheck;
 
 function verdictOn(pr: OpenPullRequest): [Action, string] {
   // With `needs-a-human`, a run that failed or was refused ended here, so a timer would only repeat it.
-  const leftAlone = (isSingleTickets(pr) ? LEFT_TO_ITS_OWN_RUNS : null) ?? whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
+  const leftAlone = (isTheFactorysToChange(pr) ? LEFT_TO_ITS_OWN_RUNS : null) ?? whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
   if (leftAlone) return ["leave", leftAlone];
   if (pr.labels.includes(IN_PROGRESS)) {
     return ["leave", "An agent is working on it now; the next check looks again."];
@@ -76,7 +76,7 @@ export type UpdateAnswer = { action: "update" | "refuse"; reason: string };
 /**
  * Whether a run of update-branch, started for one pull request by the check
  * above or by hand, goes on with it. By hand, any branch in this repository
- * may be updated, since the person asked, except a single ticket's: nothing
+ * may be updated, since the person asked, except a ticket's: nothing
  * would start its next step after the update.
  */
 export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
@@ -93,10 +93,10 @@ export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
         "The pull request's branch is in another repository. The run checks out the branch's code and runs it with this repository's secrets, so it never runs on one.",
     };
   }
-  if (isSingleTickets(pr)) {
+  if (isTheFactorysToChange(pr)) {
     return {
       action: "refuse",
-      reason: `It is a single ticket's pull request, whose conflicts are yours to settle: do it on the branch, then add \`${REVIEW}\`.`,
+      reason: `It is a ticket's pull request, whose conflicts are yours to settle: do it on the branch, then add \`${REVIEW}\`.`,
     };
   }
   return { action: "update", reason: "The pull request is open and its branch is in this repository." };

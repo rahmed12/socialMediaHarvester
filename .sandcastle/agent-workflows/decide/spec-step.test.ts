@@ -15,8 +15,8 @@ import {
   TICKET_OUTSIDE_THE_SPEC,
 } from "./test-facts.ts";
 
-const stalledTodo =
-  "The chain waits here until one of them can be built: take `needs-a-human` off a ticket to rebuild it, or off its open pull request to go on with that, or settle what holds it back.";
+/** How the stop of a spec ends whose only stopped ticket is #101, without a pull request. */
+const stalledOnTheFirst = { todo: "Take `needs-a-human` off #101 to have it built again.", stopped: [{ kind: "issue", number: FIRST_TICKET }] };
 
 describe("a spec the factory works", () => {
   test("is left alone once closed, though a chain or a dispatched run names it", () => {
@@ -58,7 +58,7 @@ describe("a spec with more sub-issues than the factory reads", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason,
-      todo: `Split it into specs of at most ${SUB_ISSUE_LIMIT} tickets, or remove \`agent:implement-spec\` and build it by hand.`,
+      todo: `Split it into specs of at most ${SUB_ISSUE_LIMIT} tickets.`,
     });
   });
 
@@ -67,18 +67,6 @@ describe("a spec with more sub-issues than the factory reads", () => {
     const step = nextSpecStep(specFacts({ tickets: closed, subIssueCount: SUB_ISSUE_LIMIT + 1 }));
 
     assert.equal(step.action, "stop");
-  });
-
-  test("says so once", () => {
-    const step = nextSpecStep(
-      specFacts({
-        tickets: read,
-        subIssueCount: SUB_ISSUE_LIMIT + 1,
-        lastStopNoticeBody: `${reason}\n\nSplit it.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
-      }),
-    );
-
-    assert.deepEqual(step, { action: "nothing", reason: `${reason} The spec already says so.` });
   });
 });
 
@@ -144,7 +132,7 @@ describe("writing a spec's tickets", () => {
     });
   });
 
-  test("builds nothing from an unfinished set, while agent:creating-tickets is on", () => {
+  test("builds nothing from a set whose run was lost, and says so", () => {
     const step = nextSpecStep(
       specFacts({
         spec: spec(SPEC, [CREATING_TICKETS]),
@@ -152,11 +140,8 @@ describe("writing a spec's tickets", () => {
       }),
     );
 
-    assert.deepEqual(step, {
-      action: "nothing",
-      reason:
-        "Spec #100's tickets are still being written: agent:creating-tickets is on. If that run failed, its comment says what was created.",
-    });
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /ended without finishing: agent:creating-tickets is still on/);
   });
 
   test("writes no second set while a crashed run's label is still on, even with no sub-issues", () => {
@@ -164,7 +149,7 @@ describe("writing a spec's tickets", () => {
       specFacts({ spec: spec(SPEC, [CREATING_TICKETS]), tickets: [] }),
     );
 
-    assert.equal(step.action, "nothing");
+    assert.equal(step.action, "stop");
   });
 });
 
@@ -174,14 +159,14 @@ describe("a stalled spec", () => {
     ticket(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "OPEN" }] }),
   ];
   const stalledReason =
-    "Spec #100 has 2 open tickets and none can be built: #101 is parked with needs-a-human; #102 is blocked by #101.";
+    "Spec #100 has 2 open tickets and none can be built: #101 stopped, with `needs-a-human` on it; #102 is blocked by #101.";
 
   test("stops for a person when open tickets remain and none can be built", () => {
     const step = nextSpecStep(
       specFacts({ tickets: [...stalled, ticket(THIRD_TICKET, { state: "CLOSED" })] }),
     );
 
-    assert.deepEqual(step, { action: "stop", reason: stalledReason, todo: stalledTodo });
+    assert.deepEqual(step, { action: "stop", reason: stalledReason, ...stalledOnTheFirst });
   });
 
   test("a ready-for-human ticket the rest wait on stalls the spec, and the stop says so", () => {
@@ -198,7 +183,8 @@ describe("a stalled spec", () => {
       action: "stop",
       reason:
         "Spec #100 has 2 open tickets and none can be built: #101 is labelled ready-for-human; #102 is blocked by #101.",
-      todo: stalledTodo,
+      todo: "Settle what holds them back.",
+      stopped: [],
     });
   });
 
@@ -207,35 +193,9 @@ describe("a stalled spec", () => {
 
     assert.deepEqual(step, {
       action: "stop",
-      reason: "Spec #100 has 1 open ticket and none can be built: #101 is parked with needs-a-human.",
-      todo: stalledTodo,
+      reason: "Spec #100 has 1 open ticket and none can be built: #101 stopped, with `needs-a-human` on it.",
+      ...stalledOnTheFirst,
     });
-  });
-
-  test("a stall the spec's last notice already describes is not posted again", () => {
-    const step = nextSpecStep(
-      specFacts({
-        tickets: stalled,
-        lastStopNoticeBody: `${stalledReason}\n\nThe chain waits here until one of them can be built. [Logs](https://example.test).\n\n\`factory:status\`\n\`factory:spec-stalled\``,
-      }),
-    );
-
-    assert.deepEqual(step, {
-      action: "nothing",
-      reason: `${stalledReason} The spec already says so.`,
-    });
-  });
-
-  test("a stall that differs from the last notice is posted", () => {
-    const step = nextSpecStep(
-      specFacts({
-        tickets: stalled,
-        lastStopNoticeBody:
-          "Spec #100 has 1 open ticket and none can be built: #102 is blocked by #500.\n\n`factory:status`\n`factory:spec-stalled`",
-      }),
-    );
-
-    assert.deepEqual(step, { action: "stop", reason: stalledReason, todo: stalledTodo });
   });
 });
 
@@ -250,6 +210,14 @@ describe("a spec being built by hand", () => {
       reason:
         "Spec #100 carries agent:in-progress: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.",
     });
+  });
+
+  test("says so once, since its label stays on and the timer asks again", () => {
+    const facts = specFacts({ spec: spec(SPEC, [IN_PROGRESS]), tickets: [ticket(FIRST_TICKET)] });
+    const { reason } = nextSpecStep(facts);
+    const lastBuiltByHandNoticeBody = `${reason}\n\nIf nothing is working on it, take \`agent:in-progress\` off.\n\n\`factory:status\`\n\`factory:built-by-hand\``;
+
+    assert.deepEqual(nextSpecStep({ ...facts, lastBuiltByHandNoticeBody }), { action: "nothing", reason: `${reason} The spec already says so.` });
   });
 
   test("leaves it alone with every ticket closed too, so the hand build finishes it", () => {
@@ -295,26 +263,26 @@ describe("a finished spec", () => {
     });
   });
 
-  test("waits with the spec's pull request while one into its branch is open, such as a fix made in a chat session", () => {
+  test("waits with the spec's pull request while one of the factory's into its branch is on its way", () => {
     const step = nextSpecStep(
       specFacts({ tickets: finished, pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { number: 805 })] }),
     );
 
     assert.deepEqual(step, {
       action: "nothing",
-      reason: "Every ticket of spec #100 is closed, but the spec's pull request waits for open ones into agent/spec-100: #805.",
+      reason: "Spec #100 builds one ticket at a time and waits for #101: its pull request #805 has `agent:review`.",
     });
   });
 
   test("says so on the spec when the open one is left to a person, since nothing else moves it", () => {
-    const fallback = { ...pullRequestFor(FIRST_TICKET, { number: 805, labels: [PARKED] }), body: "Fixes from a review." };
-    const step = nextSpecStep(specFacts({ tickets: finished, pullRequestsIntoBranch: [fallback] }));
-
-    assert.deepEqual(step, {
-      action: "stop",
-      reason: "Every ticket of spec #100 is closed, but the spec's pull request waits for open ones into agent/spec-100: #805.",
-      todo: "Merge or close each: with `needs-a-human` on, the factory leaves them to you.",
-    });
+    const stopped = { ...pullRequestFor(FIRST_TICKET, { number: 805, labels: [PARKED] }), body: "Fixes from a review." };
+    for (const left of [stopped, { ...stopped, labels: [], headRefName: "a-persons" }]) {
+      assert.deepEqual(nextSpecStep(specFacts({ tickets: finished, pullRequestsIntoBranch: [left] })), {
+        action: "stop",
+        reason: "Every ticket of spec #100 is closed, but the spec's pull request waits for open ones into agent/spec-100: #805.",
+        todo: "Merge or close each: they are left to you.",
+      });
+    }
   });
 
   const closedPr = "Every ticket of spec #100 is closed, and its pull request #900 was closed without merging.";
@@ -327,20 +295,8 @@ describe("a finished spec", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason: closedPr,
-      todo: "Reopen #900, or remove `agent:implement-spec` from the spec.",
+      todo: "Reopen #900 if you still want it.",
     });
-  });
-
-  test("a closed pull request is said once", () => {
-    const step = nextSpecStep(
-      specFacts({
-        tickets: finished,
-        newestPullRequest: { number: PULL_REQUEST, state: "CLOSED" },
-        lastStopNoticeBody: `${closedPr}\n\nReopen #900.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
-      }),
-    );
-
-    assert.deepEqual(step, { action: "nothing", reason: `${closedPr} The spec already says so.` });
   });
 
   const noCommits =
@@ -352,36 +308,34 @@ describe("a finished spec", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason: noCommits,
-      todo: "Reopen the tickets still to be built, or, if they were built elsewhere, remove `agent:implement-spec` from the spec.",
+      todo: "Reopen the tickets still to be built. If they were built elsewhere, close the spec.",
     });
-  });
-
-  test("an empty branch is said once", () => {
-    const step = nextSpecStep(
-      specFacts({
-        tickets: finished,
-        commitsAheadOfDefault: 0,
-        lastStopNoticeBody: `${noCommits}\n\nReopen them.\n\n\`factory:status\`\n\`factory:spec-stalled\``,
-      }),
-    );
-
-    assert.deepEqual(step, { action: "nothing", reason: `${noCommits} The spec already says so.` });
   });
 });
 
 describe("a ticket whose pull request into the spec's branch is open", () => {
   const inReview = pullRequestFor(FIRST_TICKET, { number: PULL_REQUEST });
 
-  test("is skipped, and the next unblocked ticket is built meanwhile", () => {
+  test("holds back every other ticket, since they are built strictly one at a time", () => {
     const step = nextSpecStep(
       specFacts({ tickets: [ticket(FIRST_TICKET), ticket(SECOND_TICKET)], pullRequestsIntoBranch: [inReview] }),
     );
 
     assert.deepEqual(step, {
-      action: "build",
-      ticket: SECOND_TICKET,
-      reason: "#102 is the first open ticket with no open blocker or pull request.",
+      action: "nothing",
+      reason: "Spec #100 builds one ticket at a time and waits for #101: its pull request #900 has `agent:review`.",
     });
+  });
+
+  test("holds back nothing when it is a person's, who may take days to merge it", () => {
+    const step = nextSpecStep(
+      specFacts({
+        tickets: [ticket(FIRST_TICKET), ticket(SECOND_TICKET)],
+        pullRequestsIntoBranch: [{ ...inReview, headRefName: "spec-100/101", labels: [] }],
+      }),
+    );
+
+    assert.equal(step.action === "build" && step.ticket, SECOND_TICKET);
   });
 
   test("holds back the ticket it blocks, and the spec waits without calling for a person", () => {
@@ -392,11 +346,7 @@ describe("a ticket whose pull request into the spec's branch is open", () => {
       }),
     );
 
-    assert.deepEqual(step, {
-      action: "nothing",
-      reason:
-        "Spec #100 waits for its open pull requests: #101's pull request #900 is open; #102 is blocked by #101.",
-    });
+    assert.equal(step.action, "nothing");
   });
 
   test("lets the ticket it blocked be built once it merged and its ticket closed", () => {
@@ -427,13 +377,13 @@ describe("a ticket whose pull request into the spec's branch is open", () => {
     assert.equal(step.action, "nothing");
   });
 
-  test("a pull request that names no ticket, or another, holds nothing back", () => {
+  test("one of a person's that names no ticket, or another, holds nothing back", () => {
     const step = nextSpecStep(
       specFacts({
         tickets: [ticket(FIRST_TICKET)],
         pullRequestsIntoBranch: [
-          { ...inReview, body: "Fixes from a review of #101." },
-          pullRequestFor(THIRD_TICKET, { number: 901 }),
+          { ...inReview, headRefName: "a-fix", body: "Fixes from a review of #101." },
+          pullRequestFor(THIRD_TICKET, { number: 901, headRefName: "another" }),
         ],
       }),
     );
@@ -455,7 +405,7 @@ describe("a ticket whose pull request cannot pass", () => {
       ticket: FIRST_TICKET,
       pullRequest: PULL_REQUEST,
       reason: "#101's pull request #900 carries needs-a-human, so its ticket waits for a person too.",
-      todo: "Settle it there and take `needs-a-human` off the pull request; this ticket closes when that merges.",
+      todo: "Add `agent:merge` to #900 after a merge problem, or `agent:implement` or `agent:review` after a review problem. This ticket closes when that merges.",
     });
   });
 
@@ -482,20 +432,10 @@ describe("a ticket whose pull request cannot pass", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "Spec #100 has 1 open ticket and none can be built: #101's pull request #900 is parked with needs-a-human.",
-      todo: stalledTodo,
+        "Spec #100 has 1 open ticket and none can be built: #101 stopped, with `needs-a-human` on its pull request #900.",
+      todo: "Add `agent:merge` to #900 after a merge problem, or `agent:implement` or `agent:review` after a review problem.",
+      stopped: [{ kind: "pr", number: PULL_REQUEST }],
     });
-  });
-
-  test("is waited for again once a person takes the label off the pull request", () => {
-    const step = nextSpecStep(
-      specFacts({
-        tickets: [ticket(FIRST_TICKET, { labels: [PARKED] })],
-        pullRequestsIntoBranch: [{ ...stuck, labels: [] }],
-      }),
-    );
-
-    assert.equal(step.action, "nothing");
   });
 });
 

@@ -3,13 +3,13 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { afterReview } from "./after-review.ts";
-import { isSingleTickets, sendToReview } from "./chain.ts";
+import { isTheFactorysToChange, sendToReview } from "./chain.ts";
 import { IMPLEMENT, IN_PROGRESS, LOOP_LABELS, PARKED, REVIEW } from "./factory.ts";
 import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import { resultsAnswer, whyLeftAlone } from "./results.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { after, afterReviewFacts, branchCommits, ciRun, HEAD, mergeOfMain, NOW, resolvedMerge, resultFacts, REVIEWED, specProgress, squashOf } from "./test-facts.ts";
+import { after, afterReviewFacts, branchCommits, ciRun, HEAD, mergeOfMain, finalFacts, NOW, resolvedMerge, REVIEWED, specProgress, squashOf } from "./test-facts.ts";
 
 const FINDING: Finding = { summary: "Which code for a gone post", severity: "minor", fixed: false, stop: null, answer: "Answer 404." };
 const LEFT = [FINDING];
@@ -26,7 +26,7 @@ const ENDLESS = 20;
 
 /** A pull request whose nth review says `review(n)` and whose CI always ends as `conclusion`. */
 function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], conclusion = "success") {
-  const single = isSingleTickets({ ...branches, isCrossRepository: false });
+  const ticket = isTheFactorysToChange({ ...branches, isCrossRepository: false });
   let now = NOW;
   let reviews = 0;
   let labels: string[] = [];
@@ -53,24 +53,23 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
   };
   const ciResult = () => {
     if (whyLeftAlone(live()) !== null) return;
-    const spec = branches === FINAL ? specProgress(branchCommits(squashOf(801), squashOf(802), mergeOfMain(REVIEWED))) : null;
-    const facts = resultFacts({ now, ci: ciRun(conclusion), spec, labelsAdded, comments }, live());
+    const spec = specProgress(branchCommits(squashOf(801), squashOf(802), mergeOfMain(REVIEWED)));
+    const facts = finalFacts({ now, ci: ciRun(conclusion), spec, labelsAdded, comments }, live());
     act(resultsAnswer(facts));
   };
   const reviewRun = () => {
     const result = { ...afterReviewFacts().review!, findings: review(++reviews) };
     const ci = { ...ciRun(conclusion), id: 7 };
-    const waited = single ? afterReview(afterReviewFacts({ now, review: result, labelsAdded, ci }, live())) : null;
+    const waited = ticket ? afterReview(afterReviewFacts({ now, review: result, labelsAdded, ci }, live())) : null;
     const jobs = { claim: "success", review: "success", push: "success" } as const;
     const push = { decision: "nothing", reason: "", fallback: false, fallbackUrl: "" } as const;
     act(afterReviewRun({ jobs, push, branch: branches.headRefName, fallbackBranch: "", review: result, labelsAdded, comments, pullRequest: live(), waited }));
     remove(IN_PROGRESS);
-    if (!single) ciResult();
+    if (!ticket) ciResult();
   };
   const implementRun = () => {
-    if (branches.baseRefName === "main") act(sendToReview({ now, unknownSince: null, labelsAdded, pullRequest: live() }));
+    act(sendToReview({ now, unknownSince: null, labelsAdded, pullRequest: live() }));
     remove(IN_PROGRESS);
-    if (branches.baseRefName !== "main") ciResult();
   };
 
   return {
@@ -141,14 +140,16 @@ describe("findings left again and again", () => {
     });
   }
 
-  test("PERSONS: the first stops, and starts no implementer; one the person starts is reviewed once", () => {
-    const pr = pullRequest(PERSONS, () => LEFT);
+  for (const [name, branches] of Object.entries({ PERSONS, PERSONS_INTO_SPEC })) {
+    test(`${name}: the first stops, and starts no implementer; one the person starts is reviewed once`, () => {
+      const pr = pullRequest(branches, () => LEFT);
 
-    assert.deepEqual(pr.personAdds(REVIEW), [REVIEW]);
-    assert.ok(pr.stopped);
-    assert.deepEqual(pr.personAdds(IMPLEMENT), [IMPLEMENT, REVIEW]);
-    assert.ok(pr.stopped);
-  });
+      assert.deepEqual(pr.personAdds(REVIEW), [REVIEW]);
+      assert.ok(pr.stopped);
+      assert.deepEqual(pr.personAdds(IMPLEMENT), [IMPLEMENT, REVIEW]);
+      assert.ok(pr.stopped);
+    });
+  }
 
   test("FINAL: the first stops, and no further review is asked for", () => {
     const pr = pullRequest(FINAL, () => LEFT);

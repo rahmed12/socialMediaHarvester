@@ -30,14 +30,12 @@ name: Agent — Work Through A Pull Request's Feedback
 #   comments, then `agent:implement` on the PR works through all of it.
 #
 #   On the factory's own PRs agent-review.yml adds the label too: with questions it answered and
-#   findings it left in its verdict, and after a CI failure on a single
-#   ticket's PR, with the failing part of the log in a comment. On a PR into a
-#   spec's branch agent-ci-result.yml does the latter.
+#   findings it left in its verdict, and after a CI failure, with the failing
+#   part of the log in a comment.
 #
 #   Every run ends by sending the PR to a fresh review, one that pushed
-#   nothing included, or by stopping at `needs-a-human`. Only on a PR into a
-#   spec's branch does `finish` start agent-ci-result.yml instead, which
-#   decides what comes next there.
+#   nothing included, or by stopping at `needs-a-human`. After a stop on a PR
+#   into a spec's branch, it also starts the spec's next step.
 #
 #   The agent itself is a Sandcastle script:
 #   .sandcastle/agent-workflows/implement-pr/implement-pr.ts, with its prompt
@@ -45,10 +43,9 @@ name: Agent — Work Through A Pull Request's Feedback
 #
 # A PR WITH MERGE CONFLICTS
 #   GitHub sends no `pull_request` event for a PR it cannot merge, so this
-#   workflow does not start on one. On a single ticket's, settle the conflict on
-#   the branch, then take the label off and add it again. On a spec's,
-#   agent-check-conflicts.yml brings the branch up to date after each change to
-#   its base; on a person's, start agent-update-branch.yml by hand first.
+#   workflow does not start on one. Settle the conflict on the branch, then take
+#   the label off and add it again. On a person's, agent-update-branch.yml,
+#   started by hand, can settle it.
 #
 # THE PUSH IS NEVER FORCED
 #   If someone pushed to the branch during the run, GitHub rejects the push.
@@ -105,7 +102,6 @@ env:
   BRANCH: ${{ github.event.pull_request.head.ref }}
   # Where the commits go if the push to BRANCH is rejected. New every run.
   FALLBACK_BRANCH: ${{ github.event.pull_request.head.ref }}-${{ github.run_id }}
-  BASE_REF: ${{ github.event.pull_request.base.ref }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
@@ -204,12 +200,15 @@ jobs:
             --description "Something is working on this: a factory run or a person's session" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
-          # First, so the PR never looks idle to agent-ci-result.yml in between.
+          # First, so the PR never looks idle in between.
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
-          gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
+          # Before the trigger: a stop counts as answered only while a step's label is on (isStopped,
+          # decide/run-state.ts), so the other way round a spec's run could take this PR for stopped. A failure ends
+          # the run here, and the finish job stops the PR and says so: going on would leave it looking stopped.
           if jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; then
-            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
           fi
+          gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
 
   # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
   claim:
@@ -463,6 +462,7 @@ jobs:
           sparse-checkout: |
             .github/actions/ask-until-answered
             .github/actions/labels
+            .github/actions/next-spec-step
             .github/actions/send-to-review
             .sandcastle/agent-workflows/decide
 
@@ -541,16 +541,9 @@ jobs:
       - name: Send it to a fresh review
         id: send
         # Whatever the run did, an answer without a commit included: every run
-        # on a PR ends in a review or at `needs-a-human`. Not on one into a
-        # spec's branch, where agent-ci-result.yml decides.
+        # on a PR ends in a review or at `needs-a-human`.
         if: steps.report.outcome == 'success' && steps.report.outputs.stopped != 'true'
-        run: |
-          set -euo pipefail
-          if [ -n "$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$BASE_REF")" ]; then
-            echo "into-spec=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          .github/actions/send-to-review/send-to-review "$PR_NUMBER"
+        run: .github/actions/send-to-review/send-to-review "$PR_NUMBER"
 
       - name: Stop for a person when reporting or the review's start failed
         # Not failure(), which is false when the job ran out of time.
@@ -569,12 +562,12 @@ jobs:
         if: always()
         run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
 
-      - name: Hand over to CI's result
-        # Last, once no agent is on the PR: CI may have ended during the run,
-        # when agent-ci-result.yml waited for it. Only into a spec's branch.
-        if: always() && steps.send.outputs.into-spec == 'true'
+      - name: Start the spec's next step
+        # Last, once the labels are right: into a spec's branch, a merge closes the ticket, and that or a stop lets the
+        # spec go on. Only a warning when it fails, since the spec's timer picks it up.
+        if: always()
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" \
-            || echo "::warning::Could not start agent-ci-result.yml; CI's next result on this PR starts it."
+          .github/actions/next-spec-step/next-spec-step "$PR_NUMBER" \
+            || echo "::warning::Could not start the spec's next step; its next timer run does."

@@ -6,7 +6,7 @@
 // that run it install no packages.
 import { readFileSync } from "node:fs";
 import { afterReview } from "./after-review.ts";
-import { isSingleTickets, sendToReview } from "./chain.ts";
+import { isTheFactorysToChange, sendToReview } from "./chain.ts";
 import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mayFixSpec } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
@@ -15,14 +15,15 @@ import { afterMergeRun, nextMergeStep } from "./merge-step.ts";
 import { pushOrRefuse } from "./push.ts";
 import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { SUB_ISSUE_LIMIT, specBranch, specOfBranch } from "./spec-step.ts";
-import { surveySpecs } from "./survey.ts";
+import { nextSpecStep, SUB_ISSUE_LIMIT, specBranch, specOfBranch } from "./spec-step.ts";
+import { afterRunOnPullRequest } from "./next-ticket.ts";
 import { ticketProblems } from "./tickets.ts";
 import { afterUpdate, checkConflicts, mayUpdate } from "./update-branch.ts";
 
 // The facts are whatever the workflow wrote, so each question takes them as its own.
 const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
-  survey: surveySpecs,
+  "spec-step": nextSpecStep,
+  "next-ticket": afterRunOnPullRequest,
   push: pushOrRefuse,
   results: resultsAnswer,
   "fix-spec": mayFixSpec,
@@ -39,7 +40,7 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   "after-review": afterReview,
   "review-run": afterReviewRun,
   "send-to-review": sendToReview,
-  "single-ticket": (pullRequest) => ({ single: isSingleTickets(pullRequest) }),
+  "a-tickets": (pullRequest) => ({ ticket: isTheFactorysToChange(pullRequest) }),
   conflicts: checkConflicts,
   "update-branch": mayUpdate,
   "after-update": afterUpdate,

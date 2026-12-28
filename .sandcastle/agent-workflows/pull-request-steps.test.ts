@@ -46,7 +46,7 @@ function runSteps(
   chmodSync(join(root, "gh"), 0o755);
   for (const step of steps) {
     // What the jobs hand each other is in /tmp there, and in this test's own folder here.
-    writeFileSync(join(root, "step.sh"), stepScript(workflow, step).replaceAll("/tmp/", `${root}/`));
+    writeFileSync(join(root, "step.sh"), stepScript(workflow, step));
     const run = spawnSync("bash", [join(root, "step.sh")], {
       cwd: repository,
       encoding: "utf8",
@@ -58,6 +58,8 @@ function runSteps(
         GH_REPO: "owner/repo",
         PR_NUMBER: "900",
         ISSUE_NUMBER: "101",
+        DEFAULT_BRANCH: "main",
+        GITHUB_SHA: HEAD,
         RUN_URL: "https://github.test/runs/7",
         ...env,
       },
@@ -108,17 +110,23 @@ describe("whether a label starts a run", () => {
   const history = (label: string, { labels, later = [], comments = [] }: { labels?: string[]; later?: string[]; comments?: object[] } = {}) => ({
     "history.json": { labels: labels ?? [label, ...later], labelsAdded: added(label, ...later), comments },
   });
-  const parent = (labels: string[]) => ({
-    "api-graphql.json": {
-      data: { repository: { issue: { parent: { number: 100, state: "OPEN", labels: { nodes: labels.map((name) => ({ name })) } } } } },
-    },
-  });
+  const NONE = { nodes: [] };
+  /** The ticket's spec, as both queries read it: no branch yet, and another ticket before this one. */
+  const parent = (names: string[]) => {
+    const labels = { nodes: names.map((name) => ({ name })) };
+    const first = { number: 100, state: "OPEN", labels: NONE, blockedBy: NONE, reopenings: NONE, unlabelings: NONE, labelings: NONE };
+    const issue = { number: 99, state: "OPEN", labels, comments: NONE, subIssues: { totalCount: 1, nodes: [first] } };
+    return {
+      "api-graphql.json": { data: { repository: { ref: null, pullRequests: NONE, issue: { ...issue, parent: issue } } } },
+      "pr-list.json": [],
+    };
+  };
   const noParent = { "api-graphql.json": { data: { repository: { issue: { parent: null } } } } };
 
   test("agent:review on a spec's final pull request comes off, with a comment", (t) => {
     const run = runSteps(t, "agent-review.yml", REVIEW_STEPS, history("agent:review"), { BRANCH: "agent/spec-100" });
 
-    assert.equal(run.output, "action=decline\n");
+    assert.match(run.output, /^action=decline$/m);
     assert.match(run.calls, /^pr edit 900 --remove-label agent:review\npr comment 900 /);
     assert.match(run.body, /^`agent:review` came off [^]*\n`factory:status`\n$/);
   });
@@ -127,13 +135,13 @@ describe("whether a label starts a run", () => {
     const files = history("agent:review", { comments: [resolvedMerge(HEAD, REVIEWED)] });
     const run = runSteps(t, "agent-review.yml", [REVIEW_STEPS[0]], files, { BRANCH: "agent/spec-100" });
 
-    assert.equal(run.output, "action=start\n");
+    assert.match(run.output, /^action=start$/m);
   });
 
   test("agent:implement on a spec's final pull request comes off, with a comment", (t) => {
     const run = runSteps(t, "agent-implement-pr.yml", IMPLEMENT_STEPS, history("agent:implement"), { BRANCH: "agent/spec-100" });
 
-    assert.equal(run.output, "action=decline\n");
+    assert.match(run.output, /^action=decline$/m);
     assert.match(run.calls, /^pr edit 900 --remove-label agent:implement\npr comment 900 /);
     assert.match(run.body, /^`agent:implement` came off [^]*\n`factory:status`\n$/);
   });
@@ -142,7 +150,7 @@ describe("whether a label starts a run", () => {
     const files = { ...history("agent:implement"), ...parent(["agent:implement-spec"]) };
     const run = runSteps(t, "agent-implement.yml", IMPLEMENT_STEPS, files);
 
-    assert.equal(run.output, "action=decline\n");
+    assert.match(run.output, /^action=decline$/m);
     assert.match(run.calls, /\nissue edit 101 --remove-label agent:implement\nissue comment 101 /);
     assert.match(run.body, /^`agent:implement` came off [^]*\n`factory:status`\n$/);
   });
@@ -151,7 +159,7 @@ describe("whether a label starts a run", () => {
     for (const files of [parent(["points:5"]), noParent]) {
       const run = runSteps(t, "agent-implement.yml", [IMPLEMENT_STEPS[0]], { ...history("agent:implement"), ...files });
 
-      assert.equal(run.output, "action=start\n");
+      assert.match(run.output, /^action=start$/m);
     }
   });
 
@@ -164,7 +172,7 @@ describe("whether a label starts a run", () => {
     test(`${workflow}: a run whose label is off is \`nothing\` and calls nothing that writes`, (t) => {
       const run = runSteps(t, workflow, [decide], { ...history(label, { labels: [] }), ...noParent }, { BRANCH: "agent/issue-101-7" });
 
-      assert.equal(run.output, "action=nothing\n");
+      assert.match(run.output, /^action=nothing$/m);
       assert.doesNotMatch(run.calls, /^(issue|pr|label) /m);
     });
 
@@ -172,7 +180,7 @@ describe("whether a label starts a run", () => {
       const files = { ...history(label, { later: ["needs-a-human"] }), ...noParent };
       const run = runSteps(t, workflow, [decide, "Take the label off after a stop"], files, { BRANCH: "agent/issue-101-7" });
 
-      assert.equal(run.output, "action=withdraw\n");
+      assert.match(run.output, /^action=withdraw$/m);
       const writes = run.calls.split("\n").filter((call) => /^(issue|pr|label) /.test(call));
       assert.deepEqual(writes, [workflow === "agent-implement.yml" ? `issue edit 101 --remove-label ${label}` : `pr edit 900 --remove-label ${label}`]);
     });

@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { AfterReview } from "./after-review.ts";
-import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
@@ -134,8 +134,8 @@ describe("a run that did not get as far as the review's outcome", () => {
 });
 
 describe("a run that got as far as the review's outcome", () => {
-  test("a pass on a factory branch leaves marking it ready to CI's result", () => {
-    assert.deepEqual(afterReviewRun(run()), {
+  test("a pass on a spec's final pull request leaves marking it ready to CI's result", () => {
+    assert.deepEqual(afterReviewRun(run({ branch: "agent/spec-100" })), {
       action: "pass",
       marker: "`factory:reviewed a1b2c3d4e5 risk:none door:none`",
       ready: false,
@@ -182,6 +182,7 @@ describe("a run that got as far as the review's outcome", () => {
   test("a stop for a serious finding says how to start again", () => {
     const step = afterReviewRun(
       run({
+        branch: "fix-login",
         review: {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
@@ -214,31 +215,71 @@ describe("a run that got as far as the review's outcome", () => {
   });
 });
 
-describe("needs-a-human added while a review runs on a pull request into a spec's branch", () => {
+describe("a label added while a review runs", () => {
   const minor = { severity: "minor" as const, fixed: false, stop: null, answer: "By id." };
-  const REVIEWS: Record<string, Finding[]> = {
-    "leaves a finding, for the implementer": [{ ...minor, summary: "Which order for equal posts?" }],
-    "fixed a serious one, for a fresh review": [{ ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null }],
-    "does both": [{ ...minor, summary: "Which order for equal posts?" }, { ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null }],
+  const FIXED: Finding = { ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null };
+  const LEFT: Finding = { ...minor, summary: "Which order for equal posts?" };
+  const REVIEWS: Record<string, { findings: Finding[]; waited: AfterReview }> = {
+    "leaves a finding, for the implementer": { findings: [LEFT], waited: { action: "implement", reason: "Try 2 of 3." } },
+    "fixed a serious one, for a fresh review": { findings: [FIXED], waited: { action: "review", reason: "Try 2 of 3." } },
+    "does both": { findings: [LEFT, FIXED], waited: { action: "implement", reason: "Try 2 of 3." } },
+    "passes": { findings: [], waited: { action: "merge", commit: "a1b2c3d4e5", reason: "Both passed." } },
   };
-  const labelsAdded = [REVIEW, IN_PROGRESS, PARKED].map((label, i) => ({ label, at: `2026-12-23T10:0${i}:00Z` }));
+  const at = (label: string, minute: number) => ({ label, at: `2026-12-23T10:0${minute}:00Z` });
+  const claimed = [at(REVIEW, 0), at(IN_PROGRESS, 1)];
+  const TICKETS = "agent/issue-101-1";
+  const FINAL = "agent/spec-100";
 
-  for (const [name, findings] of Object.entries(REVIEWS)) {
-    for (const branch of ["agent/issue-101-1", "fix-login"]) {
-      test(`a review that ${name}, starts nothing on ${branch}`, () => {
-        const facts = run({ branch, labelsAdded, review: { ...run().review!, findings } });
-        const step = afterReviewRun({ ...facts, pullRequest: { ...facts.pullRequest, labels: [IN_PROGRESS, PARKED] } });
+  /** What a review with these findings comes to on a pull request from `branch`, with these labels on besides the run's own. */
+  function after(branch: string, { findings, waited }: (typeof REVIEWS)[string], labels: string[], labelsAdded: ReviewRunFacts["labelsAdded"]) {
+    const facts = run({ branch, labelsAdded, waited: branch === TICKETS ? waited : null, review: { ...run().review!, findings } });
+    return afterReviewRun({ ...facts, pullRequest: { ...facts.pullRequest, labels: [IN_PROGRESS, ...labels] } });
+  }
 
-        // A person's with a finding left stops all the same, which keeps the label on.
-        const stops = branch === "fix-login" && findings.some(({ fixed }) => !fixed);
+  for (const [name, review] of Object.entries(REVIEWS)) {
+    const left = review.findings.some(({ fixed }) => !fixed);
+    for (const branch of [TICKETS, "fix-login", FINAL]) {
+      // Those with a finding left stop all the same, which keeps the label on.
+      const stops = branch !== TICKETS && left;
+
+      test(`needs-a-human: a review that ${name}, starts nothing on ${branch}`, () => {
+        const step = after(branch, review, [PARKED], [...claimed, at(PARKED, 2)]);
+
+        if (branch === FINAL && name === "passes") {
+          assert.equal(step.action === "pass" && step.ready, false, "it is recorded, and marks nothing ready");
+          return;
+        }
         assert.equal(step.action, stops ? "stop" : "nothing");
         if (!stops) assert.match(step.reason, /`needs-a-human` went on during this run, so it started nothing/);
       });
+
+      if (branch === TICKETS || name === "fixed a serious one, for a fresh review") {
+        test(`agent:implement or agent:review: a review that ${name}, leaves ${branch} to that label's own run`, () => {
+          for (const label of [IMPLEMENT, REVIEW]) {
+            assert.deepEqual(after(branch, review, [label], [...claimed, at(label, 2)]), {
+              action: "nothing",
+              reason: `\`${label}\` went on during this run, so its own run comes next, and this one started nothing.`,
+            });
+          }
+        });
+      }
     }
   }
+
+  test("one that went on before the run started, whose own run this one replaced, holds nothing back", () => {
+    const fixed = REVIEWS["fixed a serious one, for a fresh review"];
+
+    assert.equal(after("fix-login", fixed, [IMPLEMENT], [at(IMPLEMENT, 0), at(REVIEW, 0), at(IN_PROGRESS, 1)]).action, "review-again");
+  });
+
+  test("a stop on a ticket's says what the review left and how to go on, where the maintainer looks for it", () => {
+    const { reason } = after(TICKETS, REVIEWS["leaves a finding, for the implementer"], [PARKED], [...claimed, at(PARKED, 2)]);
+
+    assert.match(reason, /left 1 finding for the implementer: Which order for equal posts\. `agent:implement` has its answers built\.\n\nAnswer in a comment/);
+  });
 });
 
-describe("a single ticket's pull request", () => {
+describe("a ticket's pull request", () => {
   const PULL_REQUEST: ReviewRunFacts["pullRequest"] = {
     state: "OPEN",
     headRefName: "agent/issue-101-1",
@@ -309,9 +350,22 @@ describe("a single ticket's pull request", () => {
 
       assert.equal(step.action, "stop", name);
       assert.equal(step.reason.split(left).length - 1, 1, `${name}: ${step.reason}`);
-      assert.match(step.reason, /add `agent:implement`/, name);
+      assert.match(step.reason, /add `agent:implement`|`agent:implement` has its answers built/, name);
     }
     assert.doesNotMatch(single({ waited: { action: "stop", reason: "A conflict." } }).reason, /finding/);
+  });
+
+  test("a run cut short names them too, and offers agent:implement only when the verdict it reads was posted", () => {
+    const review = { ...run().review!, findings: [{ summary: "A race", severity: "minor" as const, fixed: false, stop: null, answer: "Lock it." }] };
+    const push = (decision: ReviewRunFacts["push"]["decision"]) => ({ decision, reason: "", fallback: false, fallbackUrl: "" });
+    const failed = { claim: "success", review: "success", push: "failure" } as const;
+    const cancelled = { ...failed, push: "cancelled" } as const;
+    const reasons = (facts: Partial<ReviewRunFacts>) => single({ review, waited: null, ...facts }).reason;
+
+    assert.match(reasons({ jobs: failed, push: push("refuse") }), /: A race\. `agent:implement` has its answers built\.$/);
+    for (const facts of [{ jobs: failed, push: push("push") }, { jobs: failed, push: push(null) }, { jobs: cancelled, push: push(null) }]) {
+      assert.match(reasons(facts), /: A race\. Its verdict may not have reached the pull request, so add `agent:review`, not `agent:implement`\.$/);
+    }
   });
 
   test("a label does not go on while GitHub can't say whether there is a conflict; what needs none goes on", () => {

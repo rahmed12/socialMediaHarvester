@@ -1,6 +1,6 @@
 # Each factory step starts the next one
 
-On a single ticket's pull request, every run starts the next step itself before it ends, or stops at `needs-a-human` with the reason. The implementer sends every pull request to review. The review waits for CI on the commit it left, then asks for the merge, sends the pull request round again, or leaves it ready for the maintainer. Nothing waits for another workflow to notice that a run ended. [The review loop](../agents/software-factory-review-loop.md) lists what follows what. A spec's pull requests still work the older way, below, until #281 moves them over.
+On a ticket's pull request, every run starts the next step itself before it ends, or stops at `needs-a-human` with the reason. The implementer sends every pull request to review. The review waits for CI on the commit it left, then asks for the merge, sends the pull request round again, or leaves it ready for the maintainer. A spec's tickets go through the same steps, from the spec's branch and into it, one at a time: the last job of each run starts the spec's next step once the ticket merged or stopped. Nothing waits for another workflow to notice that a run ended. [The review loop](../agents/software-factory-review-loop.md) lists what follows what. A spec's final pull request still works the older way, below, until #281 moves it over.
 
 **Why not react.** Before this, a run ended, and `agent-ci-result.yml` or `agent-check-conflicts.yml` had to notice: a CI run ending, a push, a timer. That failed in ways nobody saw:
 
@@ -11,16 +11,20 @@ On a single ticket's pull request, every run starts the next step itself before 
 
 **What the count is.** A pull request gets three tries: how often `agent:review` went on since `needs-a-human` last did. That is GitHub's own history, so no comment has to be written or read to count it. A failed CI run, and findings the review leaves for the implementer, count because a review follows the work.
 
-**One rule for `agent:implement` and `agent:review`.** Before a run changes anything, it checks that its label is still on and that no `needs-a-human` went on after it. Otherwise it starts nothing. With the label off it changes nothing; after a later stop it takes the label off, since GitHub starts no run for a label that is already on, so your answer to the stop would be lost. GitHub can log one label twice and start two runs, and a run can queue behind another: without the rule the second run built a ticket again, or wiped a stop the first had made.
+**Why one ticket at a time.** A ticket always starts with the code of those before it, none that is on its way can conflict with another, and one question answers what is next: is a run on any of them, or about to be? The cost is time: a ticket that depends on nothing still waits for the review of the one before it.
+
+**The one timer.** It starts what the last job of a run would have, when GitHub lost that run. It judges by how long a label has been on: half an hour for one that waits for its run, eight hours for a run. After three starts a person takes over, or at once when the ticket has stopped.
+
+**One rule for `agent:implement` and `agent:review`.** Before a run changes anything, it checks that its label is still on and that no `needs-a-human` went on after it. Otherwise it starts nothing. With the label off it changes nothing; after a later stop it takes the label off, since GitHub starts no run for a label that is already on, so your answer to the stop would be lost. A stop that was there first is answered by the label, `agent:merge` included, and comes off as the step starts: what is on after that is always a new stop. GitHub can log one label twice and start two runs, and a run can queue behind another: without the rule the second run built a ticket again, or wiped a stop the first had made.
 
 **How a merge names its commit.** The factory's token acts as the maintainer, so a label can't say who added it, and the two mean different things: the maintainer's `agent:merge` approves whatever commit CI passes on, the factory's only the commit that was reviewed. So the review puts the label on with `GITHUB_TOKEN`, which starts no workflow, and starts `agent-merge.yml` with that commit.
 
-This replaces, for single tickets:
+This replaces, for tickets:
 
 - in [ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md), that `agent-ci-result.yml` asks whether a pull request merges, and that a draft a person made after it went ready keeps it from merging: `needs-a-human` does that. For every pull request into `main`, also **The switch**: merging is on unless the variable turns it off. Its conditions and the reasons for them stand.
-- in [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md), nothing yet.
+- two rules the factory followed for the small pull requests of [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md), which that record does not state: a person's draft kept one from merging, and the next ticket was built while another was in review. The record itself stands.
 
-An agent no longer resolves a single ticket's conflict with `main`: it stops for the maintainer.
+An agent no longer resolves a ticket's conflict with its base: it stops for the maintainer.
 
 Considered and not chosen:
 
@@ -30,4 +34,4 @@ Considered and not chosen:
 The costs:
 
 - **A job that only waits.** The review holds a runner while CI runs, usually a few minutes and at most two and three quarter hours (15 minutes for the review's own push to show, 15 for CI to start, two hours for it to run, 15 for GitHub to say whether there is a conflict), and other agents on that pull request queue behind it.
-- **A lost run is not picked up.** When GitHub loses a runner, the pull request keeps `agent:in-progress` until someone takes it off and adds the label again.
+- **A lost run on a single ticket is not picked up.** The timer looks only at labelled specs. When GitHub loses a runner, the pull request keeps `agent:in-progress` until someone takes it off and adds the label again.

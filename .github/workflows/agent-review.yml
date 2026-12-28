@@ -5,8 +5,8 @@ name: Agent — Review A Pull Request
 #
 # WHAT TRIGGERS IT
 #   Someone puts the `agent:review` label on a pull request. The
-#   implementer does this itself for every pull request it opens, and so does
-#   agent-implement-spec.yml. Add it by hand to review again, or when that
+#   implementer does this itself for every pull request it opens or changes,
+#   and agent-implement-spec.yml for one whose run was lost. Add it by hand to review again, or when that
 #   hand-off failed. On a spec's final pull request it starts a review only
 #   while a conflict an agent resolved waits for one: `check` declines any
 #   other (.sandcastle/agent-workflows/decide/may-start.ts). A run whose label
@@ -65,12 +65,13 @@ name: Agent — Review A Pull Request
 #   and carries out its answer, as
 #   docs/agents/software-factory-review-loop.md says.
 #
-#   On a single ticket's PR the `ci` job first waits for CI on the commit the
+#   On a ticket's PR, a single one's or a spec's, the `ci` job first waits for CI on the commit the
 #   review left, and the answer (decide/after-review.ts) starts the next step:
 #   the merge, the implementer or a fresh review, or it is left ready for the
-#   maintainer, or stops.
+#   maintainer, or stops. After a stop on one into a spec's branch, `finish`
+#   last starts the spec's next step.
 #
-#   On a spec's PR a pass records the commit it is for, with the risk and the
+#   On a spec's final PR a pass records the commit it is for, with the risk and the
 #   door the review stated, and `finish` last starts agent-ci-result.yml,
 #   since CI may have ended while this run was on it. A person's PR goes
 #   ready on a pass.
@@ -226,12 +227,15 @@ jobs:
             --description "Something is working on this: a factory run or a person's session" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
-          # First, so the PR never looks idle to agent-ci-result.yml in between.
+          # First, so the PR never looks idle in between.
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
-          gh pr edit "$PR_NUMBER" --remove-label "agent:review"
+          # Before the trigger: a stop counts as answered only while a step's label is on (isStopped,
+          # decide/run-state.ts), so the other way round a spec's run could take this PR for stopped. A failure ends
+          # the run here, and the finish job stops the PR and says so: going on would leave it looking stopped.
           if jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; then
-            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
           fi
+          gh pr edit "$PR_NUMBER" --remove-label "agent:review"
 
   # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
   claim:
@@ -244,7 +248,7 @@ jobs:
       contents: read # the checkout of the renderer
 
     outputs:
-      single: ${{ steps.single.outputs.single }}
+      ticket: ${{ steps.ticket.outputs.ticket }}
 
     steps:
       - name: Checkout the scripts that read GitHub, and the decision module
@@ -308,16 +312,16 @@ jobs:
           node .sandcastle/agent-workflows/decide/cli.ts review-scope < "$RUNNER_TEMP/history.json" > /tmp/review-scope.json
           cat /tmp/review-scope.json
 
-      - name: Whether it is a single ticket's, whose own run waits for CI
-        id: single
+      - name: Whether it is a ticket's, whose own run waits for CI
+        id: ticket
         env:
           FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           set -euo pipefail
           jq -n --arg headRefName "$BRANCH" --arg baseRefName "$BASE_REF" --argjson isCrossRepository "$FORK" \
             '{$headRefName, $baseRefName, $isCrossRepository}' \
-            | node .sandcastle/agent-workflows/decide/cli.ts single-ticket > "$RUNNER_TEMP/single.json"
-          echo "single=$(jq -r .single "$RUNNER_TEMP/single.json")" >> "$GITHUB_OUTPUT"
+            | node .sandcastle/agent-workflows/decide/cli.ts a-tickets > "$RUNNER_TEMP/a-tickets.json"
+          echo "ticket=$(jq -r .ticket "$RUNNER_TEMP/a-tickets.json")" >> "$GITHUB_OUTPUT"
 
       - name: Hand the ticket, the comments and the scope to the agent's job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -564,14 +568,14 @@ jobs:
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
 
-  # ── The wait for CI, on a single ticket's pull request ────────────────────
+  # ── The wait for CI, on a ticket's pull request ───────────────────────────
   # A job of its own, not part of finish: a wait in an `always()` job goes on
   # after a cancel, and a job that runs out of time can't report it.
   # `agent:in-progress` stays on, so agent-merge.yml turns a merge away.
   ci:
     needs: [claim, push]
     if: >-
-      needs.claim.outputs.single == 'true' && needs.push.outputs.fallback != 'true'
+      needs.claim.outputs.ticket == 'true' && needs.push.outputs.fallback != 'true'
     runs-on: ubuntu-24.04
     # The most GitHub allows, and more than the limits of decide/ci-wait.ts add up to, so a wait ends with its own reason.
     timeout-minutes: 360
@@ -657,6 +661,7 @@ jobs:
           sparse-checkout: |
             .github/actions/failing-log
             .github/actions/labels
+            .github/actions/next-spec-step
             .github/actions/pull-request-history
             .github/actions/review-result
             .sandcastle/agent-workflows/decide
@@ -735,7 +740,7 @@ jobs:
 
       - name: Act on the decision
         id: act
-        # On a single ticket's pull request, `merge`, `ready`, `implement`,
+        # On a ticket's pull request, `merge`, `ready`, `implement`,
         # `review`, `nothing` or `stop`. For a merge, `agent:in-progress`
         # comes off first, since agent-merge.yml merges nothing under it. Then
         # GITHUB_TOKEN puts `agent:merge` on, which starts no run, and the run
@@ -768,6 +773,8 @@ jobs:
             if [ -s "$log" ]; then cat "$log"; echo ""; fi
             printf '[Logs](%s).\n' "$RUN_URL"
             [ -s "$log" ] || printf '\n%s\n' "\`factory:status\`"
+            # Into a spec's branch: the spec's final pull request reads the risk and the door from it.
+            jq -r '.marker // empty' "$answer"
           } > "$RUNNER_TEMP/said.md"
           say() { gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"; }
 
@@ -865,12 +872,23 @@ jobs:
 
       - name: Hand over to CI's result
         # Last, once no agent is on the PR: CI may have ended during the run,
-        # when agent-ci-result.yml waited for it. A single ticket's has its next
+        # when agent-ci-result.yml waited for it. A ticket's has its next
         # step already.
-        if: always() && needs.claim.outputs.single != 'true'
+        if: always() && needs.claim.outputs.ticket != 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" \
             || echo "::warning::Could not start agent-ci-result.yml; CI's next result on this PR starts it."
+
+      - name: Start the spec's next step
+        # Last, once the labels are right: into a spec's branch, a merge closes the ticket, and that or a stop lets the
+        # spec go on. Only a warning when it fails, since the spec's timer picks it up.
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/actions/next-spec-step/next-spec-step "$PR_NUMBER" \
+            || echo "::warning::Could not start the spec's next step; its next timer run does."

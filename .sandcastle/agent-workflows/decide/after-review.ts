@@ -1,12 +1,13 @@
-// What follows a review of a single ticket's pull request, asked again and
+// What follows a review of a ticket's pull request, asked again and
 // again while agent-review.yml waits for CI on the commit the review left. No
 // GitHub calls: plain data in, an action and its reason out.
-import { conflict, tryNumber, TRIES, triesUsed, whyLeftToOthers } from "./chain.ts";
+import { conflict, tryNumber, triesUsed, whyLeftToOthers } from "./chain.ts";
 import { CI_START_LIMIT, type CiResult, ciOnHead, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequestHistory, REVIEW, short } from "./factory.ts";
+import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequestHistory, reviewedMarker, short, TRIES } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import type { ResultPullRequest } from "./results.ts";
 import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";
+import { specOfBranch } from "./spec-step.ts";
 
 export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "labelsAdded"> {
   review: ReviewResult | null;
@@ -22,7 +23,8 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
 
 /**
  * `wait`: ask again shortly, with facts read afresh.
- * `merge`: ready, then `agent:merge` for `commit` and no other.
+ * `merge`: ready, then `agent:merge` for `commit` and no other. Into a spec's branch, `marker` ends the comment: the
+ * spec's final pull request reads the risk and the door from it (merge.ts).
  * `ready`: ready, and the maintainer merges it.
  * `implement`: `agent:implement`, with the failing log when there is a `failedRun`. What the review left is in its verdict.
  * `review`: `agent:review`, for a fresh review.
@@ -31,7 +33,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
  */
 export type AfterReview =
   | { action: "wait" | "ready" | "review" | "nothing"; reason: string }
-  | { action: "merge"; commit: string; reason: string }
+  | { action: "merge"; commit: string; reason: string; marker?: string }
   | { action: "implement"; reason: string; failedRun?: number }
   | { action: "stop"; reason: string; failedRun?: number; usedUp?: true };
 
@@ -86,6 +88,17 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
   }
 
   const passed = `The review and [CI](${ci.ci.url}) both passed for ${short(pr.head)}.`;
+  const goesOn = `so \`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, take \`${MERGE}\` off if it is on, and add it yourself.`;
+  const spec = specOfBranch(pr.baseRefName);
+  // The criteria and the switch are for the default branch: the spec's final pull request is held to them.
+  if (spec !== null) {
+    return {
+      action: "merge",
+      commit: pr.head,
+      reason: `${passed} It goes into spec #${spec}'s own branch, ${goesOn}\n\n${judged.reason}`,
+      marker: reviewedMarker({ commit: pr.head, risk: judged.risk, door: judged.door }),
+    };
+  }
   const reasons = whyLeftToTheMaintainer(facts, { risk: judged.risk, door: judged.door });
   if (reasons.length > 0) {
     return {
@@ -98,9 +111,7 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
   return {
     action: "merge",
     commit: pr.head,
-    reason:
-      `${passed} It is small and safe, so \`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, ` +
-      `take \`${MERGE}\` off if it is on, and add it yourself.\n\n${judged.reason}`,
+    reason: `${passed} It is small and safe, ${goesOn}\n\n${judged.reason}`,
   };
 }
 

@@ -1,11 +1,11 @@
 // Whether agent:implement or agent:review starts an agent where it was put, asked before the run changes anything. A
 // run whose label is off does nothing, and one whose label was followed by a stop only takes it off. On a spec's final
-// pull request and on the tickets of a spec being built, an agent would go around the spec's small pull requests, so it
-// is declined there.
+// pull request an agent would go around the spec's small pull requests, so it is declined there; on a spec's ticket it
+// starts only when that ticket is the spec's next.
 // No GitHub calls: plain data in, plain data out.
 import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, type Labelled, LOOP_LABELS, PARKED, type PullRequestHistory, REVIEW, stoppedSince } from "./factory.ts";
 import { unreviewedResolutions } from "./final-pull-request.ts";
-import { type IssueState, specOfBranch } from "./spec-step.ts";
+import { nextSpecStep, specBranch, type SpecFacts, specOfBranch } from "./spec-step.ts";
 
 /**
  * `decline`: take the label off and comment the reason, which says what to do instead.
@@ -14,6 +14,8 @@ import { type IssueState, specOfBranch } from "./spec-step.ts";
  */
 export type StartAnswer =
   | { action: "start" | "decline" | "nothing"; reason: string }
+  /** On a ticket of a spec being built: from the latest commit of `branch`, and into it. */
+  | { action: "start"; spec: number; branch: string; reason: string }
   | { action: "withdraw"; labels: string[]; reason: string };
 
 /**
@@ -35,6 +37,9 @@ function noLongerAsked(label: string, facts: Labelled): StartAnswer | null {
 const ASK_FOR_A_CHANGE =
   "To have something changed, comment on its ticket saying what is wrong, then reopen the ticket, or tell Claude in a " +
   "chat session. The change arrives as a small pull request of its own.";
+
+const INTO_THE_DEFAULT_BRANCH =
+  "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.";
 
 const declined = (label: string, why: string, instead: string): StartAnswer => ({
   action: "decline",
@@ -79,35 +84,66 @@ export function mayReview(facts: ReviewFacts): StartAnswer {
 }
 
 export interface TicketFacts extends Labelled {
-  /** The issue the ticket is a sub-issue of, its spec; null when it has none. */
-  parent: { number: number; state: IssueState; labels: string[] } | null;
+  ticket: number;
+  /** The spec it is a sub-issue of, as its next step reads it; null when it has none. */
+  spec: SpecFacts | null;
 }
 
 export function mayImplementTicket(facts: TicketFacts): StartAnswer {
   const off = noLongerAsked(IMPLEMENT, facts);
   if (off) return off;
-  const { parent } = facts;
-  if (parent === null) return { action: "start", reason: "It belongs to no spec." };
-  // The labels stay on a closed spec, and nothing builds its tickets.
-  if (parent.state === "OPEN") {
-    // First, as in nextSpecStep: the factory leaves a spec with both to whoever works on it.
-    if (parent.labels.includes(IN_PROGRESS)) {
-      return declined(
-        IMPLEMENT,
-        `this ticket's spec, #${parent.number}, carries \`${IN_PROGRESS}\`, so it is being built by hand, on a branch of its own. ` +
-          "Built here, the ticket would go into the default branch, and might be built twice.",
-        "Ask for it in that chat session. If nothing is working on the spec any more, take " +
-          `\`${IN_PROGRESS}\` off it first.`,
-      );
-    }
-    if (parent.labels.includes(IMPLEMENT_SPEC)) {
-      return declined(
-        IMPLEMENT,
-        `the factory builds this ticket with its spec, #${parent.number}, in a pull request into the spec's branch. ` +
-          "Built here, it would go into the default branch, and might be built twice.",
-        `It gets its turn by itself; when it carries \`${PARKED}\`, take that off to put it back in line. ${ASK_FOR_A_CHANGE}`,
-      );
-    }
+  if (facts.spec === null) return { action: "start", reason: "It belongs to no spec." };
+  const { number, state, labels } = facts.spec.spec;
+  // The labels stay on a closed spec, and nothing builds its tickets. Its final merge deletes the branch.
+  if (state !== "OPEN") {
+    if (!facts.spec.branchExists) return { action: "start", reason: `Its spec, #${number}, is closed, and has no branch.` };
+    return declined(
+      IMPLEMENT,
+      `its spec, #${number}, is closed, but its branch, \`${specBranch(number)}\`, is not merged yet. ${INTO_THE_DEFAULT_BRANCH}`,
+      `Reopen #${number} and put \`${IMPLEMENT_SPEC}\` on it if it is off, and the factory builds this ticket when it is its turn. ` +
+        "If you gave the spec up, delete that branch first.",
+    );
   }
-  return { action: "start", reason: `Nothing is building its spec, #${parent.number}.` };
+  // First, as in nextSpecStep: the factory leaves a spec with both to whoever works on it.
+  if (labels.includes(IN_PROGRESS)) {
+    return declined(
+      IMPLEMENT,
+      `this ticket's spec, #${number}, carries \`${IN_PROGRESS}\`, so it is being built by hand, on a branch of its own. ` +
+        "Built here, the ticket would go into the default branch, and might be built twice.",
+      "Ask for it in that chat session. If nothing is working on the spec any more, take " +
+        `\`${IN_PROGRESS}\` off it first.`,
+    );
+  }
+  if (labels.includes(IMPLEMENT_SPEC)) {
+    const next = nextSpecStep(asIfNotAsked(facts.spec));
+    if (next.action === "build" && next.ticket === facts.ticket) {
+      return { action: "start", spec: number, branch: specBranch(number), reason: next.reason };
+    }
+    return declined(
+      IMPLEMENT,
+      `the factory builds this ticket with its spec, #${number}, one ticket at a time, and it is not this one's turn. ${next.reason}`,
+      `It gets its turn by itself. If it carries \`${PARKED}\`, take that off to put it back in line, or, when its pull request is open, add the label there instead. ${ASK_FOR_A_CHANGE}`,
+    );
+  }
+  if (facts.spec.branchExists) {
+    return declined(
+      IMPLEMENT,
+      `its spec, #${number}, has a branch of its own, \`${specBranch(number)}\`, which is not merged yet. ${INTO_THE_DEFAULT_BRANCH}`,
+      `Put \`${IMPLEMENT_SPEC}\` on #${number}, and the factory builds this ticket when it is its turn. If it carries \`${PARKED}\`, take that off too.`,
+    );
+  }
+  return { action: "start", reason: `Nothing is building its spec, #${number}.` };
 }
+
+/**
+ * The label only asks. Two tickets that carry it at once then get the same answer, so exactly one of them starts. On
+ * a stopped ticket it answers the stop, as taking `needs-a-human` off does.
+ */
+const asIfNotAsked = (spec: SpecFacts): SpecFacts => ({
+  ...spec,
+  tickets: spec.tickets.map((ticket) => {
+    const answered = [IMPLEMENT, PARKED].every((label) => ticket.labels.includes(label)) && !stoppedSince(IMPLEMENT, ticket);
+    const off = answered ? [IMPLEMENT, PARKED] : [IMPLEMENT];
+    return { ...ticket, labels: ticket.labels.filter((label) => !off.includes(label)), lastUnparkedAt: answered ? spec.now : ticket.lastUnparkedAt };
+  }),
+});
