@@ -36,7 +36,7 @@ You start it with the label `agent:implement-spec` on the spec, and merge the fi
 - **Then the factory has finished**, and `agent:implement-spec` comes off the spec. So with the label on, it is working on the spec; with it off, nothing of the spec starts by itself.
 - **When its CI fails, or it conflicts with `main`**: it stops at `needs-a-human`, with the failing log. No agent tries to fix it. For a failure, say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, or write a new ticket in the spec. Then put `agent:implement-spec` on the spec. For a conflict, merge `main` into the spec's branch, or ask Claude for that in a chat session, then add `agent:merge` to the pull request.
 - **When you add a ticket to the spec**, put `agent:implement-spec` on again. The pull request is a draft again as soon as that ticket's build starts. [Reopening one](#asking-for-a-change) makes it a draft at once. Once the ticket's pull request merged, it is added to the list, your ticks stay, and the whole is tested again.
-- **When you reopen the spec after it merged** and label it, its open tickets are built on a new branch from `main`, and a second final pull request takes them there. It lists only the small pull requests since the first. Whether it merges itself still depends on every ticket and pull request of the spec, so a stop from before leaves it to you. With nothing new to merge, the factory says so on the spec instead.
+- **When you reopen the spec after it merged** and label it, its open tickets are built on a new branch from `main`, and a second final pull request takes them there. It lists only the small pull requests since the first. Whether it merges itself still depends on every ticket and small pull request of the spec, so one that ever stopped leaves it to you. A stop on the first final pull request doesn't count. With nothing new to merge, the factory says so on the spec instead.
 
 ## Asking for a change
 
@@ -47,7 +47,9 @@ Ask any time before the final pull request merges. What to do depends on the tic
 | Still open | Tell Claude in a chat session, or comment on the pull request and label it `agent:implement` | Tell Claude in a chat session |
 | Merged | Tell Claude in a chat session, or [reopen the ticket](#reopening-a-ticket-holds-the-spec) and say there what is wrong | Tell Claude in a chat session |
 
-A change to an open pull request is made on that pull request. A change to a merged one arrives as a new small pull request into the spec's branch, with its own review and CI, and the final pull request is a draft until the whole has passed CI again. Every fix follows [the three rules](fixing-a-mistake.md). The session's own steps are in [Building a spec by hand](building-a-spec-by-hand.md#a-change-asked-for-in-chat).
+A change to an open pull request is made on that pull request. A change to a merged one arrives as a new small pull request into the spec's branch, with its own review and CI, and the final pull request is a draft until the whole has passed CI again. Every fix follows [the three rules](fixing-a-mistake.md).
+
+**In a chat session**, say which ticket and what should be different, such as "On #157, keep the old words in the page's title". It works the same for a spec built either way: Claude finds the spec's branch, holds what could merge meanwhile, makes the change and lets the spec go on. Its steps are in [Building a spec by hand](building-a-spec-by-hand.md#a-change-asked-for-in-chat).
 
 ### Reopening a ticket holds the spec
 

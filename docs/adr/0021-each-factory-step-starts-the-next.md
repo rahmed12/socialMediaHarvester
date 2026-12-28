@@ -19,6 +19,8 @@ On a ticket's pull request, every run starts the next step itself before it ends
 
 **One rule for `agent:implement` and `agent:review`.** Before a run changes anything, it checks that its label is still on and that no `needs-a-human` went on after it. Otherwise it starts nothing. With the label off it changes nothing; after a later stop it takes the label off, since GitHub starts no run for a label that is already on, so your answer to the stop would be lost. A stop that was there first is answered by the label, `agent:merge` included, and comes off as the step starts: what is on after that is always a new stop. GitHub can log one label twice and start two runs, and a run can queue behind another: without the rule the second run built a ticket again, or wiped a stop the first had made.
 
+**How an agent tells a status line from an answer.** Agents take comments by the maintainer as instructions, and `FACTORY_PAT` writes as the maintainer. So what no agent should read is written with `GITHUB_TOKEN`, as `github-actions[bot]`, whose comments agents don't get. Before, a tag in the text said so, and every reader had to look for it. The cost: those comments notify the maintainer as the bot's.
+
 **How a merge names its commit.** The factory's token acts as the maintainer, so a label can't say who added it, and the two mean different things: the maintainer's `agent:merge` approves whatever commit CI passes on, the factory's only the commit that passed: its review and CI, or for a spec's final one, CI. So the review, or the spec's run, puts the label on with `GITHUB_TOKEN`, which starts no workflow, and starts `agent-merge.yml` with that commit.
 
 This replaces:
@@ -27,7 +29,7 @@ This replaces:
 - in the same record, the conditions for a spec's final pull request. The size counts by the spec's tickets, and a stop on any of its tickets or pull requests counts instead of the risk and door each small review stated. A commit still has to come from a small pull request the factory reviewed. The cost: a reviewer's opinion that a small ticket is a bit risky, without a stop reason, doesn't reach the final one.
 - two rules the factory followed for the small pull requests of [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md), which that record does not state: a person's draft kept one from merging, and the next ticket was built while another was in review. The record itself stands.
 
-An agent no longer resolves a conflict with the base, nor fixes a final pull request's failed CI: both stop for the maintainer. On a final one the exception in ADR 0020 is the maintainer's to use.
+The workflows that reacted are deleted, with the ones that resolved a conflict with the base and fixed a final pull request's failed CI: both now stop for the maintainer. On a final one the exception in ADR 0020 is the maintainer's to use.
 
 Considered and not chosen:
 

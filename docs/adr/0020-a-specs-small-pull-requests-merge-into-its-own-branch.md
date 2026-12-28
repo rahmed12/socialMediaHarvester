@@ -1,5 +1,7 @@
 # A spec's small pull requests merge into its own branch, and a person merges the spec
 
+[ADR 0021](0021-each-factory-step-starts-the-next.md) replaces one part of this: the factory no longer resolves a conflict with `main`, so the exception below is for a person, or a chat session they ask. It also says when a spec's final pull request merges itself.
+
 Each ticket of a spec gets its own small pull request into the spec's branch. It merges there without a person once its review and CI have both passed, and the next ticket starts from that code. One final pull request takes the spec's branch to `main`. A person merges it, unless every small pull request was tiny and safe ([ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md)). The factory and `/implement-spec` both work this way. [Building a spec](../agents/software-factory-building-a-spec.md) describes the flow.
 
 **Why small ones merge themselves, whatever their points, risk or files.** The spec's branch is not `main`: nothing there is released, and it all passes the final pull request before it is. Waiting for a person would hold up every ticket that needs an earlier one's code. A merged pull request can still be reviewed, and a change to it is one more small pull request.

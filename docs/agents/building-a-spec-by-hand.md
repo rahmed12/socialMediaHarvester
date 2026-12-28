@@ -115,4 +115,4 @@ gh pr list --state all --base <the spec's branch> --limit 200 --json number,stat
   5. When the person withdraws the request, close the pull request if there is one, and do step 3.
 - It merged, and the ticket was reopened: that [holds the spec](software-factory-building-a-spec.md#reopening-a-ticket-holds-the-spec) until `agent:implement-spec` is on it again. Put what the person asks for on the ticket as a comment, and the label on the spec when they want it to start: the factory then builds the change. To make it in the session instead, close the ticket and go on as above, from step 1.
 
-**The final pull request has merged**: nothing is left to add to. The change needs a new ticket.
+**The final pull request has merged**: nothing is left to add to. The change needs a new ticket, or on a spec built by the factory, [its ticket and spec reopened](software-factory-building-a-spec.md#reopening-a-ticket-holds-the-spec).
