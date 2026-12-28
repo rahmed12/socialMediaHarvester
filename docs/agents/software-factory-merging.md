@@ -19,7 +19,7 @@ Add `agent:merge` to a factory pull request, into `main` or a spec's branch, and
 
 **Add it once the agents have finished.** The step waits for CI only. When it finds `agent:in-progress`, `agent:review` or `agent:implement` on the pull request, at its start or while it waits, it takes `agent:merge` off, merges nothing, and comments to add it again when the agent has finished. That is not a stop: `needs-a-human` stays as it was, on or off.
 
-**A spec's final pull request waits for the whole spec.** While one of its tickets, or a pull request into its branch, is open, the label comes off with a comment naming what is open.
+**A spec's final pull request waits for the whole spec.** While one of its tickets, or a pull request into its branch, is open, the label comes off with a comment naming what is open. So [reopening a ticket](software-factory-building-a-spec.md#reopening-a-ticket-holds-the-spec) also stops a merge that already waits.
 
 **`needs-a-human` stops the merge when it went on after `agent:merge`**, even when another run has taken it off since. One that was already on is answered by your label, and comes off as the step starts, before it waits for CI.
 

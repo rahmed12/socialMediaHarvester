@@ -24,7 +24,7 @@ You start it with the label `agent:implement-spec` on the spec, and merge the fi
 - **A pull request per ticket**: each ticket is built on `agent/issue-<n>-<run id>`, from the tip of the spec's branch, `agent/spec-<n>`, which the spec's run cuts from `main` before the first one gets its label, so a ticket the factory started never goes into `main`, also when the spec's label comes off or the spec is closed right then. It goes through [the review loop](software-factory-review-loop.md) like any other, and the ticket closes when it [merges into the spec's branch](software-factory-merging.md#into-a-specs-branch).
 - **Merged, but the ticket is still open**, because a run was lost or you merged it yourself: the next run closes the ticket instead of building it again, also when it carries `needs-a-human`. What counts is the ticket's newest pull request, opened after the ticket was last reopened; one opened before that doesn't, and the ticket is built again. Nor does one closed without merging while another for the ticket is open or merged, as when a review's rejected push opened a second one and you kept either.
 - **A pull request that can't pass**: once it carries `needs-a-human`, the next run puts the label and the reason on its ticket too. Only the tickets that depend on it wait. Go on [with a label there](software-factory.md#the-labels-and-who-adds-them); its merge closes the ticket and starts the spec's next step.
-- **A pull request you close without merging**: the next run puts `needs-a-human` on its ticket, and it waits for you. Say on the ticket what should be different, take the label off, or reopen the ticket if you closed it, and put `agent:implement-spec` on the spec if it is off, and it is built again. To go on with that pull request instead, reopen it and add `agent:review` to it.
+- **A pull request you close without merging**: the next run puts `needs-a-human` on its ticket, and it waits for you. Say on the ticket what should be different, take the label off, reopen the ticket if you closed it, then put `agent:implement-spec` on the spec if it is off, as it is after reopening, and it is built again. To go on with that pull request instead, reopen it and add `agent:review` to it.
 
 ## The final pull request
 
@@ -35,7 +35,7 @@ You start it with the label `agent:implement-spec` on the spec, and merge the fi
 - **Who merges it**: you, unless the whole spec was [small and safe](software-factory-merging.md#a-specs-final-pull-request): then the run adds `agent:merge`. Otherwise its comment says why it is yours.
 - **Then the factory has finished**, and `agent:implement-spec` comes off the spec. So with the label on, it is working on the spec; with it off, nothing of the spec starts by itself.
 - **When its CI fails, or it conflicts with `main`**: it stops at `needs-a-human`, with the failing log. No agent tries to fix it. For a failure, say what is wrong on the ticket it belongs to and reopen that, or write a new ticket in the spec, and put `agent:implement-spec` on the spec. For a conflict, merge `main` into the spec's branch, or ask Claude for that in a chat session, then add `agent:merge` to the pull request.
-- **When you add a ticket to the spec, or reopen one**, put `agent:implement-spec` on again. The pull request is a draft again as soon as that ticket's build starts. Once it merged, it is added to the list, your ticks stay, and the whole is tested again.
+- **When you add a ticket to the spec**, put `agent:implement-spec` on again. The pull request is a draft again as soon as that ticket's build starts. [Reopening one](#asking-for-a-change) makes it a draft at once. Once the ticket's pull request merged, it is added to the list, your ticks stay, and the whole is tested again.
 
 ## Asking for a change
 
@@ -44,13 +44,21 @@ Ask any time before the final pull request merges. What to do depends on the tic
 | The ticket's pull request | Built by the factory | Built with `/implement-spec` |
 | --- | --- | --- |
 | Still open | Tell Claude in a chat session, or comment on the pull request and label it `agent:implement` | Tell Claude in a chat session |
-| Merged | Tell Claude in a chat session, or comment on the ticket saying what is wrong, then reopen it | Tell Claude in a chat session |
+| Merged | Tell Claude in a chat session, or [reopen the ticket](#reopening-a-ticket-holds-the-spec) and say there what is wrong | Tell Claude in a chat session |
 
-A change to an open pull request is made on that pull request. A change to a merged one arrives as a new small pull request into the spec's branch, with its own review and CI, and the final pull request is a draft from when its build starts until the whole has passed CI again. Put `agent:implement-spec` on the spec if it is off, and the reopened ticket is built, by the timer at the latest. The agent reads your comment as part of the ticket, and it closes when the new pull request merges. Every fix follows [the three rules](fixing-a-mistake.md). The session's own steps are in [Building a spec by hand](building-a-spec-by-hand.md#a-change-asked-for-in-chat).
+A change to an open pull request is made on that pull request. A change to a merged one arrives as a new small pull request into the spec's branch, with its own review and CI, and the final pull request is a draft until the whole has passed CI again. Every fix follows [the three rules](fixing-a-mistake.md). The session's own steps are in [Building a spec by hand](building-a-spec-by-hand.md#a-change-asked-for-in-chat).
+
+### Reopening a ticket holds the spec
+
+Reopening starts nothing. `agent-hold-spec.yml` takes `agent:implement-spec` off the spec, makes the final pull request a draft, and comments on the ticket within about a minute:
+
+- **On hold**: no other ticket starts, and nothing of the spec merges into `main`. An `agent:merge` that already waits on the final pull request comes off at its next look, at most half a minute later.
+- **What still finishes**: a ticket whose build has started goes on through review and CI, and merges into the spec's branch.
+- **To go on**: take days if you like to say on the ticket what should change. Wait for the factory's comment, then put `agent:implement-spec` on the spec. The ticket is built from its description and comments as they are at that moment, and closes when its new pull request merges. If it carries `needs-a-human`, take that off too.
 
 Three limits:
 
-1. **After the final pull request has merged, reopening a ticket does nothing.** A later fix needs a new ticket.
+1. **After the final pull request has merged, reopening a ticket does nothing**, and nor does it on a spec the factory was never asked to build. After the merge, a fix needs a new ticket.
 2. **Reopening a ticket built with `/implement-spec` starts nothing**, and leaves the final pull request as it is. Tell Claude in a chat session instead.
 3. **No agent reviews how all the tickets fit together**: see [The final pull request](#the-final-pull-request).
 
@@ -64,7 +72,7 @@ Three limits:
 
 The local `/implement-spec` stops when the spec carries `agent:implement-spec`, and otherwise puts `agent:in-progress` on the spec. The factory skips a spec carrying that label, and says so on the spec once. Its pull requests are on branches outside `agent/`, so the factory leaves them alone: [Building a spec by hand](building-a-spec-by-hand.md).
 
-`agent:implement` on one ticket starts only what the spec would do next: with `agent:implement-spec` on, a ticket whose turn it is. Otherwise the label comes off, with a comment saying what to do instead: on a ticket whose turn it is not, on one whose spec is built by hand, and on one whose spec has a branch that is not merged yet, also when that spec is closed, since it would go into `main` without the code of the others. `agent:explore` ends in the same label, so the same holds there. Any other ticket is built as usual.
+`agent:implement` on one ticket starts only what the spec would do next: with `agent:implement-spec` on, a ticket whose turn it is. Otherwise the label comes off, with a comment saying what to do instead: on a ticket whose turn it is not, on one whose spec is built by hand, and on one whose spec has a branch that is not merged yet, also when that spec is closed, since it would go into `main` without the code of the others. `agent:explore` ends in the same label, so the same holds there. Any other ticket is built as usual, also one of a spec nobody has started, without its label or a branch: that one goes into `main` as a single ticket.
 
 ## Local edits to the skills
 

@@ -1,6 +1,6 @@
 # The software factory
 
-Seven GitHub Actions workflows that run Claude Code unattended (AFK) on this repository, each in its own throwaway runner, and three with no agent. A label starts most of them. A pull request goes into `main`, or for a spec's ticket into the spec's branch. Ported from the AI Hero cohort's `cohort-005-project` for this Maven build.
+Seven GitHub Actions workflows that run Claude Code unattended (AFK) on this repository, each in its own throwaway runner, and four with no agent. A label starts most of them. A pull request goes into `main`, or for a spec's ticket into the spec's branch. Ported from the AI Hero cohort's `cohort-005-project` for this Maven build.
 
 | For | Read |
 | --- | --- |
@@ -23,6 +23,7 @@ Seven GitHub Actions workflows that run Claude Code unattended (AFK) on this rep
 | `agent-fix-spec.yml` | Only the Run button | Sends an agent to fix a failed CI run on a spec's final pull request. Nothing starts it any more: a failure [stops for you](software-factory-building-a-spec.md#the-final-pull-request). |
 | `agent-review.yml` | `agent:review` on a pull request; [not on a spec's final one](software-factory-building-a-spec.md#the-final-pull-request) | Reviews from a cold checkout (diff, standards, the ticket the PR closes and its comments from people with write access, and what was settled on the PR; for a spec's PR, the spec with each of its tickets), fixes as commits what leaves behaviour as it is, answers easy questions, [leaves the rest](software-factory-review-loop.md#what-the-review-does-with-a-finding) for the implementer or, with a stop reason, for you, marks each finding serious or minor, and states the risk and the door of the change, each with a reason. A [push job](#the-push-job) pushes the fixes and posts the verdict and the inline comments, then, on a ticket's, the run waits for CI and [starts what follows](software-factory-review-loop.md#a-tickets-pull-request). On any other, the finish job acts on [what the review means](software-factory-review-loop.md#a-persons-pull-request): on a pass it records the commit the result is for, and marks a person's pull request ready, another review follows a round, `needs-a-human` otherwise. Fixes that went to a fallback branch because the PR's branch moved get `needs-a-human` too, on both pull requests, for you to keep one of the two: both close the same ticket and carry its `points:<N>` label. |
 | `agent-implement-spec.yml` | `agent:implement-spec` on a spec issue; the last job of each run on one of its tickets or pull requests; a 15-minute timer, as the backup; or the Run button | Takes the spec's [next step](software-factory-building-a-spec.md): puts `agent:implement` on its next ticket, one at a time, closes a merged one, or puts `needs-a-human` on one that stopped. A spec with no sub-issues first gets its tickets written by the `to-tickets` skill's rules, in an agent job, and created by a job that checks them first. With every ticket closed, it opens the final draft pull request to `main`, waits for its CI, marks it ready, and [asks for its merge or leaves it to you](software-factory-merging.md#a-specs-final-pull-request). Then, or when nothing can go on, it says so and takes the label off. |
+| `agent-hold-spec.yml` | Reopening an issue | No agent. On a ticket of a spec that has not merged, it [holds the spec](software-factory-building-a-spec.md#reopening-a-ticket-holds-the-spec) until you label that again. On any other issue it changes nothing. |
 
 ## The labels, and who adds them
 
@@ -34,7 +35,7 @@ Seven GitHub Actions workflows that run Claude Code unattended (AFK) on this rep
 
 Three stops are not on a factory's small pull request, so a label on that can't answer them:
 
-- **On a spec's ticket without an open pull request**: take `needs-a-human` off the ticket, and put `agent:implement-spec` on the spec if it is off. When it is the ticket's turn and the spec has its label, `agent:implement` on the ticket does the same.
+- **On a spec's ticket without an open pull request**: take `needs-a-human` off the ticket, reopen it if it is closed, then put `agent:implement-spec` on the spec if it is off, as it is after reopening. When it is the ticket's turn and the spec has its label, `agent:implement` on the ticket does the same.
 - **On a spec's final pull request**: settle what its comment says, then add `agent:merge` to it, which merges it once CI passes, or `agent:implement-spec` to the spec, which builds what is open, tests the whole again and leaves it ready for you. Either takes `needs-a-human` off as it starts. `agent:implement` and `agent:review` are turned away there.
 - **On the spec itself**, after a step that failed: `agent:implement-spec` starts it again, but leaves `needs-a-human` on. Take that off too, or a later failure is not said.
 

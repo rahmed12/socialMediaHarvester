@@ -66,7 +66,7 @@ describe("agent:implement on a pull request", () => {
       reason:
         "`agent:implement` came off and nothing was started: this pull request's branch is spec #100's own, which changes only " +
         "through small pull requests, never by a direct push.\n\n" +
-        "To have something changed, comment on its ticket saying what is wrong, then reopen the ticket and put `agent:implement-spec` on the spec if it is off, or tell Claude in a " +
+        "To have something changed, reopen its ticket, which holds the spec, comment there what is wrong, and put `agent:implement-spec` on the spec when you are ready, or tell Claude in a " +
         "chat session. The change arrives as a small pull request of its own.",
     });
   });
@@ -82,7 +82,7 @@ describe("agent:review on a pull request", () => {
 
     assert.equal(answer.action, "decline");
     assert.match(answer.reason, /^`agent:review` came off and nothing was started: .* no agent reviews the whole/);
-    assert.match(answer.reason, /reopen the ticket and put `agent:implement-spec` on the spec if it is off, or tell Claude in a chat session/);
+    assert.match(answer.reason, /reopen its ticket, which holds the spec, .* put `agent:implement-spec` on the spec when you are ready, or tell Claude in a chat session/);
   });
 
   test("starts on a final one while a conflict an agent resolved waits for its review, and not once that passed", () => {

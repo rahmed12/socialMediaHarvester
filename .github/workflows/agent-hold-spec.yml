@@ -1,0 +1,106 @@
+name: Agent — Hold A Spec
+
+# Reopening a ticket of a spec means "hold": nothing of the spec starts or
+# merges into `main` until you label the spec again. No agent runs here.
+#
+# WHAT TRIGGERS IT
+#   Any issue that is reopened. Only you reopen one: no step of the factory
+#   does. One that ever reopens a ticket itself has to say so, or it holds its
+#   own spec.
+#
+# WHAT IT DOES
+#   Asks the decision module (.sandcastle/agent-workflows/decide/hold-spec.ts)
+#   whether the ticket has a spec the factory is building or has not merged yet.
+#   Then it takes `agent:implement-spec` off the spec, makes the final pull
+#   request a draft and says on the ticket how to go on. That is enough:
+#     - with the label off, no run starts another ticket
+#     - a run that waits for the final pull request's CI, and an `agent:merge`
+#       that waits on it, look at the spec every half minute, and end when one
+#       of its tickets is open
+#   docs/agents/software-factory-building-a-spec.md, "Asking for a change".
+#
+# WHAT IT NEEDS
+#   secrets.FACTORY_PAT — reads the spec, labels, comments, and the draft.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkout.
+
+on:
+  issues:
+    types: [reopened]
+
+permissions:
+  contents: read # the checkout
+
+# No `concurrency`: in the spec's own group it would wait for the run it is to
+# hold, and two of these at once do the same.
+
+jobs:
+  hold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    env:
+      GH_REPO: ${{ github.repository }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Checkout the decision module and the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/render-issue
+            .github/actions/spec-facts
+            .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Hold its spec
+        id: hold
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/hold.json"
+          # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+          spec="$(gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ISSUE_NUMBER" -f query='
+            query($owner: String!, $repo: String!, $n: Int!) {
+              repository(owner: $owner, name: $repo) { issue(number: $n) { parent { number } } }
+            }' --jq '.data.repository.issue.parent.number // empty')"
+          echo null > "$RUNNER_TEMP/spec-facts.json"
+          if [ -n "$spec" ]; then .github/actions/spec-facts/read-spec "$spec" "$RUNNER_TEMP/spec-facts.json"; fi
+          jq --argjson ticket "$ISSUE_NUMBER" '{$ticket, spec: .}' "$RUNNER_TEMP/spec-facts.json" \
+            | node .sandcastle/agent-workflows/decide/cli.ts hold-spec > "$answer"
+          jq -r .reason "$answer"
+          case "$(jq -r .action "$answer")" in
+            nothing) exit 0 ;;
+            hold) ;;
+            *)
+              echo "::error::The decision module gave an answer this step does not know."
+              exit 1
+              ;;
+          esac
+
+          # First: from here on nothing new starts.
+          gh issue edit "$spec" --remove-label "agent:implement-spec"
+          # Without a branch, `agent:implement` on a ticket of a spec that has lost its label builds it into the default branch.
+          if [ "$(jq .branchExists "$RUNNER_TEMP/spec-facts.json")" != true ]; then .github/actions/spec-facts/cut-branch "$spec"; fi
+          final="$(jq -r '.pullRequest // empty' "$answer")"
+          if [ -n "$final" ]; then gh pr ready --undo "$final"; fi
+          { jq -r .reason "$answer"; printf '\n[Logs](%s).\n\n%s\n' "$RUN_URL" "\`factory:status\`"; } > "$RUNNER_TEMP/said.md"
+          gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/said.md"
+
+      - name: Say that it is not held
+        # Not failure(), which is false when the job ran out of time.
+        if: always() && steps.hold.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          printf '%s\n' "This ticket was reopened, but holding its spec failed — [logs](${RUN_URL}). If it belongs to a spec, take \`agent:implement-spec\` off that yourself, and make its final pull request a draft, or the factory goes on. Without a spec there is nothing to do." "" \
+            "\`factory:status\`" > "$RUNNER_TEMP/said.md"
+          gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/said.md"

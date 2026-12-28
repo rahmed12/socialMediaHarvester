@@ -10,6 +10,7 @@ import { isTheFactorysToChange, sendToReview } from "./chain.ts";
 import { finalMerge, finalStep } from "./final-step.ts";
 import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mayFixSpec } from "./fix-spec.ts";
+import { holdSpec } from "./hold-spec.ts";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
 import { mergeOrLeave } from "./merge.ts";
 import { afterMergeRun, nextMergeStep } from "./merge-step.ts";
@@ -25,6 +26,7 @@ import { afterUpdate, checkConflicts, mayUpdate } from "./update-branch.ts";
 const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   "spec-step": nextSpecStep,
   "next-ticket": afterRunOnPullRequest,
+  "hold-spec": holdSpec,
   push: pushOrRefuse,
   results: resultsAnswer,
   "fix-spec": mayFixSpec,
