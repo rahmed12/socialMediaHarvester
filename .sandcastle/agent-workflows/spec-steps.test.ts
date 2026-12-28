@@ -1,6 +1,7 @@
 // Runs what takes a spec from one ticket to the next: which facts are read, and which labels, comments and runs follow.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { AT, labelled, labels, LATER, off, on, pullRequest, run, spec, type Test, ticket, TIP } from "./spec-github.ts";
 import { stepScript } from "./workflow-step.ts";
 
@@ -214,4 +215,14 @@ test("the timer starts one run for each labelled spec, also when one could not b
 
   assert.equal(started.status, 0, started.stderr);
   assert.deepEqual(started.calls, ["workflow run agent-implement-spec.yml --ref main -f spec_issue=200"]);
+});
+
+test("each run on a pull request ends by starting the spec's next step, however it went", () => {
+  for (const workflow of ["agent-review.yml", "agent-implement-pr.yml", "agent-merge.yml"]) {
+    const text = readFileSync(new URL(`../../.github/workflows/${workflow}`, import.meta.url), "utf8");
+    const last = text.slice(text.lastIndexOf("      - name: "));
+
+    assert.match(last, /^ +- name: Start the spec's next step\n/, workflow);
+    assert.match(last, /\n {8}if: always\(\)\n/, workflow);
+  }
 });

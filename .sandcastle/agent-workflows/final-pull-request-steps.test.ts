@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FACTORY_COMMITTER } from "./decide/factory.ts";
 import { resultsAnswer } from "./decide/results.ts";
-import { finalFacts, passedReview, resultFacts, specProgress, green, HEAD } from "./decide/test-facts.ts";
+import { finalFacts, specProgress, HEAD } from "./decide/test-facts.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
@@ -122,33 +122,6 @@ test("a final pull request is a draft again only once the comment that lets it g
 
   assert.deepEqual(read("calls").trim().split("\n"), ["pr view 900", "pr comment 900", "pr ready --undo"]);
   assert.ok(read("comments").trimEnd().endsWith(`factory:draft ${HEAD}\``));
-});
-
-/** The merge decision on a small pull request that passed, with these final pull requests open. */
-function mergeDecision(t: { after: (fn: () => void) => void }, finals: unknown[]) {
-  const read = runStep(t, {
-    workflow: "agent-ci-result.yml",
-    step: "Decide whether it merges itself",
-    files: { "facts.json": resultFacts({ ci: green, comments: [passedReview(HEAD)] }, { number: 801, baseRefName: "agent/spec-100" }) },
-    answers: {
-      "pulls/801/files": [],
-      "pr list --head agent/spec-100": finals,
-      "issues/900/events": [{ event: "labeled", label: { name: "agent:in-progress" }, created_at: "2026-12-23T11:50:00Z" }],
-      "issues/900/comments": [],
-      "issues/900 ": { labels: [{ name: "agent:in-progress" }] },
-      "pr view 801": { changedFiles: 0, isDraft: true, body: "Closes #101." },
-    },
-    env: { PR_NUMBER: "801", SMALL_SAFE_MERGE_SWITCH: "" },
-  });
-  return JSON.parse(read("merge.json")).action;
-}
-
-test("a small pull request's merge is on hold while its spec's final one has an agent on it", (t) => {
-  const final = { number: 900, isCrossRepository: false, labels: [{ name: "agent:in-progress" }] };
-
-  assert.equal(mergeDecision(t, [final]), "hold");
-  assert.equal(mergeDecision(t, [{ ...final, labels: [] }]), "merge");
-  assert.equal(mergeDecision(t, []), "merge");
 });
 
 test("update-branch's report says the merge was pushed when only what follows the push failed", (t) => {

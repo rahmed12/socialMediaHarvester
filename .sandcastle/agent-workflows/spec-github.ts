@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { IMPLEMENT_SPEC } from "./decide/factory.ts";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 export const TIP = "c0ffee0000000000000000000000000000000000";
@@ -76,7 +77,7 @@ export const ticket = (number: number, more: object = {}) => ({
 });
 
 /** What GitHub says of spec 100. */
-export function spec({ tickets = [ticket(101)], on = ["agent:implement-spec"], tip = TIP as string | null, into = [] as object[], events = {} } = {}): Record<string, unknown> {
+export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP as string | null, into = [] as object[], events = {} } = {}): Record<string, unknown> {
   return {
     "query($owner: String!, $repo: String!, $n: Int!, $branch": {
       data: {

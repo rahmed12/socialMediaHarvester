@@ -277,18 +277,21 @@ test("the job has time for every wait after another, so the last one still ends 
 const finish = (t: Parameters<typeof runStep>[0], env: Record<string, string>, poll: Poll = {}) =>
   runStep(t, { step: "Report back on the pull request", polls: [poll], env: { GH_TOKEN: "pat", JOB_RESULT: "success", ACTION: "", REASON: "", ...env } });
 
+/** Both agent labels come off first: left on, neither would start anything when it is added again. */
+const STOPPED = ["--remove-label agent:implement", "--remove-label agent:review", "--add-label needs-a-human"].map((edit) => `pat: pr edit 900 ${edit}`).concat("pat: pr comment 900");
+
 test("a stop puts needs-a-human on, with the reason", (t) => {
   const run = finish(t, { ACTION: "stop", REASON: "CI failed." });
 
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(run.calls, ["pat: pr edit 900 --add-label needs-a-human", "pat: pr comment 900"]);
+  assert.deepEqual(run.calls, STOPPED);
   assert.match(run.comments, /^CI failed\.\n\nSettle it, then add `agent:merge` again\.\n\n\[Logs\]/);
 });
 
 test("a cancelled run puts needs-a-human on, naming the step that stopped", (t) => {
   const run = finish(t, { JOB_RESULT: "cancelled" });
 
-  assert.equal(run.calls[0], "pat: pr edit 900 --add-label needs-a-human");
+  assert.deepEqual(run.calls, STOPPED);
   assert.match(run.comments, /^Waiting for CI and merging was cancelled/);
 });
 
@@ -313,7 +316,7 @@ test("when reporting failed or ran out of time, a person is asked, unless it is 
   const step = "Stop for a person when reporting failed";
   const fallback = (state: string) => runStep(t, { step, polls: [{ state }], env: { GH_TOKEN: "pat" } });
 
-  assert.deepEqual(fallback("OPEN").calls, ["pat: pr edit 900 --add-label needs-a-human", "pat: pr comment 900"]);
+  assert.deepEqual(fallback("OPEN").calls, STOPPED);
   for (const state of ["MERGED", "CLOSED"]) assert.deepEqual(fallback(state).calls, []);
   assert.match(condition(step), /^always\(\) &&/);
 });

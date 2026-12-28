@@ -1,4 +1,4 @@
-// Runs the steps that start the next step on a single ticket's pull request, in bash with a stand-in `gh` and the real
+// Runs the steps that start the next step on a ticket's pull request, in bash with a stand-in `gh` and the real
 // decision module: in which order the labels change, and with which token.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -80,6 +80,13 @@ test("a merge is asked for once agent:in-progress is off, with a label that star
   ]);
 });
 
+test("a merge into a spec's branch ends its comment with what the spec's final pull request reads", (t) => {
+  const marker = `\`factory:reviewed ${HEAD} risk:low door:two-way\``;
+
+  assert.ok(act(t, { action: "merge", commit: HEAD, reason: "Both passed.", marker }).comments.endsWith(`\n\`factory:status\`\n${marker}\n`));
+  assert.ok(act(t, { action: "merge", commit: HEAD, reason: "Both passed." }).comments.endsWith("\n`factory:status`\n"));
+});
+
 test("a merge run that could not be started fails the step, so a person is asked", (t) => {
   assert.notEqual(act(t, { action: "merge", commit: HEAD, reason: "" }, {}, { FAILS: "workflow run" }).status, 0);
 });
@@ -129,6 +136,7 @@ test("review's last job reads the head and the conflict afresh, not as the wait 
 test("a stop during a review on a pull request into a spec's branch stays, and no label goes on, whatever the review found", (t) => {
   const FOUND = { left: { fixed: false, answer: "By id." }, fixed: { fixed: true, answer: null } };
   for (const [found, finding] of Object.entries(FOUND)) {
+    const next = found === "left" ? "implement" : "review";
     const finish = (labels: string[]) =>
       runScript(
         t,
@@ -146,7 +154,7 @@ test("a stop during a review on a pull request into a spec's branch stays, and n
           "result.json": { findings: [{ summary: "Which order", severity: "serious", stop: null, ...finding }], risk: null, door: null },
         },
         {
-          WAITED: "", CLAIM_RESULT: "success", REVIEW_RESULT: "success", PUSH_RESULT: "success",
+          WAITED: JSON.stringify({ action: next, reason: "Try 2 of 3." }), CLAIM_RESULT: "success", REVIEW_RESULT: "success", PUSH_RESULT: "success",
           DECISION: "nothing", REASON: "", FALLBACK: "", FALLBACK_URL: "", PUSHED_HEAD: "", HEAD_SHA: HEAD,
           BRANCH: "agent/issue-101-1", FALLBACK_BRANCH: "agent/issue-101-1-7",
         },
@@ -154,7 +162,7 @@ test("a stop during a review on a pull request into a spec's branch stays, and n
 
     const goesOn = finish(["agent:in-progress"]);
     assert.equal(goesOn.status, 0, goesOn.stderr);
-    assert.match(goesOn.calls.at(-1)!, found === "left" ? /--add-label agent:implement$/ : /--add-label agent:review$/);
+    assert.deepEqual(goesOn.calls.slice(-2), [`pat: pr edit 900 --add-label agent:${next}`, "pat: pr comment 900"]);
 
     const stopped = finish(["agent:in-progress", "needs-a-human"]);
     assert.equal(stopped.status, 0, stopped.stderr);
