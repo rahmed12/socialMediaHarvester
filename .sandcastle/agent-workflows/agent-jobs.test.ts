@@ -150,6 +150,55 @@ test("update-branch's agent commits under the name the decision module knows the
   assert.ok(workflow.includes(`git config user.name "${FACTORY_COMMITTER}"`));
 });
 
+/** The names in the `env:` of these sections. */
+const envNames = (found: Map<string, string[]>, indent: number): string[] => [
+  ...sections(found.get("env")?.slice(1) ?? [], indent).keys(),
+];
+
+/** Each step that runs an agent script: the script, and the names its workflow, job and own `env:` give it. */
+function scriptSteps(workflow: string): { script: string; given: string[] }[] {
+  const { top, jobs } = parsed(workflow);
+  return jobs.flatMap((job) => {
+    const keys = sections(job.lines.slice(1), 4);
+    const steps = (keys.get("steps")?.slice(1) ?? []).join("\n").split(/^ {6}- /m);
+    return steps.flatMap((step) => {
+      const script = /\/tsx \.sandcastle\/agent-workflows\/(\S+\.ts)/.exec(step)?.[1];
+      if (script === undefined) return [];
+      const own = sections(`        ${step}`.split("\n"), 8);
+      return [{ script, given: [...envNames(top, 2), ...envNames(keys, 6), ...envNames(own, 10)] }];
+    });
+  });
+}
+
+/** The variables a script stops without: its own `required("...")` calls, and those of shared/, which every one uses. */
+function requiredBy(script: string): string[] {
+  const shared = readdirSync(new URL("shared/", import.meta.url)).map((file) => `shared/${file}`);
+  return [script, ...shared].flatMap((file) =>
+    [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\brequired\("(\w+)"\)/g)].map(([, name]) => name),
+  );
+}
+
+test("reads what a step gets from its workflow, its job and itself, and no other step's", () => {
+  const workflow = `
+env:
+  TOP: a
+jobs:
+  build:
+    env:
+      JOB: b
+    steps:
+      - name: Another step
+        env:
+          OTHER: c
+        run: npm ci
+      - name: Build
+        env:
+          OWN: d
+        run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement/implement.ts
+`;
+  assert.deepEqual(scriptSteps(workflow), [{ script: "implement/implement.ts", given: ["TOP", "JOB", "OWN"] }]);
+});
+
 const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml$/.test(file));
 
 /**
@@ -172,6 +221,14 @@ for (const file of agentWorkflows) {
   } else {
     test(`${file}: no agent job holds FACTORY_PAT or a GITHUB_TOKEN that may write`, () => {
       assert.deepEqual(problems(workflow), []);
+    });
+    test(`${file}: gives its agent script every variable the script requires`, () => {
+      const steps = scriptSteps(workflow);
+      assert.ok(steps.length > 0, "no step runs an agent script, so this check would pass on anything");
+      for (const { script, given } of steps) {
+        const missing = requiredBy(script).filter((name) => !given.includes(name));
+        assert.deepEqual(missing, [], `${script} requires what its step is not given`);
+      }
     });
   }
 }

@@ -100,6 +100,7 @@ env:
   GH_REPO: ${{ github.repository }}
   PR_NUMBER: ${{ github.event.pull_request.number }}
   BRANCH: ${{ github.event.pull_request.head.ref }}
+  BASE_REF: ${{ github.event.pull_request.base.ref }}
   # Where the commits go if the push to BRANCH is rejected. New every run.
   FALLBACK_BRANCH: ${{ github.event.pull_request.head.ref }}-${{ github.run_id }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
