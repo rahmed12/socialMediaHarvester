@@ -220,7 +220,7 @@ jobs:
               final="$(jq -r '.newestPullRequest | select(.state == "OPEN") | .number' "$RUNNER_TEMP/facts.json")"
               if [ -n "$final" ]; then gh pr ready --undo "$final"; fi
               # Before the label: agent-implement.yml builds a ticket into the default branch when its spec has no branch
-              # and lost its label meanwhile.
+              # and was closed meanwhile.
               if [ "$(jq .branchExists "$RUNNER_TEMP/facts.json")" != true ]; then .github/actions/spec-facts/cut-branch "$SPEC"; fi
               clear_lost_build
               gh issue edit "$ticket" --remove-label "agent:implement" || true

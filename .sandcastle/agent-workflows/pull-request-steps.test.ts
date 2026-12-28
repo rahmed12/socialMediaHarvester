@@ -146,21 +146,20 @@ describe("whether a label starts a run", () => {
     assert.match(run.body, /^`agent:implement` came off [^]*\n`factory:status`\n$/);
   });
 
-  test("agent:implement on a ticket whose spec is being built comes off, with a comment", (t) => {
-    const files = { ...history("agent:implement"), ...parent(["agent:implement-spec"]) };
-    const run = runSteps(t, "agent-implement.yml", IMPLEMENT_STEPS, files);
+  test("agent:implement on a ticket comes off, with a comment, when it is not its turn or nobody has started its spec", (t) => {
+    for (const labels of [["agent:implement-spec"], ["points:5"]]) {
+      const run = runSteps(t, "agent-implement.yml", IMPLEMENT_STEPS, { ...history("agent:implement"), ...parent(labels) });
 
-    assert.match(run.output, /^action=decline$/m);
-    assert.match(run.calls, /\nissue edit 101 --remove-label agent:implement\nissue comment 101 /);
-    assert.match(run.body, /^`agent:implement` came off [^]*\n`factory:status`\n$/);
+      assert.match(run.output, /^action=decline$/m);
+      assert.match(run.calls, /\nissue edit 101 --remove-label agent:implement\nissue comment 101 /);
+      assert.match(run.body, /^`agent:implement` came off [^]*\n`factory:status`\n$/);
+    }
   });
 
-  test("agent:implement on any other ticket starts", (t) => {
-    for (const files of [parent(["points:5"]), noParent]) {
-      const run = runSteps(t, "agent-implement.yml", [IMPLEMENT_STEPS[0]], { ...history("agent:implement"), ...files });
+  test("agent:implement on a ticket without a spec starts", (t) => {
+    const run = runSteps(t, "agent-implement.yml", [IMPLEMENT_STEPS[0]], { ...history("agent:implement"), ...noParent });
 
-      assert.match(run.output, /^action=start$/m);
-    }
+    assert.match(run.output, /^action=start$/m);
   });
 
   const ALL = [

@@ -7,7 +7,7 @@ import { added, FIRST_TICKET, PULL_REQUEST, SECOND_TICKET, SPEC, spec, specFacts
 
 /** Ticket 101 was merged and closed, and has just been reopened. */
 const reopened = ticket(FIRST_TICKET, { lastReopenedAt: "2026-12-23T11:59:00Z" });
-const hold = (overrides: Partial<SpecFacts>) => holdSpec({ ticket: FIRST_TICKET, spec: specFacts({ tickets: [reopened], ...overrides }) });
+const hold = (overrides: Partial<SpecFacts>) => holdSpec(specFacts({ tickets: [reopened], ...overrides }));
 const unlabelled: SpecFacts["spec"] = { number: SPEC, state: "OPEN", labels: [] };
 
 describe("a reopened ticket holds its spec", () => {
@@ -17,13 +17,13 @@ describe("a reopened ticket holds its spec", () => {
 
     assert.deepEqual(answer, {
       action: "hold",
-      spec: SPEC,
       pullRequest: null,
       reason:
         "Spec #100 is on hold, since this ticket was reopened: `agent:implement-spec` is off it, no ticket starts, and nothing of it merges into the default branch. " +
         "A ticket that is being built already is still finished and merged into the spec's branch.\n\n" +
         "Take your time, and say here what should be different. When you are ready, put `agent:implement-spec` on #100. " +
-        "The factory then builds this ticket from its description and comments as they are at that moment, in a small pull request of its own.",
+        "The factory then builds this ticket from its description and comments as they are at that moment, in a small pull request of its own. " +
+        "If it carries `needs-a-human`, take that off too. If you reopened it by mistake, close it before you put the label on.",
     });
     assert.equal(nextSpecStep(specFacts({ tickets, spec: unlabelled })).action, "nothing");
   });
@@ -48,8 +48,7 @@ describe("a reopened ticket holds its spec", () => {
   });
 });
 
-test("reopening changes nothing without a spec, or when the spec has merged, is built by hand, or was never started", () => {
-  assert.deepEqual(holdSpec({ ticket: FIRST_TICKET, spec: null }), { action: "nothing", reason: "#101 belongs to no spec." });
+test("reopening changes nothing when the spec has merged, is built by hand, or was never started", () => {
   // The final merge deletes the branch, and closes the spec unless a person reopened it.
   const merged = { newestPullRequest: { number: PULL_REQUEST, state: "MERGED" }, branchExists: false } as const;
   for (const none of [

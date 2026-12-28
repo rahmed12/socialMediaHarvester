@@ -1,7 +1,7 @@
 // Runs the one step of agent-hold-spec.yml: what reopening ticket 101 of spec 100 changes on GitHub.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAIN, off, run, spec, type Test, ticket } from "./spec-github.ts";
+import { off, run, spec, type Test, ticket } from "./spec-github.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const reopen = (t: Test, github: Record<string, unknown>, { parent = { number: 100 } as object | null, env = {} } = {}) =>
@@ -22,12 +22,8 @@ test("without a final pull request nothing else is touched", (t) => {
   assert.deepEqual(reopen(t, spec()).calls, [...LABEL_OFF, "issue comment 101"]);
 });
 
-test("a spec held before its branch was cut gets the branch, so no label on its ticket builds that into main", (t) => {
-  assert.deepEqual(reopen(t, { "git/ref/heads/main": { object: { sha: MAIN } }, ...spec({ tip: null }) }).calls, [
-    ...LABEL_OFF,
-    `api --method POST repos/o/r/git/refs -f ref=refs/heads/agent/spec-100 -f sha=${MAIN} --silent`,
-    "issue comment 101",
-  ]);
+test("a spec held before its branch was cut gets none", (t) => {
+  assert.deepEqual(reopen(t, spec({ tip: null })).calls, [...LABEL_OFF, "issue comment 101"]);
 });
 
 test("a ticket without a spec, or of one that is not the factory's to hold, changes nothing", (t) => {

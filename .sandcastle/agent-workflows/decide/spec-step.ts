@@ -247,7 +247,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   if (final) return { action: "finish", pullRequest: final.number, reason: `${allClosedReason}, and its pull request #${final.number} is open.` };
   if (facts.commitsAheadOfDefault === 0) {
     const reason = `${allClosedReason}, and ${branch} has no commits to open a pull request with.`;
-    const todo = "Reopen the tickets still to be built. If they were built elsewhere, close the spec.";
+    const todo = "Reopen the tickets still to be built, and wait a minute, since reopening takes the label off. If they were built elsewhere, close the spec.";
     return { action: "stop", reason, todo };
   }
   return { action: "open-pr", reason: `${allClosedReason}.` };

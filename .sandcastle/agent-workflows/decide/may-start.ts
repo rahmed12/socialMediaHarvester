@@ -35,8 +35,8 @@ function noLongerAsked(label: string, facts: Labelled): StartAnswer | null {
 }
 
 const ASK_FOR_A_CHANGE =
-  `To have something changed, reopen its ticket, which holds the spec, comment there what is wrong, and put \`${IMPLEMENT_SPEC}\` on the spec ` +
-  "when you are ready, or tell Claude in a chat session. The change arrives as a small pull request of its own.";
+  `To have something changed, reopen its ticket, which holds the spec, comment there what is wrong, and once the factory has said there that the spec is on hold, ` +
+  `put \`${IMPLEMENT_SPEC}\` on the spec, or tell Claude in a chat session. The change arrives as a small pull request of its own.`;
 
 const INTO_THE_DEFAULT_BRANCH =
   "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.";
@@ -125,14 +125,12 @@ export function mayImplementTicket(facts: TicketFacts): StartAnswer {
       `It gets its turn by itself. If it carries \`${PARKED}\`, take that off to put it back in line, or, when its pull request is open, add the label there instead. ${ASK_FOR_A_CHANGE}`,
     );
   }
-  if (facts.spec.branchExists) {
-    return declined(
-      IMPLEMENT,
-      `its spec, #${number}, has a branch of its own, \`${specBranch(number)}\`, which is not merged yet. ${INTO_THE_DEFAULT_BRANCH}`,
-      `Put \`${IMPLEMENT_SPEC}\` on #${number}, and the factory builds this ticket when it is its turn. If it carries \`${PARKED}\`, take that off too.`,
-    );
-  }
-  return { action: "start", reason: `Nothing is building its spec, #${number}.` };
+  return declined(
+    IMPLEMENT,
+    `its spec, #${number}, is open but does not carry \`${IMPLEMENT_SPEC}\`, so the factory is not building it. ${INTO_THE_DEFAULT_BRANCH}`,
+    `Put \`${IMPLEMENT_SPEC}\` on #${number}, and the factory builds this ticket when it is its turn. If it carries \`${PARKED}\`, take that off too. ` +
+      "If Claude built the spec in a chat session, ask there instead.",
+  );
 }
 
 /**

@@ -66,7 +66,7 @@ describe("agent:implement on a pull request", () => {
       reason:
         "`agent:implement` came off and nothing was started: this pull request's branch is spec #100's own, which changes only " +
         "through small pull requests, never by a direct push.\n\n" +
-        "To have something changed, reopen its ticket, which holds the spec, comment there what is wrong, and put `agent:implement-spec` on the spec when you are ready, or tell Claude in a " +
+        "To have something changed, reopen its ticket, which holds the spec, comment there what is wrong, and once the factory has said there that the spec is on hold, put `agent:implement-spec` on the spec, or tell Claude in a " +
         "chat session. The change arrives as a small pull request of its own.",
     });
   });
@@ -82,7 +82,7 @@ describe("agent:review on a pull request", () => {
 
     assert.equal(answer.action, "decline");
     assert.match(answer.reason, /^`agent:review` came off and nothing was started: .* no agent reviews the whole/);
-    assert.match(answer.reason, /reopen its ticket, which holds the spec, .* put `agent:implement-spec` on the spec when you are ready, or tell Claude in a chat session/);
+    assert.match(answer.reason, /reopen its ticket, which holds the spec, .* put `agent:implement-spec` on the spec, or tell Claude in a chat session/);
   });
 
   test("starts on a final one while a conflict an agent resolved waits for its review, and not once that passed", () => {
@@ -164,14 +164,26 @@ describe("agent:implement on a ticket", () => {
         assert.ok(answer.action === "decline" || intoItsBranch, `${state}, ${labels.join(" and ")}`);
       }
     }
-    assert.match(onTicket(FIRST_TICKET, withLabels([])).reason, /Put `agent:implement-spec` on #100/);
     const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"] } });
     assert.match(onTicket(FIRST_TICKET, closed).reason, /Reopen #100/);
   });
 
-  test("starts on one with no spec, whose spec was never started, or is closed and has no branch any more", () => {
+  test("is declined while its open spec lacks the label, with or without a branch, and the comment names the label and where it goes", () => {
+    for (const branchExists of [true, false]) {
+      assert.deepEqual(onTicket(FIRST_TICKET, withLabels(["points:5"], { branchExists })), {
+        action: "decline",
+        reason:
+          "`agent:implement` came off and nothing was started: its spec, #100, is open but does not carry `agent:implement-spec`, so the factory is not building it. " +
+          "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.\n\n" +
+          "Put `agent:implement-spec` on #100, and the factory builds this ticket when it is its turn. If it carries `needs-a-human`, take that off too. " +
+          "If Claude built the spec in a chat session, ask there instead.",
+      });
+    }
+  });
+
+  test("starts on one with no spec, or whose spec is closed and has no branch any more", () => {
     const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], branchExists: false, spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"] } });
-    for (const facts of [null, withLabels(["points:5"], { branchExists: false }), closed]) {
+    for (const facts of [null, closed]) {
       assert.equal(onTicket(FIRST_TICKET, facts).action, "start");
     }
   });
