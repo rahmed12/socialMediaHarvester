@@ -52,7 +52,7 @@ A change to an open pull request is made on that pull request. A change to a mer
 
 Reopening starts nothing. `agent-hold-spec.yml` takes `agent:implement-spec` off the spec, makes the final pull request a draft, and comments on the ticket within about a minute:
 
-- **On hold**: no other ticket starts, and nothing of the spec merges into `main`. An `agent:merge` that already waits on the final pull request comes off at its next look, at most half a minute later.
+- **On hold**: no ticket starts, and nothing of the spec merges into `main`. An `agent:merge` that already waits on the final pull request comes off at its next look, at most half a minute later.
 - **What still finishes**: a ticket whose build has started goes on through review and CI, and merges into the spec's branch.
 - **To go on**: take days if you like to say on the ticket what should change. Wait for the factory's comment, then put `agent:implement-spec` on the spec. The ticket is built from its description and comments as they are at that moment, and closes when its new pull request merges. If it carries `needs-a-human`, take that off too.
 

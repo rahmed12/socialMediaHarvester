@@ -31,7 +31,7 @@ export function holdSpec({ ticket, spec: facts }: ReopenedFacts): HoldAnswer {
     spec: number,
     pullRequest: final,
     reason:
-      `Spec #${number} is on hold, since this ticket was reopened: \`${IMPLEMENT_SPEC}\` is off it,${draft} no other ticket starts, and nothing of it merges into the default branch. ` +
+      `Spec #${number} is on hold, since this ticket was reopened: \`${IMPLEMENT_SPEC}\` is off it,${draft} no ticket starts, and nothing of it merges into the default branch. ` +
       "A ticket that is being built already is still finished and merged into the spec's branch.\n\n" +
       `Take your time, and say here what should be different. When you are ready, put \`${IMPLEMENT_SPEC}\` on #${number}. ` +
       "The factory then builds this ticket from its description and comments as they are at that moment, in a small pull request of its own.",

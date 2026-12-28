@@ -20,7 +20,7 @@ describe("a reopened ticket holds its spec", () => {
       spec: SPEC,
       pullRequest: null,
       reason:
-        "Spec #100 is on hold, since this ticket was reopened: `agent:implement-spec` is off it, no other ticket starts, and nothing of it merges into the default branch. " +
+        "Spec #100 is on hold, since this ticket was reopened: `agent:implement-spec` is off it, no ticket starts, and nothing of it merges into the default branch. " +
         "A ticket that is being built already is still finished and merged into the spec's branch.\n\n" +
         "Take your time, and say here what should be different. When you are ready, put `agent:implement-spec` on #100. " +
         "The factory then builds this ticket from its description and comments as they are at that moment, in a small pull request of its own.",
