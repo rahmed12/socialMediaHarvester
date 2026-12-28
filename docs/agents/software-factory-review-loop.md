@@ -63,7 +63,8 @@ A run that is cancelled or fails ends at `needs-a-human` too. While a run is on 
 `agent:review` on your own pull request reviews it once, and the run ends with one of these (`decide/review-run.ts`). It doesn't wait for CI, and the merge is yours.
 
 - **Nothing left, and nothing serious fixed**: it goes ready, with the risk and the door the review stated.
-- **Serious findings, all fixed**: `agent:review` goes on again, for a fresh review that sees none of this one. The same three [tries](#tries-and-labels-whose-run-does-nothing) count.
+- **Serious findings, all fixed**: `agent:review` goes on again, for a fresh review by an agent that did not write the fixes. The same three [tries](#tries-and-labels-whose-run-does-nothing) count.
 - **Any finding left**: `needs-a-human`, since [no implementer follows](#what-the-review-does-with-a-finding).
 - **A run that failed, was cancelled or was refused, or whose fixes went to a fallback branch**: `needs-a-human`.
 - **`needs-a-human` went on during the run**: nothing more, so your stop stays.
+- **You merged or closed it during the run**: nothing more.

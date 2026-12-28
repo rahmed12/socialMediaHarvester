@@ -189,6 +189,20 @@ describe("a run that got as far as the review's outcome", () => {
   });
 });
 
+test("a pull request merged or closed while its review runs ends without a word, whoever's it is and however the run went", () => {
+  const RUNS: Partial<ReviewRunFacts>[] = [{}, { jobs: { claim: "success", review: "success", push: "failure" } }];
+  for (const branch of ["agent/issue-101-1", "fix-login"]) {
+    for (const state of ["MERGED", "CLOSED"] as const) {
+      for (const how of RUNS) {
+        const facts = run({ branch, ...how });
+        const step = afterReviewRun({ ...facts, pullRequest: { ...facts.pullRequest, state } });
+
+        assert.deepEqual(step, { action: "nothing", reason: `The pull request is ${state.toLowerCase()}.` }, branch);
+      }
+    }
+  }
+});
+
 describe("needs-a-human added while a review runs", () => {
   const minor = { severity: "minor" as const, fixed: false, stop: null, answer: "By id." };
   const FIXED: Finding = { ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null };

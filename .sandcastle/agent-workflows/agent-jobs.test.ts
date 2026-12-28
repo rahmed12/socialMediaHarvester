@@ -144,6 +144,7 @@ test("finds a workflow with no agent job, which a workflow that runs none must b
   assert.deepEqual(problems(claimOnly), ["no job runs an agent, so this check would pass on anything"]);
 });
 
+/** The names in the `env:` of these sections. */
 const envNames = (found: Map<string, string[]>, indent: number): string[] => [
   ...sections(found.get("env")?.slice(1) ?? [], indent).keys(),
 ];

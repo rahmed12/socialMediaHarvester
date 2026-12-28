@@ -35,7 +35,7 @@ A single ticket's pull request merges itself only when it is small and safe, whi
 - the pull request has one `points:` label, 1 or 2; implement copies it from the ticket;
 - the passing review judged it low risk and a two-way door; a risk or door it did not state, or stated as anything else, leaves it to you;
 - it changes no file only a person merges: workflows and agent scripts, the scripts the agents and CI run, skills and Claude Code settings, agent instructions, the standards the review judges by, dependencies and build plugins, and migrations. `ONLY_A_PERSON_MERGES` in `decide/merge.ts` lists the paths;
-- its branch isn't named after a spec's, as a review's fallback branch `agent/spec-<n>-<run id>` is;
+- its branch isn't named after a spec's, such as `agent/spec-<n>-2`, which only a person would do;
 - the switch is not off ([Setting it up](software-factory.md#setting-it-up), step 4).
 
 There is no limit on lines changed.

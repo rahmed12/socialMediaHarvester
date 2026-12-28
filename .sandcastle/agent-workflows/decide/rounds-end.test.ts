@@ -121,7 +121,7 @@ describe("findings left again and again", () => {
   const THREE_REVIEWS = [REVIEW, IMPLEMENT, REVIEW, IMPLEMENT, REVIEW];
 
   for (const [name, branches] of Object.entries({ SINGLE, INTO_SPEC })) {
-    test(`${name}: two extra rounds with the implementer, and as many again after a person's label`, () => {
+    test(`${name}: two extra tries with the implementer, and as many again after a person's label`, () => {
       const pr = pullRequest(branches, () => LEFT);
 
       assert.deepEqual(pr.personAdds(REVIEW), THREE_REVIEWS);

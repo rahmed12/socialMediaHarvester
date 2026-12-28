@@ -30,15 +30,15 @@ export const whySwitchedOff = (value: string): string[] =>
     : [];
 
 /**
- * Starts a spec's own branch, whose final pull request is decided before this is looked at, and any named after it,
- * such as a review's fallback, `agent/spec-<n>-<run id>`, which holds the whole spec's commits.
+ * Starts a spec's own branch, whose final pull request is decided before this is looked at. The factory names no other
+ * branch so; one a person named after it, such as `agent/spec-<n>-2`, can hold the whole spec's commits.
  */
 const SPEC_BRANCH_PREFIX = "agent/spec-";
 
 /** Why a pull request from a branch named after a spec's is left to a person; empty for any other. */
 export const namedAfterASpec = (headRefName: string): string[] =>
   headRefName.startsWith(SPEC_BRANCH_PREFIX)
-    ? [`its branch, \`${headRefName}\`, is named after a spec's, as a review's fallback is, so it can hold the whole spec's work.`]
+    ? [`its branch, \`${headRefName}\`, is named after a spec's, so it can hold the whole spec's work.`]
     : [];
 
 interface Protected {

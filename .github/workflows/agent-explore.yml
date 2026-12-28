@@ -18,17 +18,18 @@ name: Agent — Explore The Tickets
 #   back a plan: one entry per ticket, with the comment to post on it. It does
 #   not edit a file, open a branch or open a pull request.
 #
-#   It does not even post its own comments. There are three jobs:
+#   It does not even post its own comments. There are four jobs:
 #
 #     claim     lists the batch and moves its labels. No agent; its checkout
 #               is the renderer's, for the comment filter.
 #     explore   runs the agent. The job holds no GitHub token but a
 #               GITHUB_TOKEN that can read the code.
 #     apply     runs no agent. It checks the plan, and only then writes.
+#     finish    runs no agent. It says why a run failed, and moves its labels.
 #
 #   Read where FACTORY_PAT goes before you read anything else. It is the
 #   enforcement, not the description. The prompt asks the agent to stay
-#   read-only; the PAT is in claim and apply only, so the agent has nothing
+#   read-only; the PAT is in the other three only, so the agent has nothing
 #   to write with. docs/agents/software-factory.md, "The push job", says
 #   the same of every agent workflow.
 #
@@ -45,7 +46,8 @@ name: Agent — Explore The Tickets
 #   branches on it:
 #
 #     easy-call       →  `agent:implement`, which starts agent-implement.yml.
-#                        The factory keeps going without being asked.
+#                        The factory keeps going without being asked,
+#                        unless `needs-a-human` went on meanwhile.
 #     anything else   →  `needs-a-human`, and it stops for a person
 #                        (docs/agents/software-factory.md, "Stop reasons").
 #                        You answer it, and label `agent:implement`
@@ -74,8 +76,8 @@ name: Agent — Explore The Tickets
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
 #   secrets.FACTORY_PAT — a fine-grained personal access token on this
-#     repository. Every call this workflow makes to GitHub uses it: listing
-#     the batch, posting the findings, moving the labels, closing duplicates.
+#     repository, for listing the batch, posting the findings, moving the
+#     labels and closing duplicates.
 #     The step from explore to implement is why it is needed: a label
 #     applied with the built-in GITHUB_TOKEN does not start another workflow
 #     (GitHub suppresses that, so a workflow cannot trigger itself into a
@@ -253,7 +255,7 @@ jobs:
       problems: ${{ steps.check.outputs.problems }}
 
     # No checkout and no agent, so the GITHUB_TOKEN gets nothing. This job
-    # writes with FACTORY_PAT, and it is the only job that can.
+    # writes with FACTORY_PAT.
     permissions: {}
 
     env:
@@ -340,9 +342,8 @@ jobs:
         # workflow, so with it `agent:implement` would land, this run would go
         # green, and agent-implement.yml would never start.
         #
-        # The findings comments come from FACTORY_PAT, not github-actions[bot]. They are the
-        # one thing the implementer most needs to read, and the factory's
-        # footer ends each, so the agent's text is never their closing tags.
+        # The findings comments come from FACTORY_PAT, not github-actions[bot]:
+        # they are the one thing the implementer most needs to read.
         run: |
           set -euo pipefail
           # nullglob: an issue with no screenshots gets no --attach.
@@ -354,13 +355,20 @@ jobs:
             entry="$(jq -c --argjson n "$n" '.issues[] | select(.number == $n)' /tmp/plan.json)"
             dup="$(jq -r '.duplicate_of // empty' <<< "$entry")"
             tag="$(jq -r '.tag' <<< "$entry")"
+            go_on="label \`agent:implement\` yourself. On a ticket of an open spec, take \`needs-a-human\` off instead, and put \`agent:implement-spec\` on the spec if it is off."
 
             if [ -n "$dup" ]; then
               next="Closed as duplicate of #$dup."
             elif [ "$tag" = "easy-call" ]; then
               next="Easy call. Handed to the implementer. Nobody is being asked first."
+              # Claim took an older `needs-a-human` off, so one that is on is a new stop. A read that fails starts nothing.
+              on="$(gh issue view "$n" --json labels --jq '.labels[].name')"
+              if grep -qx "needs-a-human" <<< "$on"; then
+                tag="needs-a-human"
+                next="Easy call, but \`needs-a-human\` went on meanwhile, so nothing was started. To go on, $go_on"
+              fi
             else
-              next="Stopped at \`$tag\` for the reason above. Answer it, then label \`agent:implement\` yourself. On a ticket of an open spec, take \`needs-a-human\` off instead, and put \`agent:implement-spec\` on the spec if it is off."
+              next="Stopped at \`$tag\` for the reason above. Answer it, then $go_on"
             fi
 
             jq -r '.comment' <<< "$entry" > /tmp/comment.md

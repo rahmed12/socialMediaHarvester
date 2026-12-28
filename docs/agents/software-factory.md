@@ -57,7 +57,7 @@ Each workflow's header says what differs for it: where the commits go, its fallb
 
 **Status lines come from `github-actions[bot]`**: what a run did, which try starts, why it stopped or merged, and what the implementer says of its own work. **What the next agent has to read comes from `FACTORY_PAT`**, and so shows as you: explore's findings, the review's verdict and inline comments, CI's failing log on a ticket's pull request, and the tickets written for a spec.
 
-Agents read comments as instructions, so they get only [the ones that count](software-factory-review-loop.md#whose-comments-an-agent-reads). A status line under your name would look like your answer. The bot's account tells them apart without a mark in the text: `GITHUB_TOKEN` writes as it, and no workflow gives an agent's job one that may write. Nothing is decided by a comment's wording.
+Agents read comments as instructions, so they get only [the ones that count](software-factory-review-loop.md#whose-comments-an-agent-reads). Why the account tells them apart: [ADR 0021](../adr/0021-each-factory-step-starts-the-next.md).
 
 One status line is still yours: that a pull request merged. [Every closed one is locked](../adr/0017-issues-and-pull-requests-are-locked.md), GitHub lets the bot comment on a locked issue but not on a locked pull request, and no agent reads a merged one.
 

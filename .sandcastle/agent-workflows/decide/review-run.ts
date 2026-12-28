@@ -30,8 +30,10 @@ const GO_ON = `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to ha
 const RETRY = `Re-add \`${REVIEW}\` to retry.`;
 
 export function afterReviewRun(facts: ReviewRunFacts): AfterReview {
+  const { pullRequest } = facts;
+  if (pullRequest.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pullRequest.state.toLowerCase()}.` };
   const cutShort = whyCutShort(facts);
-  if (isTheFactorysToChange(facts.pullRequest)) return afterATickets(facts, cutShort);
+  if (isTheFactorysToChange(pullRequest)) return afterATickets(facts, cutShort);
   return cutShort ?? afterAPersons(facts);
 }
 
@@ -67,7 +69,6 @@ const withTheTries = (facts: ReviewRunFacts, reason: string) =>
 /** A ticket's: carry out what the wait for CI ended on, unless something changed since its last look. */
 function afterATickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterReview {
   const { pullRequest } = facts;
-  if (pullRequest.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pullRequest.state.toLowerCase()}.` };
   if (cutShort) return { ...cutShort, reason: withWhatIsLeft(facts, cutShort.reason) };
   if (!facts.waited) {
     return {

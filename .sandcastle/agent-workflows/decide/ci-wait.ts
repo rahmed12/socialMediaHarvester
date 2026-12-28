@@ -13,7 +13,7 @@ export interface CiResult {
 }
 
 /** GitHub's conclusions that say the code fails; `cancelled` is a newer push's or a person's. */
-export const FAILING = ["failure", "timed_out"];
+const FAILING = ["failure", "timed_out"];
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
