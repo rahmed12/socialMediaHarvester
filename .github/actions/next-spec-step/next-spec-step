@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # next-spec-step <pull request>: every run on one ends with it, once its labels are right. Asks `next-ticket`. Needs
-# GH_REPO, RUNNER_TEMP, RUN_URL, DEFAULT_BRANCH, and FACTORY_PAT as GH_TOKEN.
+# GH_REPO, RUNNER_TEMP, RUN_URL, DEFAULT_BRANCH, FACTORY_PAT as GH_TOKEN, and GITHUB_TOKEN as ACTIONS_TOKEN.
 set -euo pipefail
 
 number="$1"

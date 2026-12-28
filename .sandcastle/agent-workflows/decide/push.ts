@@ -26,8 +26,7 @@ export interface PushAnswer {
  * branch. The agent prompts point here.
  *
  * GitHub's own guards don't fit. A token without the Workflows permission
- * covers only `.github/workflows/`, and update-branch must push the base's
- * workflow changes. A push ruleset restricting these paths stops the
+ * covers only `.github/workflows/`. A push ruleset restricting these paths stops the
  * maintainer too: FACTORY_PAT is their token, so a bypass frees both.
  */
 export const PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES = {

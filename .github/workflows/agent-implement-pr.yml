@@ -120,6 +120,7 @@ jobs:
 
     permissions:
       contents: read # the checkout of the decision module and the history action
+      pull-requests: write # the comments, as github-actions[bot]
 
     outputs:
       action: ${{ steps.decide.outputs.action }}
@@ -163,6 +164,7 @@ jobs:
         if: steps.decide.outputs.action == 'decline'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
@@ -170,10 +172,8 @@ jobs:
             jq -r .reason "$RUNNER_TEMP/start.json"
             echo ""
             printf '[Logs](%s).\n' "$RUN_URL"
-            echo ""
-            echo "\`factory:status\`"
           } > "$RUNNER_TEMP/declined.md"
-          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
+          GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
       - name: Take the label off after a stop
         # And nothing else: a run's stop has its comment, and yours needs none.
@@ -352,6 +352,7 @@ jobs:
 
     permissions:
       contents: read # the checkout of the push action and the decision module
+      pull-requests: write # the thread replies and inline comments, as github-actions[bot]
 
     outputs:
       decision: ${{ steps.push.outputs.decision }}
@@ -389,6 +390,7 @@ jobs:
       - name: Reply in the review threads
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           replies=/tmp/implement-pr-replies.json
@@ -396,16 +398,16 @@ jobs:
             echo "No replies."
             exit 0
           fi
-          # Tagged, so the next review reads the code, not this run's word for it.
+          # As github-actions[bot], so the next review reads the code, not this run's word for it.
           # implement-pr.ts already dropped every reply to a thread it was not
           # given. The file comes from the agent's job, so the thread must
           # still be a comment id, a whole number, before it goes in the URL.
           jq -c '.[] | select((.thread | type) == "number" and .thread > 0
             and .thread == (.thread | floor) and (.body | type) == "string")' "$replies" \
             | while read -r reply; do
-              gh api --method POST \
+              GH_TOKEN="$ACTIONS_TOKEN" gh api --method POST \
                 "repos/$GH_REPO/pulls/$PR_NUMBER/comments/$(jq -r .thread <<< "$reply")/replies" \
-                -f body="$(jq -r .body <<< "$reply")"$'\n\n'"\`factory:status\`" --silent
+                -f body="$(jq -r .body <<< "$reply")" --silent
             done
 
       - name: Post the inline comments
@@ -415,6 +417,7 @@ jobs:
         if: steps.push.outputs.fallback != 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           review=/tmp/implement-pr-review.json
@@ -424,10 +427,10 @@ jobs:
           fi
           # Rebuilt from the agent's file, so it can only ever be a comment
           # review of lines on this PR, never an approval.
-          jq '{commit_id, event: "COMMENT", body: "Notes from the `agent:implement` run, on their lines.\n\n`factory:status`",
-               comments: [.comments[] | {path, line, side: "RIGHT", body: "\(.body)\n\n`factory:status`"}]}' "$review" \
+          jq '{commit_id, event: "COMMENT", body: "Notes from the `agent:implement` run, on their lines.",
+               comments: [.comments[] | {path, line, side: "RIGHT", body}]}' "$review" \
             > "$RUNNER_TEMP/review-request.json"
-          gh api --method POST "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
+          GH_TOKEN="$ACTIONS_TOKEN" gh api --method POST "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
 
   # The jobs above are one run, so the run's end is here: the report on the
@@ -449,9 +452,12 @@ jobs:
     # It writes labels and comments with FACTORY_PAT.
     permissions:
       contents: read # the checkout of the decision module
+      pull-requests: write # the comments, as github-actions[bot]
+      issues: write # the one on a ticket it closes
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      ACTIONS_TOKEN: ${{ github.token }}
 
     steps:
       - name: Checkout the decision module and the scripts that ask it
@@ -531,12 +537,10 @@ jobs:
           {
             [ -s "$summary" ] && jq -r .body "$summary" && echo ""
             [ -n "$why" ] && printf '%s\n\n' "$why"
-            # Tagged, so the next run on this PR leaves it out of the feedback.
             echo "Implementer run on this PR **${status}** — [logs](${RUN_URL})."
-            echo ""
-            echo "\`factory:status\`"
           } > /tmp/pr-report.md
-          gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md || exit 1
+          # As github-actions[bot], so the next run on this PR leaves it out of the feedback.
+          GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md || exit 1
           if [ -n "$why" ]; then echo "stopped=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Send it to a fresh review
@@ -555,9 +559,8 @@ jobs:
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
-          printf '%s\n' "The implementer's run ended, but reporting on it or starting the review failed — [logs](${RUN_URL}). Add \`agent:review\` to go on. An \`agent:implement\` or \`agent:review\` that was waiting came off." "" \
-            "\`factory:status\`" > /tmp/stopped.md
-          gh pr comment "$PR_NUMBER" --body-file /tmp/stopped.md
+          printf '%s\n' "The implementer's run ended, but reporting on it or starting the review failed — [logs](${RUN_URL}). Add \`agent:review\` to go on. An \`agent:implement\` or \`agent:review\` that was waiting came off." > /tmp/stopped.md
+          GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file /tmp/stopped.md
 
       - name: Always remove in-progress
         if: always()

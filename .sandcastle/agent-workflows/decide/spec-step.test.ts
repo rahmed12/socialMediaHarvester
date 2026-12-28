@@ -32,7 +32,7 @@ describe("a spec the factory works", () => {
 
   test("is left alone once a person takes agent:implement-spec off", () => {
     const step = nextSpecStep(
-      specFacts({ spec: { number: SPEC, state: "OPEN", labels: [] }, tickets: [ticket(FIRST_TICKET)] }),
+      specFacts({ spec: { number: SPEC, state: "OPEN", labels: [], labelsAdded: [] }, tickets: [ticket(FIRST_TICKET)] }),
     );
 
     assert.deepEqual(step, {
@@ -42,7 +42,7 @@ describe("a spec the factory works", () => {
   });
 
   test("is left alone unlabelled even when it has no tickets yet", () => {
-    const step = nextSpecStep(specFacts({ spec: { number: SPEC, state: "OPEN", labels: [] } }));
+    const step = nextSpecStep(specFacts({ spec: { number: SPEC, state: "OPEN", labels: [], labelsAdded: [] } }));
 
     assert.equal(step.action, "nothing");
   });
@@ -215,9 +215,14 @@ describe("a spec being built by hand", () => {
   test("says so once, since its label stays on and the timer asks again", () => {
     const facts = specFacts({ spec: spec(SPEC, [IN_PROGRESS]), tickets: [ticket(FIRST_TICKET)] });
     const { reason } = nextSpecStep(facts);
-    const lastBuiltByHandNoticeBody = `${reason}\n\nIf nothing is working on it, take \`agent:in-progress\` off.\n\n\`factory:status\`\n\`factory:built-by-hand\``;
+    const labelled = { ...facts.spec, labelsAdded: [{ label: IN_PROGRESS, at: "2026-12-23T09:00:00Z" }] };
 
-    assert.deepEqual(nextSpecStep({ ...facts, lastBuiltByHandNoticeBody }), { action: "nothing", reason: `${reason} The spec already says so.` });
+    assert.deepEqual(nextSpecStep({ ...facts, spec: labelled, lastStatusAt: "2026-12-23T09:10:00Z" }), {
+      action: "nothing",
+      reason: `${reason} The spec already says so.`,
+    });
+    // What it said before is about something else.
+    assert.equal(nextSpecStep({ ...facts, spec: labelled, lastStatusAt: "2026-12-23T08:50:00Z" }).action, "built-by-hand");
   });
 
   test("leaves it alone with every ticket closed too, so the hand build finishes it", () => {

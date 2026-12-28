@@ -72,16 +72,11 @@ function workspace(t: { after: (fn: () => void) => void }) {
       return git(agent, "rev-parse", "HEAD");
     },
     /** The push job's half: the bundle the agent's job hands over, then the script on a new repository. */
-    run(base: string, { merged, bundledFrom = base }: { merged?: { branch: string }; bundledFrom?: string } = {}) {
+    run(base: string, { bundledFrom = base }: { bundledFrom?: string } = {}) {
       git(agent, "bundle", "create", "-q", bundle, "HEAD", `^${bundledFrom}`);
       execFileSync("git", ["init", "-q", push], { env });
-      if (merged) {
-        git(push, "fetch", "-q", "--no-tags", `file://${origin}`, base, `refs/heads/${merged.branch}:refs/merged/tip`);
-      } else {
-        git(push, "fetch", "-q", "--no-tags", "--depth=1", `file://${origin}`, base);
-      }
-      const args = [push, bundle, base, ...(merged ? ["refs/merged/tip"] : [])];
-      return spawnSync(script, args, { env, encoding: "utf8" });
+      git(push, "fetch", "-q", "--no-tags", "--depth=1", `file://${origin}`, base);
+      return spawnSync(script, [push, bundle, base], { env, encoding: "utf8" });
     },
   };
 }
@@ -147,60 +142,15 @@ test("judges a root commit the agent merged in by every file in it", (t) => {
   assert.deepEqual(facts(w.run(base)).changedFiles, [".github/workflows/side.yml"]);
 });
 
-/** A pull request's branch, `feature`, and main moved on since it was cut: update-branch's case. */
-function behindMain(t: { after: (fn: () => void) => void }, mainChanges: Record<string, string>) {
+test("judges a branch the agent merged in as the agent's own commits", (t) => {
   const w = workspace(t);
-  w.git(w.origin, "checkout", "-q", "-b", "feature");
-  const base = w.commit(w.origin, { "src/feature.txt": "feature\n", ".github/workflows/ci.yml": "ci: feature\n" });
-  w.git(w.origin, "checkout", "-q", "main");
-  w.commit(w.origin, mainChanges);
-  w.cloneAgent("feature");
-  return { ...w, base };
-}
-
-test("names no file for a clean merge of main, whatever main changed", (t) => {
-  const w = behindMain(t, { ".github/other.yml": "other: main\n", "src/a.txt": "a from main\n" });
-  w.git(w.agent, "merge", "-q", "--no-edit", "origin/main");
-
-  assert.deepEqual(facts(w.run(w.base, { merged: { branch: "main" } })), {
-    commitCount: 1,
-    changedFiles: [],
-  });
-});
-
-test("names the files of a conflict the agent resolved, and none main changed cleanly", (t) => {
-  const w = behindMain(t, { ".github/workflows/ci.yml": "ci: main\n", ".github/other.yml": "other: main\n" });
-  const merge = spawnSync("git", ["-C", w.agent, "merge", "-q", "--no-edit", "origin/main"], { env });
-  assert.notEqual(merge.status, 0, "the merge conflicts");
-  w.commit(w.agent, { ".github/workflows/ci.yml": "ci: feature and main\n" });
-
-  assert.deepEqual(facts(w.run(w.base, { merged: { branch: "main" } })).changedFiles, [".github/workflows/ci.yml"]);
-});
-
-test("names the files the agent changed in a clean merge beyond git's own, a rename by both its paths", (t) => {
-  const w = behindMain(t, { "src/a.txt": "a from main\n" });
-  w.git(w.agent, "merge", "-q", "--no-commit", "origin/main");
-  w.write(w.agent, { ".claude/settings.json": "{}\n" });
-  mkdirSync(join(w.agent, "docs"));
-  w.git(w.agent, "mv", ".github/other.yml", "docs/other.yml");
-  w.git(w.agent, "add", "-A");
-  w.git(w.agent, "commit", "-q", "--no-edit");
-
-  assert.deepEqual(facts(w.run(w.base, { merged: { branch: "main" } })).changedFiles, [
-    ".claude/settings.json",
-    ".github/other.yml",
-    "docs/other.yml",
-  ]);
-});
-
-test("judges a second parent that is not main's as the agent's own commit", (t) => {
-  const w = behindMain(t, { "src/a.txt": "a from main\n" });
+  const base = w.cloneAgent();
   w.git(w.agent, "checkout", "-q", "-b", "side");
   w.commit(w.agent, { ".github/workflows/side.yml": "side\n" });
-  w.git(w.agent, "checkout", "-q", "feature");
+  w.git(w.agent, "checkout", "-q", "main");
   w.git(w.agent, "merge", "-q", "--no-edit", "--no-ff", "side");
 
-  const judged = facts(w.run(w.base, { merged: { branch: "main" } }));
+  const judged = facts(w.run(base));
 
   assert.deepEqual(judged.changedFiles, [".github/workflows/side.yml"]);
   assert.equal(judged.commitCount, 2);

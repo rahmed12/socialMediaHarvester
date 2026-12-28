@@ -38,11 +38,11 @@ const finish = (t: Test, answers: Record<string, unknown>, env = {}) =>
     [ $? -eq 0 ] || exit 9
     ${stepScript("agent-implement-spec.yml", "Mark it ready, stop it, or let the spec go on")}`,
     answers,
-    { env: { PR_NUMBER: "950", LABEL_TOKEN: "github-token", SMALL_SAFE_MERGE_SWITCH: "", ...env } },
+    { env: { PR_NUMBER: "950", SMALL_SAFE_MERGE_SWITCH: "", ...env } },
   );
 const MERGES = [
   ...off("pr", 950, "agent:merge"),
-  "github-token: api --method POST repos/o/r/issues/950/labels -f labels[]=agent:merge --silent",
+  "actions: api --method POST repos/o/r/issues/950/labels -f labels[]=agent:merge --silent",
   `workflow run agent-merge.yml --ref main -f pr=950 -f commit=${TIP}`,
 ];
 
@@ -50,7 +50,7 @@ test("an easy spec's goes ready and gets its merge asked for at the commit CI pa
   const { status, stderr, calls, comments } = finish(t, github());
 
   assert.equal(status, 0, stderr);
-  assert.deepEqual(calls, ["pr ready 950", "pr comment 950", ...MERGES, ...LABEL_OFF]);
+  assert.deepEqual(calls, ["pr ready 950", "actions: pr comment 950", ...MERGES, ...LABEL_OFF]);
   assert.match(comments, /passed on c0ffee0[^]*`agent:merge` goes on and merges it/);
 });
 
@@ -62,7 +62,7 @@ test("any other spec's goes ready and is left to the maintainer, with why", (t) 
   ] as const) {
     const { calls, comments } = finish(t, facts, env);
 
-    assert.deepEqual(calls, ["pr ready 950", "pr comment 950", ...LABEL_OFF]);
+    assert.deepEqual(calls, ["pr ready 950", "actions: pr comment 950", ...LABEL_OFF]);
     assert.match(comments, why);
   }
 });
@@ -77,7 +77,7 @@ test("failed CI stops it with the log, and it stays a draft", (t) => {
   const { status, stderr, calls, comments } = finish(t, { "run view 7 --log-failed": "build\tTest\tThe test failed.", ...github({ ci: "failure" }) });
 
   assert.equal(status, 0, stderr);
-  assert.deepEqual(calls, [...off("pr", 950, "agent:implement", "agent:review"), on("pr", 950, "needs-a-human"), "pr comment 950", ...LABEL_OFF]);
+  assert.deepEqual(calls, [...off("pr", 950, "agent:implement", "agent:review"), on("pr", 950, "needs-a-human"), "actions: pr comment 950", ...LABEL_OFF]);
   assert.match(comments, /No agent fixes that here[^]*The test failed\./);
 });
 

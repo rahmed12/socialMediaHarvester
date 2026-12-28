@@ -77,7 +77,7 @@ test("with needs-a-human put on its ticket during the build, it stops for a pers
   const { status, stderr, calls, comments, read } = handedOver(t, ["agent:in-progress", "needs-a-human"]);
 
   assert.equal(status, 0, stderr);
-  assert.deepEqual(calls, [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "pr comment 900"]);
+  assert.deepEqual(calls, [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "actions: pr comment 900"]);
   assert.match(comments, /`needs-a-human` went on #101 while it was built[^]*add `agent:review`/);
   assert.match(read("output"), /^held=true$/m);
 });
@@ -91,7 +91,7 @@ test("needs-a-human put on its ticket while GitHub works out whether there is a 
   const { status, stderr, calls } = handedOver(t, [], {}, `${lateStop}\n${step}`);
 
   assert.equal(status, 0, stderr);
-  assert.deepEqual(calls.slice(-4), [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "pr comment 900"]);
+  assert.deepEqual(calls.slice(-4), [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "actions: pr comment 900"]);
 });
 
 test("a ticket whose labels could not be read keeps its pull request from review", (t) => {
@@ -99,18 +99,6 @@ test("a ticket whose labels could not be read keeps its pull request from review
 
   assert.notEqual(status, 0);
   assert.deepEqual(calls, []);
-});
-
-test("a fix of a spec's failed CI goes to review too, and stops for a person when it conflicts or that failed", (t) => {
-  const step = stepScript("agent-fix-spec.yml", "Hand the pull request to the reviewer");
-  const stopped = [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "pr comment 900"];
-
-  assert.ok(handedOver(t, [], {}, step).calls.includes(on("pr", 900, "agent:review")));
-  assert.deepEqual(handedOver(t, [], {}, step, "CONFLICTING").calls, stopped);
-  const failed = handedOver(t, [], { FAILS: "add-label agent:review" }, step);
-  assert.equal(failed.status, 0, failed.stderr);
-  assert.deepEqual(failed.calls.slice(-4), stopped);
-  assert.match(failed.comments, /add `agent:review`/);
 });
 
 const report = (t: Test, env: Record<string, string>) =>
@@ -124,7 +112,7 @@ const report = (t: Test, env: Record<string, string>) =>
 test("a build whose pull request was held says so on the ticket and leaves its stop on", (t) => {
   const { calls, comments } = report(t, { PR_URL: "https://github.test/o/r/pull/900", HELD: "true" });
 
-  assert.deepEqual(calls, ["issue comment 101"]);
+  assert.deepEqual(calls, ["actions: issue comment 101"]);
   assert.match(comments, /\*\*success\*\*[^]*waits for you[^]*add `agent:review`/);
 });
 
@@ -133,9 +121,9 @@ test("a pull request that could not be handed over stops for a person, as its ti
   const { calls, comments } = report(t, { PUSH_RESULT: "failure", PR_URL: url });
 
   assert.deepEqual(calls, [
-    ...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "issue comment 101",
+    ...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "actions: issue comment 101",
     ...["--remove-label agent:implement", "--remove-label agent:review", "--add-label needs-a-human"].map((change) => `pr edit ${url} ${change}`),
-    `pr comment ${url}`,
+    `actions: pr comment ${url}`,
   ]);
   assert.match(comments, /not handed to the reviewer/);
 });
@@ -151,21 +139,19 @@ test("a spec's ticket that was not built says how to put it back in line, since 
 
   assert.match(cancelled("100").comments, /take `needs-a-human` off this ticket, and put `agent:implement-spec` on #100/);
   assert.match(cancelled("").comments, /Re-add `agent:implement` to retry/);
-  assert.deepEqual(cancelled("100").calls, [...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "issue comment 101"]);
+  assert.deepEqual(cancelled("100").calls, [...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "actions: issue comment 101"]);
 });
 
 test("after the agent's own job failed, the comment says to read the log before a retry", (t) => {
   const env = {
-    CLAIM_RESULT: "success", IMPLEMENT_RESULT: "failure", FIX_RESULT: "failure", UPDATE_RESULT: "failure", EXPLORE_RESULT: "failure", CREATE_TICKETS: "failure",
+    CLAIM_RESULT: "success", IMPLEMENT_RESULT: "failure", EXPLORE_RESULT: "failure", CREATE_TICKETS: "failure",
     PUSH_RESULT: "skipped", APPLY_RESULT: "skipped", PROBLEM: "", PROBLEMS: "", CHECK_OUTCOME: "", DECISION: "", REASON: "", PR_URL: "", HELD: "",
     FALLBACK: "", FALLBACK_BRANCH: "", BRANCH: "b", BASE_REF: "main", SPEC: "", SPEC_BRANCH: "agent/spec-100", ISSUE_NUMBER: "101", PR_NUMBER: "900",
-    REVIEW_MARKER: "", REVIEW_REASON: "", BATCH: "[101]", CREATED: "", PUBLISH: "skipped", SUB_ISSUE_LIMIT: "50",
+    BATCH: "[101]", CREATED: "", PUBLISH: "skipped", SUB_ISSUE_LIMIT: "50",
   };
   for (const [workflow, step] of [
     ["agent-implement.yml", "Report back on the ticket"],
     ["agent-implement-pr.yml", "Report back on the pull request"],
-    ["agent-fix-spec.yml", "Report back on the final pull request, and stop it when there is no fix"],
-    ["agent-update-branch.yml", "Report back on the pull request"],
     ["agent-explore.yml", "Stop for a person on failure"],
     ["agent-implement-spec.yml", "Comment what was created"],
   ]) {

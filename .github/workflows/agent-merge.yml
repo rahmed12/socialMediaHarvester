@@ -125,7 +125,6 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
-            .github/actions/render-issue
             .github/actions/spec-facts
             .sandcastle/agent-workflows/decide
 
@@ -258,6 +257,8 @@ jobs:
 
     permissions:
       contents: read # the checkout of the decision module
+      pull-requests: write # the comments, as github-actions[bot]
+      issues: write # the one on a ticket it closes
 
     steps:
       - name: Checkout the decision module
@@ -280,6 +281,7 @@ jobs:
         id: report
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
           JOB_RESULT: ${{ needs.merge.result }}
           ACTION: ${{ needs.merge.outputs.action }}
           REASON: ${{ needs.merge.outputs.reason }}
@@ -311,10 +313,8 @@ jobs:
             echo ""
             if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
             printf '[Logs](%s).\n' "$RUN_URL"
-            echo ""
-            echo "\`factory:status\`"
           } > "$RUNNER_TEMP/report.md"
-          if ! gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"; then
+          if ! GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"; then
             [ "$state" = "MERGED" ] || exit 1
             echo "::warning::It merged, but the comment saying so could not be posted; the error is above."
           fi
@@ -324,6 +324,7 @@ jobs:
         if: always() && steps.report.outcome != 'success'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           state="$(gh pr view "$PR_NUMBER" --json state --jq .state || true)"
           case "$state" in MERGED | CLOSED) exit 0 ;; esac
@@ -331,9 +332,8 @@ jobs:
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
-          printf '%s\n' "Reporting on the merge step failed — [logs](${RUN_URL}). The logs say what happened. Add \`agent:merge\` again to retry." "" \
-            "\`factory:status\`" > "$RUNNER_TEMP/report.md"
-          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"
+          printf '%s\n' "Reporting on the merge step failed — [logs](${RUN_URL}). The logs say what happened. Add \`agent:merge\` again to retry." > "$RUNNER_TEMP/report.md"
+          GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"
 
       - name: Always take agent:merge off
         # After the stop, so nothing sees a stopped pull request without
@@ -362,6 +362,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           .github/actions/next-spec-step/next-spec-step "$PR_NUMBER" \
             || echo "::warning::Could not start the spec's next step; its next timer run does."

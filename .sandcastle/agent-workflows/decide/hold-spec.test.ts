@@ -8,7 +8,7 @@ import { added, FIRST_TICKET, HEAD, PULL_REQUEST, SECOND_TICKET, SPEC, spec, spe
 /** Ticket 101 was merged and closed, and has just been reopened. */
 const reopened = ticket(FIRST_TICKET, { lastReopenedAt: "2026-12-23T11:59:00Z" });
 const hold = (overrides: Partial<SpecFacts>) => holdSpec(specFacts({ tickets: [reopened], ...overrides }));
-const unlabelled: SpecFacts["spec"] = { number: SPEC, state: "OPEN", labels: [] };
+const unlabelled: SpecFacts["spec"] = { number: SPEC, state: "OPEN", labels: [], labelsAdded: [] };
 
 describe("a reopened ticket holds its spec", () => {
   test("while another ticket is being built: that one finishes, and nothing starts after it", () => {

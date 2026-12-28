@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# read-history <pull request or issue> <JSON file to write>. Needs GH_TOKEN, GH_REPO and RUNNER_TEMP. A script of its own,
-# so agent-ci-result.yml reads a spec's small pull requests with the same comment filter.
+# read-history <pull request or issue> <JSON file to write>. Needs GH_TOKEN, GH_REPO and RUNNER_TEMP.
+# The comments are those of people with write access, and the factory's status lines, which github-actions[bot] writes.
 set -euo pipefail
 
 number="$1"
@@ -14,7 +14,7 @@ gh api --paginate "repos/$GH_REPO/issues/$number/events" \
   --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' \
   | jq -s . > "$RUNNER_TEMP/history-labels.json"
 gh api --paginate "repos/$GH_REPO/issues/$number/comments" \
-  --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | {body, at: .created_at}' \
+  --jq '.[] | select((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]") | {body, at: .created_at}' \
   | jq -s . > "$RUNNER_TEMP/history-comments.json"
 jq -n --slurpfile labels "$RUNNER_TEMP/history-labels-on.json" --slurpfile labelsAdded "$RUNNER_TEMP/history-labels.json" \
   --slurpfile comments "$RUNNER_TEMP/history-comments.json" \

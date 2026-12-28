@@ -3,8 +3,7 @@
 // pull request an agent would go around the spec's small pull requests, so it is declined there; on a spec's ticket it
 // starts only when that ticket is the spec's next.
 // No GitHub calls: plain data in, plain data out.
-import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, type Labelled, LOOP_LABELS, PARKED, type PullRequestHistory, REVIEW, stoppedSince } from "./factory.ts";
-import { unreviewedResolutions } from "./final-pull-request.ts";
+import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, type Labelled, LOOP_LABELS, PARKED, REVIEW, stoppedSince } from "./factory.ts";
 import { nextSpecStep, specBranch, type SpecFacts, specOfBranch } from "./spec-step.ts";
 
 /**
@@ -46,15 +45,14 @@ const declined = (label: string, why: string, instead: string): StartAnswer => (
   reason: `\`${label}\` came off and nothing was started: ${why}\n\n${instead}`,
 });
 
-export interface ImplementFacts extends Labelled {
+export interface PullRequestFacts extends Labelled {
   headRefName: string;
 }
 
-export function mayImplementPullRequest(facts: ImplementFacts): StartAnswer {
+export function mayImplementPullRequest(facts: PullRequestFacts): StartAnswer {
   const off = noLongerAsked(IMPLEMENT, facts);
   if (off) return off;
-  const { headRefName } = facts;
-  const spec = specOfBranch(headRefName);
+  const spec = specOfBranch(facts.headRefName);
   if (spec === null) return { action: "start", reason: "Its branch is not a spec's." };
   return declined(
     IMPLEMENT,
@@ -63,19 +61,11 @@ export function mayImplementPullRequest(facts: ImplementFacts): StartAnswer {
   );
 }
 
-export interface ReviewFacts extends Labelled, Pick<PullRequestHistory, "comments"> {
-  headRefName: string;
-}
-
-export function mayReview(facts: ReviewFacts): StartAnswer {
+export function mayReview(facts: PullRequestFacts): StartAnswer {
   const off = noLongerAsked(REVIEW, facts);
   if (off) return off;
-  const { headRefName, comments } = facts;
-  const spec = specOfBranch(headRefName);
+  const spec = specOfBranch(facts.headRefName);
   if (spec === null) return { action: "start", reason: "Its branch is not a spec's." };
-  if (unreviewedResolutions({ comments }).length > 0) {
-    return { action: "start", reason: "A conflict an agent resolved on it waits for its review." };
-  }
   return declined(
     REVIEW,
     `each small pull request of spec #${spec} had its own review, and no agent reviews the whole.`,

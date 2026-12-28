@@ -9,13 +9,13 @@ gh api graphql -F owner="${GH_REPO%/*}" -F repo="${GH_REPO#*/}" -F number="$1" -
   query($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
-        comments(last: 100) { nodes { author { login } authorAssociation viewerDidAuthor createdAt body } }
-        reviews(last: 100) { nodes { author { login } authorAssociation viewerDidAuthor createdAt state body } }
+        comments(last: 100) { nodes { author { login __typename } authorAssociation viewerDidAuthor createdAt body } }
+        reviews(last: 100) { nodes { author { login __typename } authorAssociation viewerDidAuthor createdAt state body } }
         reviewThreads(first: 100) { nodes {
           isResolved path line originalLine
-          comments(first: 50) { nodes { databaseId author { login } authorAssociation viewerDidAuthor createdAt body } }
+          comments(first: 50) { nodes { databaseId author { login __typename } authorAssociation viewerDidAuthor createdAt body } }
         } }
       }
     }
   }' > "$RUNNER_TEMP/pr-graphql.json"
-jq -L "$here/../render-issue" --arg reader "$2" -f "$here/comments.jq" "$RUNNER_TEMP/pr-graphql.json" > "$3"
+jq --arg reader "$2" -f "$here/comments.jq" "$RUNNER_TEMP/pr-graphql.json" > "$3"

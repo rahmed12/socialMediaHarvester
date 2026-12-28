@@ -14,16 +14,16 @@ test("the spec's label comes off first, then the final pull request is a draft, 
   const held = reopen(t, spec({ final: "OPEN" }));
 
   assert.equal(held.status, 0, held.stderr);
-  assert.deepEqual(held.calls, [...LABEL_OFF, "pr ready --undo 950", "issue comment 101"]);
-  assert.match(held.comments, /^Spec #100 is on hold[^]*put `agent:implement-spec` on #100\.[^]*`factory:status`\n$/);
+  assert.deepEqual(held.calls, [...LABEL_OFF, "pr ready --undo 950", "actions: issue comment 101"]);
+  assert.match(held.comments, /^Spec #100 is on hold[^]*put `agent:implement-spec` on #100\./);
 });
 
 test("without a final pull request nothing else is touched", (t) => {
-  assert.deepEqual(reopen(t, spec()).calls, [...LABEL_OFF, "issue comment 101"]);
+  assert.deepEqual(reopen(t, spec()).calls, [...LABEL_OFF, "actions: issue comment 101"]);
 });
 
 test("a spec held before its branch was cut gets none", (t) => {
-  assert.deepEqual(reopen(t, spec({ tip: null })).calls, [...LABEL_OFF, "issue comment 101"]);
+  assert.deepEqual(reopen(t, spec({ tip: null })).calls, [...LABEL_OFF, "actions: issue comment 101"]);
 });
 
 test("a ticket without a spec, or of one that is not the factory's to hold, changes nothing", (t) => {
@@ -37,6 +37,6 @@ test("a hold that could not be read or carried out fails, and the ticket says wh
   for (const FAILS of ["graphql", "remove-label", "pr ready"]) assert.notEqual(reopen(t, spec({ final: "OPEN" }), { env: { FAILS } }).status, 0, FAILS);
 
   const said = run(t, stepScript("agent-hold-spec.yml", "Say that it is not held"), {}, { env: { ISSUE_NUMBER: "101" } });
-  assert.deepEqual(said.calls, ["issue comment 101"]);
+  assert.deepEqual(said.calls, ["actions: issue comment 101"]);
   assert.match(said.comments, /take `agent:implement-spec` off/);
 });

@@ -6,8 +6,7 @@
 import { isTheFactorysToChange } from "./chain.ts";
 import { ciOnHead, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { stillOpen } from "./final-pull-request.ts";
-import { IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
-import type { ResultPullRequest } from "./results.ts";
+import { IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequest, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
 import type { JobResult } from "./review-run.ts";
 import { type SpecFacts, specOfBranch } from "./spec-step.ts";
 
@@ -24,10 +23,7 @@ export interface MergeStepFacts extends WaitFacts {
   defaultBranch: string;
   /** The spec whose final pull request this is, read again on each look; null on any other. */
   spec: Pick<SpecFacts, "spec" | "tickets" | "pullRequestsIntoBranch"> | null;
-  pullRequest: Pick<
-    ResultPullRequest,
-    "state" | "head" | "headRefName" | "baseRefName" | "isCrossRepository" | "mergeable" | "labels"
-  >;
+  pullRequest: PullRequest;
 }
 
 /**

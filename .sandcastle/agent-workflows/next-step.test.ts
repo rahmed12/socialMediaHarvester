@@ -53,7 +53,7 @@ function runScript(t: { after: (fn: () => void) => void }, script: string, files
       DEFAULT_BRANCH: "main",
       RUN_URL: "https://github.test/runs/1",
       GH_TOKEN: "pat",
-      LABEL_TOKEN: "actions",
+      ACTIONS_TOKEN: "actions",
       ...env,
     },
   });
@@ -72,19 +72,12 @@ const act = (t: Parameters<typeof runScript>[0], next: object, files: Record<str
 test("a merge is asked for once agent:in-progress is off, with a label that starts nothing and a run that names the commit", (t) => {
   assert.deepEqual(act(t, { action: "merge", commit: HEAD, reason: "Both passed." }).calls, [
     "pat: pr ready 900",
-    "pat: pr comment 900",
+    "actions: pr comment 900",
     "pat: pr edit 900 --remove-label agent:in-progress",
     "pat: pr edit 900 --remove-label agent:merge",
     "actions: api --method POST repos/o/r/issues/900/labels -f labels[]=agent:merge --silent",
     `pat: workflow run agent-merge.yml --ref main -f pr=900 -f commit=${HEAD}`,
   ]);
-});
-
-test("a merge into a spec's branch ends its comment with what the spec's final pull request reads", (t) => {
-  const marker = `\`factory:reviewed ${HEAD} risk:low door:two-way\``;
-
-  assert.ok(act(t, { action: "merge", commit: HEAD, reason: "Both passed.", marker }).comments.endsWith(`\n\`factory:status\`\n${marker}\n`));
-  assert.ok(act(t, { action: "merge", commit: HEAD, reason: "Both passed." }).comments.endsWith("\n`factory:status`\n"));
 });
 
 test("a merge run that could not be started takes agent:merge off again and fails the step, so a person is asked", (t) => {
@@ -97,20 +90,19 @@ test("a merge run that could not be started takes agent:merge off again and fail
 test("one left to the maintainer goes ready, with the reason and no label", (t) => {
   const run = act(t, { action: "ready", reason: "It is yours to merge." });
 
-  assert.deepEqual(run.calls, ["pat: pr ready 900", "pat: pr comment 900"]);
+  assert.deepEqual(run.calls, ["pat: pr ready 900", "actions: pr comment 900"]);
   assert.match(run.comments, /^It is yours to merge\./);
 });
 
-test("failed CI goes to the implementer in a comment its run reads: no tag that would hide it", (t) => {
+test("failed CI goes to the implementer in a comment from the maintainer's account, which its run reads", (t) => {
   const run = act(t, { action: "implement", failedRun: 7, reason: "Try 2 of 3: CI failed." }, { "failing-log.md": "the log\n" });
 
   assert.deepEqual(run.calls.slice(-3), ["pat: pr edit 900 --remove-label agent:implement", "pat: pr edit 900 --add-label agent:implement", "pat: pr comment 900"]);
   assert.match(run.comments, /^Try 2 of 3: CI failed\.\n\nthe log\n/);
-  assert.doesNotMatch(run.comments, /factory:status/);
 });
 
 test("one a person took over, or merged, keeps its labels", (t) => {
-  assert.deepEqual(act(t, { action: "nothing", reason: "Left." }).calls, ["pat: pr comment 900"]);
+  assert.deepEqual(act(t, { action: "nothing", reason: "Left." }).calls, ["actions: pr comment 900"]);
   assert.deepEqual(act(t, { action: "nothing", reason: "Merged." }, { "pr.json": { state: "MERGED" } }).calls, []);
 });
 
@@ -165,11 +157,11 @@ test("a stop during a review on a pull request into a spec's branch stays, and n
 
     const goesOn = finish(["agent:in-progress"]);
     assert.equal(goesOn.status, 0, goesOn.stderr);
-    assert.deepEqual(goesOn.calls.slice(-2), [`pat: pr edit 900 --add-label agent:${next}`, "pat: pr comment 900"]);
+    assert.deepEqual(goesOn.calls.slice(-2), [`pat: pr edit 900 --add-label agent:${next}`, "actions: pr comment 900"]);
 
     const stopped = finish(["agent:in-progress", "needs-a-human"]);
     assert.equal(stopped.status, 0, stopped.stderr);
-    assert.deepEqual(stopped.calls, ["pat: pr comment 900"], found);
+    assert.deepEqual(stopped.calls, ["actions: pr comment 900"], found);
     assert.match(stopped.comments, /^`needs-a-human` went on during this run/);
   }
 });
@@ -256,7 +248,7 @@ test("a stop names the label it took off, and none that was not on", (t) => {
     return run.comments;
   };
 
-  assert.match(stop(["agent:implement"]), /A stop reason\.\n\n`agent:implement` was waiting and came off with this stop\. Add it again if you still want it\.\n\n`factory:status`\n$/);
+  assert.match(stop(["agent:implement"]), /A stop reason\.\n\n`agent:implement` was waiting and came off with this stop\. Add it again if you still want it\.\n$/);
   assert.doesNotMatch(stop(["agent:in-progress"]), /came off/);
 });
 
@@ -269,7 +261,7 @@ test("a pull request goes to review with a comment saying which try it is", (t) 
   const run = send(t, "MERGEABLE");
 
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(run.calls, ["pat: pr edit 900 --remove-label agent:review", "pat: pr edit 900 --add-label agent:review", "pat: pr comment 900"]);
+  assert.deepEqual(run.calls, ["pat: pr edit 900 --remove-label agent:review", "pat: pr edit 900 --add-label agent:review", "actions: pr comment 900"]);
   assert.match(run.comments, /^Try 1 of 3 starts/);
 });
 
@@ -280,7 +272,7 @@ test("one that conflicts gets needs-a-human, not a label that would start nothin
     "pat: pr edit 900 --remove-label agent:implement",
     "pat: pr edit 900 --remove-label agent:review",
     "pat: pr edit 900 --add-label needs-a-human",
-    "pat: pr comment 900",
+    "actions: pr comment 900",
   ]);
   assert.match(run.comments, /conflicts with `main`/);
 });

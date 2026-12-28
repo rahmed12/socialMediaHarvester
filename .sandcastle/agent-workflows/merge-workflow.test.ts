@@ -121,6 +121,7 @@ exec /usr/bin/env PATH="\${PATH#*:}" date -d "$TEST_CLOCK + \${#slept} minutes" 
       GH_REPO: "o/r",
       PR_NUMBER: "900",
       RUN_URL: "https://github.test/runs/1",
+      ACTIONS_TOKEN: "actions",
       DEFAULT_BRANCH: "main",
       TEST_BRANCH: "agent/issue-101-1",
       APPROVED: "",
@@ -303,7 +304,7 @@ const finish = (t: Parameters<typeof runStep>[0], env: Record<string, string>, p
   runStep(t, { step: "Report back on the pull request", polls: [poll], env: { GH_TOKEN: "pat", JOB_RESULT: "success", ACTION: "", REASON: "", ...env } });
 
 /** Both agent labels come off first: left on, neither would start anything when it is added again. */
-const STOPPED = ["--remove-label agent:implement", "--remove-label agent:review", "--add-label needs-a-human"].map((edit) => `pat: pr edit 900 ${edit}`).concat("pat: pr comment 900");
+const STOPPED = ["--remove-label agent:implement", "--remove-label agent:review", "--add-label needs-a-human"].map((edit) => `pat: pr edit 900 ${edit}`).concat("actions: pr comment 900");
 
 test("a stop puts needs-a-human on, with the reason", (t) => {
   const run = finish(t, { ACTION: "stop", REASON: "CI failed." });
@@ -321,7 +322,7 @@ test("a cancelled run puts needs-a-human on, naming the step that stopped", (t) 
 });
 
 test("a merge is commented on; a run lost after its merge says nothing", (t) => {
-  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, ["pat: pr comment 900"]);
+  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, ["actions: pr comment 900"]);
   assert.deepEqual(finish(t, { JOB_RESULT: "failure" }, { state: "MERGED" }).calls, []);
 });
 

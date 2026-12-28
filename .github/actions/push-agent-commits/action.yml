@@ -20,12 +20,6 @@ inputs:
       fails the step.
     required: false
     default: ""
-  merged-branch:
-    description: >-
-      The branch the agent merged in, such as the pull request's base. Its commits are not the agent's and are not
-      judged; a merge of two parents is judged by what it changes beyond git's own merge of them. Empty: none.
-    required: false
-    default: ""
   results:
     description: >-
       The names of the result files this caller takes, one per line; each lands in /tmp under its name. A hand-over
@@ -55,11 +49,6 @@ outputs:
   fallback:
     description: "'true' when the commits went to fallback-branch."
     value: ${{ steps.push.outputs.fallback }}
-  changed-files:
-    description: >-
-      The files the commits change, as judged, as a JSON array; with merged-branch, the conflicts the agent resolved,
-      so "[]" for a clean merge. Empty when there were no commits.
-    value: ${{ steps.push.outputs.changed-files }}
 
 runs:
   using: composite
@@ -83,7 +72,6 @@ runs:
         BASE: ${{ inputs.base }}
         BRANCH: ${{ inputs.branch }}
         FALLBACK_BRANCH: ${{ inputs.fallback-branch }}
-        MERGED_BRANCH: ${{ inputs.merged-branch }}
         RESULTS: ${{ inputs.results }}
         TOKEN: ${{ inputs.token }}
         ACTION_PATH: ${{ github.action_path }}
@@ -114,15 +102,8 @@ runs:
           repo="$(mktemp -d)"
           git init -q "$repo"
           auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          # A merge needs the history down to where the branches met, for the bundle and for git's own merge.
-          if [ -n "$MERGED_BRANCH" ]; then
-            git_with_token fetch -q --no-tags "$github" "$BASE" "refs/heads/$MERGED_BRANCH:refs/merged/tip"
-            "$ACTION_PATH/agent-commit-facts" "$repo" "$handover/commits.bundle" "$BASE" refs/merged/tip
-          else
-            git_with_token fetch -q --no-tags --depth=1 "$github" "$BASE"
-            "$ACTION_PATH/agent-commit-facts" "$repo" "$handover/commits.bundle" "$BASE"
-          fi > "$RUNNER_TEMP/commit-facts.json"
-          echo "changed-files=$(jq -c .changedFiles "$RUNNER_TEMP/commit-facts.json")" >> "$GITHUB_OUTPUT"
+          git_with_token fetch -q --no-tags --depth=1 "$github" "$BASE"
+          "$ACTION_PATH/agent-commit-facts" "$repo" "$handover/commits.bundle" "$BASE" > "$RUNNER_TEMP/commit-facts.json"
         else
           echo '{"commitCount": 0, "changedFiles": []}' > "$RUNNER_TEMP/commit-facts.json"
         fi

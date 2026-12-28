@@ -10,13 +10,13 @@ import {
   lastAdded,
   LOOP_LABELS,
   PARKED,
+  type PullRequest,
   type PullRequestHistory,
   REVIEW,
   short,
   startsSinceStop,
   TRIES,
 } from "./factory.ts";
-import type { ResultPullRequest } from "./results.ts";
 import { specOfBranch } from "./spec-step.ts";
 
 /**
@@ -26,12 +26,6 @@ import { specOfBranch } from "./spec-step.ts";
  */
 export const isTheFactorysToChange = (pr: { headRefName: string; isCrossRepository: boolean }): boolean =>
   !pr.isCrossRepository && pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX) && specOfBranch(pr.headRefName) === null;
-
-/** Why the workflows that react to CI results and conflicts leave such a pull request alone. */
-export const LEFT_TO_ITS_OWN_RUNS = "It is a ticket's: each run on it starts the next, or stops for a person.";
-
-/** Why they leave a spec's final one alone too. */
-export const LEFT_TO_ITS_SPEC = "It is a spec's final one: the spec's own run waits for its CI, and a conflict is a person's to settle.";
 
 /** How often the pull request was sent to review since it last got `needs-a-human`. */
 export const triesUsed = (history: Pick<PullRequestHistory, "labelsAdded">): number => startsSinceStop(history, REVIEW);
@@ -61,7 +55,7 @@ export interface SendFacts extends Pick<PullRequestHistory, "labelsAdded"> {
   now: string;
   /** Since when GitHub has not said whether the head merges with its base; null when it has. */
   unknownSince: string | null;
-  pullRequest: Pick<ResultPullRequest, "state" | "head" | "baseRefName" | "mergeable" | "labels">;
+  pullRequest: Pick<PullRequest, "state" | "head" | "baseRefName" | "mergeable" | "labels">;
 }
 
 /**

@@ -222,7 +222,7 @@ describe("what others do while it waits", () => {
 });
 
 describe("a pass on a pull request into a spec's branch", () => {
-  test("merges it whatever its size, risk, files and the switch, and records the pass for the spec's final one", () => {
+  test("merges it whatever its size, risk, files and the switch", () => {
     const { review } = afterReviewFacts();
     const answer = next(
       { review: { ...review!, risk: { value: "high", reason: "Money." } }, mergeSwitch: "false", files: [{ path: "pom.xml", previousPath: null }] },
@@ -231,7 +231,6 @@ describe("a pass on a pull request into a spec's branch", () => {
 
     assert.equal(answer.action, "merge");
     assert.equal(answer.action === "merge" && answer.commit, HEAD);
-    assert.equal(answer.action === "merge" && answer.marker, `\`factory:reviewed ${HEAD} risk:high door:two-way\``);
   });
 
   test("merges a fix of the spec's final one the same way, which has no points", () => {

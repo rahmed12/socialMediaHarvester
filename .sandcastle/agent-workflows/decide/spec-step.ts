@@ -4,6 +4,7 @@ import {
   IMPLEMENT_SPEC,
   IN_PROGRESS,
   type Labelled,
+  lastAdded,
   MERGE,
   PARKED,
   type PullRequestHistory,
@@ -45,12 +46,13 @@ export interface PullRequestIntoBranch extends Labelled {
 export interface SpecFacts {
   /** When the facts were read. */
   now: string;
-  spec: { number: number; state: IssueState; labels: string[] };
+  spec: Labelled & { number: number; state: IssueState };
   /** The spec's sub-issues, in sub-issue order: the first SUB_ISSUE_LIMIT of them. */
   tickets: Ticket[];
   /** How many sub-issues the spec has, read or not. */
   subIssueCount: number;
-  lastBuiltByHandNoticeBody: string | null;
+  /** When the factory last commented on the spec itself; null when it never did. */
+  lastStatusAt: string | null;
   /** The newest pull request from the spec's branch: the one that takes the whole spec to the default branch. */
   newestPullRequest:
     | { number: number; state: "OPEN" | "CLOSED" }
@@ -114,10 +116,8 @@ export function specOfBranch(branch: string): number | null {
 /**
  * The ticket a pull request's description names, or null. Read from the text,
  * since GitHub links "Closes #n" only on a pull request into the default
- * branch. The same pattern is written out in .github/actions/render-issue, and
- * in the steps "Collect the pull request and its ticket" of
- * agent-update-branch.yml and "Open a pull request for the rejected push" of
- * agent-review.yml, in .github/actions/next-spec-step/next-spec-step, and in
+ * branch. The same pattern is written out in .github/actions/render-issue, in
+ * the step "Open a pull request for the rejected push" of agent-review.yml, in .github/actions/next-spec-step/next-spec-step, and in
  * docs/agents/building-a-spec-by-hand.md: change them together.
  */
 export function ticketNamedIn(description: string): number | null {
@@ -151,7 +151,8 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   if (facts.spec.labels.includes(IN_PROGRESS)) {
     const reason = `${specName} carries ${IN_PROGRESS}: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.`;
     // Its label stays on, so a timer run would say it again.
-    if (facts.lastBuiltByHandNoticeBody?.includes(reason)) return { action: "nothing", reason: `${reason} The spec already says so.` };
+    const said = facts.lastStatusAt !== null && Date.parse(facts.lastStatusAt) >= lastAdded(facts.spec, IN_PROGRESS, IMPLEMENT_SPEC);
+    if (said) return { action: "nothing", reason: `${reason} The spec already says so.` };
     return { action: "built-by-hand", reason };
   }
   // The run that writes them holds the spec's concurrency group until it ends, so with the label on, it was lost.

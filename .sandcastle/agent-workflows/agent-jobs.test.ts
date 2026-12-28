@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { FACTORY_COMMITTER } from "./decide/factory.ts";
 
 // docs/agents/software-factory.md, "The push job": no job that runs an agent holds FACTORY_PAT, and its
 // GITHUB_TOKEN may only read. Read without a YAML parser, since CI runs these tests before any install.
@@ -144,12 +143,6 @@ test("finds a workflow with no agent job, which a workflow that runs none must b
   assert.deepEqual(problems(claimOnly), ["no job runs an agent, so this check would pass on anything"]);
 });
 
-test("update-branch's agent commits under the name the decision module knows the factory's merges by", () => {
-  const workflow = readFileSync(new URL("agent-update-branch.yml", workflows), "utf8");
-
-  assert.ok(workflow.includes(`git config user.name "${FACTORY_COMMITTER}"`));
-});
-
 /** The names in the `env:` of these sections. */
 const envNames = (found: Map<string, string[]>, indent: number): string[] => [
   ...sections(found.get("env")?.slice(1) ?? [], indent).keys(),
@@ -205,10 +198,10 @@ const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml
  * The agent workflows that run no agent, named one by one: any other workflow with no agent job still fails, so
  * the check cannot pass by finding nothing.
  */
-const RUN_NO_AGENT = ["agent-check-conflicts.yml", "agent-ci-result.yml", "agent-hold-spec.yml", "agent-merge.yml"];
+const RUN_NO_AGENT = ["agent-hold-spec.yml", "agent-merge.yml"];
 
 test("reads every agent workflow", () => {
-  assert.ok(agentWorkflows.length >= 8, `found only ${agentWorkflows.join(", ")}`);
+  assert.ok(agentWorkflows.length >= 7, `found only ${agentWorkflows.join(", ")}`);
   for (const file of RUN_NO_AGENT) assert.ok(agentWorkflows.includes(file), `${file} is not in .github/workflows`);
 });
 

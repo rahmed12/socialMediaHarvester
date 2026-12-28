@@ -84,6 +84,7 @@ function underway(t: Test) {
         BRANCH: "agent/issue-101-1",
         FALLBACK_BRANCH: "agent/issue-101-1-7",
         RUN_URL: "https://github.test/runs/1",
+        ACTIONS_TOKEN: "actions",
         ...env,
       },
     });

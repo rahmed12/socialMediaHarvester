@@ -143,6 +143,7 @@ jobs:
 
     permissions:
       contents: read # the checkout of the decision module
+      pull-requests: write # the comments, as github-actions[bot]
 
     outputs:
       action: ${{ steps.decide.outputs.action }}
@@ -164,7 +165,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Read the PR's labels, when each went on, and whether a resolved conflict waits
+      - name: Read the PR's labels, and when each went on
         uses: ./.github/actions/pull-request-history
         with:
           pull-request: ${{ env.PR_NUMBER }}
@@ -186,6 +187,7 @@ jobs:
         if: steps.decide.outputs.action == 'decline'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh pr edit "$PR_NUMBER" --remove-label "agent:review"
@@ -193,10 +195,8 @@ jobs:
             jq -r .reason "$RUNNER_TEMP/start.json"
             echo ""
             printf '[Logs](%s).\n' "$RUN_URL"
-            echo ""
-            echo "\`factory:status\`"
           } > "$RUNNER_TEMP/declined.md"
-          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
+          GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
       - name: Take the label off after a stop
         # And nothing else: a run's stop has its comment, and yours needs none.
@@ -256,7 +256,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/pull-request-comments
-            .github/actions/pull-request-history
             .github/actions/render-issue
             .sandcastle/agent-workflows/decide
 
@@ -294,21 +293,6 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Read the PR's history, which says what is left to review
-        uses: ./.github/actions/pull-request-history
-        with:
-          pull-request: ${{ env.PR_NUMBER }}
-          path: ${{ runner.temp }}/history.json
-          token: ${{ secrets.FACTORY_PAT }}
-
-      - name: Decide what the review covers
-        # Everything, but on a spec's final pull request only the conflicts
-        # with the base an agent resolved: the small ones had their reviews.
-        run: |
-          set -euo pipefail
-          node .sandcastle/agent-workflows/decide/cli.ts review-scope < "$RUNNER_TEMP/history.json" > /tmp/review-scope.json
-          cat /tmp/review-scope.json
-
       - name: Whether it is a ticket's, whose own run waits for CI
         id: ticket
         env:
@@ -320,14 +304,13 @@ jobs:
             | node .sandcastle/agent-workflows/decide/cli.ts a-tickets > "$RUNNER_TEMP/a-tickets.json"
           echo "ticket=$(jq -r .ticket "$RUNNER_TEMP/a-tickets.json")" >> "$GITHUB_OUTPUT"
 
-      - name: Hand the ticket, the comments and the scope to the agent's job
+      - name: Hand the ticket and the comments to the agent's job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-input
           path: |
             /tmp/review-spec.md
             /tmp/pr-comments.json
-            /tmp/review-scope.json
           if-no-files-found: error
           retention-days: 1
 
@@ -350,7 +333,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Take the ticket, the comments and the scope from the claim job
+      - name: Take the ticket and the comments from the claim job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent-input
@@ -646,8 +629,9 @@ jobs:
     # except `agent:merge`: .github/actions/labels/ask-for-merge says why.
     permissions:
       contents: read # the checkout of the decision module
-      pull-requests: write # agent:merge
       actions: read # the failing log
+      pull-requests: write # `agent:merge`, and the comments, as github-actions[bot]
+      issues: write # the comment on a ticket it closes
 
     steps:
       - name: Checkout the decision module and the history action
@@ -737,18 +721,11 @@ jobs:
 
       - name: Act on the decision
         id: act
-        # On a ticket's pull request, `merge`, `ready`, `implement`,
-        # `review`, `nothing` or `stop`. For a merge, `agent:in-progress`
-        # comes off first, since agent-merge.yml merges nothing under it.
-        #
-        # On any other, `pass`, `review-again`, `nothing` or `stop`. The next
-        # round is announced in a comment before its label goes on:
-        # the marker in its closing tags is how a later run tells the
-        # factory's label from a person's. Every comment is tagged, so a later
-        # run leaves it out of what its agent reads.
+        # For a merge, `agent:in-progress` comes off first, since
+        # agent-merge.yml merges nothing under it.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          LABEL_TOKEN: ${{ github.token }}
+          ACTIONS_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
@@ -758,19 +735,18 @@ jobs:
 
           is_draft() { [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "true" ]; }
 
-          # The reason, CI's failing log if there is one, and the logs. Tagged,
-          # so no agent reads it, except with a log: the implementer needs that.
-          # What the review left for it is in the verdict.
+          # The reason, CI's failing log if there is one, and the logs. From
+          # github-actions[bot], so no agent reads it, except with a log: the
+          # implementer needs that. What the review left for it is in the verdict.
+          export COMMENT_TOKEN="$ACTIONS_TOKEN"
+          if [ -s "$log" ]; then COMMENT_TOKEN="$GH_TOKEN"; fi
           {
             jq -r .reason "$answer"
             echo ""
             if [ -s "$log" ]; then cat "$log"; echo ""; fi
             printf '[Logs](%s).\n' "$RUN_URL"
-            [ -s "$log" ] || printf '\n%s\n' "\`factory:status\`"
-            # Into a spec's branch: the spec's final pull request reads the risk and the door from it.
-            jq -r '.marker // empty' "$answer"
           } > "$RUNNER_TEMP/said.md"
-          say() { gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"; }
+          say() { GH_TOKEN="$COMMENT_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"; }
 
           case "$action" in
             nothing)
@@ -791,52 +767,21 @@ jobs:
               .github/actions/labels/start-next "$PR_NUMBER" "agent:$action" "$RUNNER_TEMP/said.md"
               exit 0
               ;;
-            pass)
-              {
-                jq -r .reason "$answer"
-                echo ""
-                printf '[Logs](%s).\n' "$RUN_URL"
-                echo ""
-                echo "\`factory:status\`"
-                jq -r .marker "$answer"
-              } > /tmp/passed.md
-              gh pr comment "$PR_NUMBER" --body-file /tmp/passed.md
-              if [ "$(jq -r .ready "$answer")" = "true" ]; then
-                gh pr ready "$PR_NUMBER"
-              fi
-              exit 0
-              ;;
-            review-again | stop) ;;
+            stop) ;;
             *)
               echo "::error::The decision module answered \"$action\", which this step does not know."
               exit 1
               ;;
           esac
-          if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then
-            gh pr ready --undo "$PR_NUMBER"
-          fi
-          if [ "$action" = "review-again" ]; then
-            {
-              jq -r .reason "$answer"
-              echo ""
-              printf '[Logs](%s).\n' "$RUN_URL"
-              echo ""
-              echo "\`factory:status\`"
-              jq -r .marker "$answer"
-            } > /tmp/round.md
-            gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
-            gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
-          else
-            came_off="$(.github/actions/labels/stop-for-a-person "$PR_NUMBER")"
-            {
-              printf 'Review stopped for a person — [logs](%s).\n\n' "$RUN_URL"
-              jq -r .reason "$answer"
-              echo ""
-              if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
-              if [ -s "$log" ]; then cat "$log"; else echo "\`factory:status\`"; fi
-            } > /tmp/stop.md
-            gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
-          fi
+          is_draft || gh pr ready --undo "$PR_NUMBER"
+          came_off="$(.github/actions/labels/stop-for-a-person "$PR_NUMBER")"
+          {
+            printf 'Review stopped for a person — [logs](%s).\n\n' "$RUN_URL"
+            jq -r .reason "$answer"
+            if [ -n "$came_off" ]; then printf '\n%s\n' "$came_off"; fi
+            if [ -s "$log" ]; then echo ""; cat "$log"; fi
+          } > "$RUNNER_TEMP/said.md"
+          say
 
       - name: Stop for a person when no decision was made
         # Only when the steps above broke, so nobody said what the run came to.
@@ -844,6 +789,7 @@ jobs:
         if: always() && steps.act.outcome != 'success'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           # As labels/stop-for-a-person does, by hand: the checkout that holds it may be what failed.
           # Off first: left on, neither would start anything when you add it again.
@@ -852,9 +798,8 @@ jobs:
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:merge" || true
           printf '%s\n' "Review run stopped — [logs](${RUN_URL})." "" \
-            "Deciding what this review means, or starting what comes next, failed, so the logs say what happened. Re-add \`agent:review\` to retry. An \`agent:implement\` or \`agent:review\` that was waiting came off." "" \
-            "\`factory:status\`" > /tmp/report.md
-          gh pr comment "$PR_NUMBER" --body-file /tmp/report.md
+            "Deciding what this review means, or starting what comes next, failed, so the logs say what happened. Re-add \`agent:review\` to retry. An \`agent:implement\` or \`agent:review\` that was waiting came off." > /tmp/report.md
+          GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file /tmp/report.md
 
       - name: Always remove in-progress
         if: always()
@@ -868,6 +813,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           .github/actions/next-spec-step/next-spec-step "$PR_NUMBER" \
