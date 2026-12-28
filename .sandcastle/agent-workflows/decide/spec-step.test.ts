@@ -15,8 +15,8 @@ import {
   TICKET_OUTSIDE_THE_SPEC,
 } from "./test-facts.ts";
 
-const stalledTodo =
-  "Answer on a pull request that stopped and add `agent:implement` to it, take `needs-a-human` off a ticket without one, or settle what else holds it back.";
+/** How the stop of a spec ends whose only stopped ticket is #101, without a pull request. */
+const stalledOnTheFirst = { todo: "Take `needs-a-human` off #101 to have it built again.", stopped: [{ kind: "issue", number: FIRST_TICKET }] };
 
 describe("a spec the factory works", () => {
   test("is left alone once closed, though a chain or a dispatched run names it", () => {
@@ -159,14 +159,14 @@ describe("a stalled spec", () => {
     ticket(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "OPEN" }] }),
   ];
   const stalledReason =
-    "Spec #100 has 2 open tickets and none can be built: #101 is parked with needs-a-human; #102 is blocked by #101.";
+    "Spec #100 has 2 open tickets and none can be built: #101 stopped, with `needs-a-human` on it; #102 is blocked by #101.";
 
   test("stops for a person when open tickets remain and none can be built", () => {
     const step = nextSpecStep(
       specFacts({ tickets: [...stalled, ticket(THIRD_TICKET, { state: "CLOSED" })] }),
     );
 
-    assert.deepEqual(step, { action: "stop", reason: stalledReason, todo: stalledTodo });
+    assert.deepEqual(step, { action: "stop", reason: stalledReason, ...stalledOnTheFirst });
   });
 
   test("a ready-for-human ticket the rest wait on stalls the spec, and the stop says so", () => {
@@ -183,7 +183,8 @@ describe("a stalled spec", () => {
       action: "stop",
       reason:
         "Spec #100 has 2 open tickets and none can be built: #101 is labelled ready-for-human; #102 is blocked by #101.",
-      todo: stalledTodo,
+      todo: "Settle what holds them back.",
+      stopped: [],
     });
   });
 
@@ -192,8 +193,8 @@ describe("a stalled spec", () => {
 
     assert.deepEqual(step, {
       action: "stop",
-      reason: "Spec #100 has 1 open ticket and none can be built: #101 is parked with needs-a-human.",
-      todo: stalledTodo,
+      reason: "Spec #100 has 1 open ticket and none can be built: #101 stopped, with `needs-a-human` on it.",
+      ...stalledOnTheFirst,
     });
   });
 });
@@ -269,7 +270,7 @@ describe("a finished spec", () => {
 
     assert.deepEqual(step, {
       action: "nothing",
-      reason: "Spec #100 builds one ticket at a time, and pull request #805 is on its way: it has `agent:review`.",
+      reason: "Spec #100 builds one ticket at a time and waits for #101: its pull request #805 has `agent:review`.",
     });
   });
 
@@ -322,7 +323,7 @@ describe("a ticket whose pull request into the spec's branch is open", () => {
 
     assert.deepEqual(step, {
       action: "nothing",
-      reason: "Spec #100 builds one ticket at a time, and pull request #900 is on its way: it has `agent:review`.",
+      reason: "Spec #100 builds one ticket at a time and waits for #101: its pull request #900 has `agent:review`.",
     });
   });
 
@@ -404,7 +405,7 @@ describe("a ticket whose pull request cannot pass", () => {
       ticket: FIRST_TICKET,
       pullRequest: PULL_REQUEST,
       reason: "#101's pull request #900 carries needs-a-human, so its ticket waits for a person too.",
-      todo: "Answer there and add `agent:implement` to the pull request, or `agent:review` or `agent:merge`; this ticket closes when that merges.",
+      todo: "Add `agent:merge` to #900 after a merge problem, or `agent:implement` or `agent:review` after a review problem. This ticket closes when that merges.",
     });
   });
 
@@ -431,8 +432,9 @@ describe("a ticket whose pull request cannot pass", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "Spec #100 has 1 open ticket and none can be built: #101's pull request #900 is parked with needs-a-human.",
-      todo: stalledTodo,
+        "Spec #100 has 1 open ticket and none can be built: #101 stopped, with `needs-a-human` on its pull request #900.",
+      todo: "Add `agent:merge` to #900 after a merge problem, or `agent:implement` or `agent:review` after a review problem.",
+      stopped: [{ kind: "pr", number: PULL_REQUEST }],
     });
   });
 });

@@ -28,15 +28,13 @@ name: Agent — Merge A Pull Request
 #   `agent:in-progress`, `agent:review` or `agent:implement`, `agent:merge`
 #   comes off with a comment to add it again once the agent has finished.
 #
-#   A `needs-a-human` that goes on after `agent:merge` stops the merge, even
-#   when it is off again by the next look. One that was there before the
-#   maintainer's label doesn't: that label is the approval.
+#   The maintainer's label answers a `needs-a-human` that was there before it,
+#   which comes off at the first look. One that goes on after `agent:merge` is a
+#   new stop and merges nothing, even when it is off again by the next look.
 #
 #   Taking `agent:merge` off while it waits calls the merge off; into a spec's
-#   branch that is a stop, so the spec's other tickets go on. Until it
-#   merges, stops or turns the merge away, the run changes no label, so
-#   `needs-a-human` stays on one called off. Only a draft it marked ready before GitHub refused the merge
-#   stays ready.
+#   branch that is a stop, with `needs-a-human`, so the spec's other tickets go
+#   on. A draft it marked ready before GitHub refused the merge stays ready.
 #
 #   However it ends, the last step closes a merged spec ticket and starts the
 #   spec's next step, once the pull request merged or stopped.
@@ -213,6 +211,11 @@ jobs:
             case "$action" in
               nothing | decline | stop) finish ;;
               wait) ;;
+              unpark)
+                # A failure ends the run, and so stops the pull request: merging with a stop on would hide a new one.
+                GH_TOKEN="$MERGE_TOKEN" gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
+                continue
+                ;;
               merge)
                 if merge; then finish; fi
                 refused=$((refused + 1))
@@ -272,10 +275,6 @@ jobs:
             '{$state, $job, answer: (if $action == "" then null else {$action, $reason} end)}' \
             | node .sandcastle/agent-workflows/decide/cli.ts merge-run > "$answer"
           jq . "$answer"
-          # needs-a-human on a merged pull request would ask a person for nothing.
-          if [ "$state" = "MERGED" ]; then
-            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
-          fi
           came_off=""
           case "$(jq -r .action "$answer")" in
             nothing) exit 0 ;;

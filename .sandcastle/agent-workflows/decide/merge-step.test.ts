@@ -195,10 +195,13 @@ describe("whose pull request it is", () => {
     assert.equal(action({}, { headRefName: "fix-login", baseRefName: "agent/spec-100", labels: [] }), "nothing");
   });
 
-  test("one that had stopped for a person before `agent:merge` went on is merged, since that label is the approval", () => {
-    assert.equal(action({ labelsAdded: added(PARKED, MERGE) }, { labels: [MERGE, PARKED] }), "merge");
+  test("one that had stopped for a person before the maintainer's `agent:merge` has needs-a-human taken off first, whatever CI says", () => {
+    const labels = [MERGE, PARKED];
     // Stopped, approved, stopped again, approved again.
-    assert.equal(action({ labelsAdded: added(PARKED, MERGE, PARKED, MERGE) }, { labels: [MERGE, PARKED] }), "merge");
+    for (const labelsAdded of [added(PARKED, MERGE), added(PARKED, MERGE, PARKED, MERGE)]) {
+      for (const ci of [null, ciRun(null), ciRun("success"), ciRun("failure")]) assert.equal(action({ labelsAdded, ci }, { labels }), "unpark");
+      assert.equal(action({ labelsAdded }, { labels: [MERGE] }), "merge");
+    }
   });
 
   test("one closed or merged meanwhile, or whose label came off, is left alone", () => {
@@ -259,11 +262,11 @@ describe("a merge the review asked for", () => {
     assert.equal(action({ approved: null }), "merge");
   });
 
-  test("stops for needs-a-human that went on just before agent:merge, which on the maintainer's own label is their approval", () => {
+  test("stops for needs-a-human that went on just before agent:merge, which the maintainer's own label answers", () => {
     const stopped = { labelsAdded: added(PARKED, MERGE) };
     const labels = [PARKED, MERGE];
 
     assert.equal(action({ ...stopped, approved: HEAD }, { labels }), "stop");
-    assert.equal(action({ ...stopped, approved: null }, { labels }), "merge");
+    assert.equal(action({ ...stopped, approved: null }, { labels }), "unpark");
   });
 });

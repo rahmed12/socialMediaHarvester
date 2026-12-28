@@ -57,7 +57,7 @@ describe("a ticket whose pull request a person closed without merging", () => {
       ticket: FIRST_TICKET,
       pullRequest: PULL_REQUEST,
       reason: "#101's pull request #900 was closed without merging, so its ticket waits for a person.",
-      todo: "To have it built again, say here what should be different, then take `needs-a-human` off this ticket and put `agent:implement-spec` on the spec if it is off. To go on with #900 instead, reopen it.",
+      todo: "To have it built again, say here what should be different, then take `needs-a-human` off this ticket and put `agent:implement-spec` on the spec if it is off. To go on with #900 instead, reopen it and add `agent:review` to it.",
     });
   });
 

@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
 import { mayImplementTicket, type StartAnswer } from "./may-start.ts";
-import { nextSpecStep, RUN_LIMIT, type SpecFacts } from "./spec-step.ts";
+import { RUN_LIMIT } from "./run-state.ts";
+import { nextSpecStep, type SpecFacts } from "./spec-step.ts";
 import { after, FIRST_TICKET, NOW, pullRequestFor, SECOND_TICKET, specFacts, ticket } from "./test-facts.ts";
 
 const orders = (all: string[]): string[][] =>
@@ -56,7 +57,10 @@ test("no order of a ticket's labels builds two at once, builds into the default 
               assert.ok(["nothing", "built-by-hand"].includes(step.action), where);
             }
             if (on.includes(PARKED) || onPullRequest?.includes(PARKED)) {
-              assert.ok(!does("build") && step.action !== "resume" && starts[0].action !== "start", `the stop holds: ${where}`);
+              assert.ok(!does("build") && step.action !== "resume", `the stop holds: ${where}`);
+              // The label answers a stop that was there first.
+              const answered = !onPullRequest?.includes(PARKED) && order.indexOf(IMPLEMENT) > order.indexOf(PARKED);
+              assert.ok(answered || starts[0].action !== "start", `the stop holds: ${where}`);
             }
             const building = on.includes(IN_PROGRESS) && order.indexOf(IMPLEMENT) >= 0 && order.indexOf(IMPLEMENT) < order.indexOf(IN_PROGRESS);
             const onItsWay = onPullRequest !== null && !onPullRequest.includes(PARKED);

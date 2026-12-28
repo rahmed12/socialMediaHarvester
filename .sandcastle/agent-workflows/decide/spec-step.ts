@@ -4,8 +4,6 @@ import {
   IMPLEMENT_SPEC,
   IN_PROGRESS,
   type Labelled,
-  lastAdded,
-  LOOP_LABELS,
   MERGE,
   PARKED,
   type PullRequestHistory,
@@ -14,6 +12,7 @@ import {
   startsSinceStop,
   TRIES,
 } from "./factory.ts";
+import { isAPersonsWork, isStopped, runOn } from "./run-state.ts";
 
 export type IssueState = "OPEN" | "CLOSED";
 
@@ -66,14 +65,20 @@ export type SpecStep =
   | { action: "close"; ticket: number; pullRequest: number; reason: string }
   /** Put PARKED on the ticket: its pull request stopped or was closed by a person, or, with none, its builds got lost. */
   | { action: "park"; ticket: number; pullRequest: number | null; reason: string; todo: string }
-  /** The run on a pull request was lost: start a fresh review of it. `give-up`: put PARKED on it instead, after TRIES or when its ticket has it. */
+  /** The run on a pull request was lost: start a fresh review of it. `give-up`: put PARKED on it instead, after TRIES, or at once when its ticket has it. */
   | { action: "resume" | "give-up"; pullRequest: number; reason: string }
   | { action: "nothing"; reason: string }
   | { action: "built-by-hand"; reason: string }
   | { action: "create-tickets"; reason: string }
-  /** Say why on the spec and take its label off, so it is said once. `todo`: what a person can do, before labelling it again. */
-  | { action: "stop"; reason: string; todo: string }
+  /**
+   * Say why on the spec and take its label off, so it is said once. `todo`: what a person can do, before
+   * labelling it again. `stopped`: where the factory's last comment says why each ticket stopped.
+   */
+  | { action: "stop"; reason: string; todo: string; stopped?: Stopped[] }
   | { action: "open-pr"; reason: string };
+
+/** Where a ticket's `needs-a-human` is: on its pull request, or on the ticket when none is open. */
+type Stopped = { kind: "pr" | "issue"; number: number };
 
 /**
  * The most sub-issues of a spec the factory reads, and so the most tickets
@@ -170,13 +175,13 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     }
   }
   for (const { ticket, pullRequest } of inOrder) {
-    if (pullRequest?.state === "OPEN" && pullRequest.labels.includes(PARKED) && !ticket.labels.includes(PARKED)) {
+    if (pullRequest?.state === "OPEN" && isStopped(pullRequest, facts.now) && !ticket.labels.includes(PARKED)) {
       return {
         action: "park",
         ticket: ticket.number,
         pullRequest: pullRequest.number,
         reason: `#${ticket.number}'s pull request #${pullRequest.number} carries ${PARKED}, so its ticket waits for a person too.`,
-        todo: `Answer there and add \`${IMPLEMENT}\` to the pull request, or \`${REVIEW}\` or \`${MERGE}\`; this ticket closes when that merges.`,
+        todo: `${restart(pullRequest)} This ticket closes when that merges.`,
       };
     }
     if (pullRequest?.state === "CLOSED" && !ticket.labels.includes(PARKED) && !askedForAgain(ticket, pullRequest)) {
@@ -187,7 +192,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
         reason: `#${ticket.number}'s pull request #${pullRequest.number} was closed without merging, so its ticket waits for a person.`,
         todo:
           `To have it built again, say here what should be different, then take \`${PARKED}\` off this ticket and put \`${IMPLEMENT_SPEC}\` on the spec if it is off. ` +
-          `To go on with #${pullRequest.number} instead, reopen it.`,
+          `To go on with #${pullRequest.number} instead, reopen it and add \`${REVIEW}\` to it.`,
       };
     }
   }
@@ -205,10 +210,16 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const whyNone = inOrder.map(({ ticket, pullRequest }) => whyNotBuilt(ticket, pullRequest)).join("; ");
     const count = open.length === 1 ? "1 open ticket" : `${open.length} open tickets`;
     const reason = `${specName} has ${count} and none can be built: ${whyNone}.`;
-    const todo =
-      `Answer on a pull request that stopped and add \`${IMPLEMENT}\` to it, take \`${PARKED}\` off a ticket without one, ` +
-      "or settle what else holds it back.";
-    return { action: "stop", reason, todo };
+    const onPullRequests = inOrder.flatMap(({ pullRequest: pr }) => (pr?.state === "OPEN" && pr.labels.includes(PARKED) ? [pr] : []));
+    const onTickets = inOrder.flatMap(({ ticket, pullRequest: pr }) => (pr?.state !== "OPEN" && ticket.labels.includes(PARKED) ? [ticket.number] : []));
+    const todo = onPullRequests.map(restart);
+    if (onTickets.length > 0) todo.push(`Take \`${PARKED}\` off ${onTickets.map((n) => `#${n}`).join(", ")} to have it built again.`);
+    if (todo.length === 0) todo.push("Settle what holds them back.");
+    const stopped = [
+      ...onPullRequests.map(({ number }) => ({ kind: "pr" as const, number })),
+      ...onTickets.map((number) => ({ kind: "issue" as const, number })),
+    ];
+    return { action: "stop", reason, todo: todo.join(" "), stopped };
   }
   const allClosedReason = `Every ticket of spec #${facts.spec.number} is closed`;
   // Once opened, the spec's one pull request is the person's: a closed one
@@ -241,64 +252,28 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   return { action: "open-pr", reason: `${allClosedReason}.` };
 }
 
-const MINUTE = 60 * 1000;
-
-/** How long a label may wait for its run, or a pull request for its next label: seconds, but GitHub can be busy. */
-export const START_LIMIT = 30 * MINUTE;
-
-/** How long a run may last: longer than any job's `timeout-minutes` and the waits in ci-wait.ts let one. */
-export const RUN_LIMIT = 8 * 60 * MINUTE;
-
-/** Since when a run has been on it or its label waiting, in milliseconds, and whether that is too long to still be so. */
-function runOn(on: Labelled, now: string, idleSince: string): { what: string; lost: boolean } {
-  const running = [IN_PROGRESS, MERGE].find((label) => on.labels.includes(label));
-  const waiting = LOOP_LABELS.filter((label) => on.labels.includes(label));
-  const since = running
-    ? lastAdded(on, running)
-    : waiting.length > 0
-      ? lastAdded(on, ...waiting)
-      : Math.max(Date.parse(idleSince), lastAdded(on, ...on.labelsAdded.map(({ label }) => label)));
-  // A label with no event yet has only just gone on.
-  const lost = Number.isFinite(since) && Date.parse(now) - since > (running ? RUN_LIMIT : START_LIMIT);
-  const label = running ?? waiting[0];
-  return { what: label ? `has \`${label}\`` : "has no label that says what comes next", lost };
-}
-
-/**
- * `agent:in-progress` a person put on a ticket. The factory's went on while `agent:implement` was on, which its run
- * takes off just after. A run that finds the label off once its own is on ends there ("Transition labels" of
- * agent-implement.yml), so one that goes on had it on then, or on again since. A stop says nothing here: one put on a
- * ticket during its build does not end the build.
- */
-function isAPersonsWork(ticket: Ticket): boolean {
-  if (!ticket.labels.includes(IN_PROGRESS)) return false;
-  const startedAt = lastAdded(ticket, IN_PROGRESS);
-  // On, with no event for it yet: it has only just gone on.
-  const started = startedAt === -Infinity ? Infinity : startedAt;
-  const askedAt = lastAdded({ labelsAdded: ticket.labelsAdded.filter(({ at }) => Date.parse(at) <= started) }, IMPLEMENT);
-  if (askedAt === -Infinity) return true;
-  // Off just before, as the timer takes a label that waited too long, and on again.
-  if (lastAdded(ticket, IMPLEMENT) > started) return false;
-  // GitHub gives whole seconds. In the same second as either, the run took it off as it started, or put it on afresh.
-  return ticket.labelsRemoved.some(({ label, at }) => label === IMPLEMENT && Date.parse(at) > askedAt && Date.parse(at) < started);
-}
+/** Which label starts a stopped pull request again; the factory merges none of a person's. */
+const restart = ({ number, headRefName }: PullRequestIntoBranch): string =>
+  headRefName.startsWith(FACTORY_BRANCH_PREFIX)
+    ? `Add \`${MERGE}\` to #${number} after a merge problem, or \`${IMPLEMENT}\` or \`${REVIEW}\` after a review problem.`
+    : `Merge #${number} yourself, or add \`${IMPLEMENT}\` or \`${REVIEW}\` to it.`;
 
 /**
  * One ticket at a time: `nothing` while a run is on a ticket or on one of the
  * factory's pull requests into the branch, or about to be. When that run was
- * lost, the answer that starts it again, or gives up after TRIES; only the
- * backup timer finds one. Null when nothing is under way.
+ * lost, the answer that starts it again, or gives up: after TRIES, or when a
+ * stop is on its ticket. Only the backup timer finds one. Null when nothing is under way.
  */
 function runUnderWay(facts: SpecFacts, open: { ticket: Ticket; pullRequest: PullRequestIntoBranch | null }[]): SpecStep | null {
   const lost: SpecStep[] = [];
   const waitsFor = (what: string): SpecStep => ({
     action: "nothing",
-    reason: `Spec #${facts.spec.number} builds one ticket at a time, and ${what}.`,
+    reason: `Spec #${facts.spec.number} builds one ticket at a time and waits for ${what}.`,
   });
   for (const { ticket, pullRequest } of open) {
     if (![IN_PROGRESS, IMPLEMENT].some((label) => ticket.labels.includes(label)) || isAPersonsWork(ticket)) continue;
     const run = runOn(ticket, facts.now, facts.now);
-    if (!run.lost) return waitsFor(`#${ticket.number} ${run.what}`);
+    if (!run.lost) return waitsFor(`#${ticket.number}: it ${run.what}`);
     // The build got as far as its pull request, which is looked at below, or a stop was put on the ticket meanwhile.
     if (pullRequest?.state === "OPEN" || ticket.labels.includes(PARKED)) continue;
     if (startsSinceStop(ticket, IMPLEMENT) < TRIES) {
@@ -308,18 +283,20 @@ function runUnderWay(facts: SpecFacts, open: { ticket: Ticket; pullRequest: Pull
         action: "park",
         ticket: ticket.number,
         pullRequest: null,
-        reason: `The run that builds #${ticket.number} was lost ${TRIES} times without saying why.`,
+        reason: `The run that builds #${ticket.number} was lost without saying why, and it was started ${TRIES} times or more since its last stop.`,
         todo: `Look at the runs of agent-implement.yml, then take \`${PARKED}\` off this ticket and put \`${IMPLEMENT_SPEC}\` on the spec if it is off.`,
       });
     }
   }
   for (const pr of facts.pullRequestsIntoBranch) {
-    if (pr.state !== "OPEN" || pr.labels.includes(PARKED) || !pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) continue;
+    if (pr.state !== "OPEN" || isStopped(pr, facts.now) || !pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) continue;
     const run = runOn(pr, facts.now, pr.createdAt);
-    if (!run.lost) return waitsFor(`pull request #${pr.number} is on its way: it ${run.what}`);
+    const named = ticketNamedIn(pr.body);
+    const whose = named === null ? `pull request #${pr.number}: it` : `#${named}: its pull request #${pr.number}`;
+    if (!run.lost) return waitsFor(`${whose} ${run.what}`);
     const reason = `This pull request ${run.what}, for longer than a run would leave it so, and so its run was lost.`;
     // Perhaps put there during the build, by a run that was lost before it could hand the stop on (agent-implement.yml).
-    const ticket = facts.tickets.find(({ number }) => number === ticketNamedIn(pr.body));
+    const ticket = facts.tickets.find(({ number }) => number === named);
     if (ticket?.labels.includes(PARKED)) {
       lost.push({ action: "give-up", pullRequest: pr.number, reason: `${reason} No fresh review starts, since its ticket, #${ticket.number}, has \`${PARKED}\`.` });
       continue;
@@ -364,11 +341,12 @@ function isLater(at: string | null, than: string): boolean {
 /** Why an open ticket cannot be built now, or null when it can. */
 function whyNotBuilt(ticket: Ticket, pullRequest: PullRequestIntoBranch | null): string | null {
   if (pullRequest?.state === "OPEN") {
-    const state = pullRequest.labels.includes(PARKED) ? `parked with ${PARKED}` : "a person's to merge";
-    return `#${ticket.number}'s pull request #${pullRequest.number} is ${state}`;
+    return pullRequest.labels.includes(PARKED)
+      ? `#${ticket.number} stopped, with \`${PARKED}\` on its pull request #${pullRequest.number}`
+      : `#${ticket.number}'s pull request #${pullRequest.number} is a person's to merge`;
   }
   if (ticket.labels.includes(PARKED)) {
-    return `#${ticket.number} is parked with ${PARKED}`;
+    return `#${ticket.number} stopped, with \`${PARKED}\` on it`;
   }
   if (ticket.labels.includes(FOR_A_PERSON)) {
     return `#${ticket.number} is labelled ${FOR_A_PERSON}`;

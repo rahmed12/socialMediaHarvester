@@ -179,6 +179,21 @@ jobs:
             done
           }
 
+          # last_status <pr or issue> <number> <most characters>: the factory's last status on an open one, quoted. Cut
+          # short, since one can end in a long CI log.
+          last_status() {
+            gh "$1" view "$2" --json comments,state > "$RUNNER_TEMP/stopped.json" || return 1
+            jq -r --arg number "$2" --argjson most "$3" -L .github/actions/render-issue '
+              include "closing-tags";
+              select(.state == "OPEN")
+              | [ .comments[]
+                | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                | select(.body | tagged("factory:status")) ]
+              | last // empty
+              | "\n[The factory\u0027s last status on #\($number)](\(.url)):\n\n"
+                + (.body[:$most] | split("\n") | map("> " + .) | join("\n"))' "$RUNNER_TEMP/stopped.json"
+          }
+
           # A fresh clone of this repository does not have these labels yet.
           gh label create "agent:in-progress" --color FBCA04 \
             --description "Something is working on this: a factory run or a person's session" 2> /dev/null || true
@@ -209,19 +224,8 @@ jobs:
               ;;
             park)
               : > "$RUNNER_TEMP/why.md"
-              if [ -n "$pr" ]; then
-                # On an open one the factory's last status is the stop. Cut short, since one can end in a long CI log.
-                gh pr view "$pr" --json comments,state > "$RUNNER_TEMP/stopped.json"
-                jq -r -L .github/actions/render-issue '
-                  include "closing-tags";
-                  select(.state == "OPEN")
-                  | [ .comments[]
-                    | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                    | select(.body | tagged("factory:status")) ]
-                  | last // empty
-                  | "\n[The factory\u0027s last status there](\(.url)):\n\n"
-                    + (.body[:3000] | split("\n") | map("> " + .) | join("\n"))' "$RUNNER_TEMP/stopped.json" > "$RUNNER_TEMP/why.md"
-              fi
+              # On an open one the factory's last status is the stop.
+              if [ -n "$pr" ]; then last_status pr "$pr" 3000 > "$RUNNER_TEMP/why.md"; fi
               {
                 echo "${reason} The tickets that do not depend on it are still built. $(jq -r .todo "$answer")"
                 cat "$RUNNER_TEMP/why.md"
@@ -252,7 +256,12 @@ jobs:
             stop)
               # First, so it is said once: `failed` says it when the comment can't be posted.
               gh issue edit "$SPEC" --remove-label "agent:implement-spec"
-              printf '%s\n\n%s\n' "$reason" "$(jq -r .todo "$answer") Then put \`agent:implement-spec\` on this spec again." | write
+              {
+                printf '%s\n\n%s\n' "$reason" "$(jq -r .todo "$answer") Then put \`agent:implement-spec\` on this spec again."
+                while read -r kind number; do
+                  last_status "$kind" "$number" 500 || echo "::warning::Could not read why #${number} stopped." >&2
+                done < <(jq -r '.stopped[]? | "\(.kind) \(.number)"' "$answer")
+              } | write
               gh issue comment "$SPEC" --body-file "$said"
               ;;
             built-by-hand)

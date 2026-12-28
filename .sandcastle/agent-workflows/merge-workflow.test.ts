@@ -36,10 +36,10 @@ interface Poll {
 /**
  * Logs what changes the pull request, with the token it was done with, and
  * fails on a call it does not know. `sleep` moves on to the next poll; the
- * last one repeats.
+ * last one repeats. A `needs-a-human` taken off stays off for as many polls as list no later one.
  */
 const GH = `#!/usr/bin/env node
-const { readFileSync, appendFileSync, existsSync } = require("node:fs");
+const { readFileSync, appendFileSync, existsSync, writeFileSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const args = process.argv.slice(2);
 const line = args.join(" ");
@@ -47,6 +47,10 @@ const root = process.env.RUNNER_TEMP;
 const polls = JSON.parse(readFileSync(root + "/polls.json", "utf8"));
 const slept = existsSync(root + "/slept") ? readFileSync(root + "/slept", "utf8").length : 0;
 const poll = { head: "${HEAD}", state: "OPEN", mergeable: "MERGEABLE", isDraft: false, ci: "success", labels: ["agent:merge"], added: ["agent:merge"], ...polls[Math.min(slept, polls.length - 1)] };
+const unparked = existsSync(root + "/unparked") ? Number(readFileSync(root + "/unparked", "utf8")) : 0;
+const stops = poll.added.filter((name) => name === "needs-a-human").length;
+if (stops <= unparked) poll.labels = poll.labels.filter((name) => name !== "needs-a-human");
+if (args[1] === "edit" && args[3] === "--remove-label" && args[4] === "needs-a-human") writeFileSync(root + "/unparked", String(stops));
 const answer = (value) => {
   const jq = args.indexOf("--jq");
   const run = spawnSync("jq", ["-r", jq >= 0 ? args[jq + 1] : "."], { input: JSON.stringify(value), encoding: "utf8" });
@@ -131,6 +135,7 @@ const WAIT = "Wait for CI on the head, then merge exactly that commit";
 const wait = (t: Parameters<typeof runStep>[0], polls: Poll[], env: Record<string, string> = {}) =>
   runStep(t, { step: WAIT, polls, env: { GH_TOKEN: "reads", MERGE_TOKEN: "pat", ...env } });
 
+const UNPARK = "pat: pr edit 900 --remove-label needs-a-human";
 const merge = (commit: string) => `pat: pr merge 900 --squash --match-head-commit ${commit}`;
 
 test("waits while CI registers and runs, then marks a draft ready and merges the commit CI passed on", (t) => {
@@ -194,7 +199,27 @@ test("needs-a-human there at the first look counts by when it went on: after age
   const labels = ["agent:merge", "needs-a-human"];
 
   assert.deepEqual(wait(t, [{ labels, added: ["agent:merge", "needs-a-human"] }]).calls, []);
-  assert.deepEqual(wait(t, [{ labels, added: ["needs-a-human", "agent:merge"] }]).calls, [merge(HEAD)]);
+  assert.deepEqual(wait(t, [{ labels, added: ["needs-a-human", "agent:merge"] }]).calls, [UNPARK, merge(HEAD)]);
+});
+
+test("the maintainer's label takes needs-a-human off at once, before CI ended, and one added after that stops the merge", (t) => {
+  const answered = { labels: ["agent:merge", "needs-a-human"], added: ["needs-a-human", "agent:merge"] };
+  const running = { ...answered, ci: "running" };
+
+  assert.deepEqual(wait(t, [running, running, answered]).calls, [UNPARK, merge(HEAD)]);
+  const again = { ...answered, added: [...answered.added, "needs-a-human"] };
+  const run = wait(t, [running, again]);
+  assert.deepEqual(run.calls, [UNPARK]);
+  assert.match(run.output, /^action=stop\nreason=`needs-a-human` went on after `agent:merge`/);
+  // Put on by hand as the review asked for its merge.
+  assert.deepEqual(wait(t, [answered], { APPROVED: HEAD }).calls, []);
+});
+
+test("a label turned away leaves needs-a-human on", (t) => {
+  const stopped = { labels: ["agent:merge", "needs-a-human"], added: ["needs-a-human", "agent:merge"] };
+
+  assert.deepEqual(wait(t, [stopped], { TEST_BRANCH: "fix-login" }).calls, []);
+  assert.deepEqual(wait(t, [{ ...stopped, labels: [...stopped.labels, "agent:review"] }]).calls, []);
 });
 
 test("no other workflow's run can replace a merge run that waits its turn: it shares its group with none", () => {
@@ -295,11 +320,9 @@ test("a cancelled run puts needs-a-human on, naming the step that stopped", (t) 
   assert.match(run.comments, /^Waiting for CI and merging was cancelled/);
 });
 
-test("a merge is commented on and takes needs-a-human off; a run lost after its merge says nothing", (t) => {
-  const unpark = "pat: pr edit 900 --remove-label needs-a-human";
-
-  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, [unpark, "pat: pr comment 900"]);
-  assert.deepEqual(finish(t, { JOB_RESULT: "failure" }, { state: "MERGED" }).calls, [unpark]);
+test("a merge is commented on; a run lost after its merge says nothing", (t) => {
+  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, ["pat: pr comment 900"]);
+  assert.deepEqual(finish(t, { JOB_RESULT: "failure" }, { state: "MERGED" }).calls, []);
 });
 
 test("a stop on a pull request merged or closed by hand meanwhile asks no one for anything", (t) => {
@@ -324,12 +347,12 @@ test("when reporting failed or ran out of time, a person is asked, unless it is 
 const labels = (t: Parameters<typeof runStep>[0], ACTION: string, poll: Poll = {}, ANSWERED = "1") =>
   runStep(t, { step: "Always take agent:merge off", polls: [poll], env: { GH_TOKEN: "pat", ACTION, ANSWERED } }).calls;
 
-test("calling the merge off leaves a pull request that had stopped for a person as it was", (t) => {
+test("a merge into main that is called off starts nothing and says nothing, also on a pull request that had stopped", (t) => {
   const added = ["needs-a-human", "agent:merge"];
-  const run = wait(t, [{ ci: "running", labels: ["agent:merge", "needs-a-human"], added }, { labels: ["needs-a-human"], added }]);
+  const run = wait(t, [{ ci: "running", labels: ["agent:merge", "needs-a-human"], added }, { labels: [], added }]);
 
   assert.match(run.output, /^action=nothing\n/);
-  assert.deepEqual(run.calls, []);
+  assert.deepEqual(run.calls, [UNPARK]);
   assert.deepEqual(finish(t, { ACTION: "nothing", REASON: "Called off." }).calls, []);
 });
 

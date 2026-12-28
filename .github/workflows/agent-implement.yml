@@ -239,7 +239,7 @@ jobs:
         # new stop on, the run ends as after a stop, before any agent starts.
         # A spec's run then never sees a build whose trigger came off before
         # its `agent:in-progress` went on, which it takes for a person's work
-        # (isAPersonsWork, decide/spec-step.ts).
+        # (isAPersonsWork, decide/run-state.ts).
         #
         # The trigger comes off, so a second run for it does nothing, and
         # putting it back on is how you retry. `needs-a-human` comes off only
@@ -268,7 +268,7 @@ jobs:
             gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
           fi
           if [ -n "$why" ]; then
-            # One that was on already is a person's, who took the ticket over.
+            # One that was on already stays: a person's, who took the ticket over, or on a single ticket a lost run's.
             grep -qx "agent:in-progress" <<< "$before" || gh issue edit "$ISSUE_NUMBER" --remove-label "agent:in-progress"
             echo "action=withdraw" >> "$GITHUB_OUTPUT"
             echo "::notice::$why just as this run started, so it built nothing. Add agent:implement again to start one."

@@ -1,7 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
-import { nextSpecStep, RUN_LIMIT, START_LIMIT, type Ticket } from "./spec-step.ts";
+import { RUN_LIMIT, START_LIMIT } from "./run-state.ts";
+import { nextSpecStep, type Ticket } from "./spec-step.ts";
 import { after, FIRST_TICKET, NOW, PULL_REQUEST, pullRequestFor, SECOND_TICKET, specFacts, ticket } from "./test-facts.ts";
 
 /** Each label added this long before NOW. */

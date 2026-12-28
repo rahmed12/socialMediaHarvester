@@ -29,13 +29,14 @@ export interface MergeStepFacts extends WaitFacts {
 
 /**
  * `wait`: ask again shortly, with facts read afresh.
+ * `unpark`: take `needs-a-human` off, which the maintainer's label answers, then ask again. One on after that is a new stop.
  * `merge`: merge `commit` and nothing else; `reason` is for after it.
  * `stop`: `needs-a-human`, with the reason.
  * `decline`: not one this step merges, or an agent is on it; the label comes off and a comment says why.
  * `nothing`: closed, merged or called off meanwhile.
  */
 export type MergeStep =
-  | { action: "wait" | "stop" | "decline" | "nothing"; reason: string }
+  | { action: "wait" | "unpark" | "stop" | "decline" | "nothing"; reason: string }
   | { action: "merge"; commit: string; reason: string };
 
 /** Refusals of one head before it stops: a refusal can be GitHub not having caught up yet. */
@@ -53,10 +54,12 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   const declined = whyDeclined(facts);
   if (declined) return { action: "decline", reason: `\`${MERGE}\` came off and nothing was merged. ${declined}` };
 
+  const parked = pr.labels.includes(PARKED);
   // The review takes a stop off as it starts, so on a merge the review asked for, one that is on came later too.
-  if (stoppedSince(MERGE, { labels: pr.labels, labelsAdded: facts.labelsAdded }) || (approved !== null && pr.labels.includes(PARKED))) {
+  if (stoppedSince(MERGE, { labels: pr.labels, labelsAdded: facts.labelsAdded }) || (approved !== null && parked)) {
     return stop(`\`${PARKED}\` went on after \`${MERGE}\`, so nothing was merged. If a run of the factory added it, that run's comment says why.`);
   }
+  if (parked) return { action: "unpark", reason: `\`${MERGE}\` answers \`${PARKED}\`, so that comes off.` };
 
   const head = short(pr.head);
   if (approved !== null && pr.head !== approved) {
@@ -87,7 +90,7 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
 const stop = (reason: string): MergeStep => ({ action: "stop", reason });
 
 function whyDeclined({ pullRequest: pr, defaultBranch }: MergeStepFacts): string | null {
-  // `needs-a-human` doesn't count here: the maintainer puts `agent:merge` on a stopped one to approve it. A later stop does, in nextMergeStep.
+  // `needs-a-human` doesn't count here: nextMergeStep asks whether `agent:merge` answers it.
   const notTheFactorys = whyNotTheFactorys({ ...pr, labels: pr.labels.filter((label) => label !== PARKED) });
   if (notTheFactorys) return `${notTheFactorys} Merge it yourself.`;
   if (pr.baseRefName !== defaultBranch && specOfBranch(pr.baseRefName) === null) {

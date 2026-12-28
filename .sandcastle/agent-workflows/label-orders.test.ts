@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IMPLEMENT, IN_PROGRESS, PARKED } from "./decide/factory.ts";
 import { mayImplementTicket } from "./decide/may-start.ts";
+import { START_LIMIT } from "./decide/run-state.ts";
 import { nextSpecStep } from "./decide/spec-step.ts";
 import { added, after, FIRST_TICKET, NOW, SECOND_TICKET, specFacts, ticket } from "./decide/test-facts.ts";
 import { stepScript } from "./workflow-step.ts";
@@ -69,7 +70,7 @@ function during(script: string, before: string[], plan: Change[], files: Record<
       output: read("output"), started: read("started"),
       ticket: ticket(FIRST_TICKET, {
         labels: read("labels"),
-        labelsAdded: [...before.map((label) => ({ label, at: after(NOW, -40 * 60_000) })), ...logged("add")],
+        labelsAdded: [...before.map((label) => ({ label, at: after(NOW, -START_LIMIT - 60_000) })), ...logged("add")],
         labelsRemoved: logged("remove"),
       }),
     };
@@ -83,16 +84,16 @@ const once = (change: Change["change"], label: string): Change[][] => EVERYWHERE
 const twice = (first: Omit<Change, "at">, second: Omit<Change, "at">): Change[][] =>
   EVERYWHERE.flatMap((at) => EVERYWHERE.filter((later) => later >= at).map((later) => [{ at, ...first }, { at: later, ...second }]));
 
-const called = { change: "remove", label: IMPLEMENT } as const;
+const labelOff = { change: "remove", label: IMPLEMENT } as const;
 const MEANWHILE: Record<string, Change[][]> = {
   "nothing": [[]],
   "the label comes off": once("remove", IMPLEMENT),
   "a stop goes on": once("add", PARKED),
   "a person starts on it": once("add", IN_PROGRESS),
-  "the label comes off and goes on again, as the timer does": twice(called, { change: "add", label: IMPLEMENT }),
-  "the label comes off and a stop goes on": twice(called, { change: "add", label: PARKED }),
-  "a stop goes on and the label comes off": twice({ change: "add", label: PARKED }, called),
-  "a person takes the label off and starts on it": twice(called, { change: "add", label: IN_PROGRESS }),
+  "the label comes off and goes on again, as the timer does": twice(labelOff, { change: "add", label: IMPLEMENT }),
+  "the label comes off and a stop goes on": twice(labelOff, { change: "add", label: PARKED }),
+  "a stop goes on and the label comes off": twice({ change: "add", label: PARKED }, labelOff),
+  "a person takes the label off and starts on it": twice(labelOff, { change: "add", label: IN_PROGRESS }),
 };
 
 describe("while a build of a spec's ticket starts", () => {
@@ -129,9 +130,9 @@ describe("while a build of a spec's ticket starts", () => {
   test("a label that is off by then, or a stop, ends it before any agent runs, and a person's own agent:in-progress stays", () => {
     const start = (plan: Change[]) => during(step, [IMPLEMENT], plan, { "history.json": { labels: [IMPLEMENT] } }, 1000);
     for (const [plan, left] of [
-      [[{ at: 1, ...called }], []],
+      [[{ at: 1, ...labelOff }], []],
       [[{ at: 1, change: "add", label: PARKED }], [PARKED]],
-      [[{ at: 1, ...called }, { at: 1, change: "add", label: IN_PROGRESS }], [IN_PROGRESS]],
+      [[{ at: 1, ...labelOff }, { at: 1, change: "add", label: IN_PROGRESS }], [IN_PROGRESS]],
     ] as [Change[], string[]][]) {
       const { output, ticket: first } = start(plan);
       assert.deepEqual([output, first.labels], [["action=withdraw"], left]);

@@ -7,6 +7,7 @@ Seven GitHub Actions workflows that run Claude Code unattended (AFK) on this rep
 | A spec, from its label to its one merge into `main`, and how to ask for a change to one of its tickets | [Building a spec](software-factory-building-a-spec.md) |
 | The same flow run from a chat session, with `/implement-spec` | [Building a spec by hand](building-a-spec-by-hand.md) |
 | What follows a review or a CI run, the limit on tries, and the `factory:` tags | [The review loop](software-factory-review-loop.md) |
+| Which label to add, where and when | [The labels, and who adds them](#the-labels-and-who-adds-them) |
 | Which pull requests merge themselves | [Merging](software-factory-merging.md) |
 | The rules every fix follows | [Fixing a mistake](fixing-a-mistake.md) |
 
@@ -23,11 +24,24 @@ Seven GitHub Actions workflows that run Claude Code unattended (AFK) on this rep
 | `agent-review.yml` | `agent:review` on a pull request; on a spec's final one, [only for a resolved conflict](software-factory-building-a-spec.md#the-final-pull-request) | Reviews from a cold checkout (diff, standards, the ticket the PR closes and its comments from people with write access, and what was settled on the PR; for a spec's PR, the spec with each of its tickets), fixes as commits what leaves behaviour as it is, answers easy questions, [leaves the rest](software-factory-review-loop.md#what-the-review-does-with-a-finding) for the implementer or, with a stop reason, for you, marks each finding serious or minor, and states the risk and the door of the change, each with a reason. A [push job](#the-push-job) pushes the fixes and posts the verdict and the inline comments, then, on a ticket's, the run waits for CI and [starts what follows](software-factory-review-loop.md#a-tickets-pull-request). On any other, the finish job acts on [what the review means](software-factory-review-loop.md#a-specs-final-pull-request-or-a-persons): on a pass it records the commit the result is for, and marks a person's pull request ready, another review follows a round, `needs-a-human` otherwise. Fixes that went to a fallback branch because the PR's branch moved get `needs-a-human` too, on both pull requests, for you to keep one of the two: both close the same ticket and carry its `points:<N>` label. |
 | `agent-implement-spec.yml` | `agent:implement-spec` on a spec issue; the last job of each run on one of its tickets or pull requests; a 15-minute timer, as the backup; or the Run button | Takes the spec's [next step](software-factory-building-a-spec.md): puts `agent:implement` on its next ticket, one at a time, closes a merged one, or puts `needs-a-human` on one that stopped. A spec with no sub-issues first gets its tickets written by the `to-tickets` skill's rules, in an agent job, and created by a job that checks them first. With every ticket closed, it opens the final draft pull request to `main`. When nothing can go on, it says why and takes the label off. |
 
+## The labels, and who adds them
+
+1. **You add a label only to start work, or to start it again after a stop.** Pick the step to go on from: `agent:merge` after a merge problem, `agent:implement` or `agent:review` after a review problem. Add none to something that is still running. With a pull request open, the label goes on the pull request, not on the ticket.
+2. **A step label answers `needs-a-human`.** Each step takes `needs-a-human` off as it starts, so you don't have to. One that appears after that is a new stop, and nothing is merged past it.
+3. **On a pull request the factory opened, no label means it waits for you.** Taking `needs-a-human` off, or reopening a closed one, is not enough: add the label of the step you want. When you take `agent:merge` off a spec's small one, the factory puts `needs-a-human` on, so its timer leaves it alone.
+4. **Your own pull request**, one whose branch does not start `agent/`, is left alone until you label it. `agent:review` and `agent:implement` work on it. `agent:merge` is turned away: you merge it.
+5. **Into `main` the factory merges by itself** only a [small, safe change](software-factory-merging.md#into-main) from a ticket or spec you started it on.
+
+Two stops are not on a factory's small pull request, so a label on that can't answer them:
+
+- **On a spec's ticket without an open pull request**: take `needs-a-human` off the ticket, and put `agent:implement-spec` on the spec if it is off. When it is the ticket's turn and the spec has its label, `agent:implement` on the ticket does the same.
+- **On a spec's final pull request**: its comment says what to do. Until #281 moves it over, taking `needs-a-human` off is what makes the factory look again.
+
 `agent:implement` and `agent:review` start a run only while they are still on, with no `needs-a-human` added after them: [a label whose run does nothing](software-factory-review-loop.md#a-tickets-pull-request).
 
 `agent:in-progress` on an issue or pull request means something is working on it: a factory run or a person's session.
 
-A **factory pull request** is one whose branch starts `agent/` and is in this repository, without `needs-a-human` (`whyNotTheFactorys`, `decide/factory.ts`): a person's is never changed for them, and one with `needs-a-human` is yours. `agent-check-conflicts.yml` and `agent-ci-result.yml` act on no other, and leave one with `agent:merge` to `agent-merge.yml`, which also takes one with `needs-a-human`.
+A **factory pull request** is one whose branch starts `agent/` and is in this repository, without `needs-a-human` (`whyNotTheFactorys`, `decide/factory.ts`): a person's is never changed for them, and one with `needs-a-human` is yours. `agent-check-conflicts.yml` and `agent-ci-result.yml` act on no other, and leave one with `agent:merge` to `agent-merge.yml`, which also takes one whose `needs-a-human` your `agent:merge` answers.
 
 The agents are Sandcastle scripts in `.sandcastle/agent-workflows/`, each with its prompt next to it. `.sandcastle/` has its own `package.json`; the app's build stays Maven. To change the model or bill the API instead of a subscription, edit `.sandcastle/agent-workflows/shared/common.ts`. The agent's Bash inherits the job's environment, `$GITHUB_ENV` included: `noSandbox()` passes it through (@ai-hero/sandcastle 0.20).
 

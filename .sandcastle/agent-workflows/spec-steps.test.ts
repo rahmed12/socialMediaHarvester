@@ -156,9 +156,32 @@ test("a spec that cannot go on loses its label first, then says why", (t) => {
   const stopped = specRun(t, stuck);
 
   assert.deepEqual(stopped.calls, [...off("issue", 100, "agent:implement-spec"), "issue comment 100"]);
-  assert.match(stopped.comments, /none can be built: #101 is parked[^]*put `agent:implement-spec` on this spec again/);
+  assert.match(stopped.comments, /none can be built: #101 stopped[^]*put `agent:implement-spec` on this spec again/);
   // Without the label nothing says it again, so a comment that fails must fail the step.
   assert.notEqual(specRun(t, stuck, { FAILS: "issue comment" }).status, 0);
+});
+
+test("a spec that stops says why each ticket stopped, from the factory's last comment there, cut short", (t) => {
+  const said = (body: string) => ({ state: "OPEN", comments: [
+    { url: "https://x.test/1", authorAssociation: "OWNER", body },
+    { url: "https://x.test/2", authorAssociation: "OWNER", body: "Mine." },
+  ] });
+  const github = {
+    "pr view 900": said("CI failed.\n\n`factory:status`"),
+    ...spec({
+      tickets: [ticket(101, { labels: labels("needs-a-human") }), ticket(102, { labels: labels("needs-a-human") })],
+      into: [pullRequest({ labels: [{ name: "needs-a-human" }] })], events: { "issues/900/events": [] },
+    }),
+    "issue view 102": said(`The build failed.${"x".repeat(2000)}\n\n\`factory:status\``),
+  };
+  const { status, stderr, calls, comments } = specRun(t, github);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, [...off("issue", 100, "agent:implement-spec"), "issue comment 100"]);
+  assert.match(comments, /last status on #900\]\(https:\/\/x\.test\/1\):\n\n> CI failed\.[^]*last status on #102\]\(https:\/\/x\.test\/1\):\n\n> The build failed\./);
+  assert.ok(comments.length < 2000 && !comments.includes("Mine."));
+  // The label is off already, so a reason that can't be read must not keep the stop from being said.
+  assert.match(specRun(t, github, { FAILS: "pr view 900" }).comments, /none can be built[^]*The build failed/);
 });
 
 test("a merged pull request's open ticket is closed, not built, and the spec goes on", (t) => {

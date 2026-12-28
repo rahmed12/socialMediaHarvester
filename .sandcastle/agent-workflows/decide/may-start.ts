@@ -38,6 +38,9 @@ const ASK_FOR_A_CHANGE =
   "To have something changed, comment on its ticket saying what is wrong, then reopen the ticket, or tell Claude in a " +
   "chat session. The change arrives as a small pull request of its own.";
 
+const INTO_THE_DEFAULT_BRANCH =
+  "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.";
+
 const declined = (label: string, why: string, instead: string): StartAnswer => ({
   action: "decline",
   reason: `\`${label}\` came off and nothing was started: ${why}\n\n${instead}`,
@@ -96,8 +99,7 @@ export function mayImplementTicket(facts: TicketFacts): StartAnswer {
     if (!facts.spec.branchExists) return { action: "start", reason: `Its spec, #${number}, is closed, and has no branch.` };
     return declined(
       IMPLEMENT,
-      `its spec, #${number}, is closed, but its branch, \`${specBranch(number)}\`, is not merged yet. ` +
-        "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.",
+      `its spec, #${number}, is closed, but its branch, \`${specBranch(number)}\`, is not merged yet. ${INTO_THE_DEFAULT_BRANCH}`,
       `Reopen #${number} and put \`${IMPLEMENT_SPEC}\` on it if it is off, and the factory builds this ticket when it is its turn. ` +
         "If you gave the spec up, delete that branch first.",
     );
@@ -113,29 +115,35 @@ export function mayImplementTicket(facts: TicketFacts): StartAnswer {
     );
   }
   if (labels.includes(IMPLEMENT_SPEC)) {
-    const next = nextSpecStep(withoutTheAsking(facts.spec));
+    const next = nextSpecStep(asIfNotAsked(facts.spec));
     if (next.action === "build" && next.ticket === facts.ticket) {
       return { action: "start", spec: number, branch: specBranch(number), reason: next.reason };
     }
     return declined(
       IMPLEMENT,
       `the factory builds this ticket with its spec, #${number}, one ticket at a time, and it is not this one's turn. ${next.reason}`,
-      `It gets its turn by itself; when it carries \`${PARKED}\`, take that off to put it back in line. ${ASK_FOR_A_CHANGE}`,
+      `It gets its turn by itself. If it carries \`${PARKED}\`, take that off to put it back in line, or, when its pull request is open, add the label there instead. ${ASK_FOR_A_CHANGE}`,
     );
   }
   if (facts.spec.branchExists) {
     return declined(
       IMPLEMENT,
-      `its spec, #${number}, has a branch of its own, \`${specBranch(number)}\`, which is not merged yet. ` +
-        "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.",
-      `Put \`${IMPLEMENT_SPEC}\` on #${number}, and the factory builds this ticket when it is its turn.`,
+      `its spec, #${number}, has a branch of its own, \`${specBranch(number)}\`, which is not merged yet. ${INTO_THE_DEFAULT_BRANCH}`,
+      `Put \`${IMPLEMENT_SPEC}\` on #${number}, and the factory builds this ticket when it is its turn. If it carries \`${PARKED}\`, take that off too.`,
     );
   }
   return { action: "start", reason: `Nothing is building its spec, #${number}.` };
 }
 
-/** The label only asks. Two tickets that carry it at once then get the same answer, so exactly one of them starts. */
-const withoutTheAsking = (spec: SpecFacts): SpecFacts => ({
+/**
+ * The label only asks. Two tickets that carry it at once then get the same answer, so exactly one of them starts. On
+ * a stopped ticket it answers the stop, as taking `needs-a-human` off does.
+ */
+const asIfNotAsked = (spec: SpecFacts): SpecFacts => ({
   ...spec,
-  tickets: spec.tickets.map((ticket) => ({ ...ticket, labels: ticket.labels.filter((label) => label !== IMPLEMENT) })),
+  tickets: spec.tickets.map((ticket) => {
+    const answered = [IMPLEMENT, PARKED].every((label) => ticket.labels.includes(label)) && !stoppedSince(IMPLEMENT, ticket);
+    const off = answered ? [IMPLEMENT, PARKED] : [IMPLEMENT];
+    return { ...ticket, labels: ticket.labels.filter((label) => !off.includes(label)), lastUnparkedAt: answered ? spec.now : ticket.lastUnparkedAt };
+  }),
 });
