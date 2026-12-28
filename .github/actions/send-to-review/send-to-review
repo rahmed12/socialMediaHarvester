@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# send-to-review <pull request>. Needs GH_REPO, RUNNER_TEMP, RUN_URL, and FACTORY_PAT as GH_TOKEN:
-# a label added with GITHUB_TOKEN starts no workflow.
+# send-to-review <pull request>. Needs GH_REPO, RUNNER_TEMP, RUN_URL, FACTORY_PAT as GH_TOKEN, since a label added with
+# GITHUB_TOKEN starts no workflow, and GITHUB_TOKEN as ACTIONS_TOKEN for the comment, so no agent reads it.
 set -euo pipefail
 
 number="$1"
@@ -29,11 +29,9 @@ fi
   echo ""
   if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
   printf '[Logs](%s).\n' "$RUN_URL"
-  echo ""
-  echo "\`factory:status\`"
 } > "$RUNNER_TEMP/send.md"
 if [ "$action" = "send" ]; then
-  .github/actions/labels/start-next "$number" "agent:review" "$RUNNER_TEMP/send.md"
+  COMMENT_TOKEN="$ACTIONS_TOKEN" .github/actions/labels/start-next "$number" "agent:review" "$RUNNER_TEMP/send.md"
 else
-  gh pr comment "$number" --body-file "$RUNNER_TEMP/send.md"
+  GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$number" --body-file "$RUNNER_TEMP/send.md"
 fi

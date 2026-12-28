@@ -1,6 +1,6 @@
 # The factory merges its small, safe pull requests itself
 
-[ADR 0021](0021-each-factory-step-starts-the-next.md) replaces parts of this: how a single ticket's merge is decided and started, the draft condition, and the switch, which is now on unless turned off.
+[ADR 0021](0021-each-factory-step-starts-the-next.md) replaces parts of this: how a merge is decided and started (`agent-ci-result.yml` is gone), the draft condition, the conditions for a spec's final pull request, and the switch, which is now on unless turned off.
 
 This is about what reaches `main`. A small pull request into a spec's branch merges there whatever its size or risk: [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md).
 

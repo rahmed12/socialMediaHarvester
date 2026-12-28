@@ -1,22 +1,6 @@
-// What agent-review.yml does after a review, decided from the review's result
-// and the rounds the pull request has used: an action and its reason.
-import {
-  type Door,
-  DOORS,
-  knownOrNull,
-  LOOP_LABELS,
-  markersIn,
-  type PullRequestHistory,
-  readRoundMarker,
-  REVIEW,
-  reviewedMarker,
-  type Risk,
-  RISKS,
-  type RoundKind,
-  roundMarker,
-  short,
-  TRIES,
-} from "./factory.ts";
+// What a review's result says of the pull request, and how its findings are
+// written down. What follows from it: after-review.ts and review-run.ts.
+import { type Door, DOORS, knownOrNull, type Risk, RISKS, short } from "./factory.ts";
 
 /** The stop reasons in docs/agents/software-factory.md, "Stop reasons", by name. */
 export const STOP_REASONS = {
@@ -59,19 +43,6 @@ export interface ReviewResult {
   door: Judgement<Door> | null;
 }
 
-export interface LoopFacts extends PullRequestHistory {
-  /** The result of the review this run just finished. */
-  review: ReviewResult | null;
-}
-
-export type LoopStep =
-  | { action: "pass"; marker: string; reason: string }
-  | { action: "stop"; reason: string }
-  | { action: "review-again"; round: number; label: string; marker: string; reason: string };
-
-/** The extra rounds a pull request gets after its first review. */
-export const EXTRA_ROUNDS = TRIES - 1;
-
 type Stopping = Finding & { stop: StopReason };
 
 /** A finding the review left for a person: one with a stop reason, whatever its severity. */
@@ -84,7 +55,7 @@ const leftForTheImplementer = ({ fixed, stop }: Finding) => !fixed && stop === n
 const inASentence = ({ summary }: Pick<Finding, "summary">) => summary.replace(/[.?!]$/, "");
 
 /** Its summary as a sentence of its own. */
-const asASentence = ({ summary }: Pick<Finding, "summary">) => (/[.?!]$/.test(summary) ? summary : `${summary}.`);
+export const asASentence = ({ summary }: Pick<Finding, "summary">) => (/[.?!]$/.test(summary) ? summary : `${summary}.`);
 
 /** A finding left for a person, as the stop's reason and the verdict's `## Stops` name it. */
 const withItsReason = (finding: Stopping) => `${inASentence(finding)} (${STOP_REASONS[finding.stop]})`;
@@ -95,7 +66,7 @@ const NO_OPTION = "The review named no option.";
 const WOULD_TAKE = "The factory would take";
 
 /** The findings as a stop lists them, each with the option the factory would take. */
-const withOptions = <F extends Finding>(findings: F[], named: (finding: F) => string) =>
+export const withOptions = <F extends Finding>(findings: F[], named: (finding: F) => string) =>
   findings.map((finding) => `- ${named(finding)} ${finding.answer ? `${WOULD_TAKE}: ${finding.answer}` : NO_OPTION}`).join("\n");
 
 /**
@@ -157,40 +128,6 @@ export function judge(review: ReviewResult | null): Judged {
 /** How the comment that starts the implementer on a review's findings ends. */
 export const BUILDS_ITS_ANSWERS = "so the implementer builds its answers, then a fresh review checks the result.";
 
-/** What follows on a spec's final pull request or a person's; on a ticket's, after-review.ts decides. */
-export function nextLoopStep(facts: LoopFacts): LoopStep {
-  const { review } = facts;
-  const judged = judge(review);
-  if (judged.verdict === "stop" || !review) return { action: "stop", reason: judged.reason };
-  if (judged.verdict === "left") {
-    return {
-      action: "stop",
-      reason:
-        `The review of ${short(review.reviewedCommit)} left ${count(judged.findings.length, "finding")}, and no implementer ` +
-        `starts by itself on this pull request:\n\n${withOptions(judged.findings, asASentence)}`,
-    };
-  }
-  if (judged.verdict === "fixed") {
-    const rounds = roundsUsed(facts);
-    if (rounds.length >= EXTRA_ROUNDS) {
-      return roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: fixed ${judged.fixed}, now at ${short(review.head)}.`);
-    }
-    const round = rounds.length + 1;
-    return {
-      action: "review-again",
-      round,
-      label: REVIEW,
-      marker: roundMarker("review", REVIEW),
-      reason:
-        `Round ${round} of ${EXTRA_ROUNDS}: the ${judged.reason}, so a fresh review checks ` +
-        `${short(review.head)}. Fixed: ${judged.fixed}.`,
-    };
-  }
-  // The reviewer's own minor fixes are in the result, so it is for the head after them.
-  const marker = reviewedMarker({ commit: review.head, risk: judged.risk, door: judged.door });
-  return { action: "pass", marker, reason: judged.reason };
-}
-
 /** A finding as the review's structured output gives it, where it was left included. */
 export interface VerdictFinding extends Finding {
   path: string | null;
@@ -237,58 +174,4 @@ export function withFindingsLeft(verdict: string, findings: VerdictFinding[]): s
 const FOR_THE_IMPLEMENTER = "## For the implementer";
 const STOPS = "## Stops";
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-
-/**
- * How soon after its comment the factory's own label must follow. A label
- * call that failed leaves its comment unanswered, and a person's label much
- * later is still a person's.
- */
-const ANNOUNCED_WITHIN = 10 * 60 * 1000;
-
-export interface Round {
-  kind: RoundKind;
-  label: string;
-  at: number;
-  /** The first paragraph of the round's comment. */
-  summary: string;
-}
-
-/** The factory's rounds since a person last added a loop label. */
-export function roundsUsed(history: PullRequestHistory): Round[] {
-  const announced: Round[] = markersIn(history.comments, readRoundMarker).map(({ marker, at, body }) => ({
-    ...marker,
-    at,
-    summary: body.split("\n\n")[0],
-  }));
-  const labels = history.labelsAdded
-    .filter(({ label }) => LOOP_LABELS.includes(label))
-    .map(({ label, at }) => ({ label, at: Date.parse(at) }));
-  let rounds: Round[] = [];
-  for (const added of labels) {
-    const announcement = announced.find(
-      (round) => round.label === added.label && round.at <= added.at && added.at - round.at <= ANNOUNCED_WITHIN,
-    );
-    if (announcement) {
-      announced.splice(announced.indexOf(announcement), 1);
-      // The other kinds start a review without a finding, so they use up no round.
-      if (announcement.kind === "review") rounds.push(announcement);
-    } else {
-      rounds = [];
-    }
-  }
-  return rounds;
-}
-
-/** The stop once the extra rounds are used up: why another was needed, each round, and this one. */
-export function roundsUsedUp(rounds: Pick<Round, "summary">[], why: string, last: string): { action: "stop"; reason: string } {
-  return {
-    action: "stop",
-    reason: [
-      `The ${EXTRA_ROUNDS} extra rounds are used up, and ${why}, so a person takes over. The rounds:`,
-      "",
-      ...rounds.map((round) => `- ${round.summary}`),
-      `- ${last}`,
-    ].join("\n"),
-  };
-}
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;

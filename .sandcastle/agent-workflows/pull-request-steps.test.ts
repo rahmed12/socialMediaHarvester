@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ticketNamedIn } from "./decide/spec-step.ts";
-import { added, HEAD, resolvedMerge, REVIEWED } from "./decide/test-facts.ts";
+import { added, HEAD } from "./decide/test-facts.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -45,7 +45,6 @@ function runSteps(
   writeFileSync(join(root, "gh"), GH);
   chmodSync(join(root, "gh"), 0o755);
   for (const step of steps) {
-    // What the jobs hand each other is in /tmp there, and in this test's own folder here.
     writeFileSync(join(root, "step.sh"), stepScript(workflow, step));
     const run = spawnSync("bash", [join(root, "step.sh")], {
       cwd: repository,
@@ -61,6 +60,7 @@ function runSteps(
         DEFAULT_BRANCH: "main",
         GITHUB_SHA: HEAD,
         RUN_URL: "https://github.test/runs/7",
+        ACTIONS_TOKEN: "actions",
         ...env,
       },
     });
@@ -107,15 +107,15 @@ describe("whether a label starts a run", () => {
   const REVIEW_STEPS = ["Decide whether the label starts a review", "Decline the label"];
   const IMPLEMENT_STEPS = ["Decide whether the label starts the implementer", "Decline the label"];
   /** What pull-request-history wrote: the label on since a minute before NOW, and `later` after it. */
-  const history = (label: string, { labels, later = [], comments = [] }: { labels?: string[]; later?: string[]; comments?: object[] } = {}) => ({
-    "history.json": { labels: labels ?? [label, ...later], labelsAdded: added(label, ...later), comments },
+  const history = (label: string, { labels, later = [] }: { labels?: string[]; later?: string[] } = {}) => ({
+    "history.json": { labels: labels ?? [label, ...later], labelsAdded: added(label, ...later), comments: [] },
   });
   const NONE = { nodes: [] };
   /** The ticket's spec, as both queries read it: no branch yet, and another ticket before this one. */
   const parent = (names: string[]) => {
     const labels = { nodes: names.map((name) => ({ name })) };
     const first = { number: 100, state: "OPEN", labels: NONE, blockedBy: NONE, reopenings: NONE, unlabelings: NONE, labelings: NONE };
-    const issue = { number: 99, state: "OPEN", labels, comments: NONE, subIssues: { totalCount: 1, nodes: [first] } };
+    const issue = { number: 99, state: "OPEN", labels, labelings: NONE, comments: NONE, subIssues: { totalCount: 1, nodes: [first] } };
     return {
       "api-graphql.json": { data: { repository: { ref: null, pullRequests: NONE, issue: { ...issue, parent: issue } } } },
       "pr-list.json": [],
@@ -128,14 +128,7 @@ describe("whether a label starts a run", () => {
 
     assert.match(run.output, /^action=decline$/m);
     assert.match(run.calls, /^pr edit 900 --remove-label agent:review\npr comment 900 /);
-    assert.match(run.body, /^`agent:review` came off [^]*\n`factory:status`\n$/);
-  });
-
-  test("agent:review of a conflict an agent resolved there starts", (t) => {
-    const files = history("agent:review", { comments: [resolvedMerge(HEAD, REVIEWED)] });
-    const run = runSteps(t, "agent-review.yml", [REVIEW_STEPS[0]], files, { BRANCH: "agent/spec-100" });
-
-    assert.match(run.output, /^action=start$/m);
+    assert.match(run.body, /^`agent:review` came off [^]*\n\[Logs\]/);
   });
 
   test("agent:implement on a spec's final pull request comes off, with a comment", (t) => {
@@ -143,7 +136,7 @@ describe("whether a label starts a run", () => {
 
     assert.match(run.output, /^action=decline$/m);
     assert.match(run.calls, /^pr edit 900 --remove-label agent:implement\npr comment 900 /);
-    assert.match(run.body, /^`agent:implement` came off [^]*\n`factory:status`\n$/);
+    assert.match(run.body, /^`agent:implement` came off [^]*\n\[Logs\]/);
   });
 
   test("agent:implement on a ticket comes off, with a comment, when it is not its turn or nobody has started its spec", (t) => {
@@ -152,7 +145,7 @@ describe("whether a label starts a run", () => {
 
       assert.match(run.output, /^action=decline$/m);
       assert.match(run.calls, /\nissue edit 101 --remove-label agent:implement\nissue comment 101 /);
-      assert.match(run.body, /^`agent:implement` came off [^]*\n`factory:status`\n$/);
+      assert.match(run.body, /^`agent:implement` came off [^]*\n\[Logs\]/);
     }
   });
 
@@ -205,15 +198,15 @@ describe("whether a label starts a run", () => {
   }
 });
 
-test("a history holds the labels that are on, every one that ever went on, and only trusted comments", (t) => {
+test("a history holds the labels that are on, every one that ever went on, and only trusted comments, the factory's status lines included", (t) => {
   const root = mkdtempSync(join(tmpdir(), "history-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const at = "2026-12-23T10:00:00Z";
-  const comment = (author_association: string, body: string) => ({ author_association, body, created_at: at });
+  const comment = (author_association: string, body: string, login = "someone") => ({ author_association, body, created_at: at, user: { login } });
   const answers = {
     issue: { labels: [{ name: "agent:review" }, { name: "points:2" }] },
     events: [{ event: "labeled", label: { name: "agent:review" }, created_at: at }, { event: "unlabeled", label: { name: "x" }, created_at: at }],
-    comments: [comment("OWNER", "Mine"), comment("NONE", "A stranger's")],
+    comments: [comment("OWNER", "Mine"), comment("NONE", "A stranger's"), comment("NONE", "Try 2 of 3", "github-actions[bot]")],
   };
   for (const [name, content] of Object.entries(answers)) writeFileSync(join(root, `${name}.json`), JSON.stringify(content));
   writeFileSync(
@@ -239,6 +232,6 @@ jq -r "\${*: -1}" "$RUNNER_TEMP/$answer.json"
   assert.deepEqual(JSON.parse(readFileSync(join(root, "out.json"), "utf8")), {
     labels: ["agent:review", "points:2"],
     labelsAdded: [{ label: "agent:review", at }],
-    comments: [{ body: "Mine", at }],
+    comments: [{ body: "Mine", at }, { body: "Try 2 of 3", at }],
   });
 });

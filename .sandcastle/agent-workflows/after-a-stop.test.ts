@@ -84,6 +84,7 @@ function underway(t: Test) {
         BRANCH: "agent/issue-101-1",
         FALLBACK_BRANCH: "agent/issue-101-1-7",
         RUN_URL: "https://github.test/runs/1",
+        ACTIONS_TOKEN: "actions",
         ...env,
       },
     });
@@ -139,7 +140,7 @@ const STOPS: Record<string, (it: Underway) => void> = {
 };
 const byThePerson = (it: Underway) => void it.add(STOP);
 
-/** Labels added while the run was on. GitHub keeps one run waiting, the last one's, and drops the one before it. */
+/** Labels on while the run stops. GitHub keeps one run waiting, the last one's, and drops the one before it. */
 const BOTH = [IMPLEMENT, REVIEW];
 
 /** Each way on that the stop's comment offers starts what it says, from the pull request as the stop left it. */
@@ -168,7 +169,7 @@ describe("a pull request stopped with a label queued", () => {
   for (const [who, stop] of Object.entries({ ...STOPS, "the maintainer": byThePerson })) {
     test(`${who}: the queued run takes the label off and says nothing, and every way on works`, (t) => {
       // A run's own stop takes both off, whichever were queued.
-      for (const queued of stop === byThePerson ? [[IMPLEMENT], [REVIEW], BOTH, [REVIEW, IMPLEMENT]] : [BOTH]) {
+      for (const queued of stop === byThePerson ? [[IMPLEMENT], [REVIEW]] : [BOTH]) {
         const it = underway(t);
         for (const label of queued) it.add(label);
         stop(it);

@@ -1,8 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { REVIEW } from "./factory.ts";
-import { nextLoopStep, withFindingsLeft, type Finding, type LoopFacts, type ReviewResult, type VerdictFinding } from "./review-loop.ts";
-import { factoryRound } from "./test-facts.ts";
+import { PARKED, REVIEW } from "./factory.ts";
+import { withFindingsLeft, type Finding, type ReviewResult, type VerdictFinding } from "./review-loop.ts";
+import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
 const REVIEWED = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
@@ -27,29 +27,51 @@ function serious(summary: string, overrides: Partial<Finding> = {}): Finding {
 
 const FIXED_HEAD = "f00dfeed00000000000000000000000000000000";
 
-function facts(overrides: Partial<LoopFacts> = {}): LoopFacts {
+/** A person's pull request, right after this review: what the review says decides, with no wait for CI. */
+function facts(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
   return {
     review: review(),
+    jobs: { claim: "success", review: "success", push: "success" },
+    push: { decision: "push", reason: "No file is protected.", fallback: false, fallbackUrl: "" },
+    branch: "fix-login",
+    fallbackBranch: "fix-login-99",
     labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
+    pullRequest: {
+      state: "OPEN",
+      head: REVIEWED,
+      headRefName: "fix-login",
+      baseRefName: "main",
+      isCrossRepository: false,
+      mergeable: "MERGEABLE",
+      labels: [],
+    },
+    waited: null,
     ...overrides,
   };
 }
 
+/** How the comment of a pass ends. */
+const GOES_READY = "\n\nNot a factory branch, so it goes ready; the merge is yours.";
+
+/** How every stop's comment ends. */
+const GO_ON =
+  "\n\nAnswer in a comment or settle it, then add `agent:implement` to have it changed, or `agent:review` for a fresh review. " +
+  "The tries start again.";
+
 describe("a review that passes", () => {
   test("with no findings, passes", () => {
-    assert.deepEqual(nextLoopStep(facts()), {
-      action: "pass",
-      marker: `\`factory:reviewed ${REVIEWED} risk:low door:two-way\``,
+    assert.deepEqual(afterReviewRun(facts()), {
+      action: "ready",
       reason:
         "The review of a1b2c3d found nothing.\n\n" +
         "Risk: low. One message changes.\n" +
-        "Door: two-way. Reverting the commit restores the old message.",
+        "Door: two-way. Reverting the commit restores the old message." + GOES_READY,
     });
   });
 
   test("with only minor findings it fixed, passes for the head after its own fixes", () => {
-    const step = nextLoopStep(
+    const step = afterReviewRun(
       facts({
         review: review({
           head: "f00dfeed00000000000000000000000000000000",
@@ -59,19 +81,18 @@ describe("a review that passes", () => {
     );
 
     assert.deepEqual(step, {
-      action: "pass",
-      marker: "`factory:reviewed f00dfeed00000000000000000000000000000000 risk:low door:two-way`",
+      action: "ready",
       reason:
         "The review of a1b2c3d found nothing serious: 2 minor findings, all fixed.\n\n" +
         "Risk: low. One message changes.\n" +
-        "Door: two-way. Reverting the commit restores the old message.",
+        "Door: two-way. Reverting the commit restores the old message." + GOES_READY,
     });
   });
 });
 
 describe("the risk and the door a passing review states", () => {
-  test("are recorded with the commit the result is for, each with its reason", () => {
-    const step = nextLoopStep(
+  test("are in the comment, each with its reason", () => {
+    const step = afterReviewRun(
       facts({
         review: review({
           risk: { value: "high", reason: "It changes who may see a post." },
@@ -81,17 +102,17 @@ describe("the risk and the door a passing review states", () => {
     );
 
     assert.deepEqual(step, {
-      action: "pass",
-      marker: `\`factory:reviewed ${REVIEWED} risk:high door:one-way\``,
+      action: "ready",
       reason:
         "The review of a1b2c3d found nothing.\n\n" +
         "Risk: high. It changes who may see a post.\n" +
-        "Door: one-way. A migration rewrites every row.",
+        "Door: one-way. A migration rewrites every row." +
+        GOES_READY,
     });
   });
 
-  test("a risk or door the review did not state, or stated as something else, is recorded as none", () => {
-    const step = nextLoopStep(
+  test("a risk or door the review did not state, or stated as something else, counts as neither low risk nor a two-way door", () => {
+    const step = afterReviewRun(
       facts({
         review: review({
           risk: null,
@@ -101,19 +122,19 @@ describe("the risk and the door a passing review states", () => {
     );
 
     assert.deepEqual(step, {
-      action: "pass",
-      marker: `\`factory:reviewed ${REVIEWED} risk:none door:none\``,
+      action: "ready",
       reason:
         "The review of a1b2c3d found nothing.\n\n" +
         "Risk: not stated, so the review cannot count as low risk.\n" +
-        "Door: not stated, so the review cannot count as a two-way door.",
+        "Door: not stated, so the review cannot count as a two-way door." +
+        GOES_READY,
     });
   });
 });
 
 describe("a serious finding the review fixed", () => {
-  test("starts a fresh review in a new run, announcing the label it adds", () => {
-    const step = nextLoopStep(
+  test("starts a fresh review in a new run", () => {
+    const step = afterReviewRun(
       facts({
         review: review({
           head: FIXED_HEAD,
@@ -123,12 +144,9 @@ describe("a serious finding the review fixed", () => {
     );
 
     assert.deepEqual(step, {
-      action: "review-again",
-      round: 1,
-      label: "agent:review",
-      marker: "`factory:round review agent:review`",
+      action: "review",
       reason:
-        "Round 1 of 2: the review of a1b2c3d fixed 1 serious finding, so a fresh review checks f00dfee. Fixed: An unknown id answers 500, not 404.",
+        "Try 2 of 3: the review of a1b2c3d fixed 1 serious finding, so a fresh review checks f00dfee. Fixed: An unknown id answers 500, not 404.",
     });
   });
 });
@@ -141,31 +159,31 @@ describe("a finding the review left for the implementer, which only a ticket's p
       serious("A null id throws"),
     ];
 
-    assert.deepEqual(nextLoopStep(facts({ review: review({ findings }) })), {
+    assert.deepEqual(afterReviewRun(facts({ review: review({ findings }) })), {
       action: "stop",
       reason:
         "The review of a1b2c3d left 2 findings, and no implementer starts by itself on this pull request:\n\n" +
         "- Which code for a gone post. The factory would take: Answer 404.\n" +
-        "- An empty title is stored. The factory would take: Refuse it with 400.",
+        "- An empty title is stored. The factory would take: Refuse it with 400." + GO_ON,
     });
   });
 
   test("a question left has one mark at its end, not two", () => {
     const findings = [minor("Which order for equal posts?", { fixed: false, answer: "By id." })];
 
-    assert.match(nextLoopStep(facts({ review: review({ findings }) })).reason, /\n- Which order for equal posts\? The factory would take: By id\.$/);
+    assert.match(afterReviewRun(facts({ review: review({ findings }) })).reason, /\n- Which order for equal posts\? The factory would take: By id\.\n\n/);
   });
 
   test("a serious finding the review fixed still gets a fresh review", () => {
-    const step = nextLoopStep(facts({ review: review({ findings: [serious("A null id throws")] }) }));
+    const step = afterReviewRun(facts({ review: review({ findings: [serious("A null id throws")] }) }));
 
-    assert.equal(step.action === "review-again" && step.label, REVIEW);
+    assert.equal(step.action, "review");
   });
 });
 
 describe("a finding the review left for a person", () => {
   test("stops for a person with its stop reason, even beside a serious finding it fixed", () => {
-    const step = nextLoopStep(
+    const step = afterReviewRun(
       facts({
         review: review({
           head: FIXED_HEAD,
@@ -181,12 +199,12 @@ describe("a finding the review left for a person", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "The review of a1b2c3d left 1 finding for a person:\n\n- The new column needs a migration (a one-way door). The review named no option.",
+        "The review of a1b2c3d left 1 finding for a person:\n\n- The new column needs a migration (a one-way door). The review named no option." + GO_ON,
     });
   });
 
   test("names each stop reason, a file the factory may not change included", () => {
-    const step = nextLoopStep(
+    const step = afterReviewRun(
       facts({
         review: review({
           findings: [
@@ -201,26 +219,26 @@ describe("a finding the review left for a person", () => {
       action: "stop",
       reason:
         "The review of a1b2c3d left 2 findings for a person:\n\n- Who may delete a post is not settled (a security or data-loss decision). The review named no option.\n" +
-        "- CI skips the new tests (a file the factory may not change). The review named no option.",
+        "- CI skips the new tests (a file the factory may not change). The review named no option." + GO_ON,
     });
   });
 });
 
 describe("a minor finding the review left", () => {
   test("with a stop reason, stops for a person all the same", () => {
-    const step = nextLoopStep(
+    const step = afterReviewRun(
       facts({ review: review({ findings: [minor("The setting's new name breaks old configs", { fixed: false, stop: "one-way-door", answer: "Read the old name too." })] }) }),
     );
 
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "The review of a1b2c3d left 1 finding for a person:\n\n- The setting's new name breaks old configs (a one-way door). The factory would take: Read the old name too.",
+        "The review of a1b2c3d left 1 finding for a person:\n\n- The setting's new name breaks old configs (a one-way door). The factory would take: Read the old name too." + GO_ON,
     });
   });
 
   test("with a stop reason beside serious findings it fixed, stops rather than reviewing again", () => {
-    const step = nextLoopStep(
+    const step = afterReviewRun(
       facts({
         review: review({
           findings: [serious("An unknown id answers 500, not 404"), minor("CI skips the new tests", { fixed: false, stop: "protected-file" })],
@@ -288,140 +306,54 @@ describe("what the verdict says of the findings left", () => {
   });
 });
 
-describe("rounds", () => {
-  const personLabel = { label: REVIEW, at: "2026-12-23T10:00:00Z" };
-  const first = factoryRound("Round 1 of 2: the review of 1111111 fixed 1 serious finding.", "review", REVIEW, "2026-12-23T10:30:00Z");
-  const second = factoryRound("Round 2 of 2: the review of 2222222 fixed 2 serious findings.", "review", REVIEW, "2026-12-23T11:00:00Z");
+describe("tries", () => {
+  const sent = (at: string) => ({ label: REVIEW, at });
+  const tried = (body: string, at: string) => ({ body: `${body}\n\n[Logs](https://example.test).`, at });
+  const first = tried("Try 2 of 3: the review of 1111111 fixed 1 serious finding.", "2026-12-23T10:30:00Z");
+  const second = tried("Try 3 of 3: the review of 2222222 fixed 2 serious findings.", "2026-12-23T11:00:00Z");
   const fixedAgain = review({ head: FIXED_HEAD, findings: [serious("A null post id throws")] });
 
-  test("a round the factory started counts, so the next one is the second", () => {
-    const step = nextLoopStep(
-      facts({ review: fixedAgain, labelsAdded: [personLabel, first.label], comments: [first.comment] }),
-    );
+  test("each time it was sent to review counts, so the next one is the third", () => {
+    const step = afterReviewRun(facts({ review: fixedAgain, labelsAdded: [sent("2026-12-23T10:00:00Z"), sent("2026-12-23T10:30:00Z")] }));
 
-    assert.equal(step.action === "review-again" && step.round, 2);
+    assert.match(step.reason, /^Try 3 of 3: /);
   });
 
-  test("after two extra rounds, a third serious fix stops for a person with a summary of each round", () => {
-    const step = nextLoopStep(
+  test("after three, another serious fix stops for a person with a summary of each", () => {
+    const step = afterReviewRun(
       facts({
         review: fixedAgain,
-        labelsAdded: [personLabel, first.label, second.label],
-        comments: [first.comment, second.comment],
+        labelsAdded: ["2026-12-23T10:00:00Z", "2026-12-23T10:30:00Z", "2026-12-23T11:00:00Z"].map(sent),
+        comments: [first, second],
       }),
     );
 
     assert.deepEqual(step, {
       action: "stop",
-      reason: [
-        "The 2 extra rounds are used up, and the review of a1b2c3d fixed 1 serious finding again, so a person takes over. The rounds:",
-        "",
-        "- Round 1 of 2: the review of 1111111 fixed 1 serious finding.",
-        "- Round 2 of 2: the review of 2222222 fixed 2 serious findings.",
-        "- This review: fixed A null post id throws, now at f00dfee.",
-      ].join("\n"),
+      reason:
+        "All 3 tries are used up, and the review of a1b2c3d fixed 1 serious finding, so a person takes over.\n\n" +
+        "- Try 2 of 3: the review of 1111111 fixed 1 serious finding.\n" +
+        "- Try 3 of 3: the review of 2222222 fixed 2 serious findings." +
+        GO_ON,
     });
   });
 
-  test("a label put back since its run never started is not a round", () => {
-    const retry = factoryRound("`agent:review` goes on again.", "retry", REVIEW, "2026-12-23T11:00:00Z");
-    const step = nextLoopStep(
-      facts({ review: fixedAgain, labelsAdded: [personLabel, first.label, retry.label], comments: [first.comment, retry.comment] }),
-    );
+  test("a stop starts the count again", () => {
+    const labelsAdded = [
+      ...["2026-12-23T10:00:00Z", "2026-12-23T10:30:00Z", "2026-12-23T11:00:00Z"].map(sent),
+      { label: PARKED, at: "2026-12-23T11:30:00Z" },
+      sent("2026-12-23T12:00:00Z"),
+    ];
 
-    assert.equal(step.action === "review-again" && step.round, 2);
-  });
-
-  test("a review of commits no passing review is for, which CI's check starts, is not a round", () => {
-    const unreviewed = {
-      body: "CI is green on 3333333, but no review of it has passed.\n\n`factory:status`\n`factory:round unreviewed agent:review`",
-      at: "2026-12-23T11:00:00Z",
-    };
-    const step = nextLoopStep(
-      facts({
-        review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T11:00:05Z" }],
-        comments: [first.comment, unreviewed],
-      }),
-    );
-
-    assert.equal(step.action === "review-again" && step.round, 2);
-  });
-
-  test("a loop label a person adds restarts the count", () => {
-    const step = nextLoopStep(
-      facts({
-        review: fixedAgain,
-        labelsAdded: [personLabel, first.label, second.label, { label: REVIEW, at: "2026-12-23T12:00:00Z" }],
-        comments: [first.comment, second.comment],
-      }),
-    );
-
-    assert.equal(step.action === "review-again" && step.round, 1);
-  });
-
-  test("any other label a person adds leaves the count as it is", () => {
-    const step = nextLoopStep(
-      facts({
-        review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: "bug", at: "2026-12-23T10:45:00Z" }],
-        comments: [first.comment],
-      }),
-    );
-
-    assert.equal(step.action === "review-again" && step.round, 2);
-  });
-
-  test("an announcement whose label never came does not make a person's later label the factory's", () => {
-    const lost = factoryRound("Round 2 of 2: the review of 2222222 fixed 1 serious finding.", "review", REVIEW, "2026-12-23T11:00:00Z");
-    const step = nextLoopStep(
-      facts({
-        review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T12:00:00Z" }],
-        comments: [first.comment, lost.comment],
-      }),
-    );
-
-    assert.equal(step.action === "review-again" && step.round, 1);
-  });
-
-  test("a marker a comment quotes, even on its last line, is not a round", () => {
-    const quoted = {
-      body: "As the round's comment said:\n\n> `factory:round review agent:review`",
-      at: "2026-12-23T11:00:00Z",
-    };
-    const step = nextLoopStep(
-      facts({
-        review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T11:00:05Z" }],
-        comments: [first.comment, quoted],
-      }),
-    );
-
-    assert.equal(step.action === "review-again" && step.round, 1);
-  });
-  test("a review update-branch starts after resolving conflicts is the factory's, and is not a round", () => {
-    const update = {
-      body: "The agent resolved conflicts.\n\n`factory:status`\n`factory:round update agent:review`\n",
-      at: "2026-12-23T10:45:00Z",
-    };
-    const step = nextLoopStep(
-      facts({
-        review: fixedAgain,
-        labelsAdded: [personLabel, first.label, { label: REVIEW, at: "2026-12-23T10:46:30Z" }],
-        comments: [first.comment, update],
-      }),
-    );
-
-    assert.equal(step.action === "review-again" && step.round, 2);
+    assert.match(afterReviewRun(facts({ review: fixedAgain, labelsAdded })).reason, /^Try 2 of 3: /);
   });
 });
 
 describe("a review that gave no answer", () => {
   test("with no result, stops for a person and never passes", () => {
-    assert.deepEqual(nextLoopStep(facts({ review: null })), {
+    assert.deepEqual(afterReviewRun(facts({ review: null })), {
       action: "stop",
-      reason: "The review produced no result, so nothing says it passed.",
+      reason: "The review produced no result, so nothing says it passed." + GO_ON,
     });
   });
 });

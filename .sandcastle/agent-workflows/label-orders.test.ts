@@ -60,7 +60,7 @@ function during(script: string, before: string[], plan: Change[], files: Record<
     const rest = `for n in $(seq $(($(wc -l < calls) + 1)) ${CALLS + 1}); do meanwhile "$n"; done`;
     const ran = spawnSync("bash", ["-c", `${GH}\n( set -e\n${script}\n)\nstatus=$?\n${rest}\nexit $status`], {
       cwd: root, encoding: "utf8",
-      env: { PATH: process.env.PATH, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"), ISSUE_NUMBER: String(FIRST_TICKET), PR_NUMBER: "900", SPEC: "100", DEFAULT_BRANCH: "main", RUN_URL: "https://github.test/runs/1" },
+      env: { PATH: process.env.PATH, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"), ACTIONS_TOKEN: "actions", ISSUE_NUMBER: String(FIRST_TICKET), PR_NUMBER: "900", SPEC: "100", DEFAULT_BRANCH: "main", RUN_URL: "https://github.test/runs/1" },
     });
     assert.equal(ran.status, refused ? 1 : 0, ran.stderr);
     const read = (name: string) => readFileSync(join(root, name), "utf8").split("\n").filter(Boolean);
@@ -184,7 +184,7 @@ describe("while a label starts a stopped pull request again", () => {
 });
 
 describe("while the spec's run starts a ticket, or gives up on one,", () => {
-  const step = stepScript("agent-implement-spec.yml", "Carry out the next step").replace(/gh issue comment .*/g, ":");
+  const step = stepScript("agent-implement-spec.yml", "Carry out the next step").replace(/say issue "\$ticket"/g, ":");
   const build = { action: "build", ticket: FIRST_TICKET, reason: "Next." };
   const park = { action: "park", ticket: FIRST_TICKET, pullRequest: null, reason: "Lost.", todo: "Look." };
 

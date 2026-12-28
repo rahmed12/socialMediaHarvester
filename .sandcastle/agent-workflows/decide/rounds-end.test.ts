@@ -8,7 +8,7 @@ import { IMPLEMENT, IN_PROGRESS, LOOP_LABELS, PARKED, REVIEW } from "./factory.t
 import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { after, afterReviewFacts, ciRun, HEAD, NOW, resolvedMerge, REVIEWED } from "./test-facts.ts";
+import { after, afterReviewFacts, ciRun, HEAD, NOW } from "./test-facts.ts";
 
 const FINDING: Finding = { summary: "Which code for a gone post", severity: "minor", fixed: false, stop: null, answer: "Answer 404." };
 const LEFT = [FINDING];
@@ -30,7 +30,7 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
   let reviews = 0;
   let labels: string[] = [];
   const labelsAdded: { label: string; at: string }[] = [];
-  const comments = branches === FINAL ? [resolvedMerge(HEAD, REVIEWED)] : [];
+  const comments: { body: string; at: string }[] = [];
   const later = (ms: number) => (now = after(now, ms));
   const add = (label: string) => {
     labels = [...labels.filter((on) => on !== label), label];
@@ -41,13 +41,12 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
   const live = () => ({ ...branches, state: "OPEN" as const, head: HEAD, isCrossRepository: false, mergeable: "MERGEABLE" as const, labels });
   const history = () => ({ labels, labelsAdded, comments });
 
-  const act = (step: { action: string; reason: string; label?: string; marker?: string }) => {
-    say([step.reason, step.marker].filter(Boolean).join("\n\n"));
+  const act = (step: { action: string; reason: string }) => {
+    say(step.reason);
     if (step.action === "stop") {
       remove(...LOOP_LABELS);
       add(PARKED);
-    } else if (step.label) add(step.label);
-    else if (step.action === "implement") add(IMPLEMENT);
+    } else if (step.action === "implement") add(IMPLEMENT);
     else if (step.action === "review" || step.action === "send") add(REVIEW);
   };
   const reviewRun = () => {
@@ -143,10 +142,10 @@ describe("findings left again and again", () => {
     });
   }
 
-  test("FINAL: the first stops, and no further review is asked for", () => {
+  test("FINAL: neither label starts an agent", () => {
     const pr = pullRequest(FINAL, () => LEFT);
 
-    assert.deepEqual(pr.personAdds(REVIEW), [REVIEW]);
-    assert.ok(pr.stopped);
+    assert.deepEqual(pr.personAdds(REVIEW), []);
+    assert.deepEqual(pr.personAdds(IMPLEMENT), []);
   });
 });

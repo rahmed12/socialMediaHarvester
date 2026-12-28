@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { AfterReview } from "./after-review.ts";
-import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
@@ -135,26 +135,11 @@ describe("a run that did not get as far as the review's outcome", () => {
 });
 
 describe("a run that got as far as the review's outcome", () => {
-  test("a pass on a spec's final pull request leaves marking it ready to CI's result", () => {
-    assert.deepEqual(afterReviewRun(run({ branch: "agent/spec-100" })), {
-      action: "pass",
-      marker: "`factory:reviewed a1b2c3d4e5 risk:none door:none`",
-      ready: false,
-      reason:
-        "The review of a1b2c3d found nothing.\n\n" +
-        "Risk: not stated, so the review cannot count as low risk.\n" +
-        "Door: not stated, so the review cannot count as a two-way door.\n\n" +
-        "CI on this commit decides what comes next.",
-    });
-  });
-
-  test("a pass on a person's pull request marks it ready, since agent-ci-result.yml leaves it alone", () => {
+  test("a pass on a person's pull request marks it ready", () => {
     const step = afterReviewRun(run({ branch: "fix-login", fallbackBranch: "fix-login-99" }));
 
     assert.deepEqual(step, {
-      action: "pass",
-      marker: "`factory:reviewed a1b2c3d4e5 risk:none door:none`",
-      ready: true,
+      action: "ready",
       reason:
         "The review of a1b2c3d found nothing.\n\n" +
         "Risk: not stated, so the review cannot count as low risk.\n" +
@@ -199,24 +184,12 @@ describe("a run that got as far as the review's outcome", () => {
       reason:
         "The review of a1b2c3d left 1 finding for a person:\n\n- A null id throws (a contradiction in the ticket or spec). The review named no option.\n\n" +
         "Answer in a comment or settle it, then add `agent:implement` to have it changed, or `agent:review` for a fresh " +
-        "review. A label you add starts the round count again.",
+        "review. The tries start again.",
     });
-  });
-
-  test("a stop on a spec's final pull request offers no agent:implement, which would be declined", () => {
-    const review = {
-      reviewedCommit: "a1b2c3d4e5",
-      head: "a1b2c3d4e5",
-      findings: [{ summary: "Main's new check is lost", severity: "serious" as const, fixed: false, stop: null, answer: "Keep both checks." }],
-      risk: null,
-      door: null,
-    };
-
-    assert.match(afterReviewRun(run({ branch: "agent/spec-100", review })).reason, /Keep both checks\.\n\nSettle it, then re-add `agent:review`: a label/);
   });
 });
 
-describe("a label added while a review runs", () => {
+describe("needs-a-human added while a review runs", () => {
   const minor = { severity: "minor" as const, fixed: false, stop: null, answer: "By id." };
   const FIXED: Finding = { ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null };
   const LEFT: Finding = { ...minor, summary: "Which order for equal posts?" };
@@ -229,7 +202,6 @@ describe("a label added while a review runs", () => {
   const at = (label: string, minute: number) => ({ label, at: `2026-12-23T10:0${minute}:00Z` });
   const claimed = [at(REVIEW, 0), at(IN_PROGRESS, 1)];
   const TICKETS = "agent/issue-101-1";
-  const FINAL = "agent/spec-100";
 
   /** What a review with these findings comes to on a pull request from `branch`, with these labels on besides the run's own. */
   function after(branch: string, { findings, waited }: (typeof REVIEWS)[string], labels: string[], labelsAdded: ReviewRunFacts["labelsAdded"]) {
@@ -239,39 +211,18 @@ describe("a label added while a review runs", () => {
 
   for (const [name, review] of Object.entries(REVIEWS)) {
     const left = review.findings.some(({ fixed }) => !fixed);
-    for (const branch of [TICKETS, "fix-login", FINAL]) {
-      // Those with a finding left stop all the same, which keeps the label on.
+    for (const branch of [TICKETS, "fix-login"]) {
+      // Those with a finding left stop all the same, which keeps it on.
       const stops = branch !== TICKETS && left;
 
-      test(`needs-a-human: a review that ${name}, starts nothing on ${branch}`, () => {
+      test(`a review that ${name}, starts nothing on ${branch}`, () => {
         const step = after(branch, review, [PARKED], [...claimed, at(PARKED, 2)]);
 
-        if (branch === FINAL && name === "passes") {
-          assert.equal(step.action === "pass" && step.ready, false, "it is recorded, and marks nothing ready");
-          return;
-        }
         assert.equal(step.action, stops ? "stop" : "nothing");
         if (!stops) assert.match(step.reason, /`needs-a-human` went on during this run, so it started nothing/);
       });
-
-      if (branch === TICKETS || name === "fixed a serious one, for a fresh review") {
-        test(`agent:implement or agent:review: a review that ${name}, leaves ${branch} to that label's own run`, () => {
-          for (const label of [IMPLEMENT, REVIEW]) {
-            assert.deepEqual(after(branch, review, [label], [...claimed, at(label, 2)]), {
-              action: "nothing",
-              reason: `\`${label}\` went on during this run, so its own run comes next, and this one started nothing.`,
-            });
-          }
-        });
-      }
     }
   }
-
-  test("one that went on before the run started, whose own run this one replaced, holds nothing back", () => {
-    const fixed = REVIEWS["fixed a serious one, for a fresh review"];
-
-    assert.equal(after("fix-login", fixed, [IMPLEMENT], [at(IMPLEMENT, 0), at(REVIEW, 0), at(IN_PROGRESS, 1)]).action, "review-again");
-  });
 
   test("a stop on a ticket's says what the review left and how to go on, where the maintainer looks for it", () => {
     const { reason } = after(TICKETS, REVIEWS["leaves a finding, for the implementer"], [PARKED], [...claimed, at(PARKED, 2)]);

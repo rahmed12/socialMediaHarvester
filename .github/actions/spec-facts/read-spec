@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# read-spec <spec> <JSON file to write>: the `spec-step` question's facts. Needs GH_TOKEN, GH_REPO, RUNNER_TEMP, and decide/ and render-issue/ in the checkout.
+# read-spec <spec> <JSON file to write>: the `spec-step` question's facts. Needs GH_TOKEN, GH_REPO, RUNNER_TEMP, and decide/ in the checkout.
 set -euo pipefail
 
 spec="$1"
@@ -26,7 +26,10 @@ gh api graphql \
           number
           state
           labels(first: 50) { nodes { name } }
-          comments(last: 100) { nodes { body authorAssociation } }
+          labelings: timelineItems(itemTypes: [LABELED_EVENT], last: 100) {
+            nodes { ... on LabeledEvent { createdAt label { name } } }
+          }
+          comments(last: 100) { nodes { createdAt author { login __typename } } }
           subIssues(first: $limit) {
             totalCount
             nodes {
@@ -71,14 +74,13 @@ for number in $(jq '.[] | select(.state == "OPEN") | .number' "$RUNNER_TEMP/into
   jq -cs --argjson number "$number" '{$number, added: .}' "$RUNNER_TEMP/one-pull-request.jsonl" >> "$RUNNER_TEMP/labels-added.jsonl"
 done
 
-# A notice counts only when the factory, which posts as a collaborator, wrote it; a final pull request only from this
-# repository.
-jq -L .github/actions/render-issue --arg now "$now" --arg repo "$GH_REPO" --argjson commits "$commits" \
+# What github-actions[bot] wrote is the factory's status; a final pull request counts only from this repository.
+jq --arg now "$now" --arg repo "$GH_REPO" --argjson commits "$commits" \
   --slurpfile intoBranch "$RUNNER_TEMP/into-branch.json" --slurpfile added "$RUNNER_TEMP/labels-added.jsonl" '
-    include "closing-tags";
     .data.repository as $r | $r.issue | {
       $now,
-      spec: { number, state, labels: [.labels.nodes[].name] },
+      spec: { number, state, labels: [.labels.nodes[].name],
+        labelsAdded: [ .labelings.nodes[] | { label: .label.name, at: .createdAt } ] },
       tickets: [ .subIssues.nodes[] | {
         number, state,
         labels: [.labels.nodes[].name],
@@ -88,9 +90,8 @@ jq -L .github/actions/render-issue --arg now "$now" --arg repo "$GH_REPO" --argj
         lastReopenedAt: (.reopenings.nodes | last | .createdAt // null),
         lastUnparkedAt: ([ .unlabelings.nodes[] | select(.label.name == "needs-a-human") ] | last | .createdAt // null) } ],
       subIssueCount: .subIssues.totalCount,
-      lastBuiltByHandNoticeBody: ([ .comments.nodes[]
-        | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-        | select(.body | tagged("factory:built-by-hand")) ] | last | .body // null),
+      lastStatusAt: ([ .comments.nodes[] | select(.author.__typename == "Bot" and .author.login == "github-actions") ]
+        | last | .createdAt // null),
       newestPullRequest: ([ $r.pullRequests.nodes[] | select(.headRepository.nameWithOwner == $repo) ]
         | first | if . then { number, state } + (if .state == "MERGED" then { head: .headRefOid, mergedAt } else {} end) else null end),
       branchExists: ($r.ref != null),

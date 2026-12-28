@@ -4,6 +4,7 @@ import {
   IMPLEMENT_SPEC,
   IN_PROGRESS,
   type Labelled,
+  lastAdded,
   MERGE,
   PARKED,
   type PullRequestHistory,
@@ -45,12 +46,13 @@ export interface PullRequestIntoBranch extends Labelled {
 export interface SpecFacts {
   /** When the facts were read. */
   now: string;
-  spec: { number: number; state: IssueState; labels: string[] };
+  spec: Labelled & { number: number; state: IssueState };
   /** The spec's sub-issues, in sub-issue order: the first SUB_ISSUE_LIMIT of them. */
   tickets: Ticket[];
   /** How many sub-issues the spec has, read or not. */
   subIssueCount: number;
-  lastBuiltByHandNoticeBody: string | null;
+  /** When the factory last commented on the spec itself; null when it never did. */
+  lastStatusAt: string | null;
   /** The newest pull request from the spec's branch: the one that takes the whole spec to the default branch. */
   newestPullRequest:
     | { number: number; state: "OPEN" | "CLOSED" }
@@ -100,6 +102,9 @@ export const SUB_ISSUE_LIMIT = 50;
 /** How long after its final pull request merged a spec may still be open by itself: GitHub closes it within seconds. */
 const CLOSING_LIMIT = 2 * 60_000;
 
+/** What to add when a person is told to reopen tickets. */
+const REOPENING_HOLDS = "Wait a minute after reopening one, since that takes the label off.";
+
 /** The one branch every ticket's pull request of a spec merges into. */
 export function specBranch(spec: number): string {
   return `agent/spec-${spec}`;
@@ -114,10 +119,8 @@ export function specOfBranch(branch: string): number | null {
 /**
  * The ticket a pull request's description names, or null. Read from the text,
  * since GitHub links "Closes #n" only on a pull request into the default
- * branch. The same pattern is written out in .github/actions/render-issue, and
- * in the steps "Collect the pull request and its ticket" of
- * agent-update-branch.yml and "Open a pull request for the rejected push" of
- * agent-review.yml, in .github/actions/next-spec-step/next-spec-step, and in
+ * branch. The same pattern is written out in .github/actions/render-issue, in
+ * the step "Open a pull request for the rejected push" of agent-review.yml, in .github/actions/next-spec-step/next-spec-step, and in
  * docs/agents/building-a-spec-by-hand.md: change them together.
  */
 export function ticketNamedIn(description: string): number | null {
@@ -151,7 +154,8 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   if (facts.spec.labels.includes(IN_PROGRESS)) {
     const reason = `${specName} carries ${IN_PROGRESS}: something is working on it, such as a hand build with /implement-spec, so the factory leaves it alone.`;
     // Its label stays on, so a timer run would say it again.
-    if (facts.lastBuiltByHandNoticeBody?.includes(reason)) return { action: "nothing", reason: `${reason} The spec already says so.` };
+    const said = facts.lastStatusAt !== null && Date.parse(facts.lastStatusAt) >= lastAdded(facts.spec, IN_PROGRESS, IMPLEMENT_SPEC);
+    if (said) return { action: "nothing", reason: `${reason} The spec already says so.` };
     return { action: "built-by-hand", reason };
   }
   // The run that writes them holds the spec's concurrency group until it ends, so with the label on, it was lost.
@@ -194,7 +198,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
         ticket: ticket.number,
         pullRequest: pullRequest.number,
         reason: `#${ticket.number}'s pull request #${pullRequest.number} carries ${PARKED}, so its ticket waits for a person too.`,
-        todo: `${howToRestart(pullRequest)} This ticket closes when that merges.`,
+        todo: `${whichLabelRestarts(pullRequest)} This ticket closes when that merges.`,
       };
     }
     if (pullRequest?.state === "CLOSED" && !ticket.labels.includes(PARKED) && !askedForAgain(ticket, pullRequest)) {
@@ -225,7 +229,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const reason = `${specName} has ${count} and none can be built: ${whyNone}.`;
     const onPullRequests = inOrder.flatMap(({ pullRequest: pr }) => (pr?.state === "OPEN" && pr.labels.includes(PARKED) ? [pr] : []));
     const onTickets = inOrder.flatMap(({ ticket, pullRequest: pr }) => (pr?.state !== "OPEN" && ticket.labels.includes(PARKED) ? [ticket.number] : []));
-    const todo = onPullRequests.map(howToRestart);
+    const todo = onPullRequests.map(whichLabelRestarts);
     if (onTickets.length > 0) todo.push(`Take \`${PARKED}\` off ${onTickets.map((n) => `#${n}`).join(", ")} to have it built again.`);
     if (todo.length === 0) todo.push("Settle what holds them back.");
     const stopped = [
@@ -242,16 +246,14 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const todo = `Reopen #${final.number} if you still want it.`;
     return { action: "stop", reason, todo };
   }
-  // After it, only a person has a spec open. A squash leaves the merged commits ahead of the default branch until the
-  // branch is deleted, so on the commit that merged nothing is new either.
+  // GitHub closes the spec seconds after this merge: one open later was reopened by a person. A squash leaves the
+  // merged commits ahead of the default branch until the branch is deleted, so on the commit that merged nothing is new either.
   if (final?.state === "MERGED" && (facts.commitsAheadOfDefault === 0 || facts.branchTip === final.head)) {
     if (Date.parse(facts.now) - Date.parse(final.mergedAt) < CLOSING_LIMIT) {
       return { action: "nothing", reason: `${allClosedReason}, and its pull request #${final.number} has just merged, which closes the spec.` };
     }
     const reason = `${allClosedReason}, and nothing was built since its pull request #${final.number} merged.`;
-    const todo =
-      "If nothing is left to build, close the spec. Otherwise reopen the tickets still to be built, or write new ones in the spec, " +
-      "and wait a minute, since reopening takes the label off.";
+    const todo = `If nothing is left to build, close the spec. Otherwise write new tickets in it, or reopen those still to be built. ${REOPENING_HOLDS}`;
     return { action: "stop", reason, todo };
   }
   const intoBranch = facts.pullRequestsIntoBranch.filter((pr) => pr.state === "OPEN");
@@ -265,14 +267,14 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
   if (final?.state === "OPEN") return { action: "finish", pullRequest: final.number, reason: `${allClosedReason}, and its pull request #${final.number} is open.` };
   if (facts.commitsAheadOfDefault === 0) {
     const reason = `${allClosedReason}, and ${branch} has no commits to open a pull request with.`;
-    const todo = "Reopen the tickets still to be built, and wait a minute, since reopening takes the label off. If they were built elsewhere, close the spec.";
+    const todo = `If the tickets were built elsewhere, close the spec. Otherwise reopen those still to be built. ${REOPENING_HOLDS}`;
     return { action: "stop", reason, todo };
   }
   return { action: "open-pr", reason: `${allClosedReason}.` };
 }
 
 /** Which label starts a stopped pull request again; the factory merges none of a person's. */
-const howToRestart = ({ number, headRefName }: PullRequestIntoBranch): string =>
+const whichLabelRestarts = ({ number, headRefName }: PullRequestIntoBranch): string =>
   headRefName.startsWith(FACTORY_BRANCH_PREFIX)
     ? `Add \`${MERGE}\` to #${number} after a merge problem, or \`${IMPLEMENT}\` or \`${REVIEW}\` after a review problem.`
     : `Merge #${number} yourself, or add \`${IMPLEMENT}\` or \`${REVIEW}\` to it.`;

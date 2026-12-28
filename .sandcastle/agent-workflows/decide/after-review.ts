@@ -1,18 +1,17 @@
 // What follows a review of a ticket's pull request, asked again and
 // again while agent-review.yml waits for CI on the commit the review left. No
 // GitHub calls: plain data in, an action and its reason out.
-import { conflict, tryNumber, triesUsed, whyLeftToOthers } from "./chain.ts";
+import { conflict, tryNumber, triesUsed, whyStoppedMeanwhile } from "./chain.ts";
 import { CI_START_LIMIT, type CiResult, ciOnHead, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequestHistory, reviewedMarker, short, TRIES } from "./factory.ts";
+import { LOOP_LABELS, MERGE, type PullRequest, type PullRequestHistory, short, TRIES } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
-import type { ResultPullRequest } from "./results.ts";
 import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";
 import { specOfBranch } from "./spec-step.ts";
 
 export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "labelsAdded"> {
   review: ReviewResult | null;
   defaultBranch: string;
-  pullRequest: Pick<ResultPullRequest, "state" | "head" | "headRefName" | "baseRefName" | "mergeable" | "labels">;
+  pullRequest: Pick<PullRequest, "state" | "head" | "headRefName" | "baseRefName" | "mergeable" | "labels">;
   /** CI's latest run on the head, with GitHub's number for it; null when it has none. */
   ci: (CiResult & { id: number }) | null;
   files: Change["files"];
@@ -23,8 +22,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
 
 /**
  * `wait`: ask again shortly, with facts read afresh.
- * `merge`: ready, then `agent:merge` for `commit` and no other. Into a spec's branch, `marker` ends the comment: the
- * spec's final pull request reads the risk and the door from it (merge.ts).
+ * `merge`: ready, then `agent:merge` for `commit` and no other.
  * `ready`: ready, and the maintainer merges it.
  * `implement`: `agent:implement`, with the failing log when there is a `failedRun`. What the review left is in its verdict.
  * `review`: `agent:review`, for a fresh review.
@@ -33,7 +31,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
  */
 export type AfterReview =
   | { action: "wait" | "ready" | "review" | "nothing"; reason: string }
-  | { action: "merge"; commit: string; reason: string; marker?: string }
+  | { action: "merge"; commit: string; reason: string }
   | { action: "implement"; reason: string; failedRun?: number }
   | { action: "stop"; reason: string; failedRun?: number; usedUp?: true };
 
@@ -47,16 +45,11 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
   const unknown = unknownMergeability(facts, "so nothing was started");
   if (unknown) return unknown;
 
-  const labels = { labels: pr.labels, labelsAdded: facts.labelsAdded };
-  const left = whyLeftToOthers(labels);
-  if (left) return { action: "nothing", reason: left };
-  const lost = LOOP_LABELS.find((label) => pr.labels.includes(label));
-  if (lost) {
-    return {
-      action: "stop",
-      reason: `\`${lost}\` went on before this run put \`${IN_PROGRESS}\` on, and this run replaced its own, which never started.`,
-    };
-  }
+  const stopped = whyStoppedMeanwhile(pr.labels);
+  if (stopped) return { action: "nothing", reason: stopped };
+  // Nobody adds one while a run is on it (label rule 1), and whether its own run still starts is not known here.
+  const asked = LOOP_LABELS.find((label) => pr.labels.includes(label));
+  if (asked) return { action: "stop", reason: `\`${asked}\` went on while a run was on this pull request, so nothing was started.` };
 
   if (pr.head !== review.head) {
     // The review's own push can take GitHub a moment to show.
@@ -96,7 +89,6 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
       action: "merge",
       commit: pr.head,
       reason: `${passed} It goes into spec #${spec}'s own branch, ${goesOn}\n\n${judged.reason}`,
-      marker: reviewedMarker({ commit: pr.head, risk: judged.risk, door: judged.door }),
     };
   }
   const reasons = whyLeftToTheMaintainer(facts, { risk: judged.risk, door: judged.door });
@@ -123,7 +115,7 @@ export const pushedSince = (facts: Pick<AfterReviewFacts, "labelsAdded">, head: 
   }));
 
 /** Another try because of `why`, or a stop once they are used up. */
-function again(facts: Pick<AfterReviewFacts, "labelsAdded">, why: string, next: (reason: string) => AfterReview, failedRun?: number): AfterReview {
+export function again(facts: Pick<AfterReviewFacts, "labelsAdded">, why: string, next: (reason: string) => AfterReview, failedRun?: number): AfterReview {
   const used = triesUsed(facts);
   if (used < TRIES) return next(`${tryNumber(used + 1)}: ${why}`);
   return {

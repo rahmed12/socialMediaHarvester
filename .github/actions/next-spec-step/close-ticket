@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# close-ticket <ticket> <the pull request that merged> <spec>. Needs GH_REPO, RUN_URL, and FACTORY_PAT as GH_TOKEN.
-# GitHub closes no issue on a merge into a spec's branch.
+# close-ticket <ticket> <the pull request that merged> <spec>: GitHub closes no issue on a merge into a spec's branch.
+# Needs GH_REPO, RUN_URL, FACTORY_PAT as GH_TOKEN, and GITHUB_TOKEN as ACTIONS_TOKEN for the comment, so no agent reads it.
 set -euo pipefail
 
-gh issue close "$1" --comment "Closed: #$2 is merged into spec #$3's branch. [Logs](${RUN_URL}).
-
-\`factory:status\`"
+GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$1" --body "Closed: #$2 is merged into spec #$3's branch. [Logs](${RUN_URL})."
+gh issue close "$1"
 # There when a pull request of it had stopped for a person before, or its build's run was lost.
 for label in agent:in-progress agent:implement needs-a-human; do
   gh issue edit "$1" --remove-label "$label" || true

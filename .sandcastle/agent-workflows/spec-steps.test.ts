@@ -22,14 +22,14 @@ test("a spec's facts hold when each label went on, for its tickets and its open 
   const { now, ...facts } = JSON.parse(ran.read("facts.json"));
   assert.ok(Math.abs(Date.parse(now) - Date.now()) < 60_000);
   assert.deepEqual(facts, {
-    spec: { number: 100, state: "OPEN", labels: ["agent:implement-spec"] },
+    spec: { number: 100, state: "OPEN", labels: ["agent:implement-spec"], labelsAdded: [{ label: "agent:implement-spec", at: AT }] },
     tickets: [{
       number: 101, state: "OPEN", labels: ["agent:in-progress"], labelsAdded: [{ label: "agent:implement", at: AT }],
       labelsRemoved: [{ label: "agent:implement", at: AT }, { label: "needs-a-human", at: AT }],
       blockedBy: [], lastReopenedAt: AT, lastUnparkedAt: AT,
     }],
     subIssueCount: 1,
-    lastBuiltByHandNoticeBody: null,
+    lastStatusAt: null,
     newestPullRequest: null,
     branchExists: true,
     branchTip: TIP,
@@ -41,6 +41,14 @@ test("a spec's facts hold when each label went on, for its tickets and its open 
       { number: 902, state: "CLOSED", headRefName: "someone:agent/issue-101-1", labels: [], body: "", createdAt: AT, closedAt: LATER, labelsAdded: [] },
     ],
   });
+});
+
+test("a spec being built by hand is told so once, however often the timer asks", (t) => {
+  const on = ["agent:implement-spec", "agent:in-progress"];
+  const by = (login: string, __typename: string) => ({ createdAt: LATER, author: { login, __typename } });
+
+  assert.deepEqual(specRun(t, spec({ on, comments: [by("maintainer", "User")] })).calls, ["actions: issue comment 100"]);
+  assert.deepEqual(specRun(t, spec({ on, comments: [by("github-actions", "Bot"), by("maintainer", "User")] })).calls, []);
 });
 
 test("a spec with no branch yet has no tip, and nothing ahead of the default branch", (t) => {
@@ -71,7 +79,7 @@ const runEnded = (t: Test, pr: object, issue: object | null = { number: 101, sta
     graphql: { data: { repository: { issue } } },
   }, { env });
 
-const CLOSED = ["issue close 101", ...["agent:in-progress", "agent:implement", "needs-a-human"].map((label) => `issue edit 101 --remove-label ${label}`)];
+const CLOSED = ["actions: issue comment 101", "issue close 101", ...["agent:in-progress", "agent:implement", "needs-a-human"].map((label) => `issue edit 101 --remove-label ${label}`)];
 
 test("a merge into a spec's branch closes its ticket, takes its labels off, then starts the spec's next step", (t) => {
   const ended = runEnded(t, {});
@@ -165,7 +173,7 @@ test("a spec that cannot go on loses its label first, then says why", (t) => {
   const stuck = spec({ tickets: [ticket(101, { labels: labels("needs-a-human") })] });
   const stopped = specRun(t, stuck);
 
-  assert.deepEqual(stopped.calls, [...off("issue", 100, "agent:implement-spec"), "issue comment 100"]);
+  assert.deepEqual(stopped.calls, [...off("issue", 100, "agent:implement-spec"), "actions: issue comment 100"]);
   assert.match(stopped.comments, /none can be built: #101 stopped[^]*put `agent:implement-spec` on this spec again/);
   // Without the label nothing says it again, so a comment that fails must fail the step.
   assert.notEqual(specRun(t, stuck, { FAILS: "issue comment" }).status, 0);
@@ -173,21 +181,21 @@ test("a spec that cannot go on loses its label first, then says why", (t) => {
 
 test("a spec that stops says why each ticket stopped, from the factory's last comment there, cut short", (t) => {
   const said = (body: string) => ({ state: "OPEN", comments: [
-    { url: "https://x.test/1", authorAssociation: "OWNER", body },
-    { url: "https://x.test/2", authorAssociation: "OWNER", body: "Mine." },
+    { url: "https://x.test/1", author: { login: "github-actions" }, body },
+    { url: "https://x.test/2", author: { login: "maintainer" }, body: "Mine." },
   ] });
   const github = {
-    "pr view 900": said("CI failed.\n\n`factory:status`"),
+    "pr view 900": said("CI failed."),
     ...spec({
       tickets: [ticket(101, { labels: labels("needs-a-human") }), ticket(102, { labels: labels("needs-a-human") })],
       into: [pullRequest({ labels: [{ name: "needs-a-human" }] })], events: { "issues/900/events": [] },
     }),
-    "issue view 102": said(`The build failed.${"x".repeat(2000)}\n\n\`factory:status\``),
+    "issue view 102": said(`The build failed.${"x".repeat(2000)}`),
   };
   const { status, stderr, calls, comments } = specRun(t, github);
 
   assert.equal(status, 0, stderr);
-  assert.deepEqual(calls, [...off("issue", 100, "agent:implement-spec"), "issue comment 100"]);
+  assert.deepEqual(calls, [...off("issue", 100, "agent:implement-spec"), "actions: issue comment 100"]);
   assert.match(comments, /last status on #900\]\(https:\/\/x\.test\/1\):\n\n> CI failed\.[^]*last status on #102\]\(https:\/\/x\.test\/1\):\n\n> The build failed\./);
   assert.ok(comments.length < 2000 && !comments.includes("Mine."));
   // The label is off already, so a reason that can't be read must not keep the stop from being said.
@@ -200,12 +208,12 @@ test("a merged pull request's open ticket is closed, not built, and the spec goe
 
 test("a stopped pull request parks its ticket with the reason, and the spec goes on", (t) => {
   const parked = specRun(t, {
-    "pr view 900": { state: "OPEN", comments: [{ url: "https://x.test/1", authorAssociation: "OWNER", body: "Review stopped.\n\n`factory:status`" }] },
+    "pr view 900": { state: "OPEN", comments: [{ url: "https://x.test/1", author: { login: "github-actions" }, body: "Review stopped." }] },
     ...spec({ into: [pullRequest({ labels: [{ name: "needs-a-human" }] })], events: { "issues/900/events": [] } }),
   });
 
   assert.equal(parked.status, 0, parked.stderr);
-  assert.deepEqual(parked.calls, ["issue comment 101", ...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), NEXT]);
+  assert.deepEqual(parked.calls, ["actions: issue comment 101", ...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), NEXT]);
   assert.match(parked.comments, /#900 carries needs-a-human[^]*> Review stopped\./);
 });
 
@@ -214,7 +222,7 @@ test("a ticket whose build was lost three times is parked, with the lost run's l
   const running = { createdAt: "2026-12-03T10:01:00Z", label: { name: "agent:in-progress" } };
   const parked = specRun(t, spec({ tickets: [ticket(101, { labels: labels("agent:in-progress", "agent:implement"), labelings: { nodes: [...starts, running] } })] }));
 
-  assert.deepEqual(parked.calls, ["issue comment 101", ...off("issue", 101, "agent:implement", "agent:in-progress"), on("issue", 101, "needs-a-human"), NEXT]);
+  assert.deepEqual(parked.calls, ["actions: issue comment 101", ...off("issue", 101, "agent:implement", "agent:in-progress"), on("issue", 101, "needs-a-human"), NEXT]);
 });
 
 /** Pull request 900, whose review started this often and was lost each time. */
@@ -236,7 +244,7 @@ test("a pull request whose run was lost goes to a fresh review, and says so", (t
   const resumed = specRun(t, lost(1));
 
   assert.equal(resumed.status, 0, resumed.stderr);
-  assert.deepEqual(resumed.calls, [...LOST_LABELS, "pr comment 900", ...off("pr", 900, "agent:review"), on("pr", 900, "agent:review"), "pr comment 900"]);
+  assert.deepEqual(resumed.calls, [...LOST_LABELS, "actions: pr comment 900", ...off("pr", 900, "agent:review"), on("pr", 900, "agent:review"), "actions: pr comment 900"]);
   assert.match(resumed.comments, /its run was lost[^]*Try 2 of 3 starts/);
 });
 
@@ -244,7 +252,7 @@ test("after three lost runs the pull request stops for a person", (t) => {
   const stopped = specRun(t, lost(3));
 
   assert.equal(stopped.status, 0, stopped.stderr);
-  assert.deepEqual(stopped.calls, [...LOST_LABELS, ...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "pr comment 900", NEXT]);
+  assert.deepEqual(stopped.calls, [...LOST_LABELS, ...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "actions: pr comment 900", NEXT]);
 });
 
 test("with every ticket closed the final pull request opens as a draft", (t) => {
@@ -264,7 +272,7 @@ test("a reopened spec's second final pull request names the first, and one whose
   assert.match(second.calls[0], /^pr create --draft --base main --head agent\/spec-100 /);
   assert.match(second.comments, /^Closes #100\.[^]*#950 is merged already, so this one brings only what was built since\./);
   // Merged long ago: said on the spec, and its label comes off.
-  assert.deepEqual(specRun(t, spec(closed)).calls, [...off("issue", 100, "agent:implement-spec"), "issue comment 100"]);
+  assert.deepEqual(specRun(t, spec(closed)).calls, [...off("issue", 100, "agent:implement-spec"), "actions: issue comment 100"]);
 });
 
 test("a ticket added or reopened once the final pull request is open makes that a draft again before it is built", (t) => {
@@ -277,7 +285,7 @@ const failedRun = (t: Test, env: Record<string, string>, on: string[] = []) =>
   });
 
 test("a run that failed says so on the spec once, but always what a stop could not say", (t) => {
-  assert.deepEqual(failedRun(t, {}).calls, [on("issue", 100, "needs-a-human"), "issue comment 100"]);
+  assert.deepEqual(failedRun(t, {}).calls, [on("issue", 100, "needs-a-human"), "actions: issue comment 100"]);
   assert.deepEqual(failedRun(t, { MODE: "close" }, ["needs-a-human"]).calls, []);
   const { comments } = failedRun(t, { MODE: "stop", REASON: "None can be built." }, ["needs-a-human"]);
   assert.match(comments, /None can be built\./);

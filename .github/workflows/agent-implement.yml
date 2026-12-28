@@ -55,8 +55,8 @@ name: Agent — Implement A Ticket
 #     hops need it anyway — by default the built-in GITHUB_TOKEN cannot open a
 #     pull request at all, and a label it applies starts no workflow. That
 #     second hop is `agent:review`, the label that starts the reviewer.
-#   secrets.GITHUB_TOKEN — supplied by Actions, and now used for one thing:
-#     the checkout. The `permissions:` block below shrinks it to match.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkout and for the
+#     reports no agent reads. Each job's `permissions:` shrinks it to match.
 #   The `agent:implement` label. A fresh clone of this repository does not
 #     have it, and no workflow can create the label that starts it. Create it
 #     once:
@@ -91,9 +91,9 @@ on:
     types: [labeled]
 
 # The permissions block. It is per-workflow, and it is a ceiling on the
-# GITHUB_TOKEN — and the GITHUB_TOKEN now only checks the code out. Everything
-# that writes goes through FACTORY_PAT, whose reach is set where you created
-# it, not here.
+# GITHUB_TOKEN — only the jobs that comment as github-actions[bot] ask for more.
+# Everything else that writes goes through FACTORY_PAT, whose reach is set
+# where you created it, not here.
 permissions:
   contents: read # the checkout
 
@@ -126,6 +126,7 @@ jobs:
 
     permissions:
       contents: read # the checkout of the decision module and the history action
+      issues: write # the comments, as github-actions[bot]
 
     # Where the ticket starts and where it goes: every later job takes these from here, never from the agent's job.
     outputs:
@@ -144,7 +145,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/pull-request-history
-            .github/actions/render-issue
             .github/actions/spec-facts
             .sandcastle/agent-workflows/decide
 
@@ -209,6 +209,7 @@ jobs:
         if: steps.decide.outputs.action == 'decline'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
@@ -216,10 +217,8 @@ jobs:
             jq -r .reason "$RUNNER_TEMP/start.json"
             echo ""
             printf '[Logs](%s).\n' "$RUN_URL"
-            echo ""
-            echo "\`factory:status\`"
           } > "$RUNNER_TEMP/declined.md"
-          gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
+          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
       - name: Take the label off after a stop
         # And nothing else: a run's stop has its comment, and yours needs none.
@@ -228,10 +227,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
-          set -euo pipefail
-          for label in $(jq -r '.labels[]' "$RUNNER_TEMP/start.json"); do
-            gh issue edit "$ISSUE_NUMBER" --remove-label "$label"
-          done
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
 
       - name: Transition labels
         id: transition
@@ -299,9 +295,9 @@ jobs:
 
       # A comment reaches the agent only when the person who wrote it has
       # write access to this repo. The factory posts with FACTORY_PAT, so its
-      # comments are yours, and they pass. The factory's status lines should
-      # not ("Building", "run failed"), so every one of them ends with a
-      # `factory:status` tag line and the renderer drops it.
+      # findings are yours, and they pass. Its status lines should not
+      # ("Building", "run failed"): github-actions[bot] posts those, and the
+      # renderer drops them.
       - name: Read the ticket
         uses: ./.github/actions/render-issue
         with:
@@ -433,6 +429,7 @@ jobs:
 
     permissions:
       contents: read # the checkout of the push action and the decision module
+      pull-requests: write # the comments, as github-actions[bot]
 
     outputs:
       decision: ${{ steps.push.outputs.decision }}
@@ -525,6 +522,7 @@ jobs:
           # built-in token starts no workflow. With GITHUB_TOKEN the label
           # lands, the run goes green, and the reviewer never starts.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
           PR_URL: ${{ steps.pr.outputs.url }}
         run: |
           set -euo pipefail
@@ -534,10 +532,10 @@ jobs:
             on="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name')"
             grep -qx "needs-a-human" <<< "$on" || return 0
             .github/actions/labels/stop-for-a-person "$number" > /dev/null
-            printf '%s\n\n[Logs](%s).\n\n%s\n' \
+            printf '%s\n\n[Logs](%s).\n' \
               "\`needs-a-human\` went on #${ISSUE_NUMBER} while it was built, so this pull request waits for you too. To go on, add \`agent:review\` here, or \`agent:implement\` with a comment saying what to change." \
-              "$RUN_URL" "\`factory:status\`" > "$RUNNER_TEMP/held-by-ticket.md"
-            gh pr comment "$number" --body-file "$RUNNER_TEMP/held-by-ticket.md"
+              "$RUN_URL" > "$RUNNER_TEMP/held-by-ticket.md"
+            GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$number" --body-file "$RUNNER_TEMP/held-by-ticket.md"
             echo "held=true" >> "$GITHUB_OUTPUT"
             exit 0
           }
@@ -561,11 +559,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
-    permissions: {}
+    # No checkout and no agent. It writes labels with FACTORY_PAT.
+    permissions:
+      issues: write # the comments, as github-actions[bot]
+      pull-requests: write # the one on its pull request
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      ACTIONS_TOKEN: ${{ github.token }}
 
     steps:
       - name: Report back on the ticket
@@ -624,16 +625,16 @@ jobs:
             gh issue edit "$ISSUE_NUMBER" --add-label "needs-a-human" || true
           fi
 
-          # Tagged, so the next run on this ticket leaves it out of the ticket.
+          # Posted as github-actions[bot], so the next run on this ticket leaves it out of the ticket.
           body="Implementer run **${status}** — [logs](${RUN_URL}).${where}"
           [ -n "$why" ] && body+=$'\n\n'"$why"
-          printf '%s\n' "$body" "" "\`factory:status\`" > /tmp/report.md
-          gh issue comment "$ISSUE_NUMBER" --body-file /tmp/report.md
+          printf '%s\n' "$body" > /tmp/report.md
+          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$ISSUE_NUMBER" --body-file /tmp/report.md
           # The pull request stops with its ticket, or the spec would wait for it. Its labels off first, as on the ticket.
           if [ "$status" != "success" ] && [ -n "$PR_URL" ]; then
             for label in agent:implement agent:review; do gh pr edit "$PR_URL" --remove-label "$label" || true; done
             gh pr edit "$PR_URL" --add-label "needs-a-human"
-            gh pr comment "$PR_URL" --body-file /tmp/report.md
+            GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_URL" --body-file /tmp/report.md
           fi
 
       - name: Always remove in-progress

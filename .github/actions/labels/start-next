@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# start-next <pull request> <agent:implement or agent:review> <comment to post>. Needs GH_REPO, RUNNER_TEMP, and
-# FACTORY_PAT as GH_TOKEN: a label added with GITHUB_TOKEN starts no workflow.
+# start-next <pull request> <agent:implement or agent:review> <comment to post>. Needs GH_REPO, RUNNER_TEMP, FACTORY_PAT as GH_TOKEN (a label
+# added with GITHUB_TOKEN starts no workflow), and as COMMENT_TOKEN GITHUB_TOKEN, or FACTORY_PAT for a comment the implementer has to read.
 set -euo pipefail
 
 number="$1"
@@ -12,9 +12,9 @@ gh pr edit "$number" --remove-label "$label" || true
 on="$(gh pr view "$number" --json labels --jq '.labels[].name')"
 if grep -qx "needs-a-human" <<< "$on"; then
   { printf '%s\n\n' "\`needs-a-human\` went on meanwhile, so \`$label\` did not."; cat "$comment"; } > "$RUNNER_TEMP/held.md"
-  gh pr comment "$number" --body-file "$RUNNER_TEMP/held.md"
+  GH_TOKEN="$COMMENT_TOKEN" gh pr comment "$number" --body-file "$RUNNER_TEMP/held.md"
   exit 0
 fi
 gh pr edit "$number" --add-label "$label"
 # After the label, so a comment never announces a try that did not start.
-gh pr comment "$number" --body-file "$comment"
+GH_TOKEN="$COMMENT_TOKEN" gh pr comment "$number" --body-file "$comment"

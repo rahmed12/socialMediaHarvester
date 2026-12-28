@@ -4,7 +4,7 @@ pull request #{{PR_NUMBER}}, and you know only what you read.
 Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 
 - fixed point: `origin/{{BASE_REF}}`
-- what to review: {{SCOPE}}
+- what to review: the whole pull request
 - spec: /tmp/review-spec.md, the ticket, or for a spec's pull request the
   spec and then each of its tickets, each with its comments from people with
   write access
@@ -49,7 +49,7 @@ prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
 the implementer's run and CI already cover this head. Run builds in the
 foreground. The workflow pushes your commits. Don't merge or rebase onto the
 base branch, since it can't push that. A conflict with the base is no finding:
-the workflow stops for a person or brings the branch up to date.
+the workflow stops for a person.
 Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
 `.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
 

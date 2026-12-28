@@ -35,7 +35,7 @@ test("no order of a ticket's labels builds two at once, builds into the default 
             const asked = { labels: [IMPLEMENT], labelsAdded: [{ label: IMPLEMENT, at: after(NOW, -1000) }] };
             const facts = (second: object) =>
               specFacts({
-                spec: { number: 100, state, labels },
+                spec: { number: 100, state, labels, labelsAdded: [] },
                 tickets: [first, ticket(SECOND_TICKET, second)],
                 pullRequestsIntoBranch: onPullRequest
                   ? [pullRequestFor(FIRST_TICKET, { labels: onPullRequest, labelsAdded: onPullRequest.map((label) => ({ label, at: at(5) })), createdAt: at(4) })]

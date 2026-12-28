@@ -35,10 +35,10 @@ if (!/^((pr|issue) (edit|comment|close|create|ready) |workflow run |api --method
 if (line.startsWith("pr create ")) console.log("https://github.test/o/r/pull/950");
 const body = args.indexOf("--body-file");
 if (body >= 0) appendFileSync(root + "/comments", readFileSync(args[body + 1]));
-const said = args.indexOf("--comment");
+const said = args.indexOf("--body");
 if (said >= 0) appendFileSync(root + "/comments", args[said + 1]);
 const token = process.env.GH_TOKEN === "pat" ? "" : process.env.GH_TOKEN + ": ";
-appendFileSync(root + "/calls", token + line.replace(/ --(body-file|comment) [^]*/, "") + "\\n");
+appendFileSync(root + "/calls", token + line.replace(/ --(body-file|body) [^]*/, "") + "\\n");
 `;
 
 export type Test = { after: (fn: () => void) => void };
@@ -59,6 +59,7 @@ export function run(t: Test, script: string, answers: Record<string, unknown>, {
       GITHUB_SHA: MAIN,
       GH_REPO: "o/r",
       GH_TOKEN: "pat",
+      ACTIONS_TOKEN: "actions",
       DEFAULT_BRANCH: "main",
       RUN_URL: "https://github.test/runs/1",
       SPEC: "100",
@@ -79,7 +80,7 @@ export const ticket = (number: number, more: object = {}) => ({
 });
 
 /** What GitHub says of spec 100; `final` is the state of its final pull request, 950, and `finalHead` its newest commit. */
-export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP as string | null, into = [] as object[], events = {}, final = null as string | null, finalHead = TIP } = {}): Record<string, unknown> {
+export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP as string | null, into = [] as object[], events = {}, final = null as string | null, finalHead = TIP, comments = [] as object[] } = {}): Record<string, unknown> {
   return {
     "query($owner: String!, $repo: String!, $n: Int!, $branch": {
       data: {
@@ -88,7 +89,7 @@ export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP
           ref: tip && { target: { oid: tip } },
           pullRequests: { nodes: final ? [{ number: 950, state: final, headRefOid: finalHead, mergedAt: final === "MERGED" ? AT : null, headRepository: { nameWithOwner: "o/r" } }] : [] },
           issue: {
-            number: 100, state: "OPEN", labels: labels(...on), comments: { nodes: [] },
+            number: 100, state: "OPEN", labels: labels(...on), labelings: labelled(...on), comments: { nodes: comments },
             subIssues: { totalCount: tickets.length, nodes: tickets },
           },
         },

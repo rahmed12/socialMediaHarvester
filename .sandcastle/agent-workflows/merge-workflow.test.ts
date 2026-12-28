@@ -84,6 +84,7 @@ if (!/^pr (edit|ready|merge|comment) /.test(line)) { console.error("unexpected: 
 const body = args.indexOf("--body-file");
 if (body >= 0) appendFileSync(root + "/comments", readFileSync(args[body + 1]));
 appendFileSync(root + "/calls", process.env.GH_TOKEN + ": " + line.replace(/ --body-file .*/, "") + "\\n");
+if (process.env.UNPARK_FAILS && args[4] === "needs-a-human") process.exit(1);
 process.exit(args[1] === "merge" && poll.refuses ? 1 : 0);
 `;
 
@@ -121,6 +122,7 @@ exec /usr/bin/env PATH="\${PATH#*:}" date -d "$TEST_CLOCK + \${#slept} minutes" 
       GH_REPO: "o/r",
       PR_NUMBER: "900",
       RUN_URL: "https://github.test/runs/1",
+      ACTIONS_TOKEN: "actions",
       DEFAULT_BRANCH: "main",
       TEST_BRANCH: "agent/issue-101-1",
       APPROVED: "",
@@ -215,6 +217,14 @@ test("the maintainer's label takes needs-a-human off at once, before CI ended, a
   assert.deepEqual(wait(t, [answered], { APPROVED: HEAD }).calls, []);
 });
 
+test("a needs-a-human that will not come off ends the run at the first try, and merges nothing", (t) => {
+  const run = wait(t, [{ labels: ["agent:merge", "needs-a-human"], added: ["needs-a-human", "agent:merge"] }], { UNPARK_FAILS: "1" });
+
+  // Not `notEqual(0)`: a step that ignores the failure tries again until the time limit, which is no 0 either.
+  assert.equal(run.status, 1);
+  assert.deepEqual(run.calls, [UNPARK]);
+});
+
 test("a label turned away leaves needs-a-human on", (t) => {
   const stopped = { labels: ["agent:merge", "needs-a-human"], added: ["needs-a-human", "agent:merge"] };
 
@@ -303,7 +313,7 @@ const finish = (t: Parameters<typeof runStep>[0], env: Record<string, string>, p
   runStep(t, { step: "Report back on the pull request", polls: [poll], env: { GH_TOKEN: "pat", JOB_RESULT: "success", ACTION: "", REASON: "", ...env } });
 
 /** Both agent labels come off first: left on, neither would start anything when it is added again. */
-const STOPPED = ["--remove-label agent:implement", "--remove-label agent:review", "--add-label needs-a-human"].map((edit) => `pat: pr edit 900 ${edit}`).concat("pat: pr comment 900");
+const STOPPED = ["--remove-label agent:implement", "--remove-label agent:review", "--add-label needs-a-human"].map((edit) => `pat: pr edit 900 ${edit}`).concat("actions: pr comment 900");
 
 test("a stop puts needs-a-human on, with the reason", (t) => {
   const run = finish(t, { ACTION: "stop", REASON: "CI failed." });
@@ -320,7 +330,7 @@ test("a cancelled run puts needs-a-human on, naming the step that stopped", (t) 
   assert.match(run.comments, /^Waiting for CI and merging was cancelled/);
 });
 
-test("a merge is commented on; a run lost after its merge says nothing", (t) => {
+test("a merge is commented on, by who may on a locked one; a run lost after it says nothing", (t) => {
   assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, ["pat: pr comment 900"]);
   assert.deepEqual(finish(t, { JOB_RESULT: "failure" }, { state: "MERGED" }).calls, []);
 });

@@ -1,5 +1,5 @@
-# How the agent workflows read an issue for their agent, all but update-branch, whose "Collect the pull request and
-# its ticket" step says why. The factory posts as the maintainer, so explore's comments pass the filter in issue.jq.
+# How the agent workflows read an issue for their agent. The factory posts explore's findings as the maintainer, so they
+# pass the filter in issue.jq, and its status lines as github-actions[bot], so they don't.
 name: Render an issue for an agent
 description: >-
   Writes an issue as markdown: its title, body and the comments of people with write access, without the factory's
@@ -50,7 +50,7 @@ runs:
         RENDER: ${{ github.action_path }}
       run: |
         set -euo pipefail
-        render() { gh issue view "$1" --json number,title,body,comments | jq -r -L "$RENDER" --arg kind "$2" -f "$RENDER/issue.jq"; }
+        render() { gh issue view "$1" --json number,title,body,comments | jq -r --arg kind "$2" -f "$RENDER/issue.jq"; }
         if [ -z "$ISSUE" ]; then
           body=$(gh pr view "$PR" --json body --jq .body)
           ISSUE=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$body" | head -n1 | grep -oE '[0-9]+' || true)

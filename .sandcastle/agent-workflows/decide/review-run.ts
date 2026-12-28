@@ -1,19 +1,19 @@
 // What agent-review.yml's finish job does once the run's jobs have ended:
 // stop for a person when the run did not get as far as the review's outcome,
 // and otherwise whatever that outcome means: on a ticket's pull request
-// after-review.ts says it, once CI has ended, and on any other review-loop.ts.
-import { type AfterReview, pushedSince } from "./after-review.ts";
-import { conflict, isTheFactorysToChange, triesSoFar, whyLeftToOthers } from "./chain.ts";
-import { IMPLEMENT, PARKED, REVIEW, short } from "./factory.ts";
+// after-review.ts says it, once CI has ended, and on a person's this file does.
+import { again, type AfterReview, pushedSince } from "./after-review.ts";
+import { conflict, isTheFactorysToChange, triesSoFar, whyStoppedMeanwhile } from "./chain.ts";
+import { IMPLEMENT, PARKED, type PullRequest, type PullRequestHistory, REVIEW, short } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
-import type { ResultPullRequest } from "./results.ts";
-import { judge, nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
-import { specOfBranch } from "./spec-step.ts";
+import { asASentence, count, judge, type ReviewResult, withOptions } from "./review-loop.ts";
 
 /** A job's result as GitHub Actions reports it in `needs.<job>.result`. */
 export type JobResult = "success" | "failure" | "cancelled" | "skipped";
 
-export interface ReviewRunFacts extends LoopFacts {
+export interface ReviewRunFacts extends PullRequestHistory {
+  /** The result of the review this run just finished. */
+  review: ReviewResult | null;
   jobs: { claim: JobResult; review: JobResult; push: JobResult };
   /** The push action's answer; decision is null when it never answered. */
   push: { decision: PushAnswer["action"] | "nothing" | null; reason: string; fallback: boolean; fallbackUrl: string };
@@ -21,51 +21,48 @@ export interface ReviewRunFacts extends LoopFacts {
   branch: string;
   fallbackBranch: string;
   /** The pull request now, read again: the wait for CI can be long. */
-  pullRequest: Pick<ResultPullRequest, "state" | "head" | "headRefName" | "baseRefName" | "isCrossRepository" | "mergeable" | "labels">;
+  pullRequest: PullRequest;
   /** What the wait for CI ended on; null when it ended without an answer, and on any but a ticket's. */
   waited: AfterReview | null;
 }
 
-/**
- * A pass marks the pull request ready only when it is a person's: on a spec's
- * final one, agent-ci-result.yml does once CI is green on the same commit.
- */
-export type ReviewRunStep =
-  | Exclude<LoopStep, { action: "pass" }>
-  | (Extract<LoopStep, { action: "pass" }> & { ready: boolean });
-
 const GO_ON = `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to have it changed, or \`${REVIEW}\` for a fresh review.`;
 const RETRY = `Re-add \`${REVIEW}\` to retry.`;
 
-export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterReview {
+export function afterReviewRun(facts: ReviewRunFacts): AfterReview {
   const cutShort = whyCutShort(facts);
   if (isTheFactorysToChange(facts.pullRequest)) return afterATickets(facts, cutShort);
-  if (cutShort) return cutShort;
-  const step = nextLoopStep(facts);
-  const { labels } = facts.pullRequest;
-  if (step.action === "pass") {
-    const ready = specOfBranch(facts.branch) === null;
-    // On a spec's final one the pass is recorded all the same: it marks nothing ready, and unrecorded the review would run again.
-    if (ready && labels.includes(PARKED)) {
-      return { action: "nothing", reason: `${whyLeftToOthers({ labels, labelsAdded: facts.labelsAdded })} ${step.reason}` };
-    }
-    const next = ready
-      ? "Not a factory branch, so it goes ready; the merge is yours."
-      : "CI on this commit decides what comes next.";
-    // The reason ends with the risk and the door, a line each.
-    return { ...step, ready, reason: `${step.reason}\n\n${next}` };
-  }
-  if (step.action !== "stop") {
-    const others = whyLeftToOthers({ labels, labelsAdded: facts.labelsAdded });
-    return others ? { action: "nothing", reason: others } : step;
-  }
-  const goOn =
-    specOfBranch(facts.pullRequest.headRefName) === null
-      ? `${GO_ON} A`
-      : // Where agent:implement is declined (may-start.ts).
-        `Settle it, then re-add \`${REVIEW}\`: a`;
-  return { action: "stop", reason: `${step.reason}\n\n${goOn} label you add starts the round count again.` };
+  return cutShort ?? afterAPersons(facts);
 }
+
+/** A person's: ready on a pass, and no implementer starts by itself. A spec's final one gets no review (may-start.ts). */
+function afterAPersons(facts: ReviewRunFacts): AfterReview {
+  const { review } = facts;
+  const judged = judge(review);
+  const stop = (reason: string): Stop => ({ action: "stop", reason: `${reason}\n\n${GO_ON} The tries start again.` });
+  if (judged.verdict === "stop" || !review) return stop(judged.reason);
+  if (judged.verdict === "left") {
+    return stop(
+      `The review of ${short(review.reviewedCommit)} left ${count(judged.findings.length, "finding")}, and no implementer ` +
+        `starts by itself on this pull request:\n\n${withOptions(judged.findings, asASentence)}`,
+    );
+  }
+  const stopped = whyStoppedMeanwhile(facts.pullRequest.labels);
+  if (stopped) return { action: "nothing", reason: judged.verdict === "passed" ? `${stopped} ${judged.reason}` : stopped };
+  if (judged.verdict === "fixed") {
+    const next = again(facts, `the ${judged.reason}`, (reason) => ({
+      action: "review",
+      reason: `${reason}, so a fresh review checks ${short(review.head)}. Fixed: ${judged.fixed}.`,
+    }));
+    return next.action === "stop" ? stop(withTheTries(facts, next.reason)) : next;
+  }
+  // The reason ends with the risk and the door, a line each.
+  return { action: "ready", reason: `${judged.reason}\n\nNot a factory branch, so it goes ready; the merge is yours.` };
+}
+
+/** The reason a run stopped once the tries were used up, and what each was for. */
+const withTheTries = (facts: ReviewRunFacts, reason: string) =>
+  [reason, ...triesSoFar(facts).map((line, i) => `${i === 0 ? "\n" : ""}- ${line}`)].join("\n");
 
 /** A ticket's: carry out what the wait for CI ended on, unless something changed since its last look. */
 function afterATickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterReview {
@@ -82,15 +79,8 @@ function afterATickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterRevie
   // A stop the maintainer added during the review: its comment is where they look for how to go on.
   if (waited.action === "nothing" && pullRequest.labels.includes(PARKED)) return { ...waited, reason: `${withWhatIsLeft(facts, waited.reason)}\n\n${GO_ON}` };
   if (waited.action !== "stop") return waited;
-  const tries = waited.usedUp ? triesSoFar(facts) : [];
-  return {
-    ...waited,
-    reason: [
-      withWhatIsLeft(facts, waited.reason),
-      ...(tries.length > 0 ? [tries.map((line) => `- ${line}`).join("\n")] : []),
-      `${GO_ON} The tries start again.`,
-    ].join("\n\n"),
-  };
+  const reason = withWhatIsLeft(facts, waited.reason);
+  return { ...waited, reason: `${waited.usedUp ? withTheTries(facts, reason) : reason}\n\n${GO_ON} The tries start again.` };
 }
 
 /** The reason, and what the review left for the implementer when the reason does not say it. */
@@ -109,8 +99,8 @@ function withWhatIsLeft({ review, jobs, push }: ReviewRunFacts, reason: string):
 function sinceTheWait({ pullRequest: pr, labelsAdded, review }: ReviewRunFacts, waited: AfterReview): AfterReview {
   if (waited.action === "stop" || waited.action === "nothing") return waited;
   if (pr.mergeable === "CONFLICTING") return { action: "stop", reason: conflict(pr) };
-  const left = whyLeftToOthers({ labels: pr.labels, labelsAdded });
-  if (left) return { action: "nothing", reason: left };
+  const stopped = whyStoppedMeanwhile(pr.labels);
+  if (stopped) return { action: "nothing", reason: stopped };
   // The merge and the maintainer meet a conflict themselves; a label would start nothing, and nobody would hear of it.
   if (pr.mergeable === "UNKNOWN" && (waited.action === "implement" || waited.action === "review")) {
     return { action: "stop", reason: `GitHub has not said whether ${short(pr.head)} still merges with \`${pr.baseRefName}\`, so nothing was started.` };

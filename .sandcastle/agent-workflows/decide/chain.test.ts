@@ -50,10 +50,8 @@ describe("sending a pull request to review", () => {
     assert.equal(send({ unknownSince: after(NOW, -MERGEABLE_LIMIT - 1000) }, { mergeable: "UNKNOWN" }).action, "stop");
   });
 
-  test("a stop, or a label whose run comes next, is left as it is", () => {
-    for (const label of [PARKED, REVIEW, IMPLEMENT]) {
-      assert.equal(send({ labelsAdded: added(REVIEW, IN_PROGRESS, label) }, { labels: [IN_PROGRESS, label] }).action, "nothing");
-    }
+  test("a stop is left as it is", () => {
+    assert.equal(send({ labelsAdded: added(REVIEW, IN_PROGRESS, PARKED) }, { labels: [IN_PROGRESS, PARKED] }).action, "nothing");
   });
 
   test("a review's label whose own run was replaced is sent again", () => {

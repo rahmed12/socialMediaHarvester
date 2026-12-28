@@ -81,8 +81,8 @@ name: Agent — Explore The Tickets
 #     (GitHub suppresses that, so a workflow cannot trigger itself into a
 #     loop), and `agent:implement` has to start agent-implement.yml. The rest
 #     of the factory needs it too, so explore uses the same one.
-#   secrets.GITHUB_TOKEN — supplied by Actions, and used only to check the
-#     code out. Scoped per job below.
+#   secrets.GITHUB_TOKEN — supplied by Actions, to check the code out and
+#     to write the reports no agent reads. Scoped per job below.
 #   The `agent:explore` label. No workflow can create the label that starts
 #     it: `scripts/create-github-labels` does, with the rest.
 
@@ -105,8 +105,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    permissions:
-      contents: read # the checkout of the renderer
+    permissions: {}
 
     # The batch, for the other three jobs.
     outputs:
@@ -116,12 +115,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
 
     steps:
-      - name: Checkout the renderer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/actions/render-issue
-
       - name: List the batch
         id: batch
         env:
@@ -136,8 +129,8 @@ jobs:
           # go straight into a file. They never pass through the shell or an
           # Actions expression. The agent reads the file. A comment goes in
           # only when the person who wrote it has write access to this repo,
-          # and is not one of the factory's own status lines (they end with a
-          # `factory:status` tag line: closing-tags.jq says which lines count).
+          # and is not one of the factory's own status lines, which
+          # github-actions[bot] writes.
           mkdir -p /tmp/explore
           # GraphQL's `repository.issues`, not `gh issue list --label`: with a
           # label, gh asks the search index, which can lag the label by more
@@ -149,14 +142,13 @@ jobs:
               repository(owner: $owner, name: $name) {
                 issues(labels: ["agent:explore"], states: OPEN, first: 100) {
                   nodes { number title body createdAt
-                    comments(first: 100) { nodes { author { login } authorAssociation body createdAt } } }
+                    comments(first: 100) { nodes { author { login __typename } authorAssociation body createdAt } } }
                 }
               }
             }' \
-            | jq -L .github/actions/render-issue 'include "closing-tags";
-                .data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
+            | jq '.data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
                 (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                and (.body | tagged("factory:status") | not)))))' \
+                and (.author.__typename != "Bot" or .author.login != "github-actions")))))' \
             > /tmp/explore/issues.json
 
           numbers="$(jq -c '[.[].number] | sort' /tmp/explore/issues.json)"
@@ -348,7 +340,7 @@ jobs:
         # workflow, so with it `agent:implement` would land, this run would go
         # green, and agent-implement.yml would never start.
         #
-        # The findings comments are NOT tagged `factory:status`. They are the
+        # The findings comments come from FACTORY_PAT, not github-actions[bot]. They are the
         # one thing the implementer most needs to read, and the factory's
         # footer ends each, so the agent's text is never their closing tags.
         run: |
@@ -402,11 +394,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
-    permissions: {}
+    # No checkout and no agent. It writes labels with FACTORY_PAT.
+    permissions:
+      issues: write # the comments, as github-actions[bot]
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      ACTIONS_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       BATCH: ${{ needs.claim.outputs.batch }}
       RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -445,8 +439,8 @@ jobs:
               | grep -qx "agent:in-progress" || continue
             gh issue edit "$n" --add-label "needs-a-human" || true
             printf '%s\n' "Explore run **${status}** — [logs](${RUN_URL}). ${why}" "" \
-              "Re-add \`agent:explore\` to retry." "" "\`factory:status\`" > /tmp/failed.md
-            gh issue comment "$n" --body-file /tmp/failed.md || true
+              "Re-add \`agent:explore\` to retry." > /tmp/failed.md
+            GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$n" --body-file /tmp/failed.md || true
           done
 
       - name: Always remove in-progress

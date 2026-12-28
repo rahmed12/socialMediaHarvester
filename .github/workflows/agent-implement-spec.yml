@@ -111,6 +111,11 @@ jobs:
     # Longer than GitHub may take to say whether a pull request conflicts (MERGEABLE_LIMIT, decide/ci-wait.ts).
     timeout-minutes: 25
 
+    permissions:
+      contents: read # the checkout
+      issues: write # the comments, as github-actions[bot]
+      pull-requests: write # those on pull requests
+
     outputs:
       # The step's action, and its reason, for `failed`.
       mode: ${{ steps.decide.outputs.mode }}
@@ -129,7 +134,6 @@ jobs:
             .github/actions/ask-until-answered
             .github/actions/labels
             .github/actions/next-spec-step
-            .github/actions/render-issue
             .github/actions/send-to-review
             .github/actions/spec-facts
             .sandcastle/agent-workflows/decide
@@ -161,6 +165,7 @@ jobs:
         id: act
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
@@ -170,8 +175,9 @@ jobs:
           ticket="$(jq -r '.ticket // empty' "$answer")"
           pr="$(jq -r '.pullRequest // empty' "$answer")"
 
-          # write [tag line]: the comment's text comes on stdin.
-          write() { { cat; printf '\n[Logs](%s).\n\n%s\n' "$RUN_URL" "\`factory:status\`"; [ -z "${1:-}" ] || echo "$1"; } > "$said"; }
+          # write: the comment's text comes on stdin. say <issue or pr> <number>: posts it as github-actions[bot], so no agent reads it.
+          write() { { cat; printf '\n[Logs](%s).\n' "$RUN_URL"; } > "$said"; }
+          say() { GH_TOKEN="$ACTIONS_TOKEN" gh "$1" comment "$2" --body-file "$said"; }
           # This run holds the spec's group, so the one it starts waits for it to end.
           go_on() {
             gh workflow run agent-implement-spec.yml --ref "$DEFAULT_BRANCH" -f spec_issue="$SPEC" \
@@ -195,12 +201,10 @@ jobs:
           # short, since one can end in a long CI log.
           last_status() {
             gh "$1" view "$2" --json comments,state > "$RUNNER_TEMP/stopped.json" || return 1
-            jq -r --arg number "$2" --argjson most "$3" -L .github/actions/render-issue '
-              include "closing-tags";
+            jq -r --arg number "$2" --argjson most "$3" '
               select(.state == "OPEN")
               | [ .comments[]
-                | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                | select(.body | tagged("factory:status")) ]
+                | select(.author.login == "github-actions") ]
               | last // empty
               | "\n[The factory\u0027s last status on #\($number)](\(.url)):\n\n"
                 + (.body[:$most] | split("\n") | map("> " + .) | join("\n"))' "$RUNNER_TEMP/stopped.json"
@@ -246,7 +250,7 @@ jobs:
                 cat "$RUNNER_TEMP/why.md"
               } | write
               # The comment first: the label is what the next run reads as done.
-              gh issue comment "$ticket" --body-file "$said"
+              say issue "$ticket"
               gh issue edit "$ticket" --remove-label "agent:implement" || true
               # Only a lost build's: with a pull request, a person can be working on the ticket.
               [ -n "$pr" ] || clear_lost_build
@@ -256,7 +260,7 @@ jobs:
             resume)
               clear_pull_request
               echo "$reason" | write
-              gh pr comment "$pr" --body-file "$said"
+              say pr "$pr"
               .github/actions/send-to-review/send-to-review "$pr"
               # A conflict stops it instead, and then the spec goes on.
               .github/actions/next-spec-step/next-spec-step "$pr"
@@ -265,7 +269,7 @@ jobs:
               clear_pull_request
               .github/actions/labels/stop-for-a-person "$pr"
               echo "$reason Look at its runs' logs, then add \`agent:review\` for a fresh review, or \`agent:implement\`." | write
-              gh pr comment "$pr" --body-file "$said"
+              say pr "$pr"
               .github/actions/next-spec-step/next-spec-step "$pr"
               ;;
             stop)
@@ -277,13 +281,13 @@ jobs:
                   last_status "$kind" "$number" 500 || echo "::warning::Could not read why #${number} stopped." >&2
                 done < <(jq -r '.stopped[]? | "\(.kind) \(.number)"' "$answer")
               } | write
-              gh issue comment "$SPEC" --body-file "$said"
+              say issue "$SPEC"
               ;;
             built-by-hand)
               printf '%s\n\n%s\n' "$reason" \
                 "If nothing is working on it, take \`agent:in-progress\` off and the factory picks it up on its next run." \
-                | write "\`factory:built-by-hand\`"
-              gh issue comment "$SPEC" --body-file "$said"
+                | write
+              say issue "$SPEC"
               ;;
             open-pr)
               # No agent reviews the whole, and a rerun finds it, so it opens once.
@@ -321,7 +325,7 @@ jobs:
       contents: read # the checkout of the decision module, and the spec's branch
       actions: read # CI's runs and the failing log
       issues: read # the spec, its tickets, and when labels went on
-      pull-requests: write # `agent:merge`, and the reads
+      pull-requests: write # `agent:merge`, the comment as github-actions[bot], and the reads
 
     env:
       PR_NUMBER: ${{ needs.step.outputs.final }}
@@ -337,7 +341,6 @@ jobs:
             .github/actions/ask-until-answered
             .github/actions/failing-log
             .github/actions/labels
-            .github/actions/render-issue
             .github/actions/spec-facts
             .sandcastle/agent-workflows/decide
 
@@ -397,7 +400,7 @@ jobs:
       - name: Mark it ready, stop it, or let the spec go on
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          LABEL_TOKEN: ${{ github.token }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           answer="$RUNNER_TEMP/next.json"
@@ -409,9 +412,9 @@ jobs:
               for one in "$@"; do jq -r '.reason + "\n"' "$one"; done
               if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
               if [ -s "$log" ]; then cat "$log"; echo ""; fi
-              printf '[Logs](%s).\n\n%s\n' "$RUN_URL" "\`factory:status\`"
+              printf '[Logs](%s).\n' "$RUN_URL"
             } > "$RUNNER_TEMP/said.md"
-            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"
+            GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"
           }
 
           jq -r .reason "$answer"
@@ -704,10 +707,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    permissions: {}
+    permissions:
+      issues: write # the comments, as github-actions[bot]
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      ACTIONS_TOKEN: ${{ github.token }}
       SUB_ISSUE_LIMIT: ${{ needs.step.outputs.sub-issue-limit }}
 
     steps:
@@ -802,10 +807,8 @@ jobs:
               echo ""
             fi
             echo "Tidy up, take \`agent:creating-tickets\` and \`needs-a-human\` off, then put \`agent:implement-spec\` on again: a spec with sub-issues has them built, one with none gets its tickets written again."
-            echo ""
-            echo "\`factory:status\`"
           } > /tmp/failed.md
-          gh issue comment "$SPEC" --body-file /tmp/failed.md
+          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$SPEC" --body-file /tmp/failed.md
 
   # A `step`, `final-pull-request` or `tickets-failed` that ended before it could say anything itself.
   failed:
@@ -814,12 +817,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    permissions: {}
+    permissions:
+      issues: write # the comments, as github-actions[bot]
 
     steps:
       - name: Say on the spec which step stopped
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
           MODE: ${{ needs.step.outputs.mode }}
           REASON: ${{ needs.step.outputs.reason }}
         run: |
@@ -838,7 +843,5 @@ jobs:
             if [ -n "$REASON" ]; then printf '\nWhy that step: %s\n' "$REASON"; fi
             echo ""
             echo "While \`agent:implement-spec\` is on, the next timer run tries again; when it is off, settle this and put it on. Take \`needs-a-human\` off once a run gets past it, so a later stop is said too."
-            echo ""
-            echo "\`factory:status\`"
           } > "$RUNNER_TEMP/failed.md"
-          gh issue comment "$SPEC" --body-file "$RUNNER_TEMP/failed.md"
+          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$SPEC" --body-file "$RUNNER_TEMP/failed.md"

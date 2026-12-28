@@ -37,8 +37,8 @@ test("one reopened with nothing new says so on the spec and opens nothing, also 
       action: "stop",
       reason: "Every ticket of spec #100 is closed, and nothing was built since its pull request #900 merged.",
       todo:
-        "If nothing is left to build, close the spec. Otherwise reopen the tickets still to be built, or write new ones in the spec, " +
-        "and wait a minute, since reopening takes the label off.",
+        "If nothing is left to build, close the spec. Otherwise write new tickets in it, or reopen those still to be built. " +
+        "Wait a minute after reopening one, since that takes the label off.",
     });
   }
 });

@@ -75,7 +75,7 @@ test("rule 3: agent:merge taken off a spec's small one stops it, and the spec's 
 
 test("rule 4: a person's own pull request is reviewed and changed when they ask, and never merged", () => {
   const asked = (label: string) => ({ headRefName: PERSONS, labels: [label], labelsAdded: added(label) });
-  assert.equal(mayReview({ ...asked(REVIEW), comments: [] }).action, "start");
+  assert.equal(mayReview(asked(REVIEW)).action, "start");
   assert.equal(mayImplementPullRequest(asked(IMPLEMENT)).action, "start");
   for (const base of ["main", "agent/spec-100"]) {
     for (const labels of [[MERGE], [PARKED, MERGE]]) assert.equal(mergeStep(PERSONS, base, labels), "decline");
@@ -90,7 +90,7 @@ test("rule 4: a person's own pull request is reviewed and changed when they ask,
     branch: PERSONS, fallbackBranch: `${PERSONS}-1`, review, labelsAdded, comments: [],
     pullRequest: { ...pullRequest, isCrossRepository: false }, waited: null,
   });
-  assert.equal(passed.action === "pass" && passed.ready, true);
+  assert.equal(passed.action, "ready");
 });
 
 test("rule 5: into main the factory merges only a small, safe change by itself", () => {
