@@ -33,7 +33,7 @@ It also stops at `needs-a-human`, each time saying why, when CI failed or ended 
 
 A single ticket's pull request merges itself only when it is small and safe, which is when all of these hold:
 
-- CI is green on the head, and the review passed on that same commit, with nothing serious and no stop;
+- CI is green on the head, and the review passed on that same commit, with nothing left and nothing serious it had to fix;
 - the pull request has one `points:` label, 1 or 2; implement copies it from the ticket;
 - the passing review judged it low risk and a two-way door; a risk or door it did not state, or stated as anything else, leaves it to you;
 - it changes no file only a person merges: workflows and agent scripts, the scripts the agents and CI run, skills and Claude Code settings, agent instructions, the standards the review judges by, dependencies and build plugins, and migrations. `ONLY_A_PERSON_MERGES` in `decide/merge.ts` lists the paths;

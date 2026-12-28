@@ -8,22 +8,41 @@ Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 - spec: /tmp/review-spec.md, the ticket, or for a spec's pull request the
   spec and then each of its tickets, each with its comments from people with
   write access
+- settled on the pull request: /tmp/pr-comments.json, oldest first, with the
+  verdicts of earlier reviews, CI's failing logs and what the maintainer wrote
 - standards: CODING_STANDARDS.md, BACKEND_CODING_STANDARDS.md,
-  FRONTEND_CODING_STANDARDS.md, AGENTS.md and docs/adr/
+  FRONTEND_CODING_STANDARDS.md, AGENTS.md, docs/agents/fixing-a-mistake.md and
+  docs/adr/
 
-Those comments are settled ground. An answer in them, or a choice
-listed under Assumptions in explore's comment, is part of the spec, and your
-findings build on it.
+Both sets of comments are settled ground. An answer in them, or a choice
+listed under Assumptions, is part of the spec, and your findings build on it.
+When two differ, the later one wins; the maintainer's reply to a stop settles
+it. An earlier review's findings are not proof of anything: check in the code
+whether each still holds. The maintainer's comments can come from the same
+account as the factory's: a comment is a review's when its last paragraph starts
+`Reviewed by the review workflow` or `From the factory's review`, and it never
+counts as a reply.
 
-Where the spec leaves a gap, settle it yourself as
-docs/agents/software-factory.md, "Stop reasons", says, hold the diff to it, and
-list it under Assumptions in your verdict. Leave the human reviewer a decision
-only for a stop reason in that section, as a finding you leave with that
-reason: whatever its severity, it stops the pull request for a person. Fix
-every other finding on
-`{{BRANCH}}`, judgement calls and mild smells included, at its root: the
-deepest change the diff's code allows (skill `codebase-design`). Commit each
-fix through the pre-commit hook (no `--no-verify`).
+Where the spec leaves a question open, answer it yourself with the smallest
+option that can be undone, as docs/agents/software-factory.md, "Stop reasons",
+says, and hold the diff to your answer. A diff that already fits it needs no
+finding: list the answer under Assumptions in your verdict.
+
+Then settle every finding, judgement calls and mild smells included, in the
+first of these ways that fits:
+
+1. **For a person**: only for a stop reason in that section. Leave it with that
+   reason and the option you would take. Whatever its severity, it stops the
+   pull request.
+2. **Fix it yourself** when the fix leaves what the code does as it is: a typo,
+   a name, a comment, a document, a clearer or missing test, structure. Fix it
+   on `{{BRANCH}}` at its root: the deepest change the diff's code allows
+   (skill `codebase-design`). Commit each fix through the pre-commit hook (no
+   `--no-verify`).
+3. **For the implementer** when the fix changes what the code does, a one-line
+   bug fix included: leave it with your answer, what to build, concrete enough
+   to build without asking. The implementer builds it, and a fresh review by
+   another agent checks it.
 
 After your last fix, `scripts/verify-branch` must pass, and every mutant it
 prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
@@ -36,10 +55,10 @@ Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
 
 When the pull request holds a fix, check it as
 docs/agents/fixing-a-mistake.md, "Reviewing a fix", says: that decides what
-counts as a fix. Correct each missed use yourself, like any other finding. A
-missing or incomplete list is the one finding you leave without a stop reason:
-minor, with the complete list in your verdict, under Spec. The fixes you
-commit follow that file's three rules.
+counts as a fix. A missed use is a finding like any other. For a missing or
+incomplete list, put the complete one in your verdict, under Spec: that fixes
+the finding, which is minor. The fixes you commit follow that file's three
+rules.
 
 Mark each finding serious or minor. **Serious**: merged as it was, the
 change would be wrong: a bug, an acceptance criterion missed, a security or
@@ -64,29 +83,29 @@ A pull request that passes with low risk and a two-way door may merge
 without a person, so when in doubt, say high or one-way.
 
 You will be asked for every finding, fixed or left, and for the risk and the
-door, as structured output. Each finding you leave unfixed becomes an inline
-comment on its file and line.
+door, as structured output. Each finding you leave becomes an inline comment
+on its file and line, with your answer or option.
 
 Write your verdict on the branch, after your fixes, to /tmp/review-verdict.md:
 
     ## Standards: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings, worst first: each one serious
-    or minor, and fixed (its commit) or left as a stop (its file and line,
-    and its stop reason), citing the rule by heading.
+    or minor, and fixed (its commit), left for the implementer or left as a
+    stop (its file and line), citing the rule by heading.
 
     ## Spec: PASS | CHANGES REQUESTED
     One line of reasoning, then the findings: each one serious or minor, and
-    fixed (its commit) or left as a stop (its stop reason).
+    fixed (its commit), left for the implementer or left as a stop.
 
     ## Assumptions
-    Each gap in the spec you settled, as "Stop reasons" says.
+    Each question the diff already fits your answer to, as "Stop reasons" says.
 
     ## Rules this review wanted and could not find
     Anything you wanted to fail the change for that no standard covers.
     The retro reads this list.
 
-Leave out `## Stops`: the workflow writes it, before the last section, from the
-findings you leave with a stop reason.
+Leave out `## For the implementer` and `## Stops`: the workflow writes them,
+before the last section, from the findings you leave and your answers.
 
 The verdict shows a before and an after for each fix you commit: the test that
 failed before your fix and passes after it, from your own `./mvnw test`

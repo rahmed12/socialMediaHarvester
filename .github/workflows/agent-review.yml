@@ -16,7 +16,7 @@ name: Agent — Review A Pull Request
 # THE POINT OF THIS FILE: IT IS MEMORY-LESS
 #   This workflow shares nothing with the implementer run. No session, no
 #   transcript, no scratch files, no "as we discussed". It starts from a cold
-#   checkout and three primary sources it fetches itself:
+#   checkout and four primary sources it fetches itself:
 #
 #     1. the diff              — what actually changed
 #     2. CODING_STANDARDS.md   — the rules, at the repo root
@@ -25,6 +25,10 @@ name: Agent — Review A Pull Request
 #                                its comments from people with write access:
 #                                explore's findings and assumptions, and your
 #                                answers, so it does not ask again
+#     4. the PR's comments     — only the maintainer's and the factory's:
+#                                what earlier reviews answered and what the
+#                                maintainer said, so it does not reopen it.
+#                                What the implementer said is left out
 #
 #   That independence is the whole value. An implementer that has argued
 #   itself into a shortcut will argue a reviewer that shares its context into
@@ -36,10 +40,13 @@ name: Agent — Review A Pull Request
 #   .sandcastle/agent-workflows/review/review.ts, with its prompt next to it
 #   in prompt.md. The prompt hands it the repo's own code-review skill.
 #
-# IT FIXES WHAT IT CAN
-#   A review that only lists findings hands the work to a human. This one
-#   fixes every finding it can, as commits on the PR's branch, and leaves the
-#   rest as inline comments on their file and line. The push job pushes the
+# IT FIXES ONLY WHAT LEAVES BEHAVIOUR ALONE
+#   It commits those fixes on the PR's branch. A fix that changes behaviour,
+#   and an easy question with the answer it chose, goes to the implementer,
+#   whose work a fresh run of this workflow reviews; only a stop reason goes
+#   to a human. On a person's PR, or a spec's final one, no implementer starts
+#   by itself, so anything left goes to a human. What it leaves is in its
+#   verdict, and inline on its file and line. The push job pushes the
 #   commits, never forced. If someone pushed to the branch during the run,
 #   GitHub rejects the push, and the commits go to a new branch,
 #   `<pr branch>-<run id>`, opened as a draft PR against the same base. The
@@ -194,8 +201,8 @@ jobs:
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
       - name: Take the label off after a stop
-        # And nothing else: the stop has had its comment. Left on, the label
-        # would start nothing when you add it again.
+        # And nothing else: a run's stop has its comment, and yours needs none.
+        # Left on, the label would start nothing when you add it again.
         if: steps.decide.outputs.action == 'withdraw'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
@@ -240,18 +247,19 @@ jobs:
       single: ${{ steps.single.outputs.single }}
 
     steps:
-      - name: Checkout the renderer, the decision module and the history action
+      - name: Checkout the scripts that read GitHub, and the decision module
         # The default branch's, whatever the PR says.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/pull-request-comments
             .github/actions/pull-request-history
             .github/actions/render-issue
             .sandcastle/agent-workflows/decide
 
-      # The three primary sources:
+      # The primary sources:
       # 1. The diff: the agent takes it against `origin/$BASE_REF`, the base
       #    as it is now, three-dot, so anything pushed to the base since the
       #    PR opened is not blamed on the PR.
@@ -269,6 +277,15 @@ jobs:
           path: /tmp/review-spec.md
           token: ${{ secrets.FACTORY_PAT }}
           with-sub-issues: "true"
+
+      # 4. What was settled on the PR itself.
+      - name: Read the earlier reviews' answers and the maintainer's
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          .github/actions/pull-request-comments/read-comments "$PR_NUMBER" reviewer /tmp/pr-comments.json
+          cat /tmp/pr-comments.json
 
       # The decision module needs Node 22.18 or later, and none of the factory's packages.
       - name: Setup Node.js 22
@@ -302,12 +319,13 @@ jobs:
             | node .sandcastle/agent-workflows/decide/cli.ts single-ticket > "$RUNNER_TEMP/single.json"
           echo "single=$(jq -r .single "$RUNNER_TEMP/single.json")" >> "$GITHUB_OUTPUT"
 
-      - name: Hand the ticket and the scope to the agent's job
+      - name: Hand the ticket, the comments and the scope to the agent's job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-input
           path: |
             /tmp/review-spec.md
+            /tmp/pr-comments.json
             /tmp/review-scope.json
           if-no-files-found: error
           retention-days: 1
@@ -331,7 +349,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Take the ticket and the scope from the claim job
+      - name: Take the ticket, the comments and the scope from the claim job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent-input
@@ -509,7 +527,7 @@ jobs:
             echo "---"
             echo ""
             echo "Reviewed by the review workflow — [logs](${RUN_URL}). This run"
-            echo "saw the diff, the standards, the ticket and its comments, and nothing else."
+            echo "saw the diff, the standards, the ticket, and the comments on both, but not what the implementer said of its work."
           } >> /tmp/review-verdict.md
           # Uploads the agent's screenshots and swaps each /tmp/evidence path
           # in the body for its URL. nullglob: none means no --attach.
@@ -532,14 +550,16 @@ jobs:
           set -euo pipefail
           review=/tmp/review-comments.json
           if [ ! -f "$review" ] || [ "$(jq '.comments | length' "$review")" -eq 0 ]; then
-            echo "No inline comments: the review fixed or passed everything."
+            echo "No inline comments."
             exit 0
           fi
           # Rebuilt from the agent's file, so it can only ever be a comment
-          # review of lines on this PR, never an approval.
+          # review of lines on this PR, never an approval. Each says whose it
+          # is: the maintainer's comments come from the same account.
           jq '{commit_id, event: "COMMENT",
-               body: "The findings this review left for you, on their lines. The verdict is in its own comment.",
-               comments: [.comments[] | {path, line, side: "RIGHT", body}]}' "$review" \
+               body: "The findings this review left, on their lines. The verdict is in its own comment.",
+               comments: [.comments[] | {path, line, side: "RIGHT",
+                 body: "\(.body)\n\n_From the factory\u0027s review, not the maintainer._"}]}' "$review" \
             > "$RUNNER_TEMP/review-request.json"
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
@@ -636,6 +656,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/failing-log
+            .github/actions/labels
             .github/actions/pull-request-history
             .github/actions/review-result
             .sandcastle/agent-workflows/decide
@@ -721,7 +742,8 @@ jobs:
         # is started with the commit that passed: a run the label starts takes
         # it for the maintainer's and merges whatever CI passes on.
         #
-        # On any other, `pass`, `review-again` or `stop`. A fresh review is announced in a comment before its label goes on:
+        # On any other, `pass`, `review-again`, `nothing` or `stop`. The next
+        # round is announced in a comment before its label goes on:
         # the marker in its closing tags is how a later run tells the
         # factory's label from a person's. Every comment is tagged, so a later
         # run leaves it out of what its agent reads.
@@ -739,28 +761,15 @@ jobs:
 
           # The reason, CI's failing log if there is one, and the logs. Tagged,
           # so no agent reads it, except with a log: the implementer needs that.
-          say() {
-            {
-              jq -r .reason "$answer"
-              echo ""
-              if [ -s "$log" ]; then cat "$log"; echo ""; fi
-              printf '[Logs](%s).\n' "$RUN_URL"
-              [ -s "$log" ] || printf '\n%s\n' "\`factory:status\`"
-            } > "$RUNNER_TEMP/said.md"
-            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"
-          }
-
-          # Off first: a label that is on already starts nothing when it is added again.
-          start() {
-            gh pr edit "$PR_NUMBER" --remove-label "$1" || true
-            # Read once more: a run takes off a `needs-a-human` that is older than its label.
-            if gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
-              printf '%s\n' "\`needs-a-human\` went on meanwhile, so \`$1\` did not." "" "\`factory:status\`" > "$RUNNER_TEMP/held.md"
-              gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/held.md"
-              return
-            fi
-            gh pr edit "$PR_NUMBER" --add-label "$1"
-          }
+          # What the review left for it is in the verdict.
+          {
+            jq -r .reason "$answer"
+            echo ""
+            if [ -s "$log" ]; then cat "$log"; echo ""; fi
+            printf '[Logs](%s).\n' "$RUN_URL"
+            [ -s "$log" ] || printf '\n%s\n' "\`factory:status\`"
+          } > "$RUNNER_TEMP/said.md"
+          say() { gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"; }
 
           case "$action" in
             nothing)
@@ -780,8 +789,7 @@ jobs:
               ;;
             implement | review)
               is_draft || gh pr ready --undo "$PR_NUMBER"
-              say
-              start "agent:$action"
+              .github/actions/labels/start-next "$PR_NUMBER" "agent:$action" "$RUNNER_TEMP/said.md"
               exit 0
               ;;
             pass)
@@ -812,7 +820,7 @@ jobs:
             {
               jq -r .reason "$answer"
               echo ""
-              printf 'A fresh review starts in a new run. [Logs](%s).\n' "$RUN_URL"
+              printf '[Logs](%s).\n' "$RUN_URL"
               echo ""
               echo "\`factory:status\`"
               jq -r .marker "$answer"
@@ -820,14 +828,12 @@ jobs:
             gh pr comment "$PR_NUMBER" --body-file /tmp/round.md
             gh pr edit "$PR_NUMBER" --add-label "$(jq -r .label "$answer")"
           else
-            # Off first: left on, neither would start anything when you add it again.
-            gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
-            gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
-            gh pr edit "$PR_NUMBER" --add-label "needs-a-human"
+            came_off="$(.github/actions/labels/stop-for-a-person "$PR_NUMBER")"
             {
               printf 'Review stopped for a person — [logs](%s).\n\n' "$RUN_URL"
               jq -r .reason "$answer"
               echo ""
+              if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
               if [ -s "$log" ]; then cat "$log"; else echo "\`factory:status\`"; fi
             } > /tmp/stop.md
             gh pr comment "$PR_NUMBER" --body-file /tmp/stop.md
@@ -840,13 +846,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
+          # As labels/stop-for-a-person does, by hand: the checkout that holds it may be what failed.
           # Off first: left on, neither would start anything when you add it again.
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:merge" || true
           printf '%s\n' "Review run stopped — [logs](${RUN_URL})." "" \
-            "Deciding what this review means, or starting what comes next, failed, so the logs say what happened. Re-add \`agent:review\` to retry." "" \
+            "Deciding what this review means, or starting what comes next, failed, so the logs say what happened. Re-add \`agent:review\` to retry. An \`agent:implement\` or \`agent:review\` that was waiting came off." "" \
             "\`factory:status\`" > /tmp/report.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/report.md
 

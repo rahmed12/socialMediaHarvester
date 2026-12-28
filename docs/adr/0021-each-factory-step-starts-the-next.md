@@ -9,7 +9,7 @@ On a single ticket's pull request, every run starts the next step itself before 
 - Labels, draft states and comment tags had to agree, since every reaction worked out again what the last run already knew.
 - A new step had to fit in with everything that reacts to it.
 
-**What the count is.** A pull request gets three tries: how often `agent:review` went on since `needs-a-human` last did. That is GitHub's own history, so no comment has to be written or read to count it. A failed CI run counts because a review follows its fix.
+**What the count is.** A pull request gets three tries: how often `agent:review` went on since `needs-a-human` last did. That is GitHub's own history, so no comment has to be written or read to count it. A failed CI run, and findings the review leaves for the implementer, count because a review follows the work.
 
 **One rule for `agent:implement` and `agent:review`.** Before a run changes anything, it checks that its label is still on and that no `needs-a-human` went on after it. Otherwise it starts nothing. With the label off it changes nothing; after a later stop it takes the label off, since GitHub starts no run for a label that is already on, so your answer to the stop would be lost. GitHub can log one label twice and start two runs, and a run can queue behind another: without the rule the second run built a ticket again, or wiped a stop the first had made.
 

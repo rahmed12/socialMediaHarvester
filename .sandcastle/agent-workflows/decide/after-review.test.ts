@@ -15,7 +15,7 @@ const ci = (conclusion: string | null, commit = HEAD) => ({ ...ciRun(conclusion,
 /** The review's result with these findings. */
 const found = (...findings: Partial<Finding>[]) => ({
   ...afterReviewFacts().review!,
-  findings: findings.map((finding) => ({ summary: "a race", severity: "serious" as const, fixed: true, stop: null, ...finding })),
+  findings: findings.map((finding) => ({ summary: "a race", severity: "serious" as const, fixed: true, stop: null, answer: null, ...finding })),
 });
 
 describe("nothing left to do and CI green", () => {
@@ -34,8 +34,8 @@ describe("nothing left to do and CI green", () => {
     assert.match(step.reason, /yours to merge, since\n\n- it is 5 points; only 1 or 2 merge themselves\.\n\nMerge it, or add `agent:merge`/);
   });
 
-  test("a minor finding holds nothing up", () => {
-    assert.equal(next({ review: found({ severity: "minor", fixed: false }) }).action, "merge");
+  test("a minor finding the review fixed holds nothing up", () => {
+    assert.equal(next({ review: found({ severity: "minor" }) }).action, "merge");
   });
 });
 
@@ -84,6 +84,28 @@ describe("another try", () => {
     });
   });
 
+  test("an easy question the review answered, or a finding it left: the implementer, whatever the severity", () => {
+    const review = found({ summary: "which code for a gone post", fixed: false, answer: "Answer 404." }, { severity: "minor", summary: "a slow query.", fixed: false });
+
+    assert.deepEqual(next({ review }), {
+      action: "implement",
+      reason:
+        "Try 2 of 3: the review of c0ffee0 left 2 findings for the implementer: which code for a gone post; a slow query, so the " +
+        "implementer builds its answers, then a fresh review checks the result.",
+    });
+  });
+
+  test("findings left and CI failed is one round, with the log", () => {
+    const step = next({ review: found({ fixed: false, answer: "Lock it." }), ci: ci("failure") });
+
+    assert.equal(step.action === "implement" && step.failedRun, 7);
+    assert.match(step.reason, /^Try 2 of 3: \[CI\]\(.*\) failed on c0ffee0, and the review of c0ffee0 left 1 finding for the implementer: a race, so the implementer/);
+  });
+
+  test("a finding left goes before those the review fixed: the implementer, whose work is reviewed again anyway", () => {
+    assert.equal(next({ review: found({}, { fixed: false, answer: "Lock it." }) }).action, "implement");
+  });
+
   test("serious findings the review fixed, but CI failed: the implementer first", () => {
     assert.equal(next({ review: found({}), ci: ci("failure") }).action, "implement");
   });
@@ -115,6 +137,11 @@ describe("the limit of tries", () => {
       reason: `All 3 tries are used up, and [CI](${CI_URL}) failed on c0ffee0, so a person takes over.`,
     });
     assert.equal(next({ labelsAdded: thrice, review: found({}) }).action, "stop");
+    assert.deepEqual(next({ labelsAdded: thrice, review: found({ fixed: false, answer: "Lock it." }) }), {
+      action: "stop",
+      usedUp: true,
+      reason: "All 3 tries are used up, and the review of c0ffee0 left 1 finding for the implementer: a race, so a person takes over.",
+    });
     assert.equal(next({ labelsAdded: thrice }, { head: OTHER }).action, "stop");
   });
 
@@ -140,15 +167,16 @@ describe("the limit of tries", () => {
     const labelsAdded = added(REVIEW, REVIEW, REVIEW, PARKED, IMPLEMENT, REVIEW, IN_PROGRESS);
 
     assert.match(next({ labelsAdded, ci: ci("failure") }).reason, /^Try 2 of 3: /);
+    assert.match(next({ labelsAdded, review: found({ fixed: false, answer: "Lock it." }) }).reason, /^Try 2 of 3: /);
   });
 });
 
 describe("what stops it", () => {
   test("a stop reason, before CI is waited for", () => {
-    const step = next({ review: found({ severity: "minor", fixed: false, stop: "one-way-door" }), ci: null });
+    const step = next({ review: found({ severity: "minor", fixed: false, summary: "a race.", stop: "one-way-door", answer: "Add a nullable column." }, { fixed: false, answer: "Lock it." }), ci: null });
 
     assert.equal(step.action, "stop");
-    assert.match(step.reason, /left 1 finding for a person: a race \(a one-way door\)/);
+    assert.match(step.reason, /left 1 finding for a person:\n\n- a race \(a one-way door\)\. The factory would take: Add a nullable column\.$/);
   });
 
   test("a review with no result", () => {

@@ -21,12 +21,17 @@ import { specOfBranch } from "./spec-step.ts";
 /** How often a pull request is reviewed before a person takes over. */
 export const TRIES = 1 + EXTRA_ROUNDS;
 
+type Branches = { headRefName: string; baseRefName: string; isCrossRepository: boolean };
+
+/**
+ * Whether the factory sends it back to its implementer by itself: a single ticket's, or its own into a spec's branch.
+ * On a person's nobody asked for its commits, and a spec's final one changes only through small pull requests.
+ */
+export const isTheFactorysToChange = (pr: Omit<Branches, "baseRefName">): boolean =>
+  !pr.isCrossRepository && pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX) && specOfBranch(pr.headRefName) === null;
+
 /** Whether it is the factory's own and neither a spec's final pull request nor one into a spec's branch. */
-export const isSingleTickets = (pr: { headRefName: string; baseRefName: string; isCrossRepository: boolean }): boolean =>
-  !pr.isCrossRepository &&
-  pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX) &&
-  specOfBranch(pr.headRefName) === null &&
-  specOfBranch(pr.baseRefName) === null;
+export const isSingleTickets = (pr: Branches): boolean => isTheFactorysToChange(pr) && specOfBranch(pr.baseRefName) === null;
 
 /** Why the workflows that react to CI results and conflicts leave such a pull request alone. */
 export const LEFT_TO_ITS_OWN_RUNS = "It is a single ticket's: each run on it starts the next, or stops for a person.";

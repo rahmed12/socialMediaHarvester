@@ -94,7 +94,7 @@ test("one left to the maintainer goes ready, with the reason and no label", (t) 
 test("failed CI goes to the implementer in a comment its run reads: no tag that would hide it", (t) => {
   const run = act(t, { action: "implement", failedRun: 7, reason: "Try 2 of 3: CI failed." }, { "failing-log.md": "the log\n" });
 
-  assert.deepEqual(run.calls.slice(-2), ["pat: pr edit 900 --remove-label agent:implement", "pat: pr edit 900 --add-label agent:implement"]);
+  assert.deepEqual(run.calls.slice(-3), ["pat: pr edit 900 --remove-label agent:implement", "pat: pr edit 900 --add-label agent:implement", "pat: pr comment 900"]);
   assert.match(run.comments, /^Try 2 of 3: CI failed\.\n\nthe log\n/);
   assert.doesNotMatch(run.comments, /factory:status/);
 });
@@ -126,6 +126,43 @@ test("review's last job reads the head and the conflict afresh, not as the wait 
   assert.equal(after({ mergeable: "CONFLICTING" }), "stop");
 });
 
+test("a stop during a review on a pull request into a spec's branch stays, and no label goes on, whatever the review found", (t) => {
+  const FOUND = { left: { fixed: false, answer: "By id." }, fixed: { fixed: true, answer: null } };
+  for (const [found, finding] of Object.entries(FOUND)) {
+    const finish = (labels: string[]) =>
+      runScript(
+        t,
+        `mkdir -p "$RUNNER_TEMP/handover/results"
+        cp "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/handover/results/review-result.json"
+        echo "## Standards: PASS" > "$RUNNER_TEMP/handover/results/review-verdict.md"
+        ${stepScript("agent-review.yml", "Decide what happens next")}
+        ${stepScript("agent-review.yml", "Act on the decision")}`,
+        {
+          "github.json": {
+            state: "OPEN", isDraft: true, headRefOid: HEAD, headRefName: "agent/issue-101-1", baseRefName: "agent/spec-100",
+            isCrossRepository: false, mergeable: "MERGEABLE", labels: labels.map((name) => ({ name })),
+          },
+          "history.json": { labelsAdded: [], comments: [] },
+          "result.json": { findings: [{ summary: "Which order", severity: "serious", stop: null, ...finding }], risk: null, door: null },
+        },
+        {
+          WAITED: "", CLAIM_RESULT: "success", REVIEW_RESULT: "success", PUSH_RESULT: "success",
+          DECISION: "nothing", REASON: "", FALLBACK: "", FALLBACK_URL: "", PUSHED_HEAD: "", HEAD_SHA: HEAD,
+          BRANCH: "agent/issue-101-1", FALLBACK_BRANCH: "agent/issue-101-1-7",
+        },
+      );
+
+    const goesOn = finish(["agent:in-progress"]);
+    assert.equal(goesOn.status, 0, goesOn.stderr);
+    assert.match(goesOn.calls.at(-1)!, found === "left" ? /--add-label agent:implement$/ : /--add-label agent:review$/);
+
+    const stopped = finish(["agent:in-progress", "needs-a-human"]);
+    assert.equal(stopped.status, 0, stopped.stderr);
+    assert.deepEqual(stopped.calls, ["pat: pr comment 900"], found);
+    assert.match(stopped.comments, /^`needs-a-human` went on during this run/);
+  }
+});
+
 /** What `failing-log 7` writes when gh prints `log`, or fails when it is null. */
 function failingLog(t: Parameters<typeof runScript>[0], log: string | null): string {
   const root = mkdtempSync(join(tmpdir(), "failing-log-"));
@@ -153,8 +190,29 @@ test("a stop since the decision keeps the next label off, and a comment says so"
 
     assert.equal(run.status, 0, run.stderr);
     assert.ok(run.calls.every((call) => !call.includes("--add-label")), action);
-    assert.match(run.comments, new RegExp(`\\n\`needs-a-human\` went on meanwhile, so \`agent:${action}\` did not\\.`));
+    // Not a comment that starts "Try", which a later stop would list as a try.
+    assert.match(run.comments, new RegExp(`^\`needs-a-human\` went on meanwhile, so \`agent:${action}\` did not\\.\n\nTry 2 of 3`));
   }
+});
+
+test("a last look for a stop that fails puts no label on, and fails the step", (t) => {
+  const run = runScript(t, `gh() { [ "$1 $2" != "pr view" ] && command gh "$@"; }; export -f gh; .github/actions/labels/start-next 900 agent:implement "$RUNNER_TEMP/said.md"`, {
+    "said.md": "Try 2 of 3.",
+  });
+
+  assert.notEqual(run.status, 0);
+  assert.deepEqual(run.calls, ["pat: pr edit 900 --remove-label agent:implement"]);
+});
+
+test("a stop names the label it took off, and none that was not on", (t) => {
+  const stop = (labels: string[]) => {
+    const run = act(t, { action: "stop", reason: "A stop reason." }, { "github.json": { isDraft: true, labels: labels.map((name) => ({ name })) } });
+    assert.equal(run.status, 0, run.stderr);
+    return run.comments;
+  };
+
+  assert.match(stop(["agent:implement"]), /A stop reason\.\n\n`agent:implement` was waiting and came off with this stop\. Add it again if you still want it\.\n\n`factory:status`\n$/);
+  assert.doesNotMatch(stop(["agent:in-progress"]), /came off/);
 });
 
 const send = (t: Parameters<typeof runScript>[0], mergeable: string) =>
@@ -166,7 +224,7 @@ test("a pull request goes to review with a comment saying which try it is", (t) 
   const run = send(t, "MERGEABLE");
 
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(run.calls, ["pat: pr comment 900", "pat: pr edit 900 --remove-label agent:review", "pat: pr edit 900 --add-label agent:review"]);
+  assert.deepEqual(run.calls, ["pat: pr edit 900 --remove-label agent:review", "pat: pr edit 900 --add-label agent:review", "pat: pr comment 900"]);
   assert.match(run.comments, /^Try 1 of 3 starts/);
 });
 
@@ -190,5 +248,5 @@ test("a stop between the answer and the label keeps agent:review off, and a comm
 
   assert.equal(run.status, 0, run.stderr);
   assert.ok(run.calls.every((call) => !call.includes("--add-label")));
-  assert.match(run.comments, /\n`needs-a-human` went on meanwhile, so `agent:review` did not\./);
+  assert.match(run.comments, /^`needs-a-human` went on meanwhile, so `agent:review` did not\./);
 });

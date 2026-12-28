@@ -2,6 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { AfterReview } from "./after-review.ts";
 import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import type { Finding } from "./review-loop.ts";
 import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
 function run(overrides: Partial<ReviewRunFacts> = {}): ReviewRunFacts {
@@ -168,7 +169,7 @@ describe("a run that got as far as the review's outcome", () => {
         review: {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
-          findings: [{ summary: "The new column needs a migration", severity: "minor", fixed: false, stop: "one-way-door" }],
+          findings: [{ summary: "The new column needs a migration", severity: "minor", fixed: false, stop: "one-way-door", answer: null }],
           risk: null,
           door: null,
         },
@@ -184,7 +185,7 @@ describe("a run that got as far as the review's outcome", () => {
         review: {
           reviewedCommit: "a1b2c3d4e5",
           head: "a1b2c3d4e5",
-          findings: [{ summary: "A null id throws", severity: "serious", fixed: false, stop: "contradiction" }],
+          findings: [{ summary: "A null id throws", severity: "serious", fixed: false, stop: "contradiction", answer: null }],
           risk: null,
           door: null,
         },
@@ -194,10 +195,47 @@ describe("a run that got as far as the review's outcome", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason:
-        "The review of a1b2c3d left 1 finding for a person: A null id throws (a contradiction in the ticket or spec).\n\n" +
-        "Settle it, then re-add `agent:review`: a label you add starts the round count again.",
+        "The review of a1b2c3d left 1 finding for a person:\n\n- A null id throws (a contradiction in the ticket or spec). The review named no option.\n\n" +
+        "Answer in a comment or settle it, then add `agent:implement` to have it changed, or `agent:review` for a fresh " +
+        "review. A label you add starts the round count again.",
     });
   });
+
+  test("a stop on a spec's final pull request offers no agent:implement, which would be declined", () => {
+    const review = {
+      reviewedCommit: "a1b2c3d4e5",
+      head: "a1b2c3d4e5",
+      findings: [{ summary: "Main's new check is lost", severity: "serious" as const, fixed: false, stop: null, answer: "Keep both checks." }],
+      risk: null,
+      door: null,
+    };
+
+    assert.match(afterReviewRun(run({ branch: "agent/spec-100", review })).reason, /Keep both checks\.\n\nSettle it, then re-add `agent:review`: a label/);
+  });
+});
+
+describe("needs-a-human added while a review runs on a pull request into a spec's branch", () => {
+  const minor = { severity: "minor" as const, fixed: false, stop: null, answer: "By id." };
+  const REVIEWS: Record<string, Finding[]> = {
+    "leaves a finding, for the implementer": [{ ...minor, summary: "Which order for equal posts?" }],
+    "fixed a serious one, for a fresh review": [{ ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null }],
+    "does both": [{ ...minor, summary: "Which order for equal posts?" }, { ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null }],
+  };
+  const labelsAdded = [REVIEW, IN_PROGRESS, PARKED].map((label, i) => ({ label, at: `2026-12-23T10:0${i}:00Z` }));
+
+  for (const [name, findings] of Object.entries(REVIEWS)) {
+    for (const branch of ["agent/issue-101-1", "fix-login"]) {
+      test(`a review that ${name}, starts nothing on ${branch}`, () => {
+        const facts = run({ branch, labelsAdded, review: { ...run().review!, findings } });
+        const step = afterReviewRun({ ...facts, pullRequest: { ...facts.pullRequest, labels: [IN_PROGRESS, PARKED] } });
+
+        // A person's with a finding left stops all the same, which keeps the label on.
+        const stops = branch === "fix-login" && findings.some(({ fixed }) => !fixed);
+        assert.equal(step.action, stops ? "stop" : "nothing");
+        if (!stops) assert.match(step.reason, /`needs-a-human` went on during this run, so it started nothing/);
+      });
+    }
+  }
 });
 
 describe("a single ticket's pull request", () => {
@@ -252,6 +290,28 @@ describe("a single ticket's pull request", () => {
       assert.equal(step.action, "stop", waited.action);
       assert.match(step.reason, /^a1b2c3d conflicts with `main`/);
     }
+  });
+
+  test("a stop for a conflict, CI or a lost wait names the findings the review left, once", () => {
+    const review = {
+      ...run().review!,
+      findings: [{ summary: "Which order for equal posts?", severity: "serious" as const, fixed: false, stop: null, answer: "By id." }],
+    };
+    const left = "review of a1b2c3d left 1 finding for the implementer: Which order for equal posts";
+    const stops: Record<string, Partial<ReviewRunFacts>> = {
+      "a conflict the wait met": { waited: { action: "stop", reason: "A conflict." } },
+      "a conflict since": { waited: GOING_ON[3], pullRequest: { ...PULL_REQUEST, mergeable: "CONFLICTING" } },
+      "no wait": { waited: null },
+      "tries used up, which names them already": { waited: { action: "stop", usedUp: true, reason: `All 3 tries are used up, and the ${left}, so a person takes over.` } },
+    };
+    for (const [name, facts] of Object.entries(stops)) {
+      const step = single({ review, ...facts });
+
+      assert.equal(step.action, "stop", name);
+      assert.equal(step.reason.split(left).length - 1, 1, `${name}: ${step.reason}`);
+      assert.match(step.reason, /add `agent:implement`/, name);
+    }
+    assert.doesNotMatch(single({ waited: { action: "stop", reason: "A conflict." } }).reason, /finding/);
   });
 
   test("a label does not go on while GitHub can't say whether there is a conflict; what needs none goes on", () => {

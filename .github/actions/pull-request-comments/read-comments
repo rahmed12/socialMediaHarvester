@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# read-comments <pull request> <implementer or reviewer> <JSON file to write>. Needs GH_REPO, RUNNER_TEMP, and
+# FACTORY_PAT as GH_TOKEN, whose account comments.jq takes for the factory's.
+set -euo pipefail
+
+here="$(dirname "$0")"
+# shellcheck disable=SC2016 # $owner etc. are GraphQL variables
+gh api graphql -F owner="${GH_REPO%/*}" -F repo="${GH_REPO#*/}" -F number="$1" -f query='
+  query($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $number) {
+        comments(last: 100) { nodes { author { login } authorAssociation viewerDidAuthor createdAt body } }
+        reviews(last: 100) { nodes { author { login } authorAssociation viewerDidAuthor createdAt state body } }
+        reviewThreads(first: 100) { nodes {
+          isResolved path line originalLine
+          comments(first: 50) { nodes { databaseId author { login } authorAssociation viewerDidAuthor createdAt body } }
+        } }
+      }
+    }
+  }' > "$RUNNER_TEMP/pr-graphql.json"
+jq -L "$here/../render-issue" --arg reader "$2" -f "$here/comments.jq" "$RUNNER_TEMP/pr-graphql.json" > "$3"

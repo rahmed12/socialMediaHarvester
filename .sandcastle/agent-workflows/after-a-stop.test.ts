@@ -117,7 +117,7 @@ type Underway = ReturnType<typeof underway>;
 
 const FAILED = { CLAIM_RESULT: "success", IMPLEMENT_RESULT: "failure", PUSH_RESULT: "skipped", DECISION: "", REASON: "", PROBLEM: "", PR_URL: "", FALLBACK: "" };
 
-/** Every place a run on a pull request stops it. */
+/** Every place a review's or an implementer's run stops a pull request. */
 const STOPS: Record<string, (it: Underway) => void> = {
   "a review that stops": (it) => {
     it.write("next.json", { action: "stop", reason: "A stop reason." });

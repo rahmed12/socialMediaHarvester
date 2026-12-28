@@ -10,38 +10,53 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 
 | What the review and CI say | What follows |
 | --- | --- |
-| Nothing serious left, CI passed, and it is [small and safe](software-factory-merging.md#into-main) | It goes ready, and `agent:merge` merges exactly that commit |
+| Nothing left, CI passed, and it is [small and safe](software-factory-merging.md#into-main) | It goes ready, and `agent:merge` merges exactly that commit |
 | The same, but it is not small and safe | It goes ready for you, with a comment saying why. Merge it, or add `agent:merge` |
 | CI failed | `agent:implement`, with the failing part of the log in a comment; then a fresh review |
-| CI passed, and the review fixed something serious | `agent:review`, for a fresh review |
+| CI passed, and the review left [findings or answered questions](#what-the-review-does-with-a-finding) for the implementer | `agent:implement`; then a fresh review. When CI failed too, both are one try |
+| CI passed, and the review only fixed something serious | `agent:review`, for a fresh review |
 | A commit was pushed after the review | `agent:review`, since nobody reviewed that commit |
-| A [stop reason](software-factory.md#stop-reasons), or a serious finding left unfixed | `needs-a-human` |
-| A conflict with the base; GitHub starts nothing on one | `needs-a-human`: settle it on the branch, then add `agent:review` |
+| A [stop reason](software-factory.md#stop-reasons) | `needs-a-human` at once, before CI has ended, with the reason and the option the factory would take |
+| A conflict with the base; GitHub starts nothing on one | `needs-a-human`: settle it on the branch, then add `agent:review`, or `agent:implement` for findings the review left, which the comment names |
 | CI that never starts, never ends or ends without a result (`decide/ci-wait.ts` has the limits) | `needs-a-human`, saying which |
 | Any of the above that needs another try after the third | `needs-a-human`, listing what each try was for |
 | `needs-a-human`, `agent:implement` or `agent:review` went on meanwhile | Nothing more from this run: a person or that label's own run goes on |
 
+### What the review does with a finding
+
+- **It fixes it itself** when the fix leaves what the code does as it is: a typo, a name, a comment, a test.
+- **It leaves it for the implementer** when the fix changes what the code does, whatever its severity. An easy question the spec leaves open goes the same way when the code has to change for the answer: the review answers it with the smallest option that can be undone. Otherwise the answer is an assumption.
+- **It leaves it for you** only for a [stop reason](software-factory.md#stop-reasons).
+
+**Where no implementer follows.** Only on the factory's own work does a finding left for the implementer start one: on a single ticket's pull request, or on the factory's into a spec's branch (`isTheFactorysToChange`, `decide/chain.ts`). On any other, a person's or a spec's final one, it stops at `needs-a-human` with each finding and the option the factory would take, whatever the severity. On a person's, your own `agent:implement` still builds it.
+
+The verdict's `## For the implementer` and `## Stops` list each finding left with its answer or option, written from the review's structured result, never only by the agent (`withFindingsLeft`, `decide/review-loop.ts`). The implementer reads the verdict; so does the next review, by an agent that did not write the code, which takes the answers as settled.
+
+**Whose comments count.** Both read only what the repository's owner and the account behind `FACTORY_PAT` wrote on the pull request, picked by account in `.github/actions/pull-request-comments/comments.jq`; nobody else's text reaches an agent from there. The next review does not get what the implementer says of its own work, which is tagged `factory:status`, so it judges the code. A reply of yours reaches both from a comment on the pull request or an unresolved thread.
+
 **The implementer's run on a pull request always ends in a review**, whether or not it pushed anything, or at `needs-a-human` when it failed, was refused or the pull request conflicts. So does a new pull request from `agent-implement.yml`.
 
-**Tries.** A pull request gets three: the first review and two more. The number is how often `agent:review` went on since `needs-a-human` last did, from GitHub's own history; a label logged twice within seconds counts once. Each new one has a comment, "Try 2 of 3", saying why. After a stop, answer in a comment and add `agent:implement`, or `agent:review` when nothing has to change; the count starts again. Work you ask for with `agent:implement` is always reviewed once, past the third too.
+**Tries.** A pull request gets three: the first review and two more. The number is how often `agent:review` went on since `needs-a-human` last did, from GitHub's own history; a label logged twice within seconds counts once. Each new one has a comment, "Try 2 of 3", saying why. After a stop, answer in a comment, "yes" being enough for the option it names, and add `agent:implement`, or `agent:review` when nothing has to change; the agent reads your answer, and the count starts again. Work you ask for with `agent:implement` is always reviewed once, past the third too.
 
 **A label whose run does nothing.** A run for `agent:implement` or `agent:review`, on a ticket too, first checks that its label is still on and that no `needs-a-human` went on after it (`decide/may-start.ts`). Otherwise it starts nothing and posts no comment; only its log says why:
 
 - **The label is off**: it changes nothing. So a label GitHub logged twice starts one run.
 - **`needs-a-human` went on after it**: it takes the label off and changes nothing else, so the stop stands. `agent:implement` and `agent:review` both come off when the stop came after both, since GitHub keeps only the newest waiting run. To go on, add the label you want; taking `needs-a-human` off starts nothing.
 
-A run that stops at `needs-a-human` takes both labels off first. So once no run is on the pull request or waiting, neither label is on, and adding one starts a run, unless the pull request conflicts. The exception is a waiting run you cancel yourself, or that a hand-started `agent-update-branch.yml` replaces: its label stays on, so take it off before you add it again.
+A review's or an implementer's run that stops at `needs-a-human` takes both labels off first, and its comment names one that was waiting. So once no run is on the pull request or waiting, neither label is on, and adding one starts a run, unless the pull request conflicts. The exception is a waiting run you cancel yourself, or that a hand-started `agent-update-branch.yml` replaces: its label stays on, so take it off before you add it again.
 
 A run that is cancelled or fails ends at `needs-a-human` too. While a run is on the pull request, its CI wait included, `agent:in-progress` is on, and `agent:merge` is turned away.
 
 ## A spec's pull requests
 
-Only serious findings and stops hold a pull request up, and every loop ends. The review marks each finding serious or minor, as its prompt (`review/prompt.md`) defines them, and its result records the commit it reviewed and the head after its own fixes. Once the run's jobs end, review's finish job asks the decision module's `review-run` question (`decide/review-run.ts`) and carries out the answer. A run that failed, was cancelled, was refused or went to a fallback branch stops for a person; otherwise the answer comes from the review's result and the rounds used (`decide/review-loop.ts`):
+A serious finding, fixed or not, or any finding left holds a pull request up, and every loop ends. A person's pull request, when `agent:review` goes on it, is reviewed this way too, but goes ready on a pass, and nothing reacts to its CI. The review marks each finding serious or minor, as its prompt (`review/prompt.md`) defines them, and its result records the commit it reviewed and the head after its own fixes. Once the run's jobs end, review's finish job asks the decision module's `review-run` question (`decide/review-run.ts`) and carries out the answer. A run that failed, was cancelled, was refused or went to a fallback branch stops for a person; otherwise the answer comes from the review's result and the rounds used (`decide/review-loop.ts`):
 
-- **Nothing serious, and no stop**: pass. The finish job records the commit the result is for, the head after the review's own fixes, with the risk and the door the review stated and their reasons (`review/prompt.md` defines both), in a comment tagged `factory:reviewed <sha> risk:<risk> door:<door>`, and CI on that commit decides what comes next (below).
+- **Nothing serious and nothing left**: pass. The finish job records the commit the result is for, the head after the review's own fixes, with the risk and the door the review stated and their reasons (`review/prompt.md` defines both), in a comment tagged `factory:reviewed <sha> risk:<risk> door:<door>`, and CI on that commit decides what comes next (below).
 - **Serious findings, all fixed**: a fresh review in a new run, which sees none of this one. The finish job comments the round, then adds `agent:review` itself.
-- **A finding left with a [stop reason](software-factory.md#stop-reasons), whatever its severity, or a serious one left without**: `needs-a-human`. The verdict's `## Stops` is written from exactly those findings.
-- **Serious findings fixed again after two extra rounds**: `needs-a-human`, with a summary of each round.
+- **A finding left with a [stop reason](software-factory.md#stop-reasons), whatever its severity**: `needs-a-human`.
+- **[A finding left for the implementer](#what-the-review-does-with-a-finding)**: a round too, announced the same way, with `agent:implement`. A fresh review follows its work.
+- **Serious findings fixed, or findings left, again after two extra rounds**: `needs-a-human`, with a summary of each round.
+- **`needs-a-human`, `agent:implement` or `agent:review` went on during the run**: no round, and no label from this run. A stop you add stays.
 
 ### What follows CI
 

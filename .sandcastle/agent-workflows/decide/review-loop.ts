@@ -3,6 +3,7 @@
 import {
   type Door,
   DOORS,
+  IMPLEMENT,
   knownOrNull,
   LOOP_LABELS,
   markersIn,
@@ -35,8 +36,10 @@ export interface Finding {
   summary: string;
   severity: Severity;
   fixed: boolean;
-  /** The stop reason a finding was left unfixed for; null for a fixed one. */
+  /** The stop reason a finding was left for a person for; null for a fixed one, and for one left for the implementer. */
   stop: StopReason | null;
+  /** What to do about a finding the review left: decided for the implementer, or with a stop reason, the option to propose. */
+  answer: string | null;
 }
 
 /** One of the review's judgements of the change as a whole, with its reason. */
@@ -57,6 +60,8 @@ export interface ReviewResult {
 }
 
 export interface LoopFacts extends PullRequestHistory {
+  /** Whether a finding left for the implementer starts one: only on the factory's own work (isTheFactorysToChange, chain.ts). */
+  implementerFollows: boolean;
   /** The result of the review this run just finished. */
   review: ReviewResult | null;
 }
@@ -72,21 +77,41 @@ export const EXTRA_ROUNDS = 2;
 /** The kinds of the factory's own loop labels that are rounds. */
 const COUNTED: RoundKind[] = ["review", "ci"];
 
-/** A finding the review left for a person: one with a stop reason, whatever its severity, or a serious one. */
-export const leftForAPerson = ({ severity, fixed, stop }: Pick<Finding, "severity" | "fixed" | "stop">) =>
-  !fixed && (stop !== null || severity === "serious");
+type Stopping = Finding & { stop: StopReason };
+
+/** A finding the review left for a person: one with a stop reason, whatever its severity. */
+const leftForAPerson = (finding: Finding): finding is Stopping => !finding.fixed && finding.stop !== null;
+
+/** One it left for the implementer: anything else it did not fix. */
+const leftForTheImplementer = ({ fixed, stop }: Finding) => !fixed && stop === null;
+
+/** Its summary inside a sentence, without the mark the agent may have ended it with. */
+const inASentence = ({ summary }: Pick<Finding, "summary">) => summary.replace(/[.?!]$/, "");
+
+/** Its summary as a sentence of its own. */
+const asASentence = ({ summary }: Pick<Finding, "summary">) => (/[.?!]$/.test(summary) ? summary : `${summary}.`);
 
 /** A finding left for a person, as the stop's reason and the verdict's `## Stops` name it. */
-const withItsReason = ({ summary, stop }: Pick<Finding, "summary" | "stop">) =>
-  `${summary} (${stop ? STOP_REASONS[stop] : "no reason given"})`;
+const withItsReason = (finding: Stopping) => `${inASentence(finding)} (${STOP_REASONS[finding.stop]})`;
+
+const NO_OPTION = "The review named no option.";
+
+/** What introduces the option the factory proposes to a person. */
+const WOULD_TAKE = "The factory would take";
+
+/** The findings as a stop lists them, each with the option the factory would take. */
+const withOptions = <F extends Finding>(findings: F[], named: (finding: F) => string) =>
+  findings.map((finding) => `- ${named(finding)} ${finding.answer ? `${WOULD_TAKE}: ${finding.answer}` : NO_OPTION}`).join("\n");
 
 /**
- * What a review's result says, whatever CI does. `fixed`: it fixed serious
- * findings, so its fixes need a fresh review. The reason starts a sentence for
- * `stop` and `passed`, and goes inside one for `fixed`.
+ * What a review's result says, whatever CI does. `left`: it left findings for
+ * the implementer. `fixed`: it fixed serious findings, so its fixes need a
+ * fresh review. The reason starts a sentence for `stop` and `passed`, and goes
+ * inside one for `left` and `fixed`.
  */
 export type Judged =
   | { verdict: "stop"; reason: string }
+  | { verdict: "left"; reason: string; findings: Finding[] }
   | { verdict: "fixed"; reason: string; fixed: string }
   | { verdict: "passed"; reason: string; risk: Risk | null; door: Door | null };
 
@@ -97,7 +122,18 @@ export function judge(review: ReviewResult | null): Judged {
   if (left.length > 0) {
     return {
       verdict: "stop",
-      reason: `The ${reviewOf} left ${count(left.length, "finding")} for a person: ${left.map(withItsReason).join("; ")}.`,
+      reason:
+        `The ${reviewOf} left ${count(left.length, "finding")} for a person:\n\n` + withOptions(left, (finding) => `${withItsReason(finding)}.`),
+    };
+  }
+  const forTheImplementer = review.findings.filter(leftForTheImplementer);
+  if (forTheImplementer.length > 0) {
+    return {
+      verdict: "left",
+      reason:
+        `${reviewOf} left ${count(forTheImplementer.length, "finding")} for the implementer: ` +
+        forTheImplementer.map(inASentence).join("; "),
+      findings: forTheImplementer,
     };
   }
   const serious = review.findings.filter((finding) => finding.severity === "serious");
@@ -105,7 +141,7 @@ export function judge(review: ReviewResult | null): Judged {
     return {
       verdict: "fixed",
       reason: `${reviewOf} fixed ${count(serious.length, "serious finding")}`,
-      fixed: serious.map((finding) => finding.summary).join("; "),
+      fixed: serious.map(inASentence).join("; "),
     };
   }
   // The result comes from the agent's job, so only a known risk or door counts.
@@ -115,26 +151,47 @@ export function judge(review: ReviewResult | null): Judged {
     risk ? `Risk: ${risk.value}. ${risk.reason}` : "Risk: not stated, so the review cannot count as low risk.",
     door ? `Door: ${door.value}. ${door.reason}` : "Door: not stated, so the review cannot count as a two-way door.",
   ].join("\n");
-  const fixedMinor = review.findings.filter((finding) => finding.fixed).length;
   const found =
     review.findings.length === 0
       ? `The ${reviewOf} found nothing.`
       : `The ${reviewOf} found nothing serious: ` +
-        `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`;
+        `${count(review.findings.length, "minor finding")}, all fixed.`;
   return { verdict: "passed", risk: risk?.value ?? null, door: door?.value ?? null, reason: `${found}\n\n${judged}` };
 }
+
+/** How the comment that starts the implementer on a review's findings ends. */
+export const BUILDS_ITS_ANSWERS = "so the implementer builds its answers, then a fresh review checks the result.";
 
 /** What follows on a spec's pull request or a person's; on a single ticket's, after-review.ts decides. */
 export function nextLoopStep(facts: LoopFacts): LoopStep {
   const { review } = facts;
   const judged = judge(review);
   if (judged.verdict === "stop" || !review) return { action: "stop", reason: judged.reason };
-  if (judged.verdict === "fixed") {
+  if (judged.verdict === "left" && !facts.implementerFollows) {
+    return {
+      action: "stop",
+      reason:
+        `The review of ${short(review.reviewedCommit)} left ${count(judged.findings.length, "finding")}, and no implementer ` +
+        `starts by itself on this pull request:\n\n${withOptions(judged.findings, asASentence)}`,
+    };
+  }
+  if (judged.verdict === "fixed" || judged.verdict === "left") {
     const rounds = roundsUsed(facts);
     if (rounds.length >= EXTRA_ROUNDS) {
-      return roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: fixed ${judged.fixed}, now at ${short(review.head)}.`);
+      return judged.verdict === "fixed"
+        ? roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: fixed ${judged.fixed}, now at ${short(review.head)}.`)
+        : roundsUsedUp(rounds, `the ${judged.reason}`, "This review: its verdict lists them.");
     }
     const round = rounds.length + 1;
+    if (judged.verdict === "left") {
+      return {
+        action: "review-again",
+        round,
+        label: IMPLEMENT,
+        marker: roundMarker("review", IMPLEMENT),
+        reason: `Round ${round} of ${EXTRA_ROUNDS}: the ${judged.reason}, ${BUILDS_ITS_ANSWERS}`,
+      };
+    }
     return {
       action: "review-again",
       round,
@@ -154,33 +211,47 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
 export interface VerdictFinding extends Finding {
   path: string | null;
   line: number | null;
-  /** The inline comment: the rule or spec line it breaks, and what to do instead. */
+  /** The inline comment: the rule or spec line it breaks, or what is open. */
   body: string | null;
 }
 
-/**
- * The verdict with its `## Stops` section made from the findings left for a
- * person, so a stop is never only in its text: in place of the agent's own
- * section, or else before the retro's list, or at the end.
- */
-export function withStops(verdict: string, findings: VerdictFinding[]): string {
-  const left = findings.filter(leftForAPerson);
-  const items = left.map((finding) => {
-    const where = finding.path ? ` \`${finding.path}${finding.line ? `:${finding.line}` : ""}\`` : "";
-    const body = finding.body ? `\n\n${finding.body.replace(/^/gm, "  ")}` : "";
-    return `- ${withItsReason(finding)}${where}${body}`;
-  });
-  const section = ["## Stops", "", ...(items.length > 0 ? items : ["None."]), ""];
-  const lines = verdict.split("\n");
-  const start = lines.findIndex((line) => /^## Stops\s*$/.test(line));
-  if (start >= 0) {
-    const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
-    return [...lines.slice(0, start), ...section, ...lines.slice(next >= 0 ? next : lines.length)].join("\n");
-  }
-  const retro = lines.findIndex((line) => line.startsWith("## Rules this review wanted"));
-  if (retro >= 0) return [...lines.slice(0, retro), ...section, ...lines.slice(retro)].join("\n");
-  return [verdict.replace(/\n*$/, ""), "", ...section].join("\n");
+/** What a finding left says under its summary: its comment, then the answer or the option. The inline comment is the same text. */
+export function commentOn({ body, stop, answer }: VerdictFinding): string {
+  const label = stop ? WOULD_TAKE : "Answer";
+  const last = answer ? `**${label}:** ${answer}` : stop ? NO_OPTION : null;
+  return [body, last].filter((part) => part !== null).join("\n\n");
 }
+
+/**
+ * The verdict with its `## For the implementer` and `## Stops` sections made
+ * from the findings left, so what the next step works from is never only in the
+ * agent's own text: in place of its own sections, before the retro's list or
+ * at the end.
+ */
+export function withFindingsLeft(verdict: string, findings: VerdictFinding[]): string {
+  const item = (finding: VerdictFinding, name: string) => {
+    const where = finding.path ? ` \`${finding.path}${finding.line ? `:${finding.line}` : ""}\`` : "";
+    const comment = commentOn(finding);
+    return `- ${name}${where}${comment ? `\n\n${comment.replace(/^(?=.)/gm, "  ")}` : ""}`;
+  };
+  const section = (heading: string, items: string[]) => [heading, "", ...(items.length > 0 ? items : ["None."]), ""];
+  const sections = [
+    ...section(FOR_THE_IMPLEMENTER, findings.filter(leftForTheImplementer).map((finding) => item(finding, finding.summary))),
+    ...section(STOPS, findings.flatMap((finding) => (leftForAPerson(finding) ? [item(finding, withItsReason(finding))] : []))),
+  ];
+  let ours = false;
+  const lines = verdict.split("\n").filter((line) => {
+    if (line.startsWith("## ")) ours = [FOR_THE_IMPLEMENTER, STOPS].includes(line.trim());
+    return !ours;
+  });
+  const retro = lines.findIndex((line) => line.startsWith("## Rules this review wanted"));
+  const [before, after] = retro >= 0 ? [lines.slice(0, retro), lines.slice(retro)] : [lines, []];
+  const start = before.join("\n").trimEnd();
+  return [...(start ? [start, ""] : []), ...sections, ...after].join("\n");
+}
+
+const FOR_THE_IMPLEMENTER = "## For the implementer";
+const STOPS = "## Stops";
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -224,12 +295,12 @@ export function roundsUsed(history: PullRequestHistory): Round[] {
   return rounds;
 }
 
-/** The stop once the extra rounds are used up: what happened again, each round, and this one. */
-export function roundsUsedUp(rounds: Pick<Round, "summary">[], again: string, last: string): { action: "stop"; reason: string } {
+/** The stop once the extra rounds are used up: why another was needed, each round, and this one. */
+export function roundsUsedUp(rounds: Pick<Round, "summary">[], why: string, last: string): { action: "stop"; reason: string } {
   return {
     action: "stop",
     reason: [
-      `The ${EXTRA_ROUNDS} extra rounds are used up, and ${again}, so a person takes over. The rounds:`,
+      `The ${EXTRA_ROUNDS} extra rounds are used up, and ${why}, so a person takes over. The rounds:`,
       "",
       ...rounds.map((round) => `- ${round.summary}`),
       `- ${last}`,
