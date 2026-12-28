@@ -59,6 +59,8 @@ Each workflow's header says what differs for it: where the commits go, its fallb
 
 Agents read comments as instructions, so they get only [the ones that count](software-factory-review-loop.md#whose-comments-an-agent-reads). A status line under your name would look like your answer. The bot's account tells them apart without a mark in the text: `GITHUB_TOKEN` writes as it, and no workflow gives an agent's job one that may write. Nothing is decided by a comment's wording.
 
+One status line is still yours: that a pull request merged. [Every closed one is locked](../adr/0017-issues-and-pull-requests-are-locked.md), GitHub lets the bot comment on a locked issue but not on a locked pull request, and no agent reads a merged one.
+
 ## Stop reasons
 
 Explore and review read this section. When a ticket or spec leaves something open, they take the smallest fix that meets its goal and can be undone (AGENTS.md, "Choosing a fix") themselves, and list it under **Assumptions** in their comment or verdict, where you can correct it: one line each, the choice, the option taken and why it is the smallest. When the code has to change for a review's answer, it goes [to the implementer](software-factory-review-loop.md#what-the-review-does-with-a-finding) instead. An option that cannot be undone is a one-way door, below. They stop for a person only for one of these reasons:

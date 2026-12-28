@@ -58,7 +58,7 @@ name: Agent — Merge A Pull Request
 #   secrets.FACTORY_PAT — merges and labels, on the steps that do.
 #     A merge made with GITHUB_TOKEN would start no CI on `main`.
 #   secrets.GITHUB_TOKEN — supplied by Actions, reads, and comments as
-#     github-actions[bot].
+#     github-actions[bot], except on a merged pull request.
 #   The `agent:merge` label: scripts/create-github-labels.
 #
 # WHOSE COPY RUNS
@@ -315,7 +315,11 @@ jobs:
             if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
             printf '[Logs](%s).\n' "$RUN_URL"
           } > "$RUNNER_TEMP/report.md"
-          if ! GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"; then
+          # lock-conversations.yml locks a merged one, and GitHub then refuses GITHUB_TOKEN, whatever its permissions.
+          # No agent reads a merged pull request's comments.
+          comment_token="$ACTIONS_TOKEN"
+          if [ "$state" = "MERGED" ]; then comment_token="$GH_TOKEN"; fi
+          if ! GH_TOKEN="$comment_token" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"; then
             [ "$state" = "MERGED" ] || exit 1
             echo "::warning::It merged, but the comment saying so could not be posted; the error is above."
           fi

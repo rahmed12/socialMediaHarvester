@@ -330,8 +330,8 @@ test("a cancelled run puts needs-a-human on, naming the step that stopped", (t) 
   assert.match(run.comments, /^Waiting for CI and merging was cancelled/);
 });
 
-test("a merge is commented on; a run lost after its merge says nothing", (t) => {
-  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, ["actions: pr comment 900"]);
+test("a merge is commented on, by who may on a locked one; a run lost after it says nothing", (t) => {
+  assert.deepEqual(finish(t, { ACTION: "merge", REASON: "Merged." }, { state: "MERGED" }).calls, ["pat: pr comment 900"]);
   assert.deepEqual(finish(t, { JOB_RESULT: "failure" }, { state: "MERGED" }).calls, []);
 });
 
