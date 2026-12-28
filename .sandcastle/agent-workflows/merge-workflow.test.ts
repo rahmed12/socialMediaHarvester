@@ -219,11 +219,12 @@ test("the maintainer's label takes needs-a-human off at once, before CI ended, a
   assert.deepEqual(wait(t, [answered], { APPROVED: HEAD }).calls, []);
 });
 
-test("a needs-a-human that will not come off ends the run, and merges nothing", (t) => {
+test("a needs-a-human that will not come off ends the run at the first try, and merges nothing", (t) => {
   const run = wait(t, [{ labels: ["agent:merge", "needs-a-human"], added: ["needs-a-human", "agent:merge"] }], { UNPARK_FAILS: "1" });
 
-  assert.notEqual(run.status, 0);
-  assert.deepEqual(run.calls.filter((call) => call.includes("merge 900")), []);
+  // Not `notEqual(0)`: a step that ignores the failure tries again until the time limit, which is no 0 either.
+  assert.equal(run.status, 1);
+  assert.deepEqual(run.calls, [UNPARK]);
 });
 
 test("a label turned away leaves needs-a-human on", (t) => {
