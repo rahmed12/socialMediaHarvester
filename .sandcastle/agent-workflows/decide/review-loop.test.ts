@@ -32,6 +32,7 @@ function facts(overrides: Partial<LoopFacts> = {}): LoopFacts {
     review: review(),
     labelsAdded: [{ label: REVIEW, at: "2026-12-23T10:00:00Z" }],
     comments: [],
+    implementerFollows: true,
     ...overrides,
   };
 }
@@ -146,6 +147,30 @@ describe("a finding the review left for the implementer", () => {
         "Round 1 of 2: the review of a1b2c3d left 1 finding for the implementer: Which code for a gone post, so the implementer " +
         "builds its answers, then a fresh review checks the result.",
     });
+  });
+});
+
+describe("a finding left where no implementer follows", () => {
+  test("stops for a person with each finding and the option the factory would take, and starts nothing", () => {
+    const findings = [
+      minor("Which code for a gone post.", { fixed: false, answer: "Answer 404." }),
+      serious("An empty title is stored", { fixed: false, answer: "Refuse it with 400." }),
+      serious("A null id throws"),
+    ];
+
+    assert.deepEqual(nextLoopStep(facts({ implementerFollows: false, review: review({ findings }) })), {
+      action: "stop",
+      reason:
+        "The review of a1b2c3d left 2 findings, and no implementer starts by itself on this pull request:\n\n" +
+        "- Which code for a gone post. The factory would take: Answer 404.\n" +
+        "- An empty title is stored. The factory would take: Refuse it with 400.",
+    });
+  });
+
+  test("a serious finding the review fixed still gets a fresh review", () => {
+    const step = nextLoopStep(facts({ implementerFollows: false, review: review({ findings: [serious("A null id throws")] }) }));
+
+    assert.equal(step.action === "review-again" && step.label, REVIEW);
   });
 });
 

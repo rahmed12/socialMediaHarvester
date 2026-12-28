@@ -60,6 +60,8 @@ export interface ReviewResult {
 }
 
 export interface LoopFacts extends PullRequestHistory {
+  /** Whether a finding left for the implementer starts one: only on the factory's own work (isTheFactorysToChange, chain.ts). */
+  implementerFollows: boolean;
   /** The result of the review this run just finished. */
   review: ReviewResult | null;
 }
@@ -91,6 +93,13 @@ const withItsReason = (finding: Stopping) => `${inASentence(finding)} (${STOP_RE
 
 const NO_OPTION = "The review named no option.";
 
+/** What introduces the option the factory proposes to a person. */
+const WOULD_TAKE = "The factory would take";
+
+/** The findings as a stop lists them, each with the option the factory would take. */
+const withOptions = <F extends Finding>(findings: F[], named: (finding: F) => string) =>
+  findings.map((finding) => `- ${named(finding)}. ${finding.answer ? `${WOULD_TAKE}: ${finding.answer}` : NO_OPTION}`).join("\n");
+
 /**
  * What a review's result says, whatever CI does. `left`: it left findings for
  * the implementer. `fixed`: it fixed serious findings, so its fixes need a
@@ -99,7 +108,7 @@ const NO_OPTION = "The review named no option.";
  */
 export type Judged =
   | { verdict: "stop"; reason: string }
-  | { verdict: "left"; reason: string }
+  | { verdict: "left"; reason: string; findings: Finding[] }
   | { verdict: "fixed"; reason: string; fixed: string }
   | { verdict: "passed"; reason: string; risk: Risk | null; door: Door | null };
 
@@ -111,10 +120,7 @@ export function judge(review: ReviewResult | null): Judged {
     return {
       verdict: "stop",
       reason:
-        `The ${reviewOf} left ${count(left.length, "finding")} for a person:\n\n` +
-        left
-          .map((finding) => `- ${withItsReason(finding)}. ${finding.answer ? `The factory would take: ${finding.answer}` : NO_OPTION}`)
-          .join("\n"),
+        `The ${reviewOf} left ${count(left.length, "finding")} for a person:\n\n` + withOptions(left, withItsReason),
     };
   }
   const forTheImplementer = review.findings.filter(leftForTheImplementer);
@@ -124,6 +130,7 @@ export function judge(review: ReviewResult | null): Judged {
       reason:
         `${reviewOf} left ${count(forTheImplementer.length, "finding")} for the implementer: ` +
         forTheImplementer.map(inASentence).join("; "),
+      findings: forTheImplementer,
     };
   }
   const serious = review.findings.filter((finding) => finding.severity === "serious");
@@ -157,6 +164,14 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
   const { review } = facts;
   const judged = judge(review);
   if (judged.verdict === "stop" || !review) return { action: "stop", reason: judged.reason };
+  if (judged.verdict === "left" && !facts.implementerFollows) {
+    return {
+      action: "stop",
+      reason:
+        `The review of ${short(review.reviewedCommit)} left ${count(judged.findings.length, "finding")}, and no implementer ` +
+        `starts by itself on this pull request:\n\n${withOptions(judged.findings, inASentence)}`,
+    };
+  }
   if (judged.verdict === "fixed" || judged.verdict === "left") {
     const rounds = roundsUsed(facts);
     if (rounds.length >= EXTRA_ROUNDS) {
@@ -198,7 +213,7 @@ export interface VerdictFinding extends Finding {
 
 /** What a finding left says under its summary: its comment, then the answer or the option. The inline comment is the same text. */
 export function commentOn({ body, stop, answer }: VerdictFinding): string {
-  const label = stop ? "The factory would take" : "Answer";
+  const label = stop ? WOULD_TAKE : "Answer";
   const last = answer ? `**${label}:** ${answer}` : stop ? NO_OPTION : null;
   return [body, last].filter((part) => part !== null).join("\n\n");
 }

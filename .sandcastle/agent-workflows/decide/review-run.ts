@@ -3,16 +3,17 @@
 // and otherwise whatever that outcome means: review-loop.ts says it, or on a
 // single ticket's pull request after-review.ts, once CI has ended.
 import { type AfterReview, pushedSince } from "./after-review.ts";
-import { conflict, isSingleTickets, triesSoFar, whyLeftToOthers } from "./chain.ts";
+import { conflict, isSingleTickets, isTheFactorysToChange, triesSoFar, whyLeftToOthers } from "./chain.ts";
 import { FACTORY_BRANCH_PREFIX, IMPLEMENT, REVIEW, short } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 import type { ResultPullRequest } from "./results.ts";
 import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
+import { specOfBranch } from "./spec-step.ts";
 
 /** A job's result as GitHub Actions reports it in `needs.<job>.result`. */
 export type JobResult = "success" | "failure" | "cancelled" | "skipped";
 
-export interface ReviewRunFacts extends LoopFacts {
+export interface ReviewRunFacts extends Omit<LoopFacts, "implementerFollows"> {
   jobs: { claim: JobResult; review: JobResult; push: JobResult };
   /** The push action's answer; decision is null when it never answered. */
   push: { decision: PushAnswer["action"] | "nothing" | null; reason: string; fallback: boolean; fallbackUrl: string };
@@ -39,7 +40,7 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterRevi
   const cutShort = whyCutShort(facts);
   if (isSingleTickets(facts.pullRequest)) return afterSingleTickets(facts, cutShort);
   if (cutShort) return cutShort;
-  const step = nextLoopStep(facts);
+  const step = nextLoopStep({ ...facts, implementerFollows: isTheFactorysToChange(facts.pullRequest) });
   if (step.action === "pass") {
     const ready = !facts.branch.startsWith(FACTORY_BRANCH_PREFIX);
     const next = ready
@@ -49,10 +50,12 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterRevi
     return { ...step, ready, reason: `${step.reason}\n\n${next}` };
   }
   if (step.action !== "stop") return step;
-  return {
-    action: "stop",
-    reason: `${step.reason}\n\nSettle it, then re-add \`${REVIEW}\`: a label you add starts the round count again.`,
-  };
+  const goOn =
+    specOfBranch(facts.pullRequest.headRefName) === null
+      ? `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to have it changed, or \`${REVIEW}\` for a fresh review. A`
+      : // Where agent:implement is declined (may-start.ts).
+        `Settle it, then re-add \`${REVIEW}\`: a`;
+  return { action: "stop", reason: `${step.reason}\n\n${goOn} label you add starts the round count again.` };
 }
 
 /** A single ticket's: carry out what the wait for CI ended on, unless something changed since its last look. */

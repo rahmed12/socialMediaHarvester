@@ -59,7 +59,8 @@ name: Agent — Act On A Pull Request's CI Result
 #
 # A CAUTION THAT COMES WITH IT
 #   The log is the output of the branch's code, and the comment hands it to
-#   the implementer as feedback from a person with write access. It goes to
+#   the implementer as the factory's own: of a PR's comments, its run reads
+#   only the repository owner's and those of FACTORY_PAT's account. It goes to
 #   GitHub as a file, never into a script, and only on the factory's own
 #   branches, whose code only the factory and people with write access wrote.
 #   `pull_request_target` runs with this repository's secrets, for a fork's

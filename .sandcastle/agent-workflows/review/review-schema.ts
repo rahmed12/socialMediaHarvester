@@ -5,9 +5,9 @@ import { STOP_REASONS, type StopReason } from "../decide/review-loop.ts";
 const stopReasons = Object.keys(STOP_REASONS) as [StopReason, ...StopReason[]];
 
 // Every finding the review made, fixed or left, and its judgement of the
-// change as a whole. The decision module decides from the severities whether
-// the pull request passes, goes to the implementer, gets a fresh review or
-// stops for a person, and
+// change as a whole. The decision module decides from what was fixed, what was
+// left and why, whether the pull request passes, goes to the implementer, gets
+// a fresh review or stops for a person, and
 // from the risk and the door whether a passing one may merge itself; the
 // workflow posts each finding left on a line of the diff as an inline
 // comment there.
@@ -40,7 +40,7 @@ export const reviewSchema = z
             .nullable()
             .describe(
               "For a finding you left, one or two sentences. For the implementer: what to build, as you decided it. " +
-                "For a person: the option you would take, so they can answer it in one line. null for a fixed one."
+                "For a person: the option you would take, so they can answer it in one line. null only for a fixed one."
             ),
           path: z
             .string()
@@ -67,6 +67,11 @@ export const reviewSchema = z
               "For a finding you left: the inline comment, in Markdown: the rule or spec line it breaks, or what " +
                 "is open. `answer` is added below it. null for a fixed one."
             ),
+        })
+        // Refused, so the agent is asked again: left without one, nobody would know what to build or to say yes to.
+        .refine(({ fixed, answer }) => fixed || answer !== null, {
+          path: ["answer"],
+          error: "`answer` is required for a finding you left: what to build, or the option you would take.",
         })
       )
       .describe("One entry per finding, fixed or left, worst first. Empty is fine."),

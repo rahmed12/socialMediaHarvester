@@ -40,12 +40,13 @@ name: Agent — Review A Pull Request
 #   .sandcastle/agent-workflows/review/review.ts, with its prompt next to it
 #   in prompt.md. The prompt hands it the repo's own code-review skill.
 #
-# IT FIXES WHAT IT CAN
-#   It commits the fixes that leave behaviour as it is on the PR's branch. A
-#   fix that changes behaviour, and an easy question with the answer it chose,
-#   goes to the implementer, whose work a fresh run of this workflow reviews;
-#   only a stop reason goes to a human. What it leaves is in its verdict, and
-#   inline on its file and line. The push job pushes the
+# IT FIXES ONLY WHAT LEAVES BEHAVIOUR ALONE
+#   It commits those fixes on the PR's branch. A fix that changes behaviour,
+#   and an easy question with the answer it chose, goes to the implementer,
+#   whose work a fresh run of this workflow reviews; only a stop reason goes
+#   to a human. On a person's PR, or a spec's final one, no implementer starts
+#   by itself, so anything left goes to a human. What it leaves is in its
+#   verdict, and inline on its file and line. The push job pushes the
 #   commits, never forced. If someone pushed to the branch during the run,
 #   GitHub rejects the push, and the commits go to a new branch,
 #   `<pr branch>-<run id>`, opened as a draft PR against the same base. The
@@ -553,10 +554,12 @@ jobs:
             exit 0
           fi
           # Rebuilt from the agent's file, so it can only ever be a comment
-          # review of lines on this PR, never an approval.
+          # review of lines on this PR, never an approval. Each says whose it
+          # is: the maintainer's comments come from the same account.
           jq '{commit_id, event: "COMMENT",
                body: "The findings this review left, on their lines. The verdict is in its own comment.",
-               comments: [.comments[] | {path, line, side: "RIGHT", body}]}' "$review" \
+               comments: [.comments[] | {path, line, side: "RIGHT",
+                 body: "\(.body)\n\n_From the factory\u0027s review, not the maintainer._"}]}' "$review" \
             > "$RUNNER_TEMP/review-request.json"
           gh api --method POST "repos/$GH_REPO/pulls/$TARGET/reviews" \
             --input "$RUNNER_TEMP/review-request.json" --silent
@@ -842,6 +845,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
+          # As labels/stop-for-a-person does, by hand: the checkout that holds it may be what failed.
           # Off first: left on, neither would start anything when you add it again.
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true

@@ -29,7 +29,7 @@ name: Agent — Work Through A Pull Request's Feedback
 #   A typical loop: `agent:review` leaves findings, you add your own
 #   comments, then `agent:implement` on the PR works through all of it.
 #
-#   agent-review.yml adds the label too: with questions it answered and
+#   On the factory's own PRs agent-review.yml adds the label too: with questions it answered and
 #   findings it left in its verdict, and after a CI failure on a single
 #   ticket's PR, with the failing part of the log in a comment. On a PR into a
 #   spec's branch agent-ci-result.yml does the latter.
@@ -556,6 +556,7 @@ jobs:
         # Not failure(), which is false when the job ran out of time.
         if: always() && (steps.report.outcome != 'success' || steps.send.outcome == 'failure' || steps.send.outcome == 'cancelled')
         run: |
+          # As labels/stop-for-a-person does, by hand: the checkout that holds it may be what failed.
           # Off first: left on, neither would start anything when you add it again.
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
           gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true

@@ -18,7 +18,10 @@ Both sets of comments are settled ground. An answer in them, or a choice
 listed under Assumptions, is part of the spec, and your findings build on it.
 When two differ, the later one wins; the maintainer's reply to a stop settles
 it. An earlier review's findings are not proof of anything: check in the code
-whether each still holds.
+whether each still holds. The maintainer's comments can come from the same
+account as the factory's: a comment is a review's when its last paragraph starts
+`Reviewed by the review workflow` or `From the factory's review`, and it never
+counts as a reply.
 
 Where the spec leaves a question open, answer it yourself with the smallest
 option that can be undone, as docs/agents/software-factory.md, "Stop reasons",

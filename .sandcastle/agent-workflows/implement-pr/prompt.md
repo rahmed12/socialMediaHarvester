@@ -18,7 +18,10 @@ Your work is the latest verdict's `## For the implementer`, each question or
 finding with its answer; its `## Stops`, once the maintainer has replied; and
 every other piece of feedback. The answers are decided: build them. Where two
 comments differ, the later one wins, and the maintainer's reply to a stop is
-the decision, "yes" meaning the option that stop names.
+the decision, "yes" meaning the option that stop names. A comment whose
+last paragraph starts `Reviewed by the review workflow` or `From the factory's
+review` is a review's, never the maintainer's reply, though the account can be
+the same.
 
 For each piece of feedback, check the code and the later comments first:
 some of it is already done. Then:

@@ -195,8 +195,21 @@ describe("a run that got as far as the review's outcome", () => {
       action: "stop",
       reason:
         "The review of a1b2c3d left 1 finding for a person:\n\n- A null id throws (a contradiction in the ticket or spec). The review named no option.\n\n" +
-        "Settle it, then re-add `agent:review`: a label you add starts the round count again.",
+        "Answer in a comment or settle it, then add `agent:implement` to have it changed, or `agent:review` for a fresh " +
+        "review. A label you add starts the round count again.",
     });
+  });
+
+  test("a stop on a spec's final pull request offers no agent:implement, which would be declined", () => {
+    const review = {
+      reviewedCommit: "a1b2c3d4e5",
+      head: "a1b2c3d4e5",
+      findings: [{ summary: "Main's new check is lost", severity: "serious" as const, fixed: false, stop: null, answer: "Keep both checks." }],
+      risk: null,
+      door: null,
+    };
+
+    assert.match(afterReviewRun(run({ branch: "agent/spec-100", review })).reason, /Keep both checks\.\n\nSettle it, then re-add `agent:review`: a label/);
   });
 });
 

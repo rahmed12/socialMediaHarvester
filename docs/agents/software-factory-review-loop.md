@@ -10,7 +10,7 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 
 | What the review and CI say | What follows |
 | --- | --- |
-| Nothing serious left, CI passed, and it is [small and safe](software-factory-merging.md#into-main) | It goes ready, and `agent:merge` merges exactly that commit |
+| Nothing left, CI passed, and it is [small and safe](software-factory-merging.md#into-main) | It goes ready, and `agent:merge` merges exactly that commit |
 | The same, but it is not small and safe | It goes ready for you, with a comment saying why. Merge it, or add `agent:merge` |
 | CI failed | `agent:implement`, with the failing part of the log in a comment; then a fresh review |
 | CI passed, and the review left [findings or answered questions](#what-the-review-does-with-a-finding) for the implementer | `agent:implement`; then a fresh review. When CI failed too, both are one try |
@@ -27,6 +27,8 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 - **It fixes it itself** when the fix leaves what the code does as it is: a typo, a name, a comment, a test.
 - **It leaves it for the implementer** when the fix changes what the code does, whatever its severity. An easy question the spec leaves open goes the same way when the code has to change for the answer: the review answers it with the smallest option that can be undone. Otherwise the answer is an assumption.
 - **It leaves it for you** only for a [stop reason](software-factory.md#stop-reasons).
+
+**Where no implementer follows.** Only on the factory's own work does a finding left for the implementer start one: on a single ticket's pull request, or on the factory's into a spec's branch (`isTheFactorysToChange`, `decide/chain.ts`). On any other, a person's or a spec's final one, it stops at `needs-a-human` with each finding and the option the factory would take, whatever the severity. On a person's, your own `agent:implement` still builds it.
 
 The verdict's `## For the implementer` and `## Stops` list each finding left with its answer or option, written from the review's structured result, never only by the agent (`withFindingsLeft`, `decide/review-loop.ts`). The implementer reads the verdict; so does the next review, by an agent that did not write the code, which takes the answers as settled.
 
@@ -47,12 +49,12 @@ A run that is cancelled or fails ends at `needs-a-human` too. While a run is on 
 
 ## A spec's pull requests
 
-Only serious findings and stops hold a pull request up, and every loop ends. The review marks each finding serious or minor, as its prompt (`review/prompt.md`) defines them, and its result records the commit it reviewed and the head after its own fixes. Once the run's jobs end, review's finish job asks the decision module's `review-run` question (`decide/review-run.ts`) and carries out the answer. A run that failed, was cancelled, was refused or went to a fallback branch stops for a person; otherwise the answer comes from the review's result and the rounds used (`decide/review-loop.ts`):
+A serious finding, fixed or not, or any finding left holds a pull request up, and every loop ends. A person's pull request, when `agent:review` goes on it, is reviewed this way too, but goes ready on a pass, and nothing reacts to its CI. The review marks each finding serious or minor, as its prompt (`review/prompt.md`) defines them, and its result records the commit it reviewed and the head after its own fixes. Once the run's jobs end, review's finish job asks the decision module's `review-run` question (`decide/review-run.ts`) and carries out the answer. A run that failed, was cancelled, was refused or went to a fallback branch stops for a person; otherwise the answer comes from the review's result and the rounds used (`decide/review-loop.ts`):
 
 - **Nothing serious and nothing left**: pass. The finish job records the commit the result is for, the head after the review's own fixes, with the risk and the door the review stated and their reasons (`review/prompt.md` defines both), in a comment tagged `factory:reviewed <sha> risk:<risk> door:<door>`, and CI on that commit decides what comes next (below).
 - **Serious findings, all fixed**: a fresh review in a new run, which sees none of this one. The finish job comments the round, then adds `agent:review` itself.
 - **A finding left with a [stop reason](software-factory.md#stop-reasons), whatever its severity**: `needs-a-human`.
-- **[A finding left for the implementer](#what-the-review-does-with-a-finding)**: a round too, announced the same way, with `agent:implement`. A fresh review follows its work.
+- **[A finding left for the implementer](#what-the-review-does-with-a-finding)**: a round too, announced the same way, with `agent:implement`. A fresh review follows its work. On a person's pull request or a spec's final one: `needs-a-human`.
 - **Serious findings fixed, or findings left, again after two extra rounds**: `needs-a-human`, with a summary of each round.
 
 ### What follows CI

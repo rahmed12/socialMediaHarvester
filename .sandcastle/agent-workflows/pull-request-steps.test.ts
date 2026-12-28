@@ -45,7 +45,8 @@ function runSteps(
   writeFileSync(join(root, "gh"), GH);
   chmodSync(join(root, "gh"), 0o755);
   for (const step of steps) {
-    writeFileSync(join(root, "step.sh"), stepScript(workflow, step));
+    // What the jobs hand each other is in /tmp there, and in this test's own folder here.
+    writeFileSync(join(root, "step.sh"), stepScript(workflow, step).replaceAll("/tmp/", `${root}/`));
     const run = spawnSync("bash", [join(root, "step.sh")], {
       cwd: repository,
       encoding: "utf8",
@@ -64,7 +65,7 @@ function runSteps(
     assert.equal(run.status, 0, run.stderr);
   }
   const written = (file: string) => (existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : "");
-  return { calls: written("calls"), body: written("body"), output: written("output") };
+  return { calls: written("calls"), body: written("body"), output: written("output"), reviewRequest: written("review-request.json") };
 }
 
 describe("the pull request opened for a review's rejected push", () => {
@@ -91,6 +92,13 @@ describe("the pull request opened for a review's rejected push", () => {
     assert.equal(ticketNamedIn(run.body), null);
     assert.doesNotMatch(run.calls, /--label points:/);
   });
+});
+
+test("an inline comment says it is the review's, since the maintainer's come from the same account", (t) => {
+  const comment = { path: "A.java", line: 3, side: "RIGHT", body: "Which code?\n\n**Answer:** Answer 404." };
+  const run = runSteps(t, "agent-review.yml", ["Post the inline comments"], { "review-comments.json": { commit_id: HEAD, comments: [comment] } }, { TARGET: "900" });
+
+  assert.deepEqual(JSON.parse(run.reviewRequest).comments, [{ ...comment, body: `${comment.body}\n\n_From the factory's review, not the maintainer._` }]);
 });
 
 describe("whether a label starts a run", () => {
