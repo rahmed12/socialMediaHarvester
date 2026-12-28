@@ -7,7 +7,7 @@ import { conflict, isSingleTickets, isTheFactorysToChange, triesSoFar, whyLeftTo
 import { FACTORY_BRANCH_PREFIX, IMPLEMENT, REVIEW, short } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 import type { ResultPullRequest } from "./results.ts";
-import { nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
+import { judge, nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
 import { specOfBranch } from "./spec-step.ts";
 
 /** A job's result as GitHub Actions reports it in `needs.<job>.result`. */
@@ -34,6 +34,7 @@ export type ReviewRunStep =
   | Exclude<LoopStep, { action: "pass" }>
   | (Extract<LoopStep, { action: "pass" }> & { ready: boolean });
 
+const GO_ON = `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to have it changed, or \`${REVIEW}\` for a fresh review.`;
 const RETRY = `Re-add \`${REVIEW}\` to retry.`;
 
 export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterReview {
@@ -49,10 +50,14 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterRevi
     // The reason ends with the risk and the door, a line each.
     return { ...step, ready, reason: `${step.reason}\n\n${next}` };
   }
-  if (step.action !== "stop") return step;
+  if (step.action !== "stop") {
+    const { labels } = facts.pullRequest;
+    const others = whyLeftToOthers({ labels, labelsAdded: facts.labelsAdded });
+    return others ? { action: "nothing", reason: others } : step;
+  }
   const goOn =
     specOfBranch(facts.pullRequest.headRefName) === null
-      ? `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to have it changed, or \`${REVIEW}\` for a fresh review. A`
+      ? `${GO_ON} A`
       : // Where agent:implement is declined (may-start.ts).
         `Settle it, then re-add \`${REVIEW}\`: a`;
   return { action: "stop", reason: `${step.reason}\n\n${goOn} label you add starts the round count again.` };
@@ -64,7 +69,8 @@ function afterSingleTickets(facts: ReviewRunFacts, cutShort: Stop | null): After
   if (pullRequest.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pullRequest.state.toLowerCase()}.` };
   if (cutShort) return cutShort;
   if (!facts.waited) {
-    return { action: "stop", reason: `The review is done, but waiting for CI after it failed, was cancelled or ran out of time. ${RETRY}` };
+    const reason = `The review is done, but waiting for CI after it failed, was cancelled or ran out of time. ${RETRY}`;
+    return { action: "stop", reason: [reason, ...leftBesides(facts, reason)].join("\n\n") };
   }
   const waited = sinceTheWait(facts, facts.waited);
   if (waited.action !== "stop") return waited;
@@ -73,10 +79,18 @@ function afterSingleTickets(facts: ReviewRunFacts, cutShort: Stop | null): After
     ...waited,
     reason: [
       waited.reason,
+      ...leftBesides(facts, waited.reason),
       ...(tries.length > 0 ? [tries.map((line) => `- ${line}`).join("\n")] : []),
-      `Answer in a comment or settle it, then add \`${IMPLEMENT}\` to have it changed, or \`${REVIEW}\` for a fresh review. The tries start again.`,
+      `${GO_ON} The tries start again.`,
     ].join("\n\n"),
   };
+}
+
+/** What the review left for the implementer, when a stop for something else does not say it. */
+function leftBesides({ review }: ReviewRunFacts, reason: string): string[] {
+  const judged = judge(review);
+  if (judged.verdict !== "left" || reason.includes(judged.reason)) return [];
+  return [`The ${judged.reason}. To have its answers built once this is settled, add \`${IMPLEMENT}\`.`];
 }
 
 /** The wait's answer, or another when the pull request changed in the half minute since. */

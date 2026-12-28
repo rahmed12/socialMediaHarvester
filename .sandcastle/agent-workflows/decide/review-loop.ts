@@ -85,8 +85,11 @@ const leftForAPerson = (finding: Finding): finding is Stopping => !finding.fixed
 /** One it left for the implementer: anything else it did not fix. */
 const leftForTheImplementer = ({ fixed, stop }: Finding) => !fixed && stop === null;
 
-/** Its summary inside a sentence, without the full stop the agent may have ended it with. */
-const inASentence = ({ summary }: Pick<Finding, "summary">) => summary.replace(/\.$/, "");
+/** Its summary inside a sentence, without the mark the agent may have ended it with. */
+const inASentence = ({ summary }: Pick<Finding, "summary">) => summary.replace(/[.?!]$/, "");
+
+/** Its summary as a sentence of its own. */
+const asASentence = ({ summary }: Pick<Finding, "summary">) => (/[.?!]$/.test(summary) ? summary : `${summary}.`);
 
 /** A finding left for a person, as the stop's reason and the verdict's `## Stops` name it. */
 const withItsReason = (finding: Stopping) => `${inASentence(finding)} (${STOP_REASONS[finding.stop]})`;
@@ -98,7 +101,7 @@ const WOULD_TAKE = "The factory would take";
 
 /** The findings as a stop lists them, each with the option the factory would take. */
 const withOptions = <F extends Finding>(findings: F[], named: (finding: F) => string) =>
-  findings.map((finding) => `- ${named(finding)}. ${finding.answer ? `${WOULD_TAKE}: ${finding.answer}` : NO_OPTION}`).join("\n");
+  findings.map((finding) => `- ${named(finding)} ${finding.answer ? `${WOULD_TAKE}: ${finding.answer}` : NO_OPTION}`).join("\n");
 
 /**
  * What a review's result says, whatever CI does. `left`: it left findings for
@@ -120,7 +123,7 @@ export function judge(review: ReviewResult | null): Judged {
     return {
       verdict: "stop",
       reason:
-        `The ${reviewOf} left ${count(left.length, "finding")} for a person:\n\n` + withOptions(left, withItsReason),
+        `The ${reviewOf} left ${count(left.length, "finding")} for a person:\n\n` + withOptions(left, (finding) => `${withItsReason(finding)}.`),
     };
   }
   const forTheImplementer = review.findings.filter(leftForTheImplementer);
@@ -169,14 +172,15 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
       action: "stop",
       reason:
         `The review of ${short(review.reviewedCommit)} left ${count(judged.findings.length, "finding")}, and no implementer ` +
-        `starts by itself on this pull request:\n\n${withOptions(judged.findings, inASentence)}`,
+        `starts by itself on this pull request:\n\n${withOptions(judged.findings, asASentence)}`,
     };
   }
   if (judged.verdict === "fixed" || judged.verdict === "left") {
     const rounds = roundsUsed(facts);
     if (rounds.length >= EXTRA_ROUNDS) {
-      const last = judged.verdict === "fixed" ? `fixed ${judged.fixed}, now at ${short(review.head)}` : "its verdict lists them";
-      return roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: ${last}.`);
+      return judged.verdict === "fixed"
+        ? roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: fixed ${judged.fixed}, now at ${short(review.head)}.`)
+        : roundsUsedUp(rounds, `the ${judged.reason}`, "This review: its verdict lists them.");
     }
     const round = rounds.length + 1;
     if (judged.verdict === "left") {
@@ -291,12 +295,12 @@ export function roundsUsed(history: PullRequestHistory): Round[] {
   return rounds;
 }
 
-/** The stop once the extra rounds are used up: what happened again, each round, and this one. */
-export function roundsUsedUp(rounds: Pick<Round, "summary">[], again: string, last: string): { action: "stop"; reason: string } {
+/** The stop once the extra rounds are used up: why another was needed, each round, and this one. */
+export function roundsUsedUp(rounds: Pick<Round, "summary">[], why: string, last: string): { action: "stop"; reason: string } {
   return {
     action: "stop",
     reason: [
-      `The ${EXTRA_ROUNDS} extra rounds are used up, and ${again}, so a person takes over. The rounds:`,
+      `The ${EXTRA_ROUNDS} extra rounds are used up, and ${why}, so a person takes over. The rounds:`,
       "",
       ...rounds.map((round) => `- ${round.summary}`),
       `- ${last}`,

@@ -17,7 +17,7 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 | CI passed, and the review only fixed something serious | `agent:review`, for a fresh review |
 | A commit was pushed after the review | `agent:review`, since nobody reviewed that commit |
 | A [stop reason](software-factory.md#stop-reasons) | `needs-a-human` at once, before CI has ended, with the reason and the option the factory would take |
-| A conflict with the base; GitHub starts nothing on one | `needs-a-human`: settle it on the branch, then add `agent:review` |
+| A conflict with the base; GitHub starts nothing on one | `needs-a-human`: settle it on the branch, then add `agent:review`, or `agent:implement` for findings the review left, which the comment names |
 | CI that never starts, never ends or ends without a result (`decide/ci-wait.ts` has the limits) | `needs-a-human`, saying which |
 | Any of the above that needs another try after the third | `needs-a-human`, listing what each try was for |
 | `needs-a-human`, `agent:implement` or `agent:review` went on meanwhile | Nothing more from this run: a person or that label's own run goes on |
@@ -54,8 +54,9 @@ A serious finding, fixed or not, or any finding left holds a pull request up, an
 - **Nothing serious and nothing left**: pass. The finish job records the commit the result is for, the head after the review's own fixes, with the risk and the door the review stated and their reasons (`review/prompt.md` defines both), in a comment tagged `factory:reviewed <sha> risk:<risk> door:<door>`, and CI on that commit decides what comes next (below).
 - **Serious findings, all fixed**: a fresh review in a new run, which sees none of this one. The finish job comments the round, then adds `agent:review` itself.
 - **A finding left with a [stop reason](software-factory.md#stop-reasons), whatever its severity**: `needs-a-human`.
-- **[A finding left for the implementer](#what-the-review-does-with-a-finding)**: a round too, announced the same way, with `agent:implement`. A fresh review follows its work. On a person's pull request or a spec's final one: `needs-a-human`.
+- **[A finding left for the implementer](#what-the-review-does-with-a-finding)**: a round too, announced the same way, with `agent:implement`. A fresh review follows its work.
 - **Serious findings fixed, or findings left, again after two extra rounds**: `needs-a-human`, with a summary of each round.
+- **`needs-a-human`, `agent:implement` or `agent:review` went on during the run**: no round, and no label from this run. A stop you add stays.
 
 ### What follows CI
 

@@ -167,6 +167,14 @@ describe("a finding left where no implementer follows", () => {
     });
   });
 
+  test("a question left has one mark at its end, not two", () => {
+    const findings = [minor("Which order for equal posts?", { fixed: false, answer: "By id." })];
+    const reason = (overrides: Partial<LoopFacts>) => nextLoopStep(facts({ review: review({ findings }), ...overrides })).reason;
+
+    assert.match(reason({ implementerFollows: false }), /\n- Which order for equal posts\? The factory would take: By id\.$/);
+    assert.match(reason({}), /for the implementer: Which order for equal posts, so the implementer/);
+  });
+
   test("a serious finding the review fixed still gets a fresh review", () => {
     const step = nextLoopStep(facts({ implementerFollows: false, review: review({ findings: [serious("A null id throws")] }) }));
 
@@ -332,6 +340,19 @@ describe("rounds", () => {
         "- This review: fixed A null post id throws, now at f00dfee.",
       ].join("\n"),
     });
+  });
+
+  test("after two extra rounds, a finding left stops the same way, in a sentence that still reads", () => {
+    const findings = [minor("Which order for equal posts?", { fixed: false, answer: "By id." })];
+    const { action, reason } = nextLoopStep(
+      facts({ review: review({ findings }), labelsAdded: [personLabel, first.label, second.label], comments: [first.comment, second.comment] }),
+    );
+
+    assert.equal(action, "stop");
+    assert.match(
+      reason,
+      /^The 2 extra rounds are used up, and the review of a1b2c3d left 1 finding for the implementer: Which order for equal posts, so a person takes over\./,
+    );
   });
 
   test("a CI fix the factory started is a round too, counted with the reviews", () => {

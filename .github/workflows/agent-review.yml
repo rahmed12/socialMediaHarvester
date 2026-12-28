@@ -742,7 +742,8 @@ jobs:
         # is started with the commit that passed: a run the label starts takes
         # it for the maintainer's and merges whatever CI passes on.
         #
-        # On any other, `pass`, `review-again` or `stop`. The next round is announced in a comment before its label goes on:
+        # On any other, `pass`, `review-again`, `nothing` or `stop`. The next
+        # round is announced in a comment before its label goes on:
         # the marker in its closing tags is how a later run tells the
         # factory's label from a person's. Every comment is tagged, so a later
         # run leaves it out of what its agent reads.

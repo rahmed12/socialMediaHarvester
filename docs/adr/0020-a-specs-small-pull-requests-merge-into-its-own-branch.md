@@ -6,7 +6,7 @@ Each ticket of a spec gets its own small pull request into the spec's branch. It
 
 **Why a person merges into `main`.** That is the one place where the whole spec can still be stopped, and `main` never holds part of a feature. A spec made only of small fixes has nothing in it a person would have had to merge ticket by ticket, so it doesn't wait for one. Running `/implement-spec` still ends with [a person's merge](../agents/software-factory-merging.md#a-specs-final-pull-request), as it did before this record.
 
-**The one exception: resolving a conflict with `main`.** The merge of `main` goes straight onto the spec's branch, because squashed through a pull request it would lose `main` as a parent and the conflict would come back. When an agent had to resolve something, a review checks only that, and its corrections go straight onto the branch too. CI runs again on them, a serious one gets a fresh review, and the final merge is then always a person's.
+**The one exception: resolving a conflict with `main`.** The merge of `main` goes straight onto the spec's branch, because squashed through a pull request it would lose `main` as a parent and the conflict would come back. When an agent had to resolve something, a review checks only that, and what it corrects itself goes straight onto the branch too. CI runs again on that, a serious one gets a fresh review, a correction that would change what the code does waits for a person, and the final merge is then always a person's.
 
 Considered and not chosen:
 

@@ -126,6 +126,43 @@ test("review's last job reads the head and the conflict afresh, not as the wait 
   assert.equal(after({ mergeable: "CONFLICTING" }), "stop");
 });
 
+test("a stop during a review on a pull request into a spec's branch stays, and no label goes on, whatever the review found", (t) => {
+  const FOUND = { left: { fixed: false, answer: "By id." }, fixed: { fixed: true, answer: null } };
+  for (const [found, finding] of Object.entries(FOUND)) {
+    const finish = (labels: string[]) =>
+      runScript(
+        t,
+        `mkdir -p "$RUNNER_TEMP/handover/results"
+        cp "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/handover/results/review-result.json"
+        echo "## Standards: PASS" > "$RUNNER_TEMP/handover/results/review-verdict.md"
+        ${stepScript("agent-review.yml", "Decide what happens next")}
+        ${stepScript("agent-review.yml", "Act on the decision")}`,
+        {
+          "github.json": {
+            state: "OPEN", isDraft: true, headRefOid: HEAD, headRefName: "agent/issue-101-1", baseRefName: "agent/spec-100",
+            isCrossRepository: false, mergeable: "MERGEABLE", labels: labels.map((name) => ({ name })),
+          },
+          "history.json": { labelsAdded: [], comments: [] },
+          "result.json": { findings: [{ summary: "Which order", severity: "serious", stop: null, ...finding }], risk: null, door: null },
+        },
+        {
+          WAITED: "", CLAIM_RESULT: "success", REVIEW_RESULT: "success", PUSH_RESULT: "success",
+          DECISION: "nothing", REASON: "", FALLBACK: "", FALLBACK_URL: "", PUSHED_HEAD: "", HEAD_SHA: HEAD,
+          BRANCH: "agent/issue-101-1", FALLBACK_BRANCH: "agent/issue-101-1-7",
+        },
+      );
+
+    const goesOn = finish(["agent:in-progress"]);
+    assert.equal(goesOn.status, 0, goesOn.stderr);
+    assert.match(goesOn.calls.at(-1)!, found === "left" ? /--add-label agent:implement$/ : /--add-label agent:review$/);
+
+    const stopped = finish(["agent:in-progress", "needs-a-human"]);
+    assert.equal(stopped.status, 0, stopped.stderr);
+    assert.deepEqual(stopped.calls, ["pat: pr comment 900"], found);
+    assert.match(stopped.comments, /^`needs-a-human` went on during this run/);
+  }
+});
+
 /** What `failing-log 7` writes when gh prints `log`, or fails when it is null. */
 function failingLog(t: Parameters<typeof runScript>[0], log: string | null): string {
   const root = mkdtempSync(join(tmpdir(), "failing-log-"));
