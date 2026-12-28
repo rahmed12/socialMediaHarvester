@@ -1,9 +1,9 @@
 // What follows a review of a ticket's pull request, asked again and
 // again while agent-review.yml waits for CI on the commit the review left. No
 // GitHub calls: plain data in, an action and its reason out.
-import { conflict, tryNumber, triesUsed, whyLeftToOthers } from "./chain.ts";
+import { conflict, tryNumber, triesUsed, whyStoppedMeanwhile } from "./chain.ts";
 import { CI_START_LIMIT, type CiResult, ciOnHead, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequest, type PullRequestHistory, short, TRIES } from "./factory.ts";
+import { LOOP_LABELS, MERGE, type PullRequest, type PullRequestHistory, short, TRIES } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";
 import { specOfBranch } from "./spec-step.ts";
@@ -45,16 +45,11 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
   const unknown = unknownMergeability(facts, "so nothing was started");
   if (unknown) return unknown;
 
-  const labels = { labels: pr.labels, labelsAdded: facts.labelsAdded };
-  const left = whyLeftToOthers(labels);
-  if (left) return { action: "nothing", reason: left };
-  const lost = LOOP_LABELS.find((label) => pr.labels.includes(label));
-  if (lost) {
-    return {
-      action: "stop",
-      reason: `\`${lost}\` went on before this run put \`${IN_PROGRESS}\` on, and this run replaced its own, which never started.`,
-    };
-  }
+  const stopped = whyStoppedMeanwhile(pr.labels);
+  if (stopped) return { action: "nothing", reason: stopped };
+  // Nobody adds one while a run is on it (label rule 1), and whether its own run still starts is not known here.
+  const asked = LOOP_LABELS.find((label) => pr.labels.includes(label));
+  if (asked) return { action: "stop", reason: `\`${asked}\` went on while a run was on this pull request, so nothing was started.` };
 
   if (pr.head !== review.head) {
     // The review's own push can take GitHub a moment to show.

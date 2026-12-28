@@ -3,19 +3,18 @@
 // pull request an agent would go around the spec's small pull requests, so it is declined there; on a spec's ticket it
 // starts only when that ticket is the spec's next.
 // No GitHub calls: plain data in, plain data out.
-import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, type Labelled, LOOP_LABELS, PARKED, REVIEW, stoppedSince } from "./factory.ts";
+import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, type Labelled, PARKED, REVIEW, stoppedSince } from "./factory.ts";
 import { nextSpecStep, specBranch, type SpecFacts, specOfBranch } from "./spec-step.ts";
 
 /**
  * `decline`: take the label off and comment the reason, which says what to do instead.
- * `withdraw`: take `labels` off and change nothing else, so adding one again starts a run; only the log says why.
+ * `withdraw`: take the label off and change nothing else, so adding it again starts a run; only the log says why.
  * `nothing`: change nothing at all, since another run or a person took the label off; only the log says why.
  */
 export type StartAnswer =
-  | { action: "start" | "decline" | "nothing"; reason: string }
+  | { action: "start" | "decline" | "withdraw" | "nothing"; reason: string }
   /** On a ticket of a spec being built: from the latest commit of `branch`, and into it. */
-  | { action: "start"; spec: number; branch: string; reason: string }
-  | { action: "withdraw"; labels: string[]; reason: string };
+  | { action: "start"; spec: number; branch: string; reason: string };
 
 /**
  * Why a run's label no longer asks for it; null when it does. GitHub can log one label twice and start a run for each,
@@ -26,9 +25,7 @@ function noLongerAsked(label: string, facts: Labelled): StartAnswer | null {
     return { action: "nothing", reason: `\`${label}\` is off: another run took it, or someone called it off. Add it again to start one.` };
   }
   if (stoppedSince(label, facts)) {
-    // The other one too when the stop came after it as well: GitHub keeps one waiting run for a pull request, so its run is gone.
-    const labels = LOOP_LABELS.filter((on) => facts.labels.includes(on) && stoppedSince(on, facts));
-    return { action: "withdraw", labels, reason: `\`${PARKED}\` went on after \`${label}\`, so \`${label}\` comes off. Add it again to start a run.` };
+    return { action: "withdraw", reason: `\`${PARKED}\` went on after \`${label}\`, so \`${label}\` comes off. Add it again to start a run.` };
   }
   return null;
 }

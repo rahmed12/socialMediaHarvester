@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { AfterReview } from "./after-review.ts";
-import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import { IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun, type ReviewRunFacts } from "./review-run.ts";
 
@@ -189,7 +189,7 @@ describe("a run that got as far as the review's outcome", () => {
   });
 });
 
-describe("a label added while a review runs", () => {
+describe("needs-a-human added while a review runs", () => {
   const minor = { severity: "minor" as const, fixed: false, stop: null, answer: "By id." };
   const FIXED: Finding = { ...minor, summary: "A null id throws", severity: "serious", fixed: true, answer: null };
   const LEFT: Finding = { ...minor, summary: "Which order for equal posts?" };
@@ -212,34 +212,17 @@ describe("a label added while a review runs", () => {
   for (const [name, review] of Object.entries(REVIEWS)) {
     const left = review.findings.some(({ fixed }) => !fixed);
     for (const branch of [TICKETS, "fix-login"]) {
-      // Those with a finding left stop all the same, which keeps the label on.
+      // Those with a finding left stop all the same, which keeps it on.
       const stops = branch !== TICKETS && left;
 
-      test(`needs-a-human: a review that ${name}, starts nothing on ${branch}`, () => {
+      test(`a review that ${name}, starts nothing on ${branch}`, () => {
         const step = after(branch, review, [PARKED], [...claimed, at(PARKED, 2)]);
 
         assert.equal(step.action, stops ? "stop" : "nothing");
         if (!stops) assert.match(step.reason, /`needs-a-human` went on during this run, so it started nothing/);
       });
-
-      if (branch === TICKETS || name === "fixed a serious one, for a fresh review") {
-        test(`agent:implement or agent:review: a review that ${name}, leaves ${branch} to that label's own run`, () => {
-          for (const label of [IMPLEMENT, REVIEW]) {
-            assert.deepEqual(after(branch, review, [label], [...claimed, at(label, 2)]), {
-              action: "nothing",
-              reason: `\`${label}\` went on during this run, so its own run comes next, and this one started nothing.`,
-            });
-          }
-        });
-      }
     }
   }
-
-  test("one that went on before the run started, whose own run this one replaced, holds nothing back", () => {
-    const fixed = REVIEWS["fixed a serious one, for a fresh review"];
-
-    assert.equal(after("fix-login", fixed, [IMPLEMENT], [at(IMPLEMENT, 0), at(REVIEW, 0), at(IN_PROGRESS, 1)]).action, "review");
-  });
 
   test("a stop on a ticket's says what the review left and how to go on, where the maintainer looks for it", () => {
     const { reason } = after(TICKETS, REVIEWS["leaves a finding, for the implementer"], [PARKED], [...claimed, at(PARKED, 2)]);

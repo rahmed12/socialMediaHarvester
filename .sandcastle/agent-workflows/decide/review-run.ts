@@ -3,7 +3,7 @@
 // and otherwise whatever that outcome means: on a ticket's pull request
 // after-review.ts says it, once CI has ended, and on a person's this file does.
 import { again, type AfterReview, pushedSince } from "./after-review.ts";
-import { conflict, isTheFactorysToChange, triesSoFar, whyLeftToOthers } from "./chain.ts";
+import { conflict, isTheFactorysToChange, triesSoFar, whyStoppedMeanwhile } from "./chain.ts";
 import { IMPLEMENT, PARKED, type PullRequest, type PullRequestHistory, REVIEW, short } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 import { asASentence, count, judge, type ReviewResult, withOptions } from "./review-loop.ts";
@@ -37,7 +37,7 @@ export function afterReviewRun(facts: ReviewRunFacts): AfterReview {
 
 /** A person's: ready on a pass, and no implementer starts by itself. A spec's final one gets no review (may-start.ts). */
 function afterAPersons(facts: ReviewRunFacts): AfterReview {
-  const { review, labelsAdded, pullRequest } = facts;
+  const { review } = facts;
   const judged = judge(review);
   const stop = (reason: string): Stop => ({ action: "stop", reason: `${reason}\n\n${GO_ON} The tries start again.` });
   if (judged.verdict === "stop" || !review) return stop(judged.reason);
@@ -47,16 +47,15 @@ function afterAPersons(facts: ReviewRunFacts): AfterReview {
         `starts by itself on this pull request:\n\n${withOptions(judged.findings, asASentence)}`,
     );
   }
-  const others = whyLeftToOthers({ labels: pullRequest.labels, labelsAdded });
+  const stopped = whyStoppedMeanwhile(facts.pullRequest.labels);
+  if (stopped) return { action: "nothing", reason: judged.verdict === "passed" ? `${stopped} ${judged.reason}` : stopped };
   if (judged.verdict === "fixed") {
-    if (others) return { action: "nothing", reason: others };
     const next = again(facts, `the ${judged.reason}`, (reason) => ({
       action: "review",
       reason: `${reason}, so a fresh review checks ${short(review.head)}. Fixed: ${judged.fixed}.`,
     }));
     return next.action === "stop" ? stop(withTheTries(facts, next.reason)) : next;
   }
-  if (pullRequest.labels.includes(PARKED)) return { action: "nothing", reason: `${others} ${judged.reason}` };
   // The reason ends with the risk and the door, a line each.
   return { action: "ready", reason: `${judged.reason}\n\nNot a factory branch, so it goes ready; the merge is yours.` };
 }
@@ -100,8 +99,8 @@ function withWhatIsLeft({ review, jobs, push }: ReviewRunFacts, reason: string):
 function sinceTheWait({ pullRequest: pr, labelsAdded, review }: ReviewRunFacts, waited: AfterReview): AfterReview {
   if (waited.action === "stop" || waited.action === "nothing") return waited;
   if (pr.mergeable === "CONFLICTING") return { action: "stop", reason: conflict(pr) };
-  const left = whyLeftToOthers({ labels: pr.labels, labelsAdded });
-  if (left) return { action: "nothing", reason: left };
+  const stopped = whyStoppedMeanwhile(pr.labels);
+  if (stopped) return { action: "nothing", reason: stopped };
   // The merge and the maintainer meet a conflict themselves; a label would start nothing, and nobody would hear of it.
   if (pr.mergeable === "UNKNOWN" && (waited.action === "implement" || waited.action === "review")) {
     return { action: "stop", reason: `GitHub has not said whether ${short(pr.head)} still merges with \`${pr.baseRefName}\`, so nothing was started.` };

@@ -200,20 +200,22 @@ describe("what stops it", () => {
 });
 
 describe("what others do while it waits", () => {
-  test("needs-a-human, or a label whose run comes next, is left to them", () => {
-    for (const label of [PARKED, IMPLEMENT, REVIEW]) {
-      const step = next({ labelsAdded: added(REVIEW, IN_PROGRESS, label) }, { labels: [IN_PROGRESS, label] });
+  test("needs-a-human is left to the person who added it", () => {
+    const step = next({ labelsAdded: added(REVIEW, IN_PROGRESS, PARKED) }, { labels: [IN_PROGRESS, PARKED] });
 
-      assert.equal(step.action, "nothing", label);
-      assert.match(step.reason, new RegExp(`\`${label}\` went on during this run`));
-    }
+    assert.equal(step.action, "nothing");
+    assert.match(step.reason, /`needs-a-human` went on during this run/);
   });
 
-  test("a label whose run this one replaced in the queue stops, since nothing would ever start it", () => {
-    const step = next({ labelsAdded: added(IMPLEMENT, REVIEW, IN_PROGRESS) }, { labels: [IN_PROGRESS, IMPLEMENT] });
+  test("a label a person added to a pull request that was still running stops it, so it is neither merged nor forgotten", () => {
+    for (const label of [IMPLEMENT, REVIEW]) {
+      for (const labelsAdded of [added(REVIEW, IN_PROGRESS, label), added(label, REVIEW, IN_PROGRESS)]) {
+        const step = next({ labelsAdded }, { labels: [IN_PROGRESS, label] });
 
-    assert.equal(step.action, "stop");
-    assert.match(step.reason, /`agent:implement` went on before this run/);
+        assert.equal(step.action, "stop", label);
+        assert.match(step.reason, new RegExp(`\`${label}\` went on while a run was on this pull request`));
+      }
+    }
   });
 
   test("closed or merged by hand ends it", () => {

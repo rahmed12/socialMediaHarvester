@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
 import type { SpecFacts, Ticket } from "./spec-step.ts";
-import { added, FIRST_TICKET, HEAD, pullRequestFor, SECOND_TICKET, SPEC, specFacts, ticket } from "./test-facts.ts";
+import { added, FIRST_TICKET, pullRequestFor, SECOND_TICKET, SPEC, specFacts, ticket } from "./test-facts.ts";
 
 const FINAL = "agent/spec-100";
 /** Factory branches that are not a spec's own: a ticket's, a CI fix's, and a review's fallback from a spec's. */
@@ -12,7 +12,7 @@ const OTHERS = ["agent/issue-101-7", "agent/fix-100-7", "agent/spec-100-7", "fix
 const asked = (label: string) => ({ labels: [label], labelsAdded: added(label) });
 
 describe("agent:implement and agent:review", () => {
-  const steps: [string, string, (facts: { labels: string[]; labelsAdded: ReturnType<typeof added> }) => { action: string; reason: string; labels?: string[] }][] = [
+  const steps: [string, string, (facts: { labels: string[]; labelsAdded: ReturnType<typeof added> }) => { action: string; reason: string }][] = [
     ["a ticket's build", "agent:implement", (facts) => mayImplementTicket({ ...facts, ticket: FIRST_TICKET, spec: null })],
     ["work on a pull request", "agent:implement", (facts) => mayImplementPullRequest({ ...facts, headRefName: "agent/issue-101-7" })],
     ["a review", "agent:review", (facts) => mayReview({ ...facts, headRefName: "agent/issue-101-7" })],
@@ -37,17 +37,8 @@ describe("agent:implement and agent:review", () => {
         const answer = may({ labels, labelsAdded: added(label, "needs-a-human") });
 
         assert.equal(answer.action, "withdraw");
-        assert.deepEqual(answer.labels, [label]);
         assert.match(answer.reason, new RegExp(`^\`needs-a-human\` went on after \`${label}\``));
       }
-    });
-
-    test(`${what}: the other label comes off too when the stop came after both, since GitHub dropped its run, and not one added since`, () => {
-      const other = label === "agent:review" ? "agent:implement" : "agent:review";
-      const labels = [other, label, "needs-a-human"];
-
-      assert.deepEqual(may({ labels, labelsAdded: added(other, label, "needs-a-human") }).labels, ["agent:review", "agent:implement"]);
-      assert.deepEqual(may({ labels, labelsAdded: added(label, "needs-a-human", other) }).labels, [label]);
     });
   }
 

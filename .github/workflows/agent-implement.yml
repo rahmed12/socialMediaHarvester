@@ -226,11 +226,7 @@ jobs:
         if: steps.decide.outputs.action == 'withdraw'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          set -euo pipefail
-          for label in $(jq -r '.labels[]' "$RUNNER_TEMP/start.json"); do
-            gh issue edit "$ISSUE_NUMBER" --remove-label "$label"
-          done
+        run: gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
 
       - name: Transition labels
         id: transition
