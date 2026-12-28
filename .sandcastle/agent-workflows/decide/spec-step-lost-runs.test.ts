@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
-import { nextSpecStep, RUN_LIMIT, START_LIMIT } from "./spec-step.ts";
+import { nextSpecStep, RUN_LIMIT, START_LIMIT, type Ticket } from "./spec-step.ts";
 import { after, FIRST_TICKET, NOW, PULL_REQUEST, pullRequestFor, SECOND_TICKET, specFacts, ticket } from "./test-facts.ts";
 
 /** Each label added this long before NOW. */
@@ -9,8 +9,8 @@ const ago = (ms: number, ...labels: string[]) => labels.map((label) => ({ label,
 const MINUTE = 60_000;
 
 describe("a ticket the implementer is on, or about to be", () => {
-  const stepWith = (labels: string[], ms: number, history = ago(ms, IMPLEMENT, ...labels)) =>
-    nextSpecStep(specFacts({ tickets: [ticket(FIRST_TICKET, { labels, labelsAdded: history }), ticket(SECOND_TICKET)] }));
+  const stepWith = (labels: string[], ms: number, history = ago(ms, IMPLEMENT, ...labels), labelsRemoved: Ticket["labelsRemoved"] = []) =>
+    nextSpecStep(specFacts({ tickets: [ticket(FIRST_TICKET, { labels, labelsAdded: history, labelsRemoved }), ticket(SECOND_TICKET)] }));
 
   test("holds back every other ticket", () => {
     assert.equal(stepWith([IMPLEMENT], START_LIMIT).action, "nothing");
@@ -39,11 +39,43 @@ describe("a ticket the implementer is on, or about to be", () => {
     }
   });
 
-  test("counts as a person's work when no agent:implement went on since the last stop, and holds back no other", () => {
-    for (const history of [ago(MINUTE, IN_PROGRESS), [...ago(2 * RUN_LIMIT, IMPLEMENT, PARKED), ...ago(MINUTE, IN_PROGRESS)]]) {
-      const step = stepWith([IN_PROGRESS], 0, history);
+  test("still holds back every other one when a stop is put on it, whenever that lands", () => {
+    const started = [...ago(10 * MINUTE, IMPLEMENT), ...ago(9 * MINUTE, IN_PROGRESS)];
+    const taken = ago(9 * MINUTE - 1000, IMPLEMENT);
+    // After the build started, in the same second, and between the run's look for a stop and its label.
+    for (const at of [5 * MINUTE, 9 * MINUTE, 9 * MINUTE + 1000]) {
+      assert.equal(stepWith([IN_PROGRESS, PARKED], 0, [...started, ...ago(at, PARKED)], taken).action, "nothing", String(at));
+      assert.equal(stepWith([IN_PROGRESS], 0, [...started, ...ago(at, PARKED)], taken).action, "nothing", `${at}, and taken off again`);
+    }
+  });
+
+  test("is not built again after a stop when its run was lost, and holds back no other then", () => {
+    const history = [...ago(RUN_LIMIT + MINUTE, IMPLEMENT, IN_PROGRESS), ...ago(MINUTE, PARKED)];
+    const step = stepWith([IN_PROGRESS, PARKED], 0, history, ago(RUN_LIMIT, IMPLEMENT));
+
+    assert.equal(step.action === "build" && step.ticket, SECOND_TICKET);
+  });
+
+  test("counts as a person's work when agent:implement was not on as agent:in-progress went on, and holds back no other", () => {
+    for (const [history, removed] of [
+      [ago(MINUTE, IN_PROGRESS), []],
+      // Declined, or withdrawn after a stop, before the person started: also when that is longer ago than any run lasts.
+      [[...ago(2 * RUN_LIMIT, IMPLEMENT), ...ago(RUN_LIMIT + MINUTE, IN_PROGRESS)], ago(2 * RUN_LIMIT - MINUTE, IMPLEMENT)],
+      [[...ago(2 * RUN_LIMIT, IMPLEMENT, PARKED), ...ago(MINUTE, IN_PROGRESS)], ago(2 * RUN_LIMIT - MINUTE, IMPLEMENT)],
+      // The person was on it first.
+      [[...ago(2 * MINUTE, IN_PROGRESS), ...ago(MINUTE, IMPLEMENT)], []],
+    ]) {
+      const step = stepWith([IN_PROGRESS], 0, history, removed);
       assert.equal(step.action === "build" && step.ticket, SECOND_TICKET);
     }
+  });
+
+  test("is the factory's build when the label came off in the second it started, or off and on again in one before", () => {
+    assert.equal(stepWith([IN_PROGRESS], MINUTE, undefined, ago(MINUTE, IMPLEMENT)).action, "nothing");
+
+    const history = [...ago(2 * RUN_LIMIT, IMPLEMENT), ...ago(2 * MINUTE, IMPLEMENT), ...ago(MINUTE, IN_PROGRESS)];
+
+    assert.equal(stepWith([IN_PROGRESS], 0, history, ago(2 * MINUTE, IMPLEMENT)).action, "nothing");
   });
 
   test("goes on through its pull request when the run was lost after opening that", () => {

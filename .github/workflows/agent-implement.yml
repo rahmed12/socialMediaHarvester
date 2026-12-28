@@ -19,13 +19,14 @@ name: Agent — Implement A Ticket
 #   agent committed, carrying the ticket's `points:<N>` label.
 #
 #   A spec's ticket is built the same way, but from the latest commit of the
-#   spec's branch, agent/spec-<n>, and into it; `check` cuts that branch for the
-#   first one. The run's last job starts the spec's next step, however the run
-#   ended.
+#   spec's branch, agent/spec-<n>, and into it. The run's last job starts the
+#   spec's next step, however the run ended.
 #
 #   Then it hands that pull request to the reviewer: it adds `agent:review`,
-#   which starts agent-review.yml. The PR goes ready once its review and CI
-#   have both passed for the same commit. Which ones merge themselves:
+#   which starts agent-review.yml. When `needs-a-human` went on the ticket
+#   during the build, that goes on the pull request instead, and nothing starts.
+#   The PR goes ready once its review and CI have both passed for the same
+#   commit. Which ones merge themselves:
 #   docs/agents/software-factory-merging.md.
 #
 #   Every run pushes to a branch of its own, `agent/issue-<n>-<run id>`. A
@@ -193,9 +194,8 @@ jobs:
             base_ref="$(jq -r .branch "$RUNNER_TEMP/start.json")"
             base="$(jq -r '.branchTip // empty' "$RUNNER_TEMP/spec-facts.json")"
             if [ -z "$base" ]; then
-              # The spec's first ticket. Every later commit on the branch is a merged pull request.
-              base="$GITHUB_SHA"
-              gh api --method POST "repos/${GH_REPO}/git/refs" -f ref="refs/heads/${base_ref}" -f sha="$base" --silent
+              # Only when you labelled the ticket yourself before the spec's first run, which cuts the branch.
+              base="$(.github/actions/spec-facts/cut-branch "$spec")"
             fi
           fi
           {
@@ -410,6 +410,8 @@ jobs:
       decision: ${{ steps.push.outputs.decision }}
       reason: ${{ steps.push.outputs.reason }}
       url: ${{ steps.pr.outputs.url }}
+      # `true` when a stop on the ticket kept the pull request from its review
+      held: ${{ steps.hand-off.outputs.held }}
 
     steps:
       - name: Checkout the push action and the decision module
@@ -488,6 +490,7 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Hand the pull request to the reviewer
+        id: hand-off
         env:
           # The other hop that needs FACTORY_PAT. agent-review.yml triggers
           # on `pull_request: [labeled]`, and a label applied with the
@@ -496,11 +499,28 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           PR_URL: ${{ steps.pr.outputs.url }}
         run: |
+          set -euo pipefail
+          number="${PR_URL##*/}"
+          # A stop put on the ticket during the build: there was no pull request to put it on. A read that fails stops too.
+          hold_after_a_stop() {
+            on="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name')"
+            grep -qx "needs-a-human" <<< "$on" || return 0
+            .github/actions/labels/stop-for-a-person "$number" > /dev/null
+            printf '%s\n\n[Logs](%s).\n\n%s\n' \
+              "\`needs-a-human\` went on #${ISSUE_NUMBER} while it was built, so this pull request waits for you too. To go on, add \`agent:review\` here, or \`agent:implement\` with a comment saying what to change." \
+              "$RUN_URL" "\`factory:status\`" > "$RUNNER_TEMP/held-by-ticket.md"
+            gh pr comment "$number" --body-file "$RUNNER_TEMP/held-by-ticket.md"
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          hold_after_a_stop
           # No `|| true` here, on purpose. If this fails, the chain has
           # stopped at its last hop, and a red run says so. The base can have
           # moved while the agent worked, so a conflict stops the pull request
           # at `needs-a-human`: the label would start nothing on it.
-          .github/actions/send-to-review/send-to-review "${PR_URL##*/}"
+          .github/actions/send-to-review/send-to-review "$number"
+          # That can wait minutes for GitHub to say whether there is a conflict.
+          hold_after_a_stop
 
   # The jobs above are one run, so the run's end is here: the report on the
   # ticket and the label steps, however the run ended.
@@ -529,7 +549,9 @@ jobs:
           DECISION: ${{ needs.push.outputs.decision }}
           REASON: ${{ needs.push.outputs.reason }}
           PR_URL: ${{ needs.push.outputs.url }}
-          SPEC: ${{ needs.check.outputs.spec }}
+          HELD: ${{ needs.push.outputs.held }}
+          # The second when `check` failed before it answered.
+          SPEC: ${{ needs.check.outputs.spec || needs.check.outputs.next-spec }}
         run: |
           set -uo pipefail
           if [[ " $CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT " == *" failure "* ]]; then
@@ -543,6 +565,7 @@ jobs:
           where=""
           [ -n "$PR_URL" ] && where=" Pull request: ${PR_URL}, from \`${BRANCH}\`."
           why=""
+          [ "$HELD" = "true" ] && why="\`needs-a-human\` went on this ticket while it was built, so its pull request waits for you: add \`agent:review\` there to go on."
           retry="Re-add \`agent:implement\` to retry."
           if [ -n "$SPEC" ]; then
             retry="The spec's tickets that do not depend on this one are still built. To retry, take \`needs-a-human\` off this ticket, and put \`agent:implement-spec\` on #${SPEC} if it is off."
@@ -562,7 +585,7 @@ jobs:
             elif [ -n "$PR_URL" ]; then
               # The pull request exists, so only the hand-off failed. A new
               # implement run would open a second pull request.
-              why="The pull request was not handed to the reviewer. Add \`agent:review\` to it to have it reviewed."
+              why="The pull request was not handed to the reviewer. It has \`needs-a-human\` too: add \`agent:review\` to it to have it reviewed."
             else
               why="The push job failed or was cancelled before a pull request opened."
             fi
@@ -578,6 +601,12 @@ jobs:
           [ -n "$why" ] && body+=$'\n\n'"$why"
           printf '%s\n' "$body" "" "\`factory:status\`" > /tmp/report.md
           gh issue comment "$ISSUE_NUMBER" --body-file /tmp/report.md
+          # The pull request stops with its ticket, or the spec would wait for it. Its labels off first, as on the ticket.
+          if [ "$status" != "success" ] && [ -n "$PR_URL" ]; then
+            for label in agent:implement agent:review; do gh pr edit "$PR_URL" --remove-label "$label" || true; done
+            gh pr edit "$PR_URL" --add-label "needs-a-human"
+            gh pr comment "$PR_URL" --body-file /tmp/report.md
+          fi
 
       - name: Always remove in-progress
         if: always()

@@ -11,7 +11,7 @@ On a ticket's pull request, every run starts the next step itself before it ends
 
 **What the count is.** A pull request gets three tries: how often `agent:review` went on since `needs-a-human` last did. That is GitHub's own history, so no comment has to be written or read to count it. A failed CI run, and findings the review leaves for the implementer, count because a review follows the work.
 
-**Why one ticket at a time.** A ticket always starts with the code of those before it, no two of a spec's pull requests can conflict, and one question answers what is next: is a run on any of them, or about to be? The cost is time: a ticket that depends on nothing still waits for the review of the one before it.
+**Why one ticket at a time.** A ticket always starts with the code of those before it, none that is on its way can conflict with another, and one question answers what is next: is a run on any of them, or about to be? The cost is time: a ticket that depends on nothing still waits for the review of the one before it.
 
 **The one timer.** It starts what the last job of a run would have, when GitHub lost that run. It judges by how long a label has been on: half an hour for one that waits for its run, eight hours for a run. After three starts a person takes over.
 
@@ -22,7 +22,7 @@ On a ticket's pull request, every run starts the next step itself before it ends
 This replaces, for tickets:
 
 - in [ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md), that `agent-ci-result.yml` asks whether a pull request merges, and that a draft a person made after it went ready keeps it from merging: `needs-a-human` does that. For every pull request into `main`, also **The switch**: merging is on unless the variable turns it off. Its conditions and the reasons for them stand.
-- in [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md), that a person's draft keeps a small pull request from merging, and that the next ticket is built while another is in review. Why small pull requests merge themselves, and why a person merges into `main`, stand.
+- two rules the factory followed for the small pull requests of [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md), which that record does not state: a person's draft kept one from merging, and the next ticket was built while another was in review. The record itself stands.
 
 An agent no longer resolves a ticket's conflict with its base: it stops for the maintainer.
 

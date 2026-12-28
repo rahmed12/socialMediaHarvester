@@ -1,6 +1,7 @@
 // Runs agent-implement.yml's steps that differ for a spec's ticket: where it starts from, where it goes, and what follows.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { AT, labelled, labels, MAIN, off, on, run, spec, type Test, ticket, TIP } from "./spec-github.ts";
 import { stepScript } from "./workflow-step.ts";
 
@@ -25,8 +26,8 @@ test("a spec's next ticket is built from the latest commit of the spec's branch,
   assert.deepEqual(check(t, PARENT, spec(asked)).output, { action: "start", spec: "100", "base-ref": "agent/spec-100", base: TIP, "next-spec": "100" });
 });
 
-test("a spec's first ticket has the branch cut from the event's commit", (t) => {
-  const { output, calls } = check(t, PARENT, spec({ ...asked, tip: null }));
+test("a spec's first ticket that a person labelled before the spec's run did has the branch cut", (t) => {
+  const { output, calls } = check(t, PARENT, { "git/ref/heads/main": { object: { sha: MAIN } }, ...spec({ ...asked, tip: null }) });
 
   assert.equal(output.base, MAIN);
   assert.deepEqual(calls, [`api --method POST repos/o/r/git/refs -f ref=refs/heads/agent/spec-100 -f sha=${MAIN} --silent`]);
@@ -53,13 +54,102 @@ test("a pull request goes into the branch its ticket started from, and names its
   assert.match(opened(t, { SPEC: "", BASE_REF: "main" }).comments, /^Closes #101\. [^]*Fixes #100/);
 });
 
-test("a spec's ticket that was not built says how to put it back in line, since agent:implement alone would be declined", (t) => {
-  const report = (SPEC: string) =>
-    run(t, stepScript("agent-implement.yml", "Report back on the ticket").replaceAll("/tmp/", "$RUNNER_TEMP/"), {}, {
-      env: { ISSUE_NUMBER: "101", BRANCH: "b", SPEC, CLAIM_RESULT: "success", IMPLEMENT_RESULT: "cancelled", PUSH_RESULT: "skipped", PROBLEM: "", DECISION: "", REASON: "", PR_URL: "" },
-    });
+/** What handing pull request 900 to the reviewer does, with these labels on its ticket. */
+const handedOver = (t: Test, onTicket: string[], env = {}, script = stepScript("agent-implement.yml", "Hand the pull request to the reviewer"), mergeable = "MERGEABLE") =>
+  run(t, script, {
+    "issue view 101": { labels: onTicket.map((name) => ({ name })) },
+    "pr view 900": {
+      state: "OPEN", headRefOid: TIP, headRefName: "agent/issue-101-7", baseRefName: "agent/spec-100", mergeable, changedFiles: 1, labels: [],
+    },
+    "ci.yml/runs": { workflow_runs: [] },
+    "issues/900/": [],
+    "pulls/900/files": [],
+  }, { env: { ISSUE_NUMBER: "101", PR_URL: "https://github.test/o/r/pull/900", ...env } });
 
-  assert.match(report("100").comments, /take `needs-a-human` off this ticket, and put `agent:implement-spec` on #100/);
-  assert.match(report("").comments, /Re-add `agent:implement` to retry/);
-  assert.deepEqual(report("100").calls, [...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "issue comment 101"]);
+test("a new pull request goes to review", (t) => {
+  const { status, stderr, calls } = handedOver(t, ["agent:in-progress"]);
+
+  assert.equal(status, 0, stderr);
+  assert.ok(calls.includes(on("pr", 900, "agent:review")));
+});
+
+test("with needs-a-human put on its ticket during the build, it stops for a person instead, and says how to go on", (t) => {
+  const { status, stderr, calls, comments, read } = handedOver(t, ["agent:in-progress", "needs-a-human"]);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "pr comment 900"]);
+  assert.match(comments, /`needs-a-human` went on #101 while it was built[^]*add `agent:review`/);
+  assert.match(read("output"), /^held=true$/m);
+});
+
+test("needs-a-human put on its ticket while GitHub works out whether there is a conflict stops the review again", (t) => {
+  const step = stepScript("agent-implement.yml", "Hand the pull request to the reviewer");
+  // The stop lands with the review's label, the last thing the hand-over does.
+  const lateStop = `gh() {
+    if [[ "$*" == "issue view"* ]] && grep -qs "add-label agent:review" "$RUNNER_TEMP/calls"; then echo needs-a-human; else command gh "$@"; fi
+  }`;
+  const { status, stderr, calls } = handedOver(t, [], {}, `${lateStop}\n${step}`);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls.slice(-4), [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "pr comment 900"]);
+});
+
+test("a ticket whose labels could not be read keeps its pull request from review", (t) => {
+  const { status, calls } = handedOver(t, [], { FAILS: "issue view 101" });
+
+  assert.notEqual(status, 0);
+  assert.deepEqual(calls, []);
+});
+
+test("a fix of a spec's failed CI goes to review too, and stops for a person when it conflicts or that failed", (t) => {
+  const step = stepScript("agent-fix-spec.yml", "Hand the pull request to the reviewer");
+  const stopped = [...off("pr", 900, "agent:implement", "agent:review"), on("pr", 900, "needs-a-human"), "pr comment 900"];
+
+  assert.ok(handedOver(t, [], {}, step).calls.includes(on("pr", 900, "agent:review")));
+  assert.deepEqual(handedOver(t, [], {}, step, "CONFLICTING").calls, stopped);
+  const failed = handedOver(t, [], { FAILS: "add-label agent:review" }, step);
+  assert.equal(failed.status, 0, failed.stderr);
+  assert.deepEqual(failed.calls.slice(-4), stopped);
+  assert.match(failed.comments, /add `agent:review`/);
+});
+
+const report = (t: Test, env: Record<string, string>) =>
+  run(t, stepScript("agent-implement.yml", "Report back on the ticket").replaceAll("/tmp/", "$RUNNER_TEMP/"), {}, {
+    env: {
+      ISSUE_NUMBER: "101", BRANCH: "b", SPEC: "100", CLAIM_RESULT: "success", IMPLEMENT_RESULT: "success", PUSH_RESULT: "success",
+      PROBLEM: "", DECISION: "push", REASON: "", PR_URL: "", HELD: "", ...env,
+    },
+  });
+
+test("a build whose pull request was held says so on the ticket and leaves its stop on", (t) => {
+  const { calls, comments } = report(t, { PR_URL: "https://github.test/o/r/pull/900", HELD: "true" });
+
+  assert.deepEqual(calls, ["issue comment 101"]);
+  assert.match(comments, /\*\*success\*\*[^]*waits for you[^]*add `agent:review`/);
+});
+
+test("a pull request that could not be handed over stops for a person, as its ticket does, so the spec goes on", (t) => {
+  const url = "https://github.test/o/r/pull/900";
+  const { calls, comments } = report(t, { PUSH_RESULT: "failure", PR_URL: url });
+
+  assert.deepEqual(calls, [
+    ...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "issue comment 101",
+    ...["--remove-label agent:implement", "--remove-label agent:review", "--add-label needs-a-human"].map((change) => `pr edit ${url} ${change}`),
+    `pr comment ${url}`,
+  ]);
+  assert.match(comments, /not handed to the reviewer/);
+});
+
+test("the finish job knows the spec also when the first job failed before it answered", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/agent-implement.yml", import.meta.url), "utf8");
+
+  assert.ok(workflow.includes("SPEC: ${{ needs.check.outputs.spec || needs.check.outputs.next-spec }}"));
+});
+
+test("a spec's ticket that was not built says how to put it back in line, since agent:implement alone would be declined", (t) => {
+  const cancelled = (SPEC: string) => report(t, { SPEC, IMPLEMENT_RESULT: "cancelled", PUSH_RESULT: "skipped", DECISION: "" });
+
+  assert.match(cancelled("100").comments, /take `needs-a-human` off this ticket, and put `agent:implement-spec` on #100/);
+  assert.match(cancelled("").comments, /Re-add `agent:implement` to retry/);
+  assert.deepEqual(cancelled("100").calls, [...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "issue comment 101"]);
 });

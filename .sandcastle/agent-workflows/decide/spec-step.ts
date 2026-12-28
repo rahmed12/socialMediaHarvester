@@ -8,6 +8,7 @@ import {
   LOOP_LABELS,
   MERGE,
   PARKED,
+  type PullRequestHistory,
   type PullRequestState,
   REVIEW,
   startsSinceStop,
@@ -23,6 +24,8 @@ export interface Ticket extends Labelled {
   blockedBy: { number: number; state: IssueState }[];
   /** When a person last reopened it, or null: work from before then no longer counts. */
   lastReopenedAt: string | null;
+  /** Its last labels to come off, oldest first. */
+  labelsRemoved: PullRequestHistory["labelsAdded"];
   /** When PARKED was last taken off it, or null. */
   lastUnparkedAt: string | null;
 }
@@ -96,8 +99,8 @@ export function specOfBranch(branch: string): number | null {
  * branch. The same pattern is written out in .github/actions/render-issue, and
  * in the steps "Collect the pull request and its ticket" of
  * agent-update-branch.yml and "Open a pull request for the rejected push" of
- * agent-review.yml, and in docs/agents/building-a-spec-by-hand.md: change them
- * together.
+ * agent-review.yml, in .github/actions/next-spec-step/next-spec-step, and in
+ * docs/agents/building-a-spec-by-hand.md: change them together.
  */
 export function ticketNamedIn(description: string): number | null {
   const match = /(?:closes|fixes|resolves) #([0-9]+)/i.exec(description);
@@ -261,9 +264,20 @@ function runOn(on: Labelled, now: string, idleSince: string): { what: string; lo
   return { what: label ? `has \`${label}\`` : "has no label that says what comes next", lost };
 }
 
-/** `agent:in-progress` a person put on a ticket: the factory's follows an `agent:implement` that no stop has ended since. */
-const isAPersonsWork = (ticket: Ticket) =>
-  ticket.labels.includes(IN_PROGRESS) && !(lastAdded(ticket, IMPLEMENT) > lastAdded(ticket, PARKED));
+/**
+ * `agent:in-progress` a person put on a ticket. The factory's went on while `agent:implement` was still on, which its
+ * run takes off just after. A stop says nothing here: one put on a ticket during its build does not end the build.
+ */
+function isAPersonsWork(ticket: Ticket): boolean {
+  if (!ticket.labels.includes(IN_PROGRESS)) return false;
+  const startedAt = lastAdded(ticket, IN_PROGRESS);
+  // On, with no event for it yet: it has only just gone on.
+  const started = startedAt === -Infinity ? Infinity : startedAt;
+  const askedAt = lastAdded({ labelsAdded: ticket.labelsAdded.filter(({ at }) => Date.parse(at) <= started) }, IMPLEMENT);
+  if (askedAt === -Infinity) return true;
+  // GitHub gives whole seconds. In the same second as either, the run took it off as it started, or put it on afresh.
+  return ticket.labelsRemoved.some(({ label, at }) => label === IMPLEMENT && Date.parse(at) > askedAt && Date.parse(at) < started);
+}
 
 /**
  * One ticket at a time: `nothing` while a run is on a ticket or on one of the
@@ -281,8 +295,8 @@ function runUnderWay(facts: SpecFacts, open: { ticket: Ticket; pullRequest: Pull
     if (![IN_PROGRESS, IMPLEMENT].some((label) => ticket.labels.includes(label)) || isAPersonsWork(ticket)) continue;
     const run = runOn(ticket, facts.now, facts.now);
     if (!run.lost) return waitsFor(`#${ticket.number} ${run.what}`);
-    // The build got as far as its pull request, which is looked at below.
-    if (pullRequest?.state === "OPEN") continue;
+    // The build got as far as its pull request, which is looked at below, or a stop was put on the ticket meanwhile.
+    if (pullRequest?.state === "OPEN" || ticket.labels.includes(PARKED)) continue;
     if (startsSinceStop(ticket, IMPLEMENT) < TRIES) {
       lost.push({ action: "build", ticket: ticket.number, reason: `#${ticket.number} still ${run.what}, but its run was lost, so it is built again.` });
     } else {

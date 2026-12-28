@@ -16,9 +16,9 @@ name: Agent — Fix A Spec's Failed CI
 #   prompt as for a ticket, then gets the final pull request with its comments,
 #   the failing log among them, and the spec, and works on
 #   `agent/fix-<spec>-<run id>`, cut from the tip of the spec's branch. The push
-#   job opens a draft pull request into the spec's branch and labels it
-#   `agent:review`. From there it goes like a ticket's: review, CI, and the
-#   merge into the spec's branch by agent-ci-result.yml. That merge moves the
+#   job opens a draft pull request into the spec's branch and sends it to
+#   review. From there it goes like a ticket's: agent-review.yml waits for CI,
+#   and agent-merge.yml merges it into the spec's branch. That merge moves the
 #   final pull request's head, so CI runs on it again.
 #
 #   While this runs, the final pull request has `agent:in-progress`. A run that
@@ -250,7 +250,8 @@ jobs:
   push:
     needs: [claim, fix]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Longer than GitHub may take to say whether the pull request conflicts (MERGEABLE_LIMIT, decide/ci-wait.ts).
+    timeout-minutes: 25
 
     permissions:
       contents: read # the checkout of the push action and the decision module
@@ -273,7 +274,10 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/ask-until-answered
+            .github/actions/labels
             .github/actions/push-agent-commits
+            .github/actions/send-to-review
             .sandcastle/agent-workflows/decide
 
       - name: Check and push the agent's commits
@@ -321,14 +325,20 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Hand the pull request to the reviewer
-        # Only a warning when it fails: agent-ci-result.yml asks for a review
-        # itself when CI is green on a pull request without one.
+        # With a conflict it stops at `needs-a-human` instead. So it does when this fails, since nothing else asks for
+        # the review soon.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           PR_URL: ${{ steps.pr.outputs.url }}
         run: |
-          gh pr edit "$PR_URL" --add-label "agent:review" \
-            || echo "::warning::${PR_URL} was not handed to the reviewer; its CI result asks for the review."
+          set -euo pipefail
+          number="${PR_URL##*/}"
+          .github/actions/send-to-review/send-to-review "$number" && exit 0
+          echo "::warning::${PR_URL} was not handed to the reviewer, so it stops for a person."
+          .github/actions/labels/stop-for-a-person "$number" > /dev/null
+          printf '%s\n\n%s\n' "This pull request was not handed to the reviewer: add \`agent:review\` to have it reviewed. [Logs](${RUN_URL})." \
+            "\`factory:status\`" > "$RUNNER_TEMP/not-sent.md"
+          gh pr comment "$number" --body-file "$RUNNER_TEMP/not-sent.md"
 
   # The jobs above are one run, so its end is here: the final pull request's
   # labels and the report on it, however the run ended.

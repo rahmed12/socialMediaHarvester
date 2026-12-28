@@ -118,7 +118,7 @@ function underway(t: Test) {
 
 type Underway = ReturnType<typeof underway>;
 
-const FAILED = { CLAIM_RESULT: "success", IMPLEMENT_RESULT: "failure", PUSH_RESULT: "skipped", DECISION: "", REASON: "", PROBLEM: "", PR_URL: "", FALLBACK: "" };
+const FAILED = { CLAIM_RESULT: "success", IMPLEMENT_RESULT: "failure", PUSH_RESULT: "skipped", DECISION: "", REASON: "", PROBLEM: "", PR_URL: "", HELD: "", FALLBACK: "" };
 
 /** Every place a review's or an implementer's run stops a pull request. */
 const STOPS: Record<string, (it: Underway) => void> = {

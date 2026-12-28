@@ -1,6 +1,6 @@
 name: Agent — Find Factory Pull Requests With Conflicts
 
-# Keeps the pull requests of the factory's specs mergeable without anyone noticing a
+# Keeps each spec's final pull request mergeable without anyone noticing a
 # conflict.
 #
 # WHAT TRIGGERS IT
@@ -19,10 +19,10 @@ name: Agent — Find Factory Pull Requests With Conflicts
 #   know about yet is asked about again a few times, then by the next run.
 #   No agent runs here.
 #
-#   Only factory pull requests of a spec, as docs/agents/software-factory.md
-#   defines them, and none with `agent:merge` on, which agent-merge.yml looks
-#   after. A conflict on a single ticket's stops for a person instead, in the
-#   run that finds it. A person can start update-branch on their own by hand.
+#   Only the final pull request of a spec the factory builds, and not with
+#   `agent:merge` on, which agent-merge.yml looks after. A conflict on a
+#   ticket's, a single one's or a spec's, stops for a person instead, in the run
+#   that finds it. A person can start update-branch on their own by hand.
 #
 #   Not a marketplace conflict-label action, such as
 #   eps1lon/actions-label-merge-conflict: they label a conflicting pull

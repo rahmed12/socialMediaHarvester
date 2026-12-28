@@ -34,11 +34,11 @@ describe("the ticket writer's answer", () => {
     assert.deepEqual(ticketProblems(answer({ tickets: "none" })), ["The ticket writer returned no tickets."]);
   });
 
-  test("with more tickets than survey reads is refused", () => {
+  test("with more tickets than the factory reads is refused", () => {
     const tickets = Array.from({ length: SUB_ISSUE_LIMIT + 1 }, () => ticket());
 
     assert.deepEqual(ticketProblems(answer({ tickets })), [
-      `The ticket writer returned ${SUB_ISSUE_LIMIT + 1} tickets; survey reads at most ${SUB_ISSUE_LIMIT}.`,
+      `The ticket writer returned ${SUB_ISSUE_LIMIT + 1} tickets; the factory reads at most ${SUB_ISSUE_LIMIT}.`,
     ]);
   });
 

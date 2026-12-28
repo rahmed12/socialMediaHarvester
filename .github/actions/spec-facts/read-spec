@@ -83,6 +83,7 @@ jq -L .github/actions/render-issue --arg now "$now" --arg repo "$GH_REPO" --argj
         number, state,
         labels: [.labels.nodes[].name],
         labelsAdded: [ .labelings.nodes[] | { label: .label.name, at: .createdAt } ],
+        labelsRemoved: [ .unlabelings.nodes[] | { label: .label.name, at: .createdAt } ],
         blockedBy: .blockedBy.nodes,
         lastReopenedAt: (.reopenings.nodes | last | .createdAt // null),
         lastUnparkedAt: ([ .unlabelings.nodes[] | select(.label.name == "needs-a-human") ] | last | .createdAt // null) } ],

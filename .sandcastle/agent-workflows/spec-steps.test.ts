@@ -2,14 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { AT, labelled, labels, LATER, off, on, pullRequest, run, spec, type Test, ticket, TIP } from "./spec-github.ts";
+import { AT, labelled, labels, LATER, MAIN, off, on, pullRequest, run, spec, type Test, ticket, TIP } from "./spec-github.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const READ = `.github/actions/spec-facts/read-spec 100 "$RUNNER_TEMP/facts.json"`;
 
 test("a spec's facts hold when each label went on, for its tickets and its open pull requests, and the branch's tip", (t) => {
   const ran = run(t, READ, spec({
-    tickets: [ticket(101, { labels: labels("agent:in-progress"), labelings: labelled("agent:implement"), reopenings: { nodes: [{ createdAt: AT }] } })],
+    tickets: [ticket(101, { labels: labels("agent:in-progress"), labelings: labelled("agent:implement"), unlabelings: labelled("agent:implement", "needs-a-human"), reopenings: { nodes: [{ createdAt: AT }] } })],
     into: [
       pullRequest({ labels: [{ name: "agent:review" }] }),
       pullRequest({ number: 901, state: "MERGED", closedAt: LATER }),
@@ -25,7 +25,8 @@ test("a spec's facts hold when each label went on, for its tickets and its open 
     spec: { number: 100, state: "OPEN", labels: ["agent:implement-spec"] },
     tickets: [{
       number: 101, state: "OPEN", labels: ["agent:in-progress"], labelsAdded: [{ label: "agent:implement", at: AT }],
-      blockedBy: [], lastReopenedAt: AT, lastUnparkedAt: null,
+      labelsRemoved: [{ label: "agent:implement", at: AT }, { label: "needs-a-human", at: AT }],
+      blockedBy: [], lastReopenedAt: AT, lastUnparkedAt: AT,
     }],
     subIssueCount: 1,
     lastBuiltByHandNoticeBody: null,
@@ -111,10 +112,34 @@ test("the next ticket gets agent:implement, off first, so a label left by a lost
   assert.match(built.read("output"), /^mode=build$/m);
 });
 
-test("a stop since the facts were read keeps agent:implement off the ticket", (t) => {
+test("the spec's branch is there before its first ticket gets agent:implement", (t) => {
+  const first = { "git/ref/heads/main": { object: { sha: MAIN } }, ...spec({ tip: null }) };
+  const { status, stderr, calls } = specRun(t, first);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, [
+    `api --method POST repos/o/r/git/refs -f ref=refs/heads/agent/spec-100 -f sha=${MAIN} --silent`,
+    ...off("issue", 101, "agent:in-progress", "agent:implement"),
+    on("issue", 101, "agent:implement"),
+  ]);
+  // One that can't be cut keeps the label off: without the branch, the ticket could go into the default branch.
+  const failed = specRun(t, first, { FAILS: "git/refs" });
+  assert.notEqual(failed.status, 0);
+  assert.deepEqual(failed.calls, []);
+});
+
+test("a branch that another run cut a moment ago is used as it is", (t) => {
+  const cut = run(t, ".github/actions/spec-facts/cut-branch 100", {
+    "git/ref/heads/main": { object: { sha: MAIN } }, "git/ref/heads/agent/spec-100": { object: { sha: TIP } },
+  }, { env: { FAILS: "git/refs" } });
+
+  assert.deepEqual([cut.status, cut.stdout.trim()], [0, TIP]);
+});
+
+test("a stop since the facts were read keeps agent:implement off the ticket, and the spec goes on", (t) => {
   const { calls } = specRun(t, { "issue view 101": { labels: [{ name: "needs-a-human" }] }, ...spec() });
 
-  assert.ok(calls.every((call) => !call.includes("--add-label")));
+  assert.deepEqual(calls, [...off("issue", 101, "agent:in-progress", "agent:implement"), NEXT]);
 });
 
 test("while a ticket's pull request is on its way, nothing is changed", (t) => {
@@ -198,7 +223,7 @@ test("with every ticket closed the final pull request opens as a draft", (t) => 
 
 const failedRun = (t: Test, env: Record<string, string>, on: string[] = []) =>
   run(t, stepScript("agent-implement-spec.yml", "Say on the spec which step stopped"), { "issue view 100": { labels: on.map((name) => ({ name })) } }, {
-    env: { STEP_RESULT: "failure", MODE: "", REASON: "", ...env },
+    env: { MODE: "", REASON: "", ...env },
   });
 
 test("a run that failed says so on the spec once, but always what a stop could not say", (t) => {

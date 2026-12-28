@@ -36,14 +36,14 @@ The verdict's `## For the implementer` and `## Stops` list each finding left wit
 
 **Whose comments count.** Both read only what the repository's owner and the account behind `FACTORY_PAT` wrote on the pull request, picked by account in `.github/actions/pull-request-comments/comments.jq`; nobody else's text reaches an agent from there. The next review does not get what the implementer says of its own work, which is tagged `factory:status`, so it judges the code. A reply of yours reaches both from a comment on the pull request or an unresolved thread.
 
-**The implementer's run on a pull request always ends in a review**, whether or not it pushed anything, or at `needs-a-human` when it failed, was refused or the pull request conflicts. So does a new pull request from `agent-implement.yml`.
+**The implementer's run on a pull request always ends in a review**, whether or not it pushed anything, or at `needs-a-human` when it failed, was refused or the pull request conflicts. So does a new pull request from `agent-implement.yml`; it stops too when `needs-a-human` went on its ticket during the build.
 
 **Tries.** A pull request gets three: the first review and two more. The number is how often `agent:review` went on since `needs-a-human` last did, from GitHub's own history; a label logged twice within seconds counts once. Each new one has a comment, "Try 2 of 3", saying why. After a stop, answer in a comment, "yes" being enough for the option it names, and add `agent:implement`, or `agent:review` when nothing has to change; the agent reads your answer, and the count starts again. Work you ask for with `agent:implement` is always reviewed once, past the third too.
 
 **A label whose run does nothing.** A run for `agent:implement` or `agent:review`, on a ticket too, first checks that its label is still on and that no `needs-a-human` went on after it (`decide/may-start.ts`). Otherwise it starts nothing and posts no comment; only its log says why:
 
 - **The label is off**: it changes nothing. So a label GitHub logged twice starts one run.
-- **`needs-a-human` went on after it**: it takes the label off and changes nothing else, so the stop stands. `agent:implement` and `agent:review` both come off when the stop came after both, since GitHub keeps only the newest waiting run. To go on, add the label you want; taking `needs-a-human` off starts nothing.
+- **`needs-a-human` went on after it**: it takes the label off and changes nothing else, so the stop stands. `agent:implement` and `agent:review` both come off when the stop came after both, since GitHub keeps only the newest waiting run. To go on, add the label you want. Taking `needs-a-human` off starts nothing by itself, but on a small pull request of a spec that carries `agent:implement-spec` the [timer](software-factory-building-a-spec.md#when-it-stops) then takes it for one whose run was lost, and asks for a review.
 
 A review's or an implementer's run that stops at `needs-a-human` takes both labels off first, and its comment names one that was waiting. So once no run is on the pull request or waiting, neither label is on, and adding one starts a run, unless the pull request conflicts. The exception is a waiting run you cancel yourself, or that a hand-started `agent-update-branch.yml` replaces: its label stays on, so take it off before you add it again.
 

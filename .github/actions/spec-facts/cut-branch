@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# cut-branch <spec>: cuts the spec's branch from the default branch's latest commit, and prints the branch's own. Needs
+# GH_REPO, DEFAULT_BRANCH, FACTORY_PAT as GH_TOKEN, and decide/ in the checkout.
+set -euo pipefail
+
+branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$1")"
+commit="$(gh api "repos/${GH_REPO}/git/ref/heads/${DEFAULT_BRANCH}" --jq .object.sha)"
+# Refused when it is there: another run cut it since the facts were read.
+gh api --method POST "repos/${GH_REPO}/git/refs" -f ref="refs/heads/${branch}" -f sha="$commit" --silent ||
+  commit="$(gh api "repos/${GH_REPO}/git/ref/heads/${branch}" --jq .object.sha)"
+echo "$commit"

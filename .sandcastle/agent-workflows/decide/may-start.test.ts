@@ -116,11 +116,13 @@ describe("agent:implement on a ticket", () => {
     });
   });
 
-  test("is declined out of turn: another is built, in review, or first in line, or it is blocked", () => {
+  test("is declined out of turn: another is built, though a stop is on it, in review, or first in line, or it is blocked", () => {
     const building = ticket(FIRST_TICKET, { labels: ["agent:in-progress"], labelsAdded: added("agent:implement", "agent:in-progress") });
+    const stopped = { ...building, labels: ["agent:in-progress", "needs-a-human"], labelsAdded: added("agent:implement", "agent:in-progress", "needs-a-human") };
     const blocked = waiting(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "OPEN" }] });
     for (const facts of [
       specFacts({ tickets: [building, waiting(SECOND_TICKET)] }),
+      specFacts({ tickets: [stopped, waiting(SECOND_TICKET)] }),
       specFacts({ tickets: [ticket(FIRST_TICKET), waiting(SECOND_TICKET)], pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET)] }),
       specFacts({ tickets: [ticket(FIRST_TICKET), waiting(SECOND_TICKET)] }),
       specFacts({ tickets: [ticket(FIRST_TICKET, { labels: ["needs-a-human"] }), blocked] }),

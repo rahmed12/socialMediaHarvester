@@ -14,7 +14,7 @@ export const TICKET_OUTSIDE_THE_SPEC = 500;
 export const PULL_REQUEST = 900;
 
 export function ticket(number: number, overrides: Partial<Ticket> = {}): Ticket {
-  return { number, state: "OPEN", labels: [], labelsAdded: [], blockedBy: [], lastReopenedAt: null, lastUnparkedAt: null, ...overrides };
+  return { number, state: "OPEN", labels: [], labelsAdded: [], labelsRemoved: [], blockedBy: [], lastReopenedAt: null, lastUnparkedAt: null, ...overrides };
 }
 
 /** A pull request into the spec's branch for this ticket, as agent-implement.yml opens it: just now, with its review asked for. */

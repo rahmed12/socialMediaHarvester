@@ -104,7 +104,7 @@ gh pr list --state all --base <the spec's branch> --limit 200 --json number,stat
 - The ticket's pull request is open: hold it first, since the factory merges it and deletes its branch as soon as its review and CI have passed.
   1. Wait until it has none of `agent:in-progress`, `agent:review` and `agent:implement`, then put `agent:in-progress` on it: `gh pr edit <number> --add-label agent:in-progress`. The factory doesn't merge it or start an agent on it while that is on.
   2. Make the change on its branch. Just before pushing, check that `gh pr view <number> --json state --jq .state` still says `OPEN`, since a merge already under way ignores the label. If it merged, don't push, which would bring back a branch nothing looks at: take the label off and make the change as for a merged one, below.
-  3. Push, then take the label off, in that order, also when you give up on the change. The factory reviews, tests and merges the new commit.
+  3. Push, take `agent:in-progress` off, then add `agent:review`, in that order: `gh pr edit <number> --add-label agent:review`. Nothing else notices the push, and the label also answers a `needs-a-human`. The factory reviews, tests and merges the new commit. When you give up on the change, do the same without the push; if `needs-a-human` is on, leave it and add nothing.
 - It merged, and the ticket is closed: open a new small pull request as above, with `agent/spec-<spec>` in place of `spec/<spec>`, and leave the ticket closed. The session reviews and merges it. The factory looks after the final pull request, so leave its state and its list alone, and the spec's labels too.
 - It merged, and the ticket was reopened: the factory is already making that change. Say so.
 

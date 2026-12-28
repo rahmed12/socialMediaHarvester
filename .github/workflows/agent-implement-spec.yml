@@ -182,11 +182,15 @@ jobs:
             # The jobs below write them.
             nothing | create-tickets) ;;
             build)
+              # Before the label: agent-implement.yml builds a ticket into the default branch when its spec has no branch
+              # and lost its label meanwhile.
+              if [ "$(jq .branchExists "$RUNNER_TEMP/facts.json")" != true ]; then .github/actions/spec-facts/cut-branch "$SPEC"; fi
               for label in agent:in-progress agent:implement; do gh issue edit "$ticket" --remove-label "$label" || true; done
               # Read last: agent-implement.yml takes off a `needs-a-human` that is older than its label.
               on="$(gh issue view "$ticket" --json labels --jq '.labels[].name')"
               if grep -qx "needs-a-human" <<< "$on"; then
-                echo "::notice::#${ticket} got needs-a-human meanwhile, so it is not built. The next timer run goes on."
+                echo "::notice::#${ticket} got needs-a-human meanwhile, so it is not built, and the spec goes on without it."
+                go_on
                 exit 0
               fi
               gh issue edit "$ticket" --add-label "agent:implement"
