@@ -13,7 +13,7 @@ export const MAIN = "1111111000000000000000000000000000000000";
 export const AT = "2026-12-23T10:00:00Z";
 export const LATER = "2026-12-23T11:00:00Z";
 
-/** Logs each call that changes something, unless it has an answer, and answers the reads by what their arguments contain; `gh` fails on any other, and on FAILS. */
+/** Logs each call that changes something, with its token when that is not FACTORY_PAT, unless it has an answer, and answers the reads by what their arguments contain; `gh` fails on any other, and on FAILS. */
 const GH = `#!/usr/bin/env node
 const { readFileSync, appendFileSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
@@ -31,12 +31,14 @@ if (key !== undefined) {
   process.exit(run.status);
 }
 if (args[0] === "label") process.exit(0);
-if (!/^((pr|issue) (edit|comment|close|create) |workflow run |api --method POST )/.test(line)) { console.error("unexpected: gh " + line); process.exit(1); }
+if (!/^((pr|issue) (edit|comment|close|create|ready) |workflow run |api --method POST )/.test(line)) { console.error("unexpected: gh " + line); process.exit(1); }
+if (line.startsWith("pr create ")) console.log("https://github.test/o/r/pull/950");
 const body = args.indexOf("--body-file");
 if (body >= 0) appendFileSync(root + "/comments", readFileSync(args[body + 1]));
 const said = args.indexOf("--comment");
 if (said >= 0) appendFileSync(root + "/comments", args[said + 1]);
-appendFileSync(root + "/calls", line.replace(/ --(body-file|comment) [^]*/, "") + "\\n");
+const token = process.env.GH_TOKEN === "pat" ? "" : process.env.GH_TOKEN + ": ";
+appendFileSync(root + "/calls", token + line.replace(/ --(body-file|comment) [^]*/, "") + "\\n");
 `;
 
 export type Test = { after: (fn: () => void) => void };
@@ -76,15 +78,15 @@ export const ticket = (number: number, more: object = {}) => ({
   reopenings: { nodes: [] }, unlabelings: { nodes: [] }, labelings: { nodes: [] }, ...more,
 });
 
-/** What GitHub says of spec 100. */
-export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP as string | null, into = [] as object[], events = {} } = {}): Record<string, unknown> {
+/** What GitHub says of spec 100; `final` is the state of its final pull request, 950. */
+export function spec({ tickets = [ticket(101)], on = [IMPLEMENT_SPEC], tip = TIP as string | null, into = [] as object[], events = {}, final = null as string | null } = {}): Record<string, unknown> {
   return {
     "query($owner: String!, $repo: String!, $n: Int!, $branch": {
       data: {
         repository: {
           defaultBranchRef: { name: "main" },
           ref: tip && { target: { oid: tip } },
-          pullRequests: { nodes: [] },
+          pullRequests: { nodes: final ? [{ number: 950, state: final, headRepository: { nameWithOwner: "o/r" } }] : [] },
           issue: {
             number: 100, state: "OPEN", labels: labels(...on), comments: { nodes: [] },
             subIssues: { totalCount: tickets.length, nodes: tickets },

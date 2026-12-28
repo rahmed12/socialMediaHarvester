@@ -11,7 +11,7 @@ import {
   readReviewedMarker,
   type ResolvedMarker,
 } from "./factory.ts";
-import { type IssueState, specBranch } from "./spec-step.ts";
+import type { IssueState } from "./spec-step.ts";
 
 /** A commit on the spec's branch that the default branch lacks. */
 export interface SpecCommit {
@@ -44,7 +44,10 @@ export interface SpecProgress {
 }
 
 /** What of the spec is still open, or null when nothing is. */
-export function stillOpen({ tickets, pullRequests }: SpecProgress): string | null {
+export function stillOpen({ tickets, pullRequests }: {
+  tickets: { number: number; state: IssueState }[];
+  pullRequests: { number: number; state: PullRequestState }[];
+}): string | null {
   const open = [
     named("ticket", tickets),
     named("pull request", pullRequests, " into its branch"),
@@ -122,9 +125,8 @@ export function reviewScope(history: Pick<PullRequestHistory, "comments">): { re
 }
 
 export interface DescriptionFacts {
-  spec: number;
-  /** The final pull request's description now; null when it is still to be opened. */
-  description: string | null;
+  /** The final pull request's description now. */
+  description: string;
   /** Every pull request merged into the spec's branch, whoever merged it. */
   merged: { number: number; title: string }[];
 }
@@ -137,22 +139,18 @@ const LISTED = /^\s*[-*+] \[[ xX]\] #([0-9]+)\b/;
  * list. A line already there is left as it is, since a person ticks its box.
  * docs/agents/building-a-spec-by-hand.md gives the same shape.
  */
-export function finalDescription({ spec, description, merged }: DescriptionFacts): { description: string; changed: boolean } {
-  const before =
-    description ??
-    `Closes #${spec}.\n\nEvery ticket of the spec, built by the factory on \`${specBranch(spec)}\`, each in a small ` +
-      "pull request of its own that was reviewed and tested before it merged there.\n";
-  const lines = before.split("\n");
+export function finalDescription({ description, merged }: DescriptionFacts): { description: string; changed: boolean } {
+  const lines = description.split("\n");
   const listed = lines.flatMap((line) => LISTED.exec(line)?.[1] ?? []).map(Number);
   const missing = merged
     .filter(({ number }) => !listed.includes(number))
     .sort((a, b) => a.number - b.number)
     .map(({ number, title }) => `- [ ] #${number} ${title}`);
-  if (missing.length === 0) return { description: before, changed: false };
+  if (missing.length === 0) return { description, changed: false };
   const last = lines.map((line) => LISTED.test(line)).lastIndexOf(true);
   const after =
     last >= 0
       ? [...lines.slice(0, last + 1), ...missing, ...lines.slice(last + 1)].join("\n")
-      : `${[before.trimEnd(), "", LIST_HEADING, "", ...missing].join("\n")}\n`;
+      : `${[description.trimEnd(), "", LIST_HEADING, "", ...missing].join("\n")}\n`;
   return { description: after, changed: true };
 }

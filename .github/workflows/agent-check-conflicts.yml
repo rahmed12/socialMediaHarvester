@@ -1,14 +1,11 @@
 name: Agent — Find Factory Pull Requests With Conflicts
 
-# Keeps each spec's final pull request mergeable without anyone noticing a
-# conflict.
+# Starts nothing any more: a conflict on any pull request of the factory's is a
+# person's to settle, and the run that waits on it says so. What is below goes
+# once the new way has been proven (#291).
 #
 # WHAT TRIGGERS IT
-#   Every change to `main` or to a spec's branch, which is what makes a pull
-#   request into it conflict, and an hourly timer, for a pull request whose
-#   mergeability GitHub had still not worked out by the end of the last run.
-#   A push to a spec's branch runs that branch's copy of this file, but the
-#   decision module and update-branch are always the default branch's.
+#   Nothing but the Run button.
 #
 # WHAT IT DOES
 #   Lists the open pull requests and asks the decision module
@@ -33,12 +30,7 @@ name: Agent — Find Factory Pull Requests With Conflicts
 #   secrets.GITHUB_TOKEN only, supplied by Actions. A run it starts through
 #   `workflow_dispatch` does start, unlike a label or a push it would make.
 
-on:
-  push:
-    # `agent/spec-<n>` is a spec's branch: specBranch in .sandcastle/agent-workflows/decide/spec-step.ts.
-    branches: [main, "agent/spec-*"]
-  schedule:
-    - cron: "23 * * * *"
+on: workflow_dispatch
 
 permissions:
   contents: read # the checkout of the decision module
@@ -54,8 +46,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # A timer run's event names no repository, but it is always on the default branch.
-  DEFAULT_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
 jobs:
   check:

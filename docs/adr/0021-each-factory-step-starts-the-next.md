@@ -1,6 +1,6 @@
 # Each factory step starts the next one
 
-On a ticket's pull request, every run starts the next step itself before it ends, or stops at `needs-a-human` with the reason. The implementer sends every pull request to review. The review waits for CI on the commit it left, then asks for the merge, sends the pull request round again, or leaves it ready for the maintainer. A spec's tickets go through the same steps, from the spec's branch and into it, one at a time: the last job of each run starts the spec's next step once the ticket merged or stopped. Nothing waits for another workflow to notice that a run ended. [The review loop](../agents/software-factory-review-loop.md) lists what follows what. A spec's final pull request still works the older way, below, until #281 moves it over.
+On a ticket's pull request, every run starts the next step itself before it ends, or stops at `needs-a-human` with the reason. The implementer sends every pull request to review. The review waits for CI on the commit it left, then asks for the merge, sends the pull request round again, or leaves it ready for the maintainer. A spec's tickets go through the same steps, from the spec's branch and into it, one at a time: the last job of each run starts the spec's next step once the ticket merged or stopped. Nothing waits for another workflow to notice that a run ended. [The review loop](../agents/software-factory-review-loop.md) lists what follows what. A spec's final pull request is the last of those steps: the spec's own run waits for its CI, marks it ready, and asks for the merge or leaves it to the maintainer.
 
 **Why not react.** Before this, a run ended, and `agent-ci-result.yml` or `agent-check-conflicts.yml` had to notice: a CI run ending, a push, a timer. That failed in ways nobody saw:
 
@@ -13,18 +13,19 @@ On a ticket's pull request, every run starts the next step itself before it ends
 
 **Why one ticket at a time.** A ticket always starts with the code of those before it, none that is on its way can conflict with another, and one question answers what is next: is a run on any of them, or about to be? The cost is time: a ticket that depends on nothing still waits for the review of the one before it.
 
-**The one timer.** It starts what the last job of a run would have, when GitHub lost that run. It judges by how long a label has been on: half an hour for one that waits for its run, eight hours for a run. After three starts a person takes over, or at once when the ticket has stopped.
+**The one timer.** It starts what the last job of a run would have, when GitHub lost that run. It judges by how long a label has been on: half an hour for one that waits for its run, eight hours for a run. After three starts of a ticket or its pull request a person takes over, or at once when the ticket has stopped. A spec's final pull request is waited on again, however often that takes.
 
 **One rule for `agent:implement` and `agent:review`.** Before a run changes anything, it checks that its label is still on and that no `needs-a-human` went on after it. Otherwise it starts nothing. With the label off it changes nothing; after a later stop it takes the label off, since GitHub starts no run for a label that is already on, so your answer to the stop would be lost. A stop that was there first is answered by the label, `agent:merge` included, and comes off as the step starts: what is on after that is always a new stop. GitHub can log one label twice and start two runs, and a run can queue behind another: without the rule the second run built a ticket again, or wiped a stop the first had made.
 
-**How a merge names its commit.** The factory's token acts as the maintainer, so a label can't say who added it, and the two mean different things: the maintainer's `agent:merge` approves whatever commit CI passes on, the factory's only the commit that was reviewed. So the review puts the label on with `GITHUB_TOKEN`, which starts no workflow, and starts `agent-merge.yml` with that commit.
+**How a merge names its commit.** The factory's token acts as the maintainer, so a label can't say who added it, and the two mean different things: the maintainer's `agent:merge` approves whatever commit CI passes on, the factory's only the commit that passed: its review and CI, or for a spec's final one, CI. So the review, or the spec's run, puts the label on with `GITHUB_TOKEN`, which starts no workflow, and starts `agent-merge.yml` with that commit.
 
-This replaces, for tickets:
+This replaces:
 
-- in [ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md), that `agent-ci-result.yml` asks whether a pull request merges, and that a draft a person made after it went ready keeps it from merging: `needs-a-human` does that. For every pull request into `main`, also **The switch**: merging is on unless the variable turns it off. Its conditions and the reasons for them stand.
+- in [ADR 0019](0019-the-factory-merges-small-safe-pull-requests.md), that `agent-ci-result.yml` asks whether a pull request merges, and that a draft a person made after it went ready keeps it from merging: `needs-a-human` does that. For every pull request into `main`, also **The switch**: merging is on unless the variable turns it off. Its conditions and the reasons for them stand for a single ticket.
+- in the same record, the conditions for a spec's final pull request. The size counts by the spec's tickets, and a stop on any of its tickets or pull requests counts instead of the risk and door each small review stated. A commit still has to come from a small pull request the factory reviewed. The cost: a reviewer's opinion that a small ticket is a bit risky, without a stop reason, doesn't reach the final one.
 - two rules the factory followed for the small pull requests of [ADR 0020](0020-a-specs-small-pull-requests-merge-into-its-own-branch.md), which that record does not state: a person's draft kept one from merging, and the next ticket was built while another was in review. The record itself stands.
 
-An agent no longer resolves a ticket's conflict with its base: it stops for the maintainer.
+An agent no longer resolves a conflict with the base, nor fixes a final pull request's failed CI: both stop for the maintainer. On a final one the exception in ADR 0020 is the maintainer's to use.
 
 Considered and not chosen:
 

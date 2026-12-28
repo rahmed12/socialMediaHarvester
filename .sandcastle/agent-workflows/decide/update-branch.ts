@@ -1,16 +1,15 @@
 // Which pull requests update-branch merges the base into, and whether a review
 // follows. No GitHub calls, no environment, no files: plain data in, an action
 // and its reason out. Node runs it with no packages.
-import { isTheFactorysToChange, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
+import { isTheFactorysToChange, LEFT_TO_ITS_OWN_RUNS, LEFT_TO_ITS_SPEC } from "./chain.ts";
 import {
   cleanMergeMarker,
-  IN_PROGRESS,
+  MERGE,
   type Mergeable,
   type PullRequestState,
   resolvedMarker,
   REVIEW,
   roundMarker,
-  whyLeftToTheMergeStep,
   whyNotTheFactorys,
 } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
@@ -39,29 +38,9 @@ export interface ConflictCheck {
   leave: ConflictVerdict[];
 }
 
-type Action = keyof ConflictCheck;
-
-function verdictOn(pr: OpenPullRequest): [Action, string] {
-  // With `needs-a-human`, a run that failed or was refused ended here, so a timer would only repeat it.
-  const leftAlone = (isTheFactorysToChange(pr) ? LEFT_TO_ITS_OWN_RUNS : null) ?? whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
-  if (leftAlone) return ["leave", leftAlone];
-  if (pr.labels.includes(IN_PROGRESS)) {
-    return ["leave", "An agent is working on it now; the next check looks again."];
-  }
-  if (pr.mergeable === "CONFLICTING") return ["update", "Conflicts with its base."];
-  if (pr.mergeable === "UNKNOWN") {
-    return ["recheck", "GitHub has not worked out yet whether it merges with its base."];
-  }
-  return ["leave", "Merges with its base as it is."];
-}
-
 export function checkConflicts(pullRequests: OpenPullRequest[]): ConflictCheck {
-  const check: ConflictCheck = { update: [], recheck: [], leave: [] };
-  for (const pr of pullRequests) {
-    const [action, reason] = verdictOn(pr);
-    check[action].push({ number: pr.number, reason });
-  }
-  return check;
+  const why = (pr: OpenPullRequest) => (isTheFactorysToChange(pr) ? LEFT_TO_ITS_OWN_RUNS : (whyNotTheFactorys(pr) ?? LEFT_TO_ITS_SPEC));
+  return { update: [], recheck: [], leave: pullRequests.map((pr) => ({ number: pr.number, reason: why(pr) })) };
 }
 
 export interface DispatchedPullRequest {
@@ -76,8 +55,9 @@ export type UpdateAnswer = { action: "update" | "refuse"; reason: string };
 /**
  * Whether a run of update-branch, started for one pull request by the check
  * above or by hand, goes on with it. By hand, any branch in this repository
- * may be updated, since the person asked, except a ticket's: nothing
- * would start its next step after the update.
+ * may be updated, since the person asked, except the factory's: nothing
+ * would start a ticket's next step after the update, and an agent's merge on a
+ * spec's final one would be code no small pull request's review saw.
  */
 export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
   if (pr.state !== "OPEN") {
@@ -97,6 +77,12 @@ export function mayUpdate(pr: DispatchedPullRequest): UpdateAnswer {
     return {
       action: "refuse",
       reason: `It is a ticket's pull request, whose conflicts are yours to settle: do it on the branch, then add \`${REVIEW}\`.`,
+    };
+  }
+  if (specOfBranch(pr.headRefName) !== null) {
+    return {
+      action: "refuse",
+      reason: `It is a spec's final pull request, whose conflicts are yours to settle: do it on the branch, then add \`${MERGE}\`.`,
     };
   }
   return { action: "update", reason: "The pull request is open and its branch is in this repository." };

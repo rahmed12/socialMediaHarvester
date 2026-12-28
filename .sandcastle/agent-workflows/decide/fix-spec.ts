@@ -1,7 +1,7 @@
 // What follows a failed CI run on a spec's final pull request: a small pull
 // request into the spec's branch that fixes it and belongs to no ticket, never
 // a push to the final one's own branch, which is the spec's. No GitHub calls:
-// plain data in, plain data out.
+// plain data in, plain data out. Nothing starts it any more but a person: #291 deletes it.
 import {
   draftMarker,
   fixMarker,

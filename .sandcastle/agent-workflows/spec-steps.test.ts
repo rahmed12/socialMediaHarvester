@@ -13,7 +13,7 @@ test("a spec's facts hold when each label went on, for its tickets and its open 
     into: [
       pullRequest({ labels: [{ name: "agent:review" }] }),
       pullRequest({ number: 901, state: "MERGED", closedAt: LATER }),
-      pullRequest({ number: 902, isCrossRepository: true }),
+      pullRequest({ number: 902, state: "CLOSED", closedAt: LATER, isCrossRepository: true, headRepositoryOwner: { login: "someone" } }),
     ],
     events: { "issues/900/events": [{ event: "labeled", label: { name: "agent:review" }, created_at: LATER }, { event: "unlabeled", label: { name: "x" }, created_at: LATER }] },
   }));
@@ -37,6 +37,8 @@ test("a spec's facts hold when each label went on, for its tickets and its open 
     pullRequestsIntoBranch: [
       { number: 900, state: "OPEN", headRefName: "agent/issue-101-1", labels: ["agent:review"], body: "Closes #101.", createdAt: AT, closedAt: null, labelsAdded: [{ label: "agent:review", at: LATER }] },
       { number: 901, state: "MERGED", headRefName: "agent/issue-101-1", labels: [], body: "Closes #101.", createdAt: AT, closedAt: LATER, labelsAdded: [] },
+      // From another repository: it could name any ticket.
+      { number: 902, state: "CLOSED", headRefName: "someone:agent/issue-101-1", labels: [], body: "", createdAt: AT, closedAt: LATER, labelsAdded: [] },
     ],
   });
 });
@@ -110,6 +112,7 @@ test("the next ticket gets agent:implement, off first, so a label left by a lost
   assert.equal(built.status, 0, built.stderr);
   assert.deepEqual(built.calls, [...off("issue", 101, "agent:implement"), on("issue", 101, "agent:implement")]);
   assert.match(built.read("output"), /^mode=build$/m);
+  assert.match(built.stdout, /^::notice title=Spec #100: build::#101 is the first open ticket/m);
 });
 
 test("the spec's branch is there before its first ticket gets agent:implement", (t) => {
@@ -238,11 +241,16 @@ test("after three lost runs the pull request stops for a person", (t) => {
 });
 
 test("with every ticket closed the final pull request opens as a draft", (t) => {
-  const opened = specRun(t, { "pr list --base agent/spec-100 --state merged": [{ number: 900, title: "A" }], "issue view 100": { title: "S" }, ...spec({ tickets: [ticket(101, { state: "CLOSED" })] }) });
+  const opened = specRun(t, { "issue view 100": { title: "S" }, ...spec({ tickets: [ticket(101, { state: "CLOSED" })] }) });
 
   assert.equal(opened.status, 0, opened.stderr);
   assert.deepEqual(opened.calls, ["pr create --draft --base main --head agent/spec-100 --title S"]);
-  assert.match(opened.comments, /Closes #100[^]*#900/);
+  assert.match(opened.comments, /^Closes #100\.\n\nEvery ticket of the spec, built by the factory on `agent\/spec-100`/);
+  assert.match(opened.read("output"), /^final=950$/m);
+});
+
+test("a ticket added or reopened once the final pull request is open makes that a draft again before it is built", (t) => {
+  assert.deepEqual(specRun(t, spec({ final: "OPEN" })).calls, ["pr ready --undo 950", ...off("issue", 101, "agent:implement"), on("issue", 101, "agent:implement")]);
 });
 
 const failedRun = (t: Test, env: Record<string, string>, on: string[] = []) =>

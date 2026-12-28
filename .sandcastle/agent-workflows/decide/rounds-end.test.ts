@@ -6,10 +6,9 @@ import { afterReview } from "./after-review.ts";
 import { isTheFactorysToChange, sendToReview } from "./chain.ts";
 import { IMPLEMENT, IN_PROGRESS, LOOP_LABELS, PARKED, REVIEW } from "./factory.ts";
 import { mayImplementPullRequest, mayReview } from "./may-start.ts";
-import { resultsAnswer, whyLeftAlone } from "./results.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { after, afterReviewFacts, branchCommits, ciRun, HEAD, mergeOfMain, finalFacts, NOW, resolvedMerge, REVIEWED, specProgress, squashOf } from "./test-facts.ts";
+import { after, afterReviewFacts, ciRun, HEAD, NOW, resolvedMerge, REVIEWED } from "./test-facts.ts";
 
 const FINDING: Finding = { summary: "Which code for a gone post", severity: "minor", fixed: false, stop: null, answer: "Answer 404." };
 const LEFT = [FINDING];
@@ -51,12 +50,6 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
     else if (step.action === "implement") add(IMPLEMENT);
     else if (step.action === "review" || step.action === "send") add(REVIEW);
   };
-  const ciResult = () => {
-    if (whyLeftAlone(live()) !== null) return;
-    const spec = specProgress(branchCommits(squashOf(801), squashOf(802), mergeOfMain(REVIEWED)));
-    const facts = finalFacts({ now, ci: ciRun(conclusion), spec, labelsAdded, comments }, live());
-    act(resultsAnswer(facts));
-  };
   const reviewRun = () => {
     const result = { ...afterReviewFacts().review!, findings: review(++reviews) };
     const ci = { ...ciRun(conclusion), id: 7 };
@@ -65,7 +58,6 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
     const push = { decision: "nothing", reason: "", fallback: false, fallbackUrl: "" } as const;
     act(afterReviewRun({ jobs, push, branch: branches.headRefName, fallbackBranch: "", review: result, labelsAdded, comments, pullRequest: live(), waited }));
     remove(IN_PROGRESS);
-    if (!ticket) ciResult();
   };
   const implementRun = () => {
     act(sendToReview({ now, unknownSince: null, labelsAdded, pullRequest: live() }));

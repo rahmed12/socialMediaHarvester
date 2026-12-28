@@ -1,6 +1,7 @@
 // Whether a spec's final pull request that passed merges itself, or is left to a
 // person, and what makes any change small and safe: docs/agents/software-factory-merging.md has the rules. No GitHub calls:
 // plain data in, an action and its reason out. Node runs it with no packages.
+// #291 deletes `mergeOrLeave`: final-step.ts decides a spec's final one now.
 // Why the factory merges these itself, and why GitHub's auto-merge, rulesets and
 // CODEOWNERS don't fit: docs/adr/0019-the-factory-merges-small-safe-pull-requests.md
 // for the default branch, docs/adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md
@@ -184,20 +185,33 @@ const listed = (reasons: string[]) => reasons.map((reason) => `- ${reason}`).joi
 
 /** Why a change's size, review or files leave it to a person; empty when they don't. */
 export function whyNotSmallAndSafe(change: Change, review: Pick<ReviewedMarker, "risk" | "door"> | null): string[] {
-  const points = pointsOf(change.labels);
-  const protectedFiles = touchedProtected(change.files);
+  return [
+    ...whySizeLeavesIt(change.labels),
+    review?.risk === "high" && "the review judged it high risk.",
+    !review?.risk && "the review stated no risk, low or high.",
+    review?.door === "one-way" && "the review judged it a one-way door.",
+    !review?.door && "the review stated no door, two-way or one-way.",
+    ...whyFilesLeaveIt(change),
+  ].filter(isReason);
+}
+
+/** Why a ticket's or a pull request's points leave it to a person; empty for 1 or 2. */
+export function whySizeLeavesIt(labels: string[]): string[] {
+  const points = pointsOf(labels);
   return [
     points.length === 0 && "it has no `points:` label, so its size is unknown.",
     points.length > 1 &&
       `it has more than one points label (${points.map((n) => `\`points:${n}\``).join(", ")}), so its size is unclear.`,
     points.length === 1 && points[0] > 2 && `it is ${points[0]} points; only 1 or 2 merge themselves.`,
-    review?.risk === "high" && "the review judged it high risk.",
-    !review?.risk && "the review stated no risk, low or high.",
-    review?.door === "one-way" && "the review judged it a one-way door.",
-    !review?.door && "the review stated no door, two-way or one-way.",
+  ].filter(isReason);
+}
+
+/** Why the files leave it to a person: one only a person merges, or some GitHub did not list. */
+export function whyFilesLeaveIt({ files, changedFiles }: Omit<Change, "labels">): string[] {
+  const protectedFiles = touchedProtected(files);
+  return [
     // Not `<`: a count that is missing is no whole list either.
-    !(change.files.length >= change.changedFiles) &&
-      `GitHub listed ${change.files.length} of its ${change.changedFiles} files, so the rest are unchecked.`,
+    !(files.length >= changedFiles) && `GitHub listed ${files.length} of its ${changedFiles} files, so the rest are unchecked.`,
     protectedFiles.length > 0 && `it changes files only a person merges: ${protectedFiles.join(", ")}.`,
   ].filter(isReason);
 }

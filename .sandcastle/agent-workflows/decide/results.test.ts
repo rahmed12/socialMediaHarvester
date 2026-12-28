@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
-import { afterResults, whyLeftAlone } from "./results.ts";
+import { afterResults, whyLeftAlone, whyNotActedOn } from "./results.ts";
 import {
   CI_URL,
   ciRun,
@@ -60,8 +60,10 @@ describe("pull requests the factory leaves alone", () => {
 });
 
 describe("whether the pull request is the factory's, asked on its own when gathering the other facts failed", () => {
-  test("a spec's open final one is", () => {
-    assert.equal(whyLeftAlone(facts().pullRequest), null);
+  test("a spec's final one is not, whatever its labels: its spec's own run waits for its CI", () => {
+    for (const labels of [[], [IN_PROGRESS], [PARKED], [MERGE]]) {
+      assert.match(whyNotActedOn(facts({}, { labels }).pullRequest) ?? "", /^It is a spec's final one/);
+    }
   });
 
   test("one with agent:merge is left to its own step, so a failed CI run starts no fix behind it", () => {

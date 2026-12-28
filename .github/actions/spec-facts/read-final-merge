@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# read-final-merge <final pull request> <read-spec's file> <JSON file to write>: the `final-merge` question's facts but
+# the switch. Needs GH_TOKEN, GH_REPO and RUNNER_TEMP.
+set -euo pipefail
+
+number="$1"
+spec="$2"
+out="$3"
+
+labels_added='{labelsAdded: map(select(.event == "labeled") | {label, at})}'
+# Who added the `agent:merge` that was on when it merged. The merge step takes the label off after its merge.
+merge_asked_by='{mergeAskedBy: (.[:(map(.event) | index("merged"))] | map(select(.label == "agent:merge")) | last
+  | if .event == "labeled" then .by else null end)}'
+# events <pull request>: its label events and its merge, oldest first.
+events() {
+  gh api --paginate "repos/$GH_REPO/issues/$1/events" \
+    --jq '.[] | select(.event | IN("labeled", "unlabeled", "merged"))
+          | {event, label: (.label.name // null), at: .created_at, by: (.actor.login // "")}' | jq -s .
+}
+
+gh api "repos/$GH_REPO/pulls/$number" --jq '{changedFiles: .changed_files, commitCount: .commits}' > "$RUNNER_TEMP/final.json"
+gh api --paginate "repos/$GH_REPO/pulls/$number/files?per_page=100" \
+  --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' | jq -s . > "$RUNNER_TEMP/final-files.json"
+gh api --paginate "repos/$GH_REPO/pulls/$number/commits?per_page=100" --jq '.[] | {sha}' | jq -s 'map(.sha)' > "$RUNNER_TEMP/final-commits.json"
+events "$number" | jq "$labels_added" > "$RUNNER_TEMP/final-labels.json"
+
+: > "$RUNNER_TEMP/small.jsonl"
+for small in $(jq '.pullRequestsIntoBranch[].number' "$spec"); do
+  events "$small" | jq "$labels_added + $merge_asked_by" > "$RUNNER_TEMP/small-labels.json"
+  # On one that did not merge, GitHub names a trial merge here; the module looks at merged ones only.
+  gh api "repos/$GH_REPO/pulls/$small" --jq '{number, mergeCommit: .merge_commit_sha}' > "$RUNNER_TEMP/small-merge.json"
+  jq -c --slurpfile added "$RUNNER_TEMP/small-labels.json" '. + $added[0]' "$RUNNER_TEMP/small-merge.json" >> "$RUNNER_TEMP/small.jsonl"
+done
+
+jq --slurpfile final "$RUNNER_TEMP/final.json" --slurpfile files "$RUNNER_TEMP/final-files.json" \
+  --slurpfile commits "$RUNNER_TEMP/final-commits.json" --slurpfile added "$RUNNER_TEMP/final-labels.json" --slurpfile small "$RUNNER_TEMP/small.jsonl" '
+    { tickets,
+      pullRequest: ($final[0] + {files: $files[0], commits: $commits[0]} + $added[0]),
+      intoBranch: [ .pullRequestsIntoBranch[] | {number, state, body} + (.number as $n | $small[] | select(.number == $n)) ] }' "$spec" > "$out"
