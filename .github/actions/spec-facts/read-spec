@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# read-spec <spec> <JSON file to write>: the `spec-step` question's facts, and `branchTip`, the spec's branch's latest
+# commit or null. Needs GH_TOKEN, GH_REPO, RUNNER_TEMP, and decide/ and render-issue/ in the checkout.
+set -euo pipefail
+
+spec="$1"
+out="$2"
+# Before every read: a run is then never thought older than it is.
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$spec")"
+# Past the limit only the count is read: the module stops the spec.
+limit="$(node .sandcastle/agent-workflows/decide/cli.ts sub-issue-limit)"
+# From the issue itself, not a label search: the search index can lag behind.
+# shellcheck disable=SC2016 # $owner, $repo, $n, $branch, $ref and $limit are GraphQL variables
+gh api graphql \
+  -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$spec" \
+  -f branch="$branch" -f ref="refs/heads/${branch}" -F limit="$limit" \
+  -f query='
+    query($owner: String!, $repo: String!, $n: Int!, $branch: String!, $ref: String!, $limit: Int!) {
+      repository(owner: $owner, name: $repo) {
+        defaultBranchRef { name }
+        ref(qualifiedName: $ref) { target { oid } }
+        pullRequests(headRefName: $branch, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
+          nodes { number state headRepository { nameWithOwner } }
+        }
+        issue(number: $n) {
+          number
+          state
+          labels(first: 50) { nodes { name } }
+          comments(last: 100) { nodes { body authorAssociation } }
+          subIssues(first: $limit) {
+            totalCount
+            nodes {
+              number
+              state
+              labels(first: 50) { nodes { name } }
+              blockedBy(first: 50) { nodes { number state } }
+              reopenings: timelineItems(itemTypes: [REOPENED_EVENT], last: 1) {
+                nodes { ... on ReopenedEvent { createdAt } }
+              }
+              unlabelings: timelineItems(itemTypes: [UNLABELED_EVENT], last: 50) {
+                nodes { ... on UnlabeledEvent { createdAt label { name } } }
+              }
+              labelings: timelineItems(itemTypes: [LABELED_EVENT], last: 100) {
+                nodes { ... on LabeledEvent { createdAt label { name } } }
+              }
+            }
+          }
+        }
+      }
+    }' > "$RUNNER_TEMP/spec.json"
+
+# Compared with the default branch only when it exists; GitHub answers 404 otherwise.
+commits=0
+if [ "$(jq '.data.repository.ref != null' "$RUNNER_TEMP/spec.json")" = true ]; then
+  default="$(jq -r .data.repository.defaultBranchRef.name "$RUNNER_TEMP/spec.json")"
+  commits="$(gh api "repos/${GH_REPO}/compare/${default}...${branch}?per_page=1" --jq .ahead_by)"
+fi
+
+# Read by their base, not through each ticket: GitHub links a ticket only to a pull request into the default branch.
+# One from another repository could name any ticket, so it says nothing here.
+gh pr list --base "$branch" --state all --limit 500 \
+  --json number,state,headRefName,labels,body,createdAt,closedAt,isCrossRepository \
+  --jq 'map(select(.isCrossRepository | not)
+            | {number, state, headRefName, labels: [.labels[].name], body, createdAt, closedAt})' > "$RUNNER_TEMP/into-branch.json"
+# When each label went on says whether a run on an open one was lost.
+: > "$RUNNER_TEMP/labels-added.jsonl"
+for number in $(jq '.[] | select(.state == "OPEN") | .number' "$RUNNER_TEMP/into-branch.json"); do
+  gh api --paginate "repos/${GH_REPO}/issues/${number}/events" \
+    --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' > "$RUNNER_TEMP/one-pull-request.jsonl"
+  jq -cs --argjson number "$number" '{$number, added: .}' "$RUNNER_TEMP/one-pull-request.jsonl" >> "$RUNNER_TEMP/labels-added.jsonl"
+done
+
+# A notice counts only when the factory, which posts as a collaborator, wrote it; a final pull request only from this
+# repository.
+jq -L .github/actions/render-issue --arg now "$now" --arg repo "$GH_REPO" --argjson commits "$commits" \
+  --slurpfile intoBranch "$RUNNER_TEMP/into-branch.json" --slurpfile added "$RUNNER_TEMP/labels-added.jsonl" '
+    include "closing-tags";
+    .data.repository as $r | $r.issue | {
+      $now,
+      spec: { number, state, labels: [.labels.nodes[].name] },
+      tickets: [ .subIssues.nodes[] | {
+        number, state,
+        labels: [.labels.nodes[].name],
+        labelsAdded: [ .labelings.nodes[] | { label: .label.name, at: .createdAt } ],
+        blockedBy: .blockedBy.nodes,
+        lastReopenedAt: (.reopenings.nodes | last | .createdAt // null),
+        lastUnparkedAt: ([ .unlabelings.nodes[] | select(.label.name == "needs-a-human") ] | last | .createdAt // null) } ],
+      subIssueCount: .subIssues.totalCount,
+      lastBuiltByHandNoticeBody: ([ .comments.nodes[]
+        | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+        | select(.body | tagged("factory:built-by-hand")) ] | last | .body // null),
+      newestPullRequest: ([ $r.pullRequests.nodes[] | select(.headRepository.nameWithOwner == $repo) ]
+        | first | if . then { number, state } else null end),
+      branchExists: ($r.ref != null),
+      branchTip: ($r.ref.target.oid // null),
+      commitsAheadOfDefault: $commits,
+      pullRequestsIntoBranch: [ $intoBranch[0][]
+        | . + { labelsAdded: (.number as $n | [ $added[] | select(.number == $n) | .added[] ]) } ] }' \
+  "$RUNNER_TEMP/spec.json" > "$out"
