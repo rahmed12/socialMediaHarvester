@@ -406,7 +406,7 @@ jobs:
           fi
 
           why=""
-          # The conflict check leaves a pull request with needs-a-human alone, so a retry is by hand.
+          # Only a person starts this workflow, so a retry is by hand too.
           retry="To retry, run \`gh workflow run agent-update-branch.yml --ref main -f pr=${PR_NUMBER}\`."
           if [ "$status" != "success" ]; then
             if [ "$DECISION" = "refuse" ]; then

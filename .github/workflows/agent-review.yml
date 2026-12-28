@@ -643,7 +643,7 @@ jobs:
 
     # No agent, and nothing from the PR: the checkout is the default branch's
     # decision module. Labels and comments go through FACTORY_PAT, on steps,
-    # except `agent:merge`: see the step that acts.
+    # except `agent:merge`: .github/actions/labels/ask-for-merge says why.
     permissions:
       contents: read # the checkout of the decision module
       pull-requests: write # agent:merge

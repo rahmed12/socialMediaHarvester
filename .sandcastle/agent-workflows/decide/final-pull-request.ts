@@ -11,7 +11,7 @@ import {
   readReviewedMarker,
   type ResolvedMarker,
 } from "./factory.ts";
-import { type IssueState } from "./spec-step.ts";
+import type { IssueState } from "./spec-step.ts";
 
 /** A commit on the spec's branch that the default branch lacks. */
 export interface SpecCommit {

@@ -253,6 +253,15 @@ describe("a finished spec", () => {
     });
   });
 
+  test("a closed ticket a chat session put needs-a-human on holds nothing up: neither the final pull request nor one it blocks", () => {
+    const givenUp = ticket(FIRST_TICKET, { state: "CLOSED", labels: [PARKED] });
+    const blocked = ticket(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "CLOSED" }] });
+
+    assert.equal(nextSpecStep(specFacts({ tickets: [givenUp, finished[1]] })).action, "open-pr");
+    assert.equal(nextSpecStep(specFacts({ tickets: [givenUp, finished[1]], newestPullRequest: { number: PULL_REQUEST, state: "OPEN" } })).action, "finish");
+    assert.equal(nextSpecStep(specFacts({ tickets: [givenUp, blocked] })).action, "build");
+  });
+
   test("one opened already waits for a person's pull request into the spec's branch too, a fork's included", () => {
     for (const headRefName of ["my-fix", "someone:my-fix"]) {
       const step = nextSpecStep(

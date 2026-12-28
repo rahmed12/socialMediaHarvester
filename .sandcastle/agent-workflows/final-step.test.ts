@@ -120,7 +120,9 @@ test("before the wait it is a draft again, without the old stop or a leftover ag
 
 test("the maintainer's agent:merge stays while its run waits, and one whose runs could not be read fails the step", (t) => {
   for (const status of ["pending", "in_progress"]) {
-    assert.ok(!start(t, ["completed", status]).calls.includes("pr edit 950 --remove-label agent:merge"), status);
+    const waited = start(t, ["completed", status]);
+    assert.equal(waited.status, 0, waited.stderr);
+    assert.deepEqual(waited.calls, [...off("pr", 950, "needs-a-human"), "pr ready --undo 950", "pr edit 950"], status);
   }
   const unread = start(t, [], { FAILS: "run list" });
   assert.notEqual(unread.status, 0);
