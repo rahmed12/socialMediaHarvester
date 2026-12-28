@@ -195,6 +195,40 @@ test("a failing log that is empty, as after a lost runner, says so like one that
   assert.match(failingLog(t, "lint\tRun shellcheck\t2026-12-27T23:00:00.0Z SC2086\n"), /^#### lint \/ Run shellcheck\n\n~~~~~text\nSC2086\n/);
 });
 
+test("a failed browser smoke test is named, with its message, also when gh prints the whole job and not only the failed step", (t) => {
+  const line = (text: string) => `Browser smoke tests (./mvnw verify -Psmoke)\tUNKNOWN STEP\t2026-12-28T17:41:26.8607699Z ${text}\n`;
+  // Shortened from a real run, whose clean-up after the failed step was 77 lines and Maven's output before it 53.
+  const failed = [
+    "  1) [chromium] › tests/sign-in.spec.js:35:1 › signing out ends the session and says so ────────────",
+    "    Error: expect(locator).toHaveText(expected) failed",
+    '    Expected: "You have been signed out."',
+    '    Received: "You are signed out."',
+    "  1 failed",
+    ...Array(53).fill("[INFO] "),
+    "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-failsafe-plugin:3.6.1:verify (default) on project social-media-harvester: There are test failures.",
+    "##[error]Process completed with exit code 1.",
+  ];
+  const cleanUp = ["##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", ...Array(76).fill("Post job cleanup.")];
+  const otherJob = "CI passed\tNo job failed or was cancelled\t2026-12-28T17:42:21.7037555Z ##[error]Job smoke: failure.\n";
+
+  assert.equal(
+    failingLog(t, [...failed, ...cleanUp].map(line).join("") + otherJob),
+    `#### Browser smoke tests (./mvnw verify -Psmoke) / UNKNOWN STEP\n\n~~~~~text\n${failed.join("\n")}\n~~~~~\n\n` +
+      "#### CI passed / No job failed or was cancelled\n\n~~~~~text\n##[error]Job smoke: failure.\n~~~~~\n\n",
+  );
+});
+
+test("a failing log leaves out only the clean-up after a failure, not a later step's output or what follows a harmless error", (t) => {
+  const log = (...lines: string[]) => failingLog(t, lines.map((text) => `Build\tUNKNOWN STEP\t2026-12-28T17:41:26.8607699Z ${text}\n`).join(""));
+  const part = (...lines: string[]) => `#### Build / UNKNOWN STEP\n\n~~~~~text\n${lines.join("\n")}\n~~~~~\n\n`;
+  const upload = "##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
+  const summary = ["##[error]Process completed with exit code 1.", '##[group]Run summary="$RUNNER_TEMP/test-summary.txt"', "Java (Surefire): 900 tests, 1 failed"];
+
+  assert.equal(log(...summary, upload, "Post job cleanup."), part(...summary));
+  assert.equal(log("##[error]harmless", "the runner's last line"), part("##[error]harmless", "the runner's last line"));
+  assert.equal(log(upload, "##[error]No space left", "Post job cleanup."), part(upload, "##[error]No space left"));
+});
+
 test("a stop since the decision keeps the next label off, and a comment says so", (t) => {
   for (const action of ["implement", "review"]) {
     const run = act(t, { action, reason: "Try 2 of 3: CI failed." }, { "github.json": { isDraft: true, labels: [{ name: "needs-a-human" }] } });

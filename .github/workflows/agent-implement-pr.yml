@@ -511,7 +511,7 @@ jobs:
             if [ "$CLAIM_RESULT" != "success" ]; then
               why="Claiming the pull request or reading its feedback failed or was cancelled, so no agent ran."
             elif [ "$IMPLEMENT_RESULT" = "failure" ]; then
-              why="The agent's job failed before it handed its commits over, so nothing was pushed."
+              why="The agent's job failed before it handed its commits over, so nothing was pushed. Read the log before a retry: the same error twice means its cause has to be fixed first."
             elif [ "$IMPLEMENT_RESULT" = "cancelled" ]; then
               why="The run was cancelled before the agent's job handed its commits over, so nothing was pushed."
             elif [ "$DECISION" = "push" ]; then

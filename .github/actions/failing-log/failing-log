@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # failing-log <CI run> <Markdown file to write>. Needs GH_TOKEN, GH_REPO and RUNNER_TEMP.
-# The end of each failed step, where Maven sums up. Five tildes are broken up: no log line may close the fence.
+# The end of each failed step, or of the job where gh names no step. Five tildes are broken up: no log line may close the fence.
 set -uo pipefail
 
 run="$1"
@@ -20,7 +20,10 @@ excerpt() {
       sub(/^[0-9-]+T[0-9:.]+Z ?/, "", line)
       gsub(/\033\[[0-9;]*m/, "", line)
       gsub(/~~~~~/, "~ ~ ~", line)
-      lines[key, ++n[key]] = line
+      # A whole job has its clean-up too, which would push the failure out.
+      if (line ~ /^##\[error\]/) failed[key] = 1
+      if (key in failed && line ~ /^(##\[group\]Run actions\/upload-artifact@|Post job cleanup\.)/) cleanup[key] = 1
+      if (!(key in cleanup)) lines[key, ++n[key]] = line
     }
     END {
       for (i = 1; i <= k; i++) {

@@ -416,7 +416,7 @@ jobs:
             elif [ "$CLAIM_RESULT" != "success" ]; then
               why="Claiming the pull request or reading it and its ticket failed or was cancelled, so nothing was merged. ${retry}"
             elif [ "$UPDATE_RESULT" = "failure" ]; then
-              why="The merge did not finish, so nothing was pushed; the logs say which check failed. ${retry}"
+              why="The merge did not finish, so nothing was pushed. Read the log before a retry: the same error twice means its cause has to be fixed first. ${retry}"
             elif [ "$UPDATE_RESULT" = "cancelled" ] || [ "$PUSH_RESULT" = "cancelled" ]; then
               why="The run was cancelled before the merge was pushed, or while it was. ${retry} A branch already up to date is left as it is."
             else
