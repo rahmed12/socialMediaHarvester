@@ -4,9 +4,10 @@
 // factory merges by itself. No GitHub calls: plain data in, an action and its
 // reason out. Node runs it with no packages.
 import { ciOnHead, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { FACTORY_BRANCH_PREFIX, IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
+import { IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
 import type { ResultPullRequest } from "./results.ts";
 import type { JobResult } from "./review-run.ts";
+import { specOfBranch } from "./spec-step.ts";
 
 export interface MergeStepFacts extends WaitFacts {
   /**
@@ -43,6 +44,9 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   const { pullRequest: pr, approved } = facts;
   if (pr.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pr.state.toLowerCase()}.` };
   if (!pr.labels.includes(MERGE)) {
+    // Nothing else would move the spec on: a stop says so, and lets its other tickets go on.
+    const next = [PARKED, IN_PROGRESS, ...LOOP_LABELS].some((label) => pr.labels.includes(label));
+    if (specOfBranch(pr.baseRefName) !== null && !next) return stop(`\`${MERGE}\` was taken off, so the merge is called off.`);
     return { action: "nothing", reason: `\`${MERGE}\` was taken off, so the merge is called off.` };
   }
   const declined = whyDeclined(facts);
@@ -85,8 +89,8 @@ function whyDeclined({ pullRequest: pr, defaultBranch }: MergeStepFacts): string
   // `needs-a-human` doesn't count here: the maintainer puts `agent:merge` on a stopped one to approve it. A later stop does, in nextMergeStep.
   const notTheFactorys = whyNotTheFactorys({ ...pr, labels: pr.labels.filter((label) => label !== PARKED) });
   if (notTheFactorys) return `${notTheFactorys} Merge it yourself.`;
-  if (pr.baseRefName !== defaultBranch) {
-    return `It goes into \`${pr.baseRefName}\`, and this step merges only the factory's \`${FACTORY_BRANCH_PREFIX}…\` branches into \`${defaultBranch}\`.`;
+  if (pr.baseRefName !== defaultBranch && specOfBranch(pr.baseRefName) === null) {
+    return `It goes into \`${pr.baseRefName}\`, and this step merges only into \`${defaultBranch}\` or a spec's branch.`;
   }
   const agent = [IN_PROGRESS, ...LOOP_LABELS].find((label) => pr.labels.includes(label));
   if (agent) return `It has \`${agent}\`, so something is still working on it. Add \`${MERGE}\` again when it has finished.`;

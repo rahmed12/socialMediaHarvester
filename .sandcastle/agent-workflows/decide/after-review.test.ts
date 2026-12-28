@@ -220,3 +220,23 @@ describe("what others do while it waits", () => {
     assert.equal(next({ review: null }, { state: "MERGED" }).action, "nothing");
   });
 });
+
+describe("a pass on a pull request into a spec's branch", () => {
+  test("merges it whatever its size, risk, files and the switch, and records the pass for the spec's final one", () => {
+    const { review } = afterReviewFacts();
+    const answer = next(
+      { review: { ...review!, risk: { value: "high", reason: "Money." } }, mergeSwitch: "false", files: [{ path: "pom.xml", previousPath: null }] },
+      { baseRefName: "agent/spec-100", labels: ["points:13", IN_PROGRESS] },
+    );
+
+    assert.equal(answer.action, "merge");
+    assert.equal(answer.action === "merge" && answer.commit, HEAD);
+    assert.equal(answer.action === "merge" && answer.marker, `\`factory:reviewed ${HEAD} risk:high door:two-way\``);
+  });
+
+  test("starts the same rounds as a single ticket's when CI fails or it conflicts", () => {
+    const base = { baseRefName: "agent/spec-100" };
+    assert.equal(next({ ci: ci("failure") }, base).action, "implement");
+    assert.equal(next({}, { ...base, mergeable: "CONFLICTING" }).action, "stop");
+  });
+});

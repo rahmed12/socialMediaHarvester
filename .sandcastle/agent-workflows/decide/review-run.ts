@@ -1,10 +1,10 @@
 // What agent-review.yml's finish job does once the run's jobs have ended:
 // stop for a person when the run did not get as far as the review's outcome,
-// and otherwise whatever that outcome means: review-loop.ts says it, or on a
-// single ticket's pull request after-review.ts, once CI has ended.
+// and otherwise whatever that outcome means: on a ticket's pull request
+// after-review.ts says it, once CI has ended, and on any other review-loop.ts.
 import { type AfterReview, pushedSince } from "./after-review.ts";
-import { conflict, isSingleTickets, isTheFactorysToChange, triesSoFar, whyLeftToOthers } from "./chain.ts";
-import { FACTORY_BRANCH_PREFIX, IMPLEMENT, REVIEW, short } from "./factory.ts";
+import { conflict, isTheFactorysToChange, triesSoFar, whyLeftToOthers } from "./chain.ts";
+import { IMPLEMENT, PARKED, REVIEW, short } from "./factory.ts";
 import type { PushAnswer } from "./push.ts";
 import type { ResultPullRequest } from "./results.ts";
 import { judge, nextLoopStep, type LoopFacts, type LoopStep } from "./review-loop.ts";
@@ -13,7 +13,7 @@ import { specOfBranch } from "./spec-step.ts";
 /** A job's result as GitHub Actions reports it in `needs.<job>.result`. */
 export type JobResult = "success" | "failure" | "cancelled" | "skipped";
 
-export interface ReviewRunFacts extends Omit<LoopFacts, "implementerFollows"> {
+export interface ReviewRunFacts extends LoopFacts {
   jobs: { claim: JobResult; review: JobResult; push: JobResult };
   /** The push action's answer; decision is null when it never answered. */
   push: { decision: PushAnswer["action"] | "nothing" | null; reason: string; fallback: boolean; fallbackUrl: string };
@@ -22,13 +22,13 @@ export interface ReviewRunFacts extends Omit<LoopFacts, "implementerFollows"> {
   fallbackBranch: string;
   /** The pull request now, read again: the wait for CI can be long. */
   pullRequest: Pick<ResultPullRequest, "state" | "head" | "headRefName" | "baseRefName" | "isCrossRepository" | "mergeable" | "labels">;
-  /** What the wait for CI ended on; null when it ended without an answer, and on any but a single ticket's. */
+  /** What the wait for CI ended on; null when it ended without an answer, and on any but a ticket's. */
   waited: AfterReview | null;
 }
 
 /**
- * A pass marks the pull request ready only when it is a person's: on the
- * factory's own, agent-ci-result.yml does once CI is green on the same commit.
+ * A pass marks the pull request ready only when it is a person's: on a spec's
+ * final one, agent-ci-result.yml does once CI is green on the same commit.
  */
 export type ReviewRunStep =
   | Exclude<LoopStep, { action: "pass" }>
@@ -39,11 +39,13 @@ const RETRY = `Re-add \`${REVIEW}\` to retry.`;
 
 export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterReview {
   const cutShort = whyCutShort(facts);
-  if (isSingleTickets(facts.pullRequest)) return afterSingleTickets(facts, cutShort);
+  if (isTheFactorysToChange(facts.pullRequest)) return afterATickets(facts, cutShort);
   if (cutShort) return cutShort;
-  const step = nextLoopStep({ ...facts, implementerFollows: isTheFactorysToChange(facts.pullRequest) });
+  const step = nextLoopStep(facts);
+  const { labels } = facts.pullRequest;
   if (step.action === "pass") {
-    const ready = !facts.branch.startsWith(FACTORY_BRANCH_PREFIX);
+    if (labels.includes(PARKED)) return { action: "nothing", reason: `${whyLeftToOthers({ labels, labelsAdded: facts.labelsAdded })} ${step.reason}` };
+    const ready = specOfBranch(facts.branch) === null;
     const next = ready
       ? "Not a factory branch, so it goes ready; the merge is yours."
       : "CI on this commit decides what comes next.";
@@ -51,7 +53,6 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterRevi
     return { ...step, ready, reason: `${step.reason}\n\n${next}` };
   }
   if (step.action !== "stop") {
-    const { labels } = facts.pullRequest;
     const others = whyLeftToOthers({ labels, labelsAdded: facts.labelsAdded });
     return others ? { action: "nothing", reason: others } : step;
   }
@@ -63,34 +64,37 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterRevi
   return { action: "stop", reason: `${step.reason}\n\n${goOn} label you add starts the round count again.` };
 }
 
-/** A single ticket's: carry out what the wait for CI ended on, unless something changed since its last look. */
-function afterSingleTickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterReview {
+/** A ticket's: carry out what the wait for CI ended on, unless something changed since its last look. */
+function afterATickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterReview {
   const { pullRequest } = facts;
   if (pullRequest.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pullRequest.state.toLowerCase()}.` };
-  if (cutShort) return cutShort;
+  if (cutShort) return { ...cutShort, reason: withWhatIsLeft(facts, cutShort.reason) };
   if (!facts.waited) {
-    const reason = `The review is done, but waiting for CI after it failed, was cancelled or ran out of time. ${RETRY}`;
-    return { action: "stop", reason: [reason, ...leftBesides(facts, reason)].join("\n\n") };
+    return {
+      action: "stop",
+      reason: withWhatIsLeft(facts, `The review is done, but waiting for CI after it failed, was cancelled or ran out of time. ${RETRY}`),
+    };
   }
   const waited = sinceTheWait(facts, facts.waited);
+  // A stop the maintainer added during the review: its comment is where they look for how to go on.
+  if (waited.action === "nothing" && pullRequest.labels.includes(PARKED)) return { ...waited, reason: `${withWhatIsLeft(facts, waited.reason)}\n\n${GO_ON}` };
   if (waited.action !== "stop") return waited;
   const tries = waited.usedUp ? triesSoFar(facts) : [];
   return {
     ...waited,
     reason: [
-      waited.reason,
-      ...leftBesides(facts, waited.reason),
+      withWhatIsLeft(facts, waited.reason),
       ...(tries.length > 0 ? [tries.map((line) => `- ${line}`).join("\n")] : []),
       `${GO_ON} The tries start again.`,
     ].join("\n\n"),
   };
 }
 
-/** What the review left for the implementer, when a stop for something else does not say it. */
-function leftBesides({ review }: ReviewRunFacts, reason: string): string[] {
+/** The reason, and what the review left for the implementer when the reason does not say it. */
+function withWhatIsLeft({ review }: ReviewRunFacts, reason: string): string {
   const judged = judge(review);
-  if (judged.verdict !== "left" || reason.includes(judged.reason)) return [];
-  return [`The ${judged.reason}. To have its answers built once this is settled, add \`${IMPLEMENT}\`.`];
+  if (judged.verdict !== "left" || reason.includes(judged.reason)) return reason;
+  return `${reason}\n\nThe ${judged.reason}. \`${IMPLEMENT}\` has its answers built.`;
 }
 
 /** The wait's answer, or another when the pull request changed in the half minute since. */

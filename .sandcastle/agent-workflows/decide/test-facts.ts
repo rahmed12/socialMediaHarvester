@@ -14,15 +14,17 @@ export const TICKET_OUTSIDE_THE_SPEC = 500;
 export const PULL_REQUEST = 900;
 
 export function ticket(number: number, overrides: Partial<Ticket> = {}): Ticket {
-  return { number, state: "OPEN", labels: [], blockedBy: [], lastReopenedAt: null, lastUnparkedAt: null, ...overrides };
+  return { number, state: "OPEN", labels: [], labelsAdded: [], blockedBy: [], lastReopenedAt: null, lastUnparkedAt: null, ...overrides };
 }
 
-/** A pull request into the spec's branch for this ticket, as agent-implement-spec.yml opens it. */
+/** A pull request into the spec's branch for this ticket, as agent-implement.yml opens it: just now, with its review asked for. */
 export function pullRequestFor(ticket: number, overrides: Partial<PullRequestIntoBranch> = {}): PullRequestIntoBranch {
   return {
     number: PULL_REQUEST,
     state: "OPEN",
-    labels: [],
+    headRefName: `agent/issue-${ticket}-1`,
+    labels: [REVIEW],
+    labelsAdded: [{ label: REVIEW, at: after(NOW, -60_000) }],
     body: `Closes #${ticket}, a ticket.`,
     createdAt: "2026-12-23T10:00:00Z",
     closedAt: null,
@@ -33,12 +35,13 @@ export function pullRequestFor(ticket: number, overrides: Partial<PullRequestInt
 export function specFacts(overrides: Partial<SpecFacts> = {}): SpecFacts {
   const tickets = overrides.tickets ?? [];
   return {
+    now: NOW,
     spec: spec(SPEC),
     tickets,
     subIssueCount: tickets.length,
-    lastStopNoticeBody: null,
     lastBuiltByHandNoticeBody: null,
     newestPullRequest: null,
+    branchExists: true,
     commitsAheadOfDefault: 4,
     pullRequestsIntoBranch: [],
     ...overrides,

@@ -1,7 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
-import { added, HEAD, passedReview, resolvedMerge, REVIEWED, SPEC } from "./test-facts.ts";
+import type { SpecFacts, Ticket } from "./spec-step.ts";
+import { added, FIRST_TICKET, HEAD, passedReview, pullRequestFor, resolvedMerge, REVIEWED, SECOND_TICKET, SPEC, specFacts, ticket } from "./test-facts.ts";
 
 const FINAL = "agent/spec-100";
 /** Factory branches that are not a spec's own: a ticket's, a CI fix's, and a review's fallback from a spec's. */
@@ -12,7 +13,7 @@ const asked = (label: string) => ({ labels: [label], labelsAdded: added(label) }
 
 describe("agent:implement and agent:review", () => {
   const steps: [string, string, (facts: { labels: string[]; labelsAdded: ReturnType<typeof added> }) => { action: string; reason: string; labels?: string[] }][] = [
-    ["a ticket's build", "agent:implement", (facts) => mayImplementTicket({ ...facts, parent: null })],
+    ["a ticket's build", "agent:implement", (facts) => mayImplementTicket({ ...facts, ticket: FIRST_TICKET, spec: null })],
     ["work on a pull request", "agent:implement", (facts) => mayImplementPullRequest({ ...facts, headRefName: "agent/issue-101-7" })],
     ["a review", "agent:review", (facts) => mayReview({ ...facts, headRefName: "agent/issue-101-7", comments: [] })],
     // One that would be declined with a comment: the first run did that already.
@@ -98,34 +99,71 @@ describe("agent:review on a pull request", () => {
 });
 
 describe("agent:implement on a ticket", () => {
-  const spec = (labels: string[], state: "OPEN" | "CLOSED" = "OPEN") => ({
-    ...asked("agent:implement"),
-    parent: { number: SPEC, state, labels },
+  const onTicket = (number: number, facts: SpecFacts | null) => mayImplementTicket({ ...asked("agent:implement"), ticket: number, spec: facts });
+  const waiting = (number: number, overrides: Partial<Ticket> = {}) =>
+    ticket(number, { labels: ["agent:implement"], labelsAdded: added("agent:implement"), ...overrides });
+  const withLabels = (labels: string[], overrides: Partial<SpecFacts> = {}) =>
+    specFacts({ tickets: [waiting(FIRST_TICKET)], ...overrides, spec: { number: SPEC, state: "OPEN", labels } });
+
+  test("starts from and into its spec's branch when it is the spec's next", () => {
+    const answer = onTicket(FIRST_TICKET, specFacts({ tickets: [waiting(FIRST_TICKET), ticket(SECOND_TICKET)] }));
+
+    assert.deepEqual(answer, {
+      action: "start",
+      spec: SPEC,
+      branch: "agent/spec-100",
+      reason: "#101 is the first open ticket with no open blocker or pull request.",
+    });
   });
 
-  test("is declined while the factory builds its spec", () => {
-    const answer = mayImplementTicket(spec(["points:5", "agent:implement-spec"]));
+  test("is declined out of turn: another is built, in review, or first in line, or it is blocked", () => {
+    const building = ticket(FIRST_TICKET, { labels: ["agent:in-progress"], labelsAdded: added("agent:implement", "agent:in-progress") });
+    const blocked = waiting(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "OPEN" }] });
+    for (const facts of [
+      specFacts({ tickets: [building, waiting(SECOND_TICKET)] }),
+      specFacts({ tickets: [ticket(FIRST_TICKET), waiting(SECOND_TICKET)], pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET)] }),
+      specFacts({ tickets: [ticket(FIRST_TICKET), waiting(SECOND_TICKET)] }),
+      specFacts({ tickets: [ticket(FIRST_TICKET, { labels: ["needs-a-human"] }), blocked] }),
+    ]) {
+      const answer = onTicket(SECOND_TICKET, facts);
+      assert.equal(answer.action, "decline");
+      assert.match(answer.reason, /one ticket at a time, and it is not this one's turn\. .*\n\nIt gets its turn by itself/);
+    }
+  });
 
-    assert.equal(answer.action, "decline");
-    assert.match(answer.reason, /^`agent:implement` came off and nothing was started: the factory builds this ticket with its spec, #100/);
-    assert.match(answer.reason, /then reopen the ticket, or tell Claude in a chat session/);
+  test("on two tickets at once, starts exactly one of them", () => {
+    const facts = specFacts({ tickets: [waiting(FIRST_TICKET), waiting(SECOND_TICKET)] });
+
+    assert.deepEqual([FIRST_TICKET, SECOND_TICKET].map((number) => onTicket(number, facts).action), ["start", "decline"]);
+  });
+
+  test("is not built a second time while its own pull request is open or has merged", () => {
+    for (const state of ["OPEN", "MERGED"] as const) {
+      const facts = specFacts({ tickets: [waiting(FIRST_TICKET)], pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { state })] });
+      assert.equal(onTicket(FIRST_TICKET, facts).action, "decline", state);
+    }
   });
 
   test("is declined while its spec is built by hand, also when the factory was asked for it too", () => {
     for (const labels of [["agent:in-progress"], ["agent:implement-spec", "agent:in-progress"]]) {
-      const answer = mayImplementTicket(spec(labels));
+      const answer = onTicket(FIRST_TICKET, withLabels(labels));
 
       assert.equal(answer.action, "decline");
       assert.match(answer.reason, /#100, carries `agent:in-progress`/);
     }
   });
 
-  test("starts on one with no spec, or whose spec carries neither label", () => {
-    assert.equal(mayImplementTicket({ ...asked("agent:implement"), parent: null }).action, "start");
-    assert.equal(mayImplementTicket(spec(["points:5"])).action, "start");
+  test("never goes into the default branch while its spec has a branch, though the spec's label came off", () => {
+    const answer = onTicket(FIRST_TICKET, withLabels([]));
+
+    assert.equal(answer.action, "decline");
+    assert.match(answer.reason, /Put `agent:implement-spec` on #100/);
   });
 
-  test("starts once the spec is closed: nothing builds its tickets any more", () => {
-    assert.equal(mayImplementTicket(spec(["agent:implement-spec"], "CLOSED")).action, "start");
+  test("starts on one with no spec, whose spec was never started, or is closed", () => {
+    const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"] } });
+    for (const facts of [null, withLabels(["points:5"], { branchExists: false }), closed]) {
+      assert.equal(onTicket(FIRST_TICKET, facts).action, "start");
+    }
   });
 });

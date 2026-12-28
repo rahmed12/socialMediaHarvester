@@ -1,9 +1,9 @@
-// What agent-ci-result.yml does with a factory pull request once CI's run on
+// What agent-ci-result.yml does with a spec's final pull request once CI's run on
 // it ends, an agent's run on it does, or the hourly run asks: from the
 // review's result, CI's, the commit each is for, the rounds used and how long
 // it has waited. No GitHub calls: plain data in, an action and its reason
 // out. Node runs it with no packages.
-import { isSingleTickets, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
+import { isTheFactorysToChange, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
 import { type CiResult, FAILING } from "./ci-wait.ts";
 import {
   draftMarker,
@@ -32,7 +32,6 @@ import {
 import { owedReview, type SpecProgress, stillOpen } from "./final-pull-request.ts";
 import { nextFix } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayReview } from "./may-start.ts";
-import { EXTRA_ROUNDS, roundsUsed, roundsUsedUp } from "./review-loop.ts";
 
 export interface ResultPullRequest {
   number: number;
@@ -58,7 +57,7 @@ export interface ResultFacts extends PullRequestHistory {
   pullRequest: ResultPullRequest;
   /** CI's latest run on the head; null when it has none. */
   ci: CiResult | null;
-  /** On a spec's final pull request, how far the spec is; null on any other. */
+  /** How far the spec is; null on any but a spec's final pull request, which is left alone. */
   spec: SpecProgress | null;
 }
 
@@ -67,8 +66,7 @@ export interface ResultFacts extends PullRequestHistory {
  * `markedReady` says.
  * `wait`: a result is still to come, and whatever brings it asks again, or
  * the hourly run does; with a `marker`, as a draft, and `marker` ends the
- * comment that says so. `mark-ready`: a passing review and a green CI are both
- * for the head, or it is a spec's final pull request, CI is green and nothing
+ * comment that says so. `mark-ready`: CI is green on the head and nothing
  * of the spec is open; `marker` ends the comment that says so.
  * `fix-spec`: CI failed on a spec's final pull request; start agent-fix-spec.yml,
  * which opens a small one into the spec's branch.
@@ -80,7 +78,6 @@ export type ResultStep =
   | { action: "nothing"; reason: string; markedReady?: true }
   | { action: "wait"; reason: string; marker?: string }
   | { action: "mark-ready"; marker: string; reason: string }
-  | { action: "fix-ci"; round: number; label: string; marker: string; reason: string }
   | { action: "fix-spec"; round: number; marker: string; reason: string }
   | { action: "review-again"; label: string; marker: string; reason: string }
   | { action: "retry"; label: string; marker: string; reason: string }
@@ -95,7 +92,7 @@ export const WAIT_LIMIT = 4 * 60 * 60 * 1000;
 
 export function afterResults(facts: ResultFacts): ResultStep {
   const { pullRequest: pr, spec } = facts;
-  if (!spec) return nextStep(facts);
+  if (!spec) return { action: "nothing", reason: whyLeftAlone(pr) ?? "It is not a spec's final pull request." };
   // Before `needs-a-human` is looked at: nothing of the spec may be missed, whoever acts next.
   const open = pr.state === "OPEN" && !pr.isCrossRepository ? stillOpen(spec) : null;
   const step: ResultStep = open
@@ -105,7 +102,7 @@ export function afterResults(facts: ResultFacts): ResultStep {
           `Spec #${spec.number} still has open: ${open}. Its final pull request is a draft until nothing of the ` +
           "spec is open and CI is green.",
       }
-    : nextStep(facts);
+    : nextStep(facts, spec);
   if (step.action !== "wait" || (!open && greenOnHead(facts) && owedReview(facts, spec).resolved.length === 0)) return step;
   return { ...step, marker: draftMarker(pr.head) };
 }
@@ -114,7 +111,7 @@ function greenOnHead({ ci, pullRequest }: ResultFacts): boolean {
   return ci?.commit === pullRequest.head && ci.conclusion === "success";
 }
 
-function nextStep(facts: ResultFacts): ResultStep {
+function nextStep(facts: ResultFacts, spec: SpecProgress): ResultStep {
   const { pullRequest: pr, ci } = facts;
   const leftAlone = whyLeftAlone(pr);
   if (leftAlone) return { action: "nothing", reason: leftAlone };
@@ -168,7 +165,7 @@ function nextStep(facts: ResultFacts): ResultStep {
     });
   }
   if (FAILING.includes(ci.conclusion)) {
-    return facts.spec ? fixSpec(facts, facts.spec, head) : fixCi(facts, head);
+    return fixSpec(facts, spec, head);
   }
   if (ci.conclusion !== "success") {
     return {
@@ -182,23 +179,7 @@ function nextStep(facts: ResultFacts): ResultStep {
   // A pull request that cannot merge, or may not, is not ready, whatever its results.
   const blocked = unmergeable(facts, head);
   if (blocked) return blocked;
-  if (facts.spec) return finalWithGreenCi(facts, facts.spec, head);
-  const pass = lastPass(facts);
-  const reviewed = pass && !pass.outdated ? pass.commit : null;
-  if (reviewed && keptThrough(facts, reviewed, pr.head)) {
-    const kept = reviewed === pr.head ? "" : `, kept through a clean merge of the base since ${short(reviewed)}`;
-    return ready(facts, `The review passed and CI is green, both for ${head}${kept}.`);
-  }
-  return {
-    action: "review-again",
-    label: REVIEW,
-    marker: roundMarker("unreviewed", REVIEW),
-    reason: pass?.outdated
-      ? `CI is green on ${head}, but a review started after the last one that passed, and did not pass, so a fresh review checks it.`
-      : reviewed
-        ? `CI is green on ${head}, but the last passing review was of ${short(reviewed)}: the commits since are new code, so a fresh review checks them.`
-        : `CI is green on ${head}, but no review of it has passed, so a fresh review checks it.`,
-  };
+  return finalWithGreenCi(facts, spec, head);
 }
 
 /**
@@ -245,7 +226,7 @@ export function factoryPullRequests(
 }
 
 /** The answers that make any pull request a draft again, whoever marked it ready: the failing ones. */
-const DRAFT_AGAIN: ResultStep["action"][] = ["fix-ci", "fix-spec", "review-again", "stop"];
+const DRAFT_AGAIN: ResultStep["action"][] = ["fix-spec", "review-again", "stop"];
 
 /**
  * Whether everything passed that makes the pull request ready: marked so now, or
@@ -269,26 +250,8 @@ export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean
 /** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
 export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "baseRefName" | "isCrossRepository" | "labels">) {
   if (pr.state !== "OPEN") return `The pull request is ${pr.state.toLowerCase()}.`;
-  if (isSingleTickets(pr)) return LEFT_TO_ITS_OWN_RUNS;
+  if (isTheFactorysToChange(pr)) return LEFT_TO_ITS_OWN_RUNS;
   return whyNotTheFactorys(pr) ?? whyLeftToTheMergeStep(pr);
-}
-
-function fixCi(facts: ResultFacts, head: string): ResultStep {
-  const rounds = roundsUsed(facts);
-  if (rounds.length >= EXTRA_ROUNDS) {
-    return { ...roundsUsedUp(rounds, `CI failed again on ${head}`, `This CI run: failed on ${head}.`), failingLog: true };
-  }
-  // The implementer's label on a pull request with conflicts would start nothing.
-  const blocked = unmergeable(facts, head);
-  if (blocked) return blocked;
-  const round = rounds.length + 1;
-  return {
-    action: "fix-ci",
-    round,
-    label: IMPLEMENT,
-    marker: roundMarker("ci", IMPLEMENT),
-    reason: `Round ${round} of ${EXTRA_ROUNDS}: CI failed on ${head}, so the implementer fixes it on this pull request.`,
-  };
 }
 
 function fixSpec(facts: ResultFacts, spec: SpecProgress, head: string): ResultStep {

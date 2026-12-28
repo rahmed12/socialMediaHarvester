@@ -78,6 +78,20 @@ export function stoppedSince(label: string, { labels, labelsAdded }: Labelled): 
   return stoppedAt >= lastAdded({ labelsAdded }, label);
 }
 
+/** How often one label may start a step before a person takes over. */
+export const TRIES = 3;
+
+/** GitHub can log one label twice within seconds. The second starts nothing (may-start.ts), and no run is this short. */
+const SAME_LABEL_MS = 10_000;
+
+/** How often the label went on since `needs-a-human` last did. */
+export function startsSinceStop(history: Pick<PullRequestHistory, "labelsAdded">, label: string): number {
+  const stoppedAt = lastAdded(history, PARKED);
+  return history.labelsAdded
+    .filter((added) => added.label === label && Date.parse(added.at) > stoppedAt)
+    .filter(({ at }, i, starts) => i === 0 || Date.parse(at) - Date.parse(starts[i - 1].at) > SAME_LABEL_MS).length;
+}
+
 /**
  * Why a pull request is not a factory pull request, which
  * docs/agents/software-factory.md defines; null when it is one.

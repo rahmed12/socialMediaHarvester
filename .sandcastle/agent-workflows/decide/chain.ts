@@ -1,4 +1,4 @@
-// What the steps of a single ticket's pull request share: which pull requests
+// What the steps of a ticket's pull request share: which pull requests
 // those are, how many tries one has had, what went on while a run was busy,
 // and whether a run may send one to review. No GitHub calls: plain data in,
 // plain data out. Why each step starts the next: docs/adr/0021-each-factory-step-starts-the-next.md.
@@ -13,39 +13,25 @@ import {
   type PullRequestHistory,
   REVIEW,
   short,
+  startsSinceStop,
+  TRIES,
 } from "./factory.ts";
 import type { ResultPullRequest } from "./results.ts";
-import { EXTRA_ROUNDS } from "./review-loop.ts";
 import { specOfBranch } from "./spec-step.ts";
 
-/** How often a pull request is reviewed before a person takes over. */
-export const TRIES = 1 + EXTRA_ROUNDS;
-
-type Branches = { headRefName: string; baseRefName: string; isCrossRepository: boolean };
-
 /**
- * Whether the factory sends it back to its implementer by itself: a single ticket's, or its own into a spec's branch.
- * On a person's nobody asked for its commits, and a spec's final one changes only through small pull requests.
+ * Whether it is a ticket's pull request, or a fix's into a spec's branch: the factory's own, whose steps start one
+ * another until it merges or stops. On a person's nobody asked for the factory's commits, and a spec's final one
+ * changes only through small pull requests.
  */
-export const isTheFactorysToChange = (pr: Omit<Branches, "baseRefName">): boolean =>
+export const isTheFactorysToChange = (pr: { headRefName: string; isCrossRepository: boolean }): boolean =>
   !pr.isCrossRepository && pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX) && specOfBranch(pr.headRefName) === null;
 
-/** Whether it is the factory's own and neither a spec's final pull request nor one into a spec's branch. */
-export const isSingleTickets = (pr: Branches): boolean => isTheFactorysToChange(pr) && specOfBranch(pr.baseRefName) === null;
-
 /** Why the workflows that react to CI results and conflicts leave such a pull request alone. */
-export const LEFT_TO_ITS_OWN_RUNS = "It is a single ticket's: each run on it starts the next, or stops for a person.";
-
-/** GitHub can log one label twice within seconds. The second starts no review (may-start.ts), and no review is this short. */
-const SAME_LABEL_MS = 10_000;
+export const LEFT_TO_ITS_OWN_RUNS = "It is a ticket's: each run on it starts the next, or stops for a person.";
 
 /** How often the pull request was sent to review since it last got `needs-a-human`. */
-export function triesUsed(history: Pick<PullRequestHistory, "labelsAdded">): number {
-  const stoppedAt = lastAdded(history, PARKED);
-  return history.labelsAdded
-    .filter(({ label, at }) => label === REVIEW && Date.parse(at) > stoppedAt)
-    .filter(({ at }, i, reviews) => i === 0 || Date.parse(at) - Date.parse(reviews[i - 1].at) > SAME_LABEL_MS).length;
-}
+export const triesUsed = (history: Pick<PullRequestHistory, "labelsAdded">): number => startsSinceStop(history, REVIEW);
 
 /** `Try 2 of 3`. Past the limit only when a person asked for more. */
 export const tryNumber = (n: number) => (n <= TRIES ? `Try ${n} of ${TRIES}` : `Try ${n}, past the usual ${TRIES},`);

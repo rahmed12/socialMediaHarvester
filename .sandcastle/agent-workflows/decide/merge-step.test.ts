@@ -180,11 +180,17 @@ describe("whose pull request it is", () => {
     assert.equal(action({}, { isCrossRepository: true }), "decline");
   });
 
-  test("one into a spec's branch is declined", () => {
-    const step = nextMergeStep(facts({}, { baseRefName: "agent/spec-100" }));
-
+  test("one into a spec's branch is merged, and one into any other branch declined", () => {
+    assert.equal(action({}, { baseRefName: "agent/spec-100" }), "merge");
+    const step = nextMergeStep(facts({}, { baseRefName: "release" }));
     assert.equal(step.action, "decline");
-    assert.match(step.reason, /goes into `agent\/spec-100`/);
+    assert.match(step.reason, /goes into `release`/);
+  });
+
+  test("one into a spec's branch that is called off stops, so the spec does not wait for it in silence", () => {
+    const labels = (...on: string[]) => action({}, { baseRefName: "agent/spec-100", labels: on });
+    assert.equal(labels(), "stop");
+    for (const on of [PARKED, IN_PROGRESS, REVIEW, IMPLEMENT]) assert.equal(labels(on), "nothing", on);
   });
 
   test("one that had stopped for a person before `agent:merge` went on is merged, since that label is the approval", () => {

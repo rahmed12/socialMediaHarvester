@@ -3,7 +3,6 @@
 import {
   type Door,
   DOORS,
-  IMPLEMENT,
   knownOrNull,
   LOOP_LABELS,
   markersIn,
@@ -16,6 +15,7 @@ import {
   type RoundKind,
   roundMarker,
   short,
+  TRIES,
 } from "./factory.ts";
 
 /** The stop reasons in docs/agents/software-factory.md, "Stop reasons", by name. */
@@ -60,8 +60,6 @@ export interface ReviewResult {
 }
 
 export interface LoopFacts extends PullRequestHistory {
-  /** Whether a finding left for the implementer starts one: only on the factory's own work (isTheFactorysToChange, chain.ts). */
-  implementerFollows: boolean;
   /** The result of the review this run just finished. */
   review: ReviewResult | null;
 }
@@ -72,7 +70,7 @@ export type LoopStep =
   | { action: "review-again"; round: number; label: string; marker: string; reason: string };
 
 /** The extra rounds a pull request gets after its first review. */
-export const EXTRA_ROUNDS = 2;
+export const EXTRA_ROUNDS = TRIES - 1;
 
 /** The kinds of the factory's own loop labels that are rounds. */
 const COUNTED: RoundKind[] = ["review", "ci"];
@@ -162,12 +160,12 @@ export function judge(review: ReviewResult | null): Judged {
 /** How the comment that starts the implementer on a review's findings ends. */
 export const BUILDS_ITS_ANSWERS = "so the implementer builds its answers, then a fresh review checks the result.";
 
-/** What follows on a spec's pull request or a person's; on a single ticket's, after-review.ts decides. */
+/** What follows on a spec's final pull request or a person's; on a ticket's, after-review.ts decides. */
 export function nextLoopStep(facts: LoopFacts): LoopStep {
   const { review } = facts;
   const judged = judge(review);
   if (judged.verdict === "stop" || !review) return { action: "stop", reason: judged.reason };
-  if (judged.verdict === "left" && !facts.implementerFollows) {
+  if (judged.verdict === "left") {
     return {
       action: "stop",
       reason:
@@ -175,23 +173,12 @@ export function nextLoopStep(facts: LoopFacts): LoopStep {
         `starts by itself on this pull request:\n\n${withOptions(judged.findings, asASentence)}`,
     };
   }
-  if (judged.verdict === "fixed" || judged.verdict === "left") {
+  if (judged.verdict === "fixed") {
     const rounds = roundsUsed(facts);
     if (rounds.length >= EXTRA_ROUNDS) {
-      return judged.verdict === "fixed"
-        ? roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: fixed ${judged.fixed}, now at ${short(review.head)}.`)
-        : roundsUsedUp(rounds, `the ${judged.reason}`, "This review: its verdict lists them.");
+      return roundsUsedUp(rounds, `the ${judged.reason} again`, `This review: fixed ${judged.fixed}, now at ${short(review.head)}.`);
     }
     const round = rounds.length + 1;
-    if (judged.verdict === "left") {
-      return {
-        action: "review-again",
-        round,
-        label: IMPLEMENT,
-        marker: roundMarker("review", IMPLEMENT),
-        reason: `Round ${round} of ${EXTRA_ROUNDS}: the ${judged.reason}, ${BUILDS_ITS_ANSWERS}`,
-      };
-    }
     return {
       action: "review-again",
       round,
