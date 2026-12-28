@@ -80,6 +80,12 @@ describe("a pull request of the factory's into the spec's branch", () => {
     assert.equal(stepWith([], ago(START_LIMIT + MINUTE, IN_PROGRESS)).action, "resume");
   });
 
+  test("is said to have waited too long, not for hours, when its review never started", () => {
+    const { reason } = stepWith([], [], after(NOW, -START_LIMIT - MINUTE));
+
+    assert.match(reason, /has no label that says what comes next, for longer than a run would leave it so/);
+  });
+
   test("is left to a person when the tries are used up, so a run that is always lost ends", () => {
     const reviews = [3, 2, 1].flatMap((n) => ago(n * 2 * RUN_LIMIT, REVIEW, IN_PROGRESS));
 

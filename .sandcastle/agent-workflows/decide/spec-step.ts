@@ -299,7 +299,7 @@ function runUnderWay(facts: SpecFacts, open: { ticket: Ticket; pullRequest: Pull
     if (pr.state !== "OPEN" || pr.labels.includes(PARKED) || !pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX)) continue;
     const run = runOn(pr, facts.now, pr.createdAt);
     if (!run.lost) return waitsFor(`pull request #${pr.number} is on its way: it ${run.what}`);
-    const reason = `This pull request ${run.what}, and nothing has happened on it for hours, so its run was lost.`;
+    const reason = `This pull request ${run.what}, for longer than a run would leave it so, and so its run was lost.`;
     lost.push(
       startsSinceStop(pr, REVIEW) < TRIES
         ? { action: "resume", pullRequest: pr.number, reason: `${reason} A fresh review goes on from here.` }
