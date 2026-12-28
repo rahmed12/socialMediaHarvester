@@ -143,8 +143,8 @@ jobs:
             echo "reason=$(jq -r .reason "$RUNNER_TEMP/step.json")"
             echo "sub-issue-limit=$(node .sandcastle/agent-workflows/decide/cli.ts sub-issue-limit)"
           } >> "$GITHUB_OUTPUT"
-          # On the run's page too.
-          echo "::notice title=Spec #${SPEC}, $(jq -r .action "$RUNNER_TEMP/step.json")::$(jq -r .reason "$RUNNER_TEMP/step.json")"
+          # On the run's page too. No comma in the title: it would end it.
+          echo "::notice title=Spec #${SPEC}: $(jq -r .action "$RUNNER_TEMP/step.json")::$(jq -r .reason "$RUNNER_TEMP/step.json")"
 
       - name: Carry out the next step
         env:
