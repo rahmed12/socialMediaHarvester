@@ -85,7 +85,7 @@ describe("another try", () => {
   });
 
   test("an easy question the review answered, or a finding it left: the implementer, whatever the severity", () => {
-    const review = found({ summary: "which code for a gone post", fixed: false, answer: "Answer 404." }, { severity: "minor", summary: "a slow query", fixed: false });
+    const review = found({ summary: "which code for a gone post", fixed: false, answer: "Answer 404." }, { severity: "minor", summary: "a slow query.", fixed: false });
 
     assert.deepEqual(next({ review }), {
       action: "implement",
@@ -173,7 +173,7 @@ describe("the limit of tries", () => {
 
 describe("what stops it", () => {
   test("a stop reason, before CI is waited for", () => {
-    const step = next({ review: found({ severity: "minor", fixed: false, stop: "one-way-door", answer: "Add a nullable column." }, { fixed: false, answer: "Lock it." }), ci: null });
+    const step = next({ review: found({ severity: "minor", fixed: false, summary: "a race.", stop: "one-way-door", answer: "Add a nullable column." }, { fixed: false, answer: "Lock it." }), ci: null });
 
     assert.equal(step.action, "stop");
     assert.match(step.reason, /left 1 finding for a person:\n\n- a race \(a one-way door\)\. The factory would take: Add a nullable column\.$/);

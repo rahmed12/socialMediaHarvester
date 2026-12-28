@@ -83,8 +83,11 @@ const leftForAPerson = (finding: Finding): finding is Stopping => !finding.fixed
 /** One it left for the implementer: anything else it did not fix. */
 const leftForTheImplementer = ({ fixed, stop }: Finding) => !fixed && stop === null;
 
+/** Its summary inside a sentence, without the full stop the agent may have ended it with. */
+const inASentence = ({ summary }: Pick<Finding, "summary">) => summary.replace(/\.$/, "");
+
 /** A finding left for a person, as the stop's reason and the verdict's `## Stops` name it. */
-const withItsReason = ({ summary, stop }: Stopping) => `${summary} (${STOP_REASONS[stop]})`;
+const withItsReason = (finding: Stopping) => `${inASentence(finding)} (${STOP_REASONS[finding.stop]})`;
 
 const NO_OPTION = "The review named no option.";
 
@@ -120,7 +123,7 @@ export function judge(review: ReviewResult | null): Judged {
       verdict: "left",
       reason:
         `${reviewOf} left ${count(forTheImplementer.length, "finding")} for the implementer: ` +
-        forTheImplementer.map(({ summary }) => summary).join("; "),
+        forTheImplementer.map(inASentence).join("; "),
     };
   }
   const serious = review.findings.filter((finding) => finding.severity === "serious");
@@ -128,7 +131,7 @@ export function judge(review: ReviewResult | null): Judged {
     return {
       verdict: "fixed",
       reason: `${reviewOf} fixed ${count(serious.length, "serious finding")}`,
-      fixed: serious.map((finding) => finding.summary).join("; "),
+      fixed: serious.map(inASentence).join("; "),
     };
   }
   // The result comes from the agent's job, so only a known risk or door counts.
