@@ -50,10 +50,7 @@ const poll = { head: "${HEAD}", state: "OPEN", mergeable: "MERGEABLE", isDraft: 
 const unparked = existsSync(root + "/unparked") ? Number(readFileSync(root + "/unparked", "utf8")) : 0;
 const stops = poll.added.filter((name) => name === "needs-a-human").length;
 if (stops <= unparked) poll.labels = poll.labels.filter((name) => name !== "needs-a-human");
-if (args[1] === "edit" && args[3] === "--remove-label" && args[4] === "needs-a-human") {
-  if (process.env.UNPARK_FAILS) process.exit(1);
-  writeFileSync(root + "/unparked", String(stops));
-}
+if (args[1] === "edit" && args[3] === "--remove-label" && args[4] === "needs-a-human") writeFileSync(root + "/unparked", String(stops));
 const answer = (value) => {
   const jq = args.indexOf("--jq");
   const run = spawnSync("jq", ["-r", jq >= 0 ? args[jq + 1] : "."], { input: JSON.stringify(value), encoding: "utf8" });
@@ -87,6 +84,7 @@ if (!/^pr (edit|ready|merge|comment) /.test(line)) { console.error("unexpected: 
 const body = args.indexOf("--body-file");
 if (body >= 0) appendFileSync(root + "/comments", readFileSync(args[body + 1]));
 appendFileSync(root + "/calls", process.env.GH_TOKEN + ": " + line.replace(/ --body-file .*/, "") + "\\n");
+if (process.env.UNPARK_FAILS && args[4] === "needs-a-human") process.exit(1);
 process.exit(args[1] === "merge" && poll.refuses ? 1 : 0);
 `;
 
