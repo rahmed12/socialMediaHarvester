@@ -91,8 +91,17 @@ export function mayImplementTicket(facts: TicketFacts): StartAnswer {
   if (off) return off;
   if (facts.spec === null) return { action: "start", reason: "It belongs to no spec." };
   const { number, state, labels } = facts.spec.spec;
-  // The labels stay on a closed spec, and nothing builds its tickets.
-  if (state !== "OPEN") return { action: "start", reason: `Its spec, #${number}, is closed.` };
+  // The labels stay on a closed spec, and nothing builds its tickets. Its final merge deletes the branch.
+  if (state !== "OPEN") {
+    if (!facts.spec.branchExists) return { action: "start", reason: `Its spec, #${number}, is closed, and has no branch.` };
+    return declined(
+      IMPLEMENT,
+      `its spec, #${number}, is closed, but its branch, \`${specBranch(number)}\`, is not merged yet. ` +
+        "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.",
+      `Reopen #${number} and put \`${IMPLEMENT_SPEC}\` on it if it is off, and the factory builds this ticket when it is its turn. ` +
+        "If you gave the spec up, delete that branch first.",
+    );
+  }
   // First, as in nextSpecStep: the factory leaves a spec with both to whoever works on it.
   if (labels.includes(IN_PROGRESS)) {
     return declined(

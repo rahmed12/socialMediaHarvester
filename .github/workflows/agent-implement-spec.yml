@@ -25,7 +25,7 @@ name: Agent — Implement A Spec
 #     close          a ticket whose pull request merged, but is still open
 #     park           `needs-a-human` on a ticket whose pull request stopped
 #     resume,        a pull request whose run was lost: a fresh review, or,
-#     give-up        after three, `needs-a-human`
+#     give-up        after three or with a stop on its ticket, `needs-a-human`
 #     create-tickets a spec without tickets: an agent writes them by the
 #                    `to-tickets` skill's rules, and `publish-tickets` checks
 #                    and creates them as the spec's sub-issues
@@ -165,6 +165,13 @@ jobs:
             gh workflow run agent-implement-spec.yml --ref "$DEFAULT_BRANCH" -f spec_issue="$SPEC" \
               || echo "::warning::Could not start spec #${SPEC}'s next step; its next timer run does."
           }
+          # `agent:in-progress` of a ticket's lost build. One that went on since the facts were read is a new run's, or a
+          # person's: without it, another ticket would start beside that.
+          clear_lost_build() {
+            jq -e --argjson ticket "$ticket" '.tickets[] | select(.number == $ticket) | .labels | index("agent:in-progress")' \
+              "$RUNNER_TEMP/facts.json" > /dev/null || return 0
+            gh issue edit "$ticket" --remove-label "agent:in-progress" || true
+          }
           # A lost run's labels: left on, one would start nothing when it is added again.
           clear_pull_request() {
             for label in agent:in-progress agent:merge agent:implement agent:review; do
@@ -185,11 +192,12 @@ jobs:
               # Before the label: agent-implement.yml builds a ticket into the default branch when its spec has no branch
               # and lost its label meanwhile.
               if [ "$(jq .branchExists "$RUNNER_TEMP/facts.json")" != true ]; then .github/actions/spec-facts/cut-branch "$SPEC"; fi
-              for label in agent:in-progress agent:implement; do gh issue edit "$ticket" --remove-label "$label" || true; done
+              clear_lost_build
+              gh issue edit "$ticket" --remove-label "agent:implement" || true
               # Read last: agent-implement.yml takes off a `needs-a-human` that is older than its label.
               on="$(gh issue view "$ticket" --json labels --jq '.labels[].name')"
-              if grep -qx "needs-a-human" <<< "$on"; then
-                echo "::notice::#${ticket} got needs-a-human meanwhile, so it is not built, and the spec goes on without it."
+              if meanwhile="$(grep -xm1 -e "needs-a-human" -e "agent:in-progress" <<< "$on")"; then
+                echo "::notice::#${ticket} got ${meanwhile} meanwhile, so nothing is started on it, and the spec's next run looks again."
                 go_on
                 exit 0
               fi
@@ -222,7 +230,7 @@ jobs:
               gh issue comment "$ticket" --body-file "$said"
               gh issue edit "$ticket" --remove-label "agent:implement" || true
               # Only a lost build's: with a pull request, a person can be working on the ticket.
-              [ -n "$pr" ] || gh issue edit "$ticket" --remove-label "agent:in-progress" || true
+              [ -n "$pr" ] || clear_lost_build
               gh issue edit "$ticket" --add-label "needs-a-human"
               go_on
               ;;

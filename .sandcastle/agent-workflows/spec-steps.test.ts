@@ -108,7 +108,7 @@ test("the next ticket gets agent:implement, off first, so a label left by a lost
   const built = specRun(t, spec());
 
   assert.equal(built.status, 0, built.stderr);
-  assert.deepEqual(built.calls, [...off("issue", 101, "agent:in-progress", "agent:implement"), on("issue", 101, "agent:implement")]);
+  assert.deepEqual(built.calls, [...off("issue", 101, "agent:implement"), on("issue", 101, "agent:implement")]);
   assert.match(built.read("output"), /^mode=build$/m);
 });
 
@@ -119,7 +119,7 @@ test("the spec's branch is there before its first ticket gets agent:implement", 
   assert.equal(status, 0, stderr);
   assert.deepEqual(calls, [
     `api --method POST repos/o/r/git/refs -f ref=refs/heads/agent/spec-100 -f sha=${MAIN} --silent`,
-    ...off("issue", 101, "agent:in-progress", "agent:implement"),
+    ...off("issue", 101, "agent:implement"),
     on("issue", 101, "agent:implement"),
   ]);
   // One that can't be cut keeps the label off: without the branch, the ticket could go into the default branch.
@@ -139,7 +139,7 @@ test("a branch that another run cut a moment ago is used as it is", (t) => {
 test("a stop since the facts were read keeps agent:implement off the ticket, and the spec goes on", (t) => {
   const { calls } = specRun(t, { "issue view 101": { labels: [{ name: "needs-a-human" }] }, ...spec() });
 
-  assert.deepEqual(calls, [...off("issue", 101, "agent:in-progress", "agent:implement"), NEXT]);
+  assert.deepEqual(calls, [...off("issue", 101, "agent:implement"), NEXT]);
 });
 
 test("while a ticket's pull request is on its way, nothing is changed", (t) => {
@@ -178,7 +178,8 @@ test("a stopped pull request parks its ticket with the reason, and the spec goes
 
 test("a ticket whose build was lost three times is parked, with the lost run's labels off", (t) => {
   const starts = ["01", "02", "03"].map((day) => ({ createdAt: `2026-12-${day}T10:00:00Z`, label: { name: "agent:implement" } }));
-  const parked = specRun(t, spec({ tickets: [ticket(101, { labels: labels("agent:implement"), labelings: { nodes: starts } })] }));
+  const running = { createdAt: "2026-12-03T10:01:00Z", label: { name: "agent:in-progress" } };
+  const parked = specRun(t, spec({ tickets: [ticket(101, { labels: labels("agent:in-progress", "agent:implement"), labelings: { nodes: [...starts, running] } })] }));
 
   assert.deepEqual(parked.calls, ["issue comment 101", ...off("issue", 101, "agent:implement", "agent:in-progress"), on("issue", 101, "needs-a-human"), NEXT]);
 });

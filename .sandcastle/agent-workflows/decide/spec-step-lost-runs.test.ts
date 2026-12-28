@@ -78,6 +78,13 @@ describe("a ticket the implementer is on, or about to be", () => {
     assert.equal(stepWith([IN_PROGRESS], 0, history, ago(2 * MINUTE, IMPLEMENT)).action, "nothing");
   });
 
+  test("is the factory's build when the label came off and went on again just as it started", () => {
+    // The timer took a label that waited too long off, and put it on again while its run started after all.
+    const history = [...ago(60 * MINUTE, IMPLEMENT), ...ago(9 * MINUTE, IN_PROGRESS), ...ago(9 * MINUTE - 1000, IMPLEMENT)];
+
+    assert.equal(stepWith([IN_PROGRESS], 0, history, [...ago(9 * MINUTE + 1000, IMPLEMENT), ...ago(8 * MINUTE, IMPLEMENT)]).action, "nothing");
+  });
+
   test("goes on through its pull request when the run was lost after opening that", () => {
     const step = nextSpecStep(
       specFacts({
@@ -122,6 +129,24 @@ describe("a pull request of the factory's into the spec's branch", () => {
     const reviews = [3, 2, 1].flatMap((n) => ago(n * 2 * RUN_LIMIT, REVIEW, IN_PROGRESS));
 
     assert.equal(stepWith([IN_PROGRESS], reviews).action, "give-up");
+  });
+
+  test("stops for a person instead of a fresh review when a stop is on its ticket, whatever label its lost run left", () => {
+    for (const [labels, labelsAdded] of [
+      // The build's run was lost before it handed the pull request over, so the stop on the ticket never reached it.
+      [[], []],
+      ...[IN_PROGRESS, MERGE, REVIEW, IMPLEMENT].map((label) => [[label], ago(RUN_LIMIT + MINUTE, label)] as const),
+    ] as const) {
+      const step = nextSpecStep(
+        specFacts({
+          tickets: [ticket(FIRST_TICKET, { labels: [PARKED] }), ticket(SECOND_TICKET)],
+          pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { labels: [...labels], labelsAdded: [...labelsAdded] })],
+        }),
+      );
+
+      assert.equal(step.action === "give-up" && step.pullRequest, PULL_REQUEST, labels.join());
+      assert.match(step.reason, /its ticket, #101, has `needs-a-human`/);
+    }
   });
 
   test("is never started again after a stop", () => {

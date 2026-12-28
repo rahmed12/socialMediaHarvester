@@ -42,7 +42,7 @@ describe("the ticket writer's answer", () => {
     ]);
   });
 
-  test("with as many tickets as survey reads has no problems", () => {
+  test("with as many tickets as the factory reads has no problems", () => {
     const tickets = Array.from({ length: SUB_ISSUE_LIMIT }, () => ticket());
 
     assert.deepEqual(ticketProblems(answer({ tickets })), []);

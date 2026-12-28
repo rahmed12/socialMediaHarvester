@@ -11,7 +11,7 @@ name: Agent — Implement A Ticket
 #   (.sandcastle/agent-workflows/decide/may-start.ts). A run whose
 #   label is off by its turn does nothing: GitHub can log one label twice and
 #   start two runs. One whose label was followed by `needs-a-human` takes the
-#   label off and does nothing else.
+#   label off and does nothing else, also when either happens just as it starts.
 #
 # WHAT IT DOES
 #   Checks the repo out, gives an agent the ticket and the repo's own
@@ -128,7 +128,7 @@ jobs:
 
     # Where the ticket starts and where it goes: every later job takes these from here, never from the agent's job.
     outputs:
-      action: ${{ steps.decide.outputs.action }}
+      action: ${{ steps.transition.outputs.action || steps.decide.outputs.action }}
       # The spec the ticket is built for; empty for a single ticket.
       spec: ${{ steps.decide.outputs.spec }}
       base: ${{ steps.decide.outputs.base }}
@@ -233,6 +233,14 @@ jobs:
           done
 
       - name: Transition labels
+        id: transition
+        # The labels can change between the decision and here. So once
+        # `agent:in-progress` is on, it looks again: with the trigger off, or a
+        # new stop on, the run ends as after a stop, before any agent starts.
+        # A spec's run then never sees a build whose trigger came off before
+        # its `agent:in-progress` went on, which it takes for a person's work
+        # (isAPersonsWork, decide/spec-step.ts).
+        #
         # The trigger comes off, so a second run for it does nothing, and
         # putting it back on is how you retry. `needs-a-human` comes off only
         # when it was on at the decision: one added since is a new stop.
@@ -241,14 +249,33 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
+          set -euo pipefail
+          labels_now() { gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name'; }
+          stop_was_on() { jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; }
           # A fresh clone of this repository does not have these labels yet.
           gh label create "agent:in-progress" --color FBCA04 \
             --description "Something is working on this: a factory run or a person's session" || true
           gh label create "needs-a-human" --color FF69B4 \
             --description "The factory stopped here. Its comment says why" || true
+          before="$(labels_now)"
           gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
+          on="$(labels_now)"
+          why=""
+          if ! grep -qx "agent:implement" <<< "$on"; then
+            why="agent:implement came off"
+          elif grep -qx "needs-a-human" <<< "$on" && ! stop_was_on; then
+            why="needs-a-human went on"
+            gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
+          fi
+          if [ -n "$why" ]; then
+            # One that was on already is a person's, who took the ticket over.
+            grep -qx "agent:in-progress" <<< "$before" || gh issue edit "$ISSUE_NUMBER" --remove-label "agent:in-progress"
+            echo "action=withdraw" >> "$GITHUB_OUTPUT"
+            echo "::notice::$why just as this run started, so it built nothing. Add agent:implement again to start one."
+            exit 0
+          fi
           gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
-          if jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; then
+          if stop_was_on; then
             gh issue edit "$ISSUE_NUMBER" --remove-label "needs-a-human" || true
           fi
 
@@ -613,8 +640,8 @@ jobs:
         run: gh issue edit "$ISSUE_NUMBER" --remove-label "agent:in-progress" || true
 
   # A spec builds one ticket at a time, so it waits for this run: also for one
-  # whose label was declined, or was followed by a stop. When the label was off,
-  # the run that took it off does this.
+  # whose label was declined, was followed by a stop, or came off just as the
+  # run started. When it was off before that, the run that took it off does this.
   next-spec-step:
     needs: [check, finish]
     if: always() && needs.check.outputs.next-spec != '' && needs.check.outputs.action != 'nothing'

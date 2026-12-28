@@ -53,7 +53,7 @@ export interface SpecFacts {
   lastBuiltByHandNoticeBody: string | null;
   /** The newest pull request from the spec's branch: the one that takes the whole spec to the default branch. */
   newestPullRequest: { number: number; state: PullRequestState } | null;
-  /** Whether the spec's branch is there: the first build cuts it, and the final merge deletes it. */
+  /** Whether the spec's branch is there: the spec's run cuts it before the first build, and the final merge deletes it. */
   branchExists: boolean;
   commitsAheadOfDefault: number;
   /** Every one, open or not, in any order. */
@@ -66,7 +66,7 @@ export type SpecStep =
   | { action: "close"; ticket: number; pullRequest: number; reason: string }
   /** Put PARKED on the ticket: its pull request stopped or was closed by a person, or, with none, its builds got lost. */
   | { action: "park"; ticket: number; pullRequest: number | null; reason: string; todo: string }
-  /** The run on a pull request was lost: start a fresh review of it. `give-up`: put PARKED on it instead. */
+  /** The run on a pull request was lost: start a fresh review of it. `give-up`: put PARKED on it instead, after TRIES or when its ticket has it. */
   | { action: "resume" | "give-up"; pullRequest: number; reason: string }
   | { action: "nothing"; reason: string }
   | { action: "built-by-hand"; reason: string }
@@ -265,8 +265,10 @@ function runOn(on: Labelled, now: string, idleSince: string): { what: string; lo
 }
 
 /**
- * `agent:in-progress` a person put on a ticket. The factory's went on while `agent:implement` was still on, which its
- * run takes off just after. A stop says nothing here: one put on a ticket during its build does not end the build.
+ * `agent:in-progress` a person put on a ticket. The factory's went on while `agent:implement` was on, which its run
+ * takes off just after. A run that finds the label off once its own is on ends there ("Transition labels" of
+ * agent-implement.yml), so one that goes on had it on then, or on again since. A stop says nothing here: one put on a
+ * ticket during its build does not end the build.
  */
 function isAPersonsWork(ticket: Ticket): boolean {
   if (!ticket.labels.includes(IN_PROGRESS)) return false;
@@ -275,6 +277,8 @@ function isAPersonsWork(ticket: Ticket): boolean {
   const started = startedAt === -Infinity ? Infinity : startedAt;
   const askedAt = lastAdded({ labelsAdded: ticket.labelsAdded.filter(({ at }) => Date.parse(at) <= started) }, IMPLEMENT);
   if (askedAt === -Infinity) return true;
+  // Off just before, as the timer takes a label that waited too long, and on again.
+  if (lastAdded(ticket, IMPLEMENT) > started) return false;
   // GitHub gives whole seconds. In the same second as either, the run took it off as it started, or put it on afresh.
   return ticket.labelsRemoved.some(({ label, at }) => label === IMPLEMENT && Date.parse(at) > askedAt && Date.parse(at) < started);
 }
@@ -314,6 +318,12 @@ function runUnderWay(facts: SpecFacts, open: { ticket: Ticket; pullRequest: Pull
     const run = runOn(pr, facts.now, pr.createdAt);
     if (!run.lost) return waitsFor(`pull request #${pr.number} is on its way: it ${run.what}`);
     const reason = `This pull request ${run.what}, for longer than a run would leave it so, and so its run was lost.`;
+    // Perhaps put there during the build, by a run that was lost before it could hand the stop on (agent-implement.yml).
+    const ticket = facts.tickets.find(({ number }) => number === ticketNamedIn(pr.body));
+    if (ticket?.labels.includes(PARKED)) {
+      lost.push({ action: "give-up", pullRequest: pr.number, reason: `${reason} No fresh review starts, since its ticket, #${ticket.number}, has \`${PARKED}\`.` });
+      continue;
+    }
     lost.push(
       startsSinceStop(pr, REVIEW) < TRIES
         ? { action: "resume", pullRequest: pr.number, reason: `${reason} A fresh review goes on from here.` }

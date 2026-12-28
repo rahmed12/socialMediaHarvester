@@ -155,15 +155,22 @@ describe("agent:implement on a ticket", () => {
     }
   });
 
-  test("never goes into the default branch while its spec has a branch, though the spec's label came off", () => {
-    const answer = onTicket(FIRST_TICKET, withLabels([]));
+  test("never goes into the default branch while its spec has a branch, though the spec's label came off or the spec was closed", () => {
+    for (const state of ["OPEN", "CLOSED"] as const) {
+      for (const labels of [[], ["agent:implement-spec"], ["agent:in-progress"], ["agent:implement-spec", "agent:in-progress"]]) {
+        const answer = onTicket(FIRST_TICKET, specFacts({ tickets: [waiting(FIRST_TICKET)], spec: { number: SPEC, state, labels } }));
 
-    assert.equal(answer.action, "decline");
-    assert.match(answer.reason, /Put `agent:implement-spec` on #100/);
+        const intoItsBranch = answer.action === "start" && "branch" in answer && answer.branch === "agent/spec-100";
+        assert.ok(answer.action === "decline" || intoItsBranch, `${state}, ${labels.join(" and ")}`);
+      }
+    }
+    assert.match(onTicket(FIRST_TICKET, withLabels([])).reason, /Put `agent:implement-spec` on #100/);
+    const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"] } });
+    assert.match(onTicket(FIRST_TICKET, closed).reason, /Reopen #100/);
   });
 
-  test("starts on one with no spec, whose spec was never started, or is closed", () => {
-    const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"] } });
+  test("starts on one with no spec, whose spec was never started, or is closed and has no branch any more", () => {
+    const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], branchExists: false, spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"] } });
     for (const facts of [null, withLabels(["points:5"], { branchExists: false }), closed]) {
       assert.equal(onTicket(FIRST_TICKET, facts).action, "start");
     }

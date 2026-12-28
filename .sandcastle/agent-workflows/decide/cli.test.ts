@@ -20,7 +20,7 @@ describe("the workflow's command", () => {
     });
   });
 
-  test("names a spec's branch, for the facts read before the survey", () => {
+  test("names a spec's branch, for the facts read before its next step", () => {
     assert.equal(ask(["branch", "100"]), "agent/spec-100\n");
   });
 

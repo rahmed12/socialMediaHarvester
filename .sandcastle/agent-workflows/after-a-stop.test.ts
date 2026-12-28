@@ -44,6 +44,7 @@ if (/^(pr|issue) edit /.test(line)) {
     state.labelsAdded.push({ label, at: new Date(Date.parse("${NOW}") + state.labelsAdded.length * 60000).toISOString() });
   }
 } else if (/^(pr|issue) comment /.test(line)) state.comments += 1;
+else if (/^issue view /.test(line)) answer({ labels: named });
 else if (/^pr view /.test(line)) {
   answer({ state: "OPEN", isDraft: true, headRefOid: "${HEAD}", headRefName: "agent/issue-101-1", baseRefName: "main",
     isCrossRepository: false, mergeable: "CONFLICTING", changedFiles: 1, labels: named });
