@@ -66,20 +66,18 @@ export function finalStep(facts: FinalStepFacts): FinalStep {
   return {
     action: "ready",
     commit: pr.head,
-    reason: `${ci.reason.slice(0, -1)}, every ticket of spec #${number} is closed, and no pull request into its branch is open.`,
+    reason: `${ci.reason} Every ticket of spec #${number} is closed, and no pull request into its branch is open.`,
   };
 }
 
-/** Who puts `agent:merge` on after a review passed, with GITHUB_TOKEN (agent-review.yml). The maintainer's own label comes from another account. */
-export const AGENT_MERGE_BY_THE_FACTORY = "github-actions[bot]";
-
-type LabelsAddedBy = (PullRequestHistory["labelsAdded"][number] & { by: string })[];
+/** GITHUB_TOKEN's account, which puts `agent:merge` on once a review passed (agent-review.yml). The maintainer's own label comes from another. */
+export const GITHUB_TOKEN_ACCOUNT = "github-actions[bot]";
 
 /** Read once CI passed; nothing of it is kept from earlier. */
 export interface FinalMergeFacts {
   tickets: Pick<Ticket, "number" | "labels" | "labelsAdded">[];
   pullRequest: Omit<Change, "labels"> & {
-    labelsAdded: LabelsAddedBy;
+    labelsAdded: PullRequestHistory["labelsAdded"];
     /** The commits it takes to the default branch, and how many GitHub says there are. */
     commits: string[];
     commitCount: number;
@@ -89,7 +87,9 @@ export interface FinalMergeFacts {
     number: number;
     state: PullRequestState;
     body: string;
-    labelsAdded: LabelsAddedBy;
+    labelsAdded: PullRequestHistory["labelsAdded"];
+    /** Who added the `agent:merge` that was on when it merged; null when none was. */
+    mergeAskedBy: string | null;
     /** The commit a merged one became on the spec's branch. */
     mergeCommit: string | null;
   }[];
@@ -105,7 +105,8 @@ export function finalMerge(facts: FinalMergeFacts): FinalMerge {
   const foreign = intoBranch
     .filter(({ body }) => !tickets.some(({ number }) => number === ticketNamedIn(body)))
     .map(({ number }) => `#${number} belongs to none of the spec's tickets.`);
-  const reviewed = intoBranch.filter((small) => small.state === "MERGED" && mergedAfterReview(small)).map(({ mergeCommit }) => mergeCommit);
+  // The factory asks only for the commit its review and CI passed for. The maintainer's label or button merges any.
+  const reviewed = intoBranch.filter((small) => small.state === "MERGED" && small.mergeAskedBy === GITHUB_TOKEN_ACCOUNT).map(({ mergeCommit }) => mergeCommit);
   const unreviewed = pr.commits.filter((commit) => !reviewed.includes(commit));
   const reasons = [
     ...tickets.flatMap(({ number, labels }) => whySizeLeavesIt(labels).map((reason) => `#${number}: ${reason}`)),
@@ -128,16 +129,9 @@ export function finalMerge(facts: FinalMergeFacts): FinalMerge {
   return {
     action: "merge",
     reason:
-      "Every ticket is 1 or 2 points, no file only a person merges changed, and nothing of the spec ever needed a person, so " +
+      "Every ticket is 1 or 2 points, no file only a person merges changed, and none of them and no pull request of the spec ever needed a person, so " +
       `\`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, take \`${MERGE}\` off if it is on, and add it yourself.`,
   };
 }
 
 const everStopped = (one: Pick<PullRequestHistory, "labelsAdded">): boolean => lastAdded(one, PARKED) !== -Infinity;
-
-/**
- * Whether the factory asked for its merge, which it does only for the commit its review and CI passed for. The
- * maintainer's own label or button merges a commit nobody may have reviewed.
- */
-const mergedAfterReview = ({ labelsAdded }: { labelsAdded: LabelsAddedBy }): boolean =>
-  labelsAdded.filter(({ label }) => label === MERGE).at(-1)?.by === AGENT_MERGE_BY_THE_FACTORY;

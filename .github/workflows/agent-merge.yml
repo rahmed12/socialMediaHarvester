@@ -21,7 +21,7 @@ name: Agent — Merge A Pull Request
 #   each time, and carries out the answer. It merges exactly the commit CI
 #   passed on: GitHub refuses the merge when the head has moved. On the
 #   maintainer's label the new head then waits for its own CI; a merge the
-#   review asked for stops, since nobody reviewed that head. Failed CI, a conflict with the base, and
+#   factory asked for stops, since that head is not the one that passed. Failed CI, a conflict with the base, and
 #   CI that never starts or never ends each stop at `needs-a-human` with their
 #   own reason.
 #
@@ -76,7 +76,7 @@ on:
         required: true
         type: string
       commit:
-        description: The commit whose review and CI passed; no other is merged
+        description: The commit that passed; no other is merged
         required: true
         type: string
 
@@ -96,7 +96,7 @@ concurrency:
 env:
   GH_REPO: ${{ github.repository }}
   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
-  # The commit the review step asked to merge; empty when the label started the run.
+  # The commit the review, or a spec's run, asked to merge; empty when the label started the run.
   APPROVED: ${{ inputs.commit }}
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}

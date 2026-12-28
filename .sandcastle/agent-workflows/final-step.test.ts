@@ -8,7 +8,9 @@ import { stepScript } from "./workflow-step.ts";
 const SQUASH = "5a5a000000000000000000000000000000000000";
 const LABEL_OFF = off("issue", 100, "agent:implement-spec");
 const NEXT = "workflow run agent-implement-spec.yml --ref main -f spec_issue=100";
-const event = (name: string, login = "someone") => ({ event: "labeled", label: { name }, created_at: AT, actor: { login } });
+const event = (name: string, login = "someone", kind = "labeled") => ({ event: kind, label: { name }, created_at: AT, actor: { login } });
+/** `agent:merge` comes off after the merge, whoever added it. */
+const merged = [{ event: "merged", created_at: AT, actor: { login: "someone" } }, event("agent:merge", "someone", "unlabeled")];
 
 /** What GitHub says once spec 100's one ticket, of a point, was built, reviewed and merged by the factory, and CI passed on the whole. */
 const github = ({ points = "points:1", state = "CLOSED", ci = "success", on = [] as string[], mergedBy = "github-actions[bot]" } = {}) => ({
@@ -18,7 +20,7 @@ const github = ({ points = "points:1", state = "CLOSED", ci = "success", on = []
   },
   "ci.yml/runs": { workflow_runs: [{ id: 7, head_sha: TIP, status: "completed", conclusion: ci, created_at: AT, run_started_at: AT, html_url: "https://github.test/runs/7" }] },
   "issues/950/events": [],
-  "issues/900/events": [event("agent:review"), event("agent:merge", mergedBy)],
+  "issues/900/events": [event("agent:review"), event("agent:merge", mergedBy), ...merged],
   "pulls/950/files": [{ filename: "App.java" }],
   "pulls/950/commits": [{ sha: SQUASH }],
   "pulls/950": { changed_files: 1, commits: 1 },
@@ -39,6 +41,7 @@ const finish = (t: Test, answers: Record<string, unknown>, env = {}) =>
     { env: { PR_NUMBER: "950", LABEL_TOKEN: "github-token", SMALL_SAFE_MERGE_SWITCH: "", ...env } },
   );
 const MERGES = [
+  ...off("pr", 950, "agent:merge"),
   "github-token: api --method POST repos/o/r/issues/950/labels -f labels[]=agent:merge --silent",
   `workflow run agent-merge.yml --ref main -f pr=950 -f commit=${TIP}`,
 ];
@@ -64,6 +67,12 @@ test("any other spec's goes ready and is left to the maintainer, with why", (t) 
   }
 });
 
+test("a small one merged once the factory's agent:merge had come off again is left to the maintainer: nobody reviewed what came after", (t) => {
+  const calledOff = [event("agent:merge", "github-actions[bot]"), event("agent:merge", "someone", "unlabeled"), ...merged];
+
+  assert.match(finish(t, { ...github(), "issues/900/events": calledOff }).comments, /without the factory's review of a small pull request: 5a5a000/);
+});
+
 test("failed CI stops it with the log, and it stays a draft", (t) => {
   const { status, stderr, calls, comments } = finish(t, { "run view 7 --log-failed": "build\tTest\tThe test failed.", ...github({ ci: "failure" }) });
 
@@ -84,7 +93,7 @@ test("a merge that could not be started takes agent:merge off again and fails, w
   const failed = finish(t, github(), { FAILS: "workflow run agent-merge.yml" });
 
   assert.notEqual(failed.status, 0);
-  assert.deepEqual(failed.calls.slice(-2), [MERGES[0], ...off("pr", 950, "agent:merge")]);
+  assert.deepEqual(failed.calls.slice(-3), [...MERGES.slice(0, 2), ...off("pr", 950, "agent:merge")]);
 });
 
 test("facts that could not all be read decide nothing", (t) => {
@@ -94,15 +103,28 @@ test("facts that could not all be read decide nothing", (t) => {
   }
 });
 
-test("before the wait it is a draft again, without the old stop, and lists each small pull request", (t) => {
-  const { "pr view 950": final } = github();
-  const { status, stderr, calls, comments } = run(t, stepScript("agent-implement-spec.yml", "Make it a draft with every small pull request listed"), {
-    "pr view 950": { ...final, isDraft: false }, "pr list --base agent/spec-100 --state merged": [{ number: 900, title: "A" }],
-  }, { env: { PR_NUMBER: "950" } });
+/** The step before the wait; `mergeRuns` are the runs of agent-merge.yml that a label on the final one started. */
+const start = (t: Test, mergeRuns: string[], env = {}) =>
+  run(t, stepScript("agent-implement-spec.yml", "Make it a draft with every small pull request listed"), {
+    "pr view 950": { ...github()["pr view 950"], isDraft: false }, "pr list --base agent/spec-100 --state merged": [{ number: 900, title: "A" }],
+    "run list --workflow agent-merge.yml --branch agent/spec-100 --event pull_request": mergeRuns.map((status) => ({ status })),
+  }, { env: { PR_NUMBER: "950", ...env } });
+
+test("before the wait it is a draft again, without the old stop or a leftover agent:merge, and lists each small pull request", (t) => {
+  const { status, stderr, calls, comments } = start(t, ["completed"]);
 
   assert.equal(status, 0, stderr);
-  assert.deepEqual(calls, [...off("pr", 950, "needs-a-human"), "pr ready --undo 950", "pr edit 950"]);
+  assert.deepEqual(calls, [...off("pr", 950, "agent:merge", "needs-a-human"), "pr ready --undo 950", "pr edit 950"]);
   assert.match(comments, /Closes #100\.[^]*- \[ \] #900 A/);
+});
+
+test("the maintainer's agent:merge stays while its run waits, and one whose runs could not be read fails the step", (t) => {
+  for (const status of ["pending", "in_progress"]) {
+    assert.ok(!start(t, ["completed", status]).calls.includes("pr edit 950 --remove-label agent:merge"), status);
+  }
+  const unread = start(t, [], { FAILS: "run list" });
+  assert.notEqual(unread.status, 0);
+  assert.deepEqual(unread.calls, []);
 });
 
 test("the merge step turns the maintainer's label away while a ticket of the spec is open", (t) => {

@@ -274,13 +274,14 @@ describe("the final pull request's description", () => {
     { number: 802, title: "Second ticket" },
     { number: 801, title: "First ticket" },
   ];
-  const describeIt = (description: string | null, pullRequests = merged) =>
-    finalDescription({ spec: 100, description, merged: pullRequests });
+  const describeIt = (description: string, pullRequests = merged) =>
+    finalDescription({ description, merged: pullRequests });
 
+  const OPENED = "Closes #100.\n\nEvery ticket of the spec.\n";
   const FRESH = [
     "Closes #100.",
     "",
-    "Every ticket of the spec, built by the factory on `agent/spec-100`, each in a small pull request of its own that was reviewed and tested before it merged there.",
+    "Every ticket of the spec.",
     "",
     "## Pull requests",
     "",
@@ -289,8 +290,8 @@ describe("the final pull request's description", () => {
     "",
   ].join("\n");
 
-  test("closes the spec, and lists every small pull request with a box", () => {
-    assert.deepEqual(describeIt(null), { description: FRESH, changed: true });
+  test("keeps what it opened with, and lists every small pull request with a box", () => {
+    assert.deepEqual(describeIt(OPENED), { description: FRESH, changed: true });
   });
 
   test("is left alone when it lists them all", () => {

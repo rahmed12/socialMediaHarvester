@@ -5,8 +5,8 @@ name: Agent — Fix A Spec's Failed CI
 # request into the spec's branch, which belongs to no ticket.
 #
 # WHAT TRIGGERS IT
-#   agent-ci-result.yml, when CI failed on a spec's final pull request; it
-#   counts the rounds and never asks while a fix is on its way. By hand:
+#   Nothing any more: a final pull request whose CI failed stops for a person.
+#   #291 deletes this file. By hand it still sends an agent:
 #     gh workflow run agent-fix-spec.yml --ref main -f pr=<final pull request>
 #   Always the default branch's copy.
 #
@@ -405,11 +405,3 @@ jobs:
       - name: Always remove in-progress
         if: always()
         run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
-
-      - name: Hand over to CI's result
-        # Last, once no agent is on it: CI on a newer head may have ended
-        # during the run, when agent-ci-result.yml waited for it.
-        if: always()
-        run: |
-          gh workflow run agent-ci-result.yml --ref "$GITHUB_REF_NAME" -f pr="$PR_NUMBER" \
-            || echo "::warning::Could not start agent-ci-result.yml; its hourly run asks again."

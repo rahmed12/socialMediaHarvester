@@ -71,10 +71,7 @@ name: Agent — Review A Pull Request
 #   maintainer, or stops. After a stop on one into a spec's branch, `finish`
 #   last starts the spec's next step.
 #
-#   On a spec's final PR a pass records the commit it is for, with the risk and the
-#   door the review stated, and `finish` last starts agent-ci-result.yml,
-#   since CI may have ended while this run was on it. A person's PR goes
-#   ready on a pass.
+#   A person's PR goes ready on a pass.
 #
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
@@ -742,10 +739,7 @@ jobs:
         id: act
         # On a ticket's pull request, `merge`, `ready`, `implement`,
         # `review`, `nothing` or `stop`. For a merge, `agent:in-progress`
-        # comes off first, since agent-merge.yml merges nothing under it. Then
-        # GITHUB_TOKEN puts `agent:merge` on, which starts no run, and the run
-        # is started with the commit that passed: a run the label starts takes
-        # it for the maintainer's and merges whatever CI passes on.
+        # comes off first, since agent-merge.yml merges nothing under it.
         #
         # On any other, `pass`, `review-again`, `nothing` or `stop`. The next
         # round is announced in a comment before its label goes on:
@@ -789,9 +783,7 @@ jobs:
               say
               [ "$action" = "merge" ] || exit 0
               gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress"
-              gh pr edit "$PR_NUMBER" --remove-label "agent:merge" || true
-              GH_TOKEN="$LABEL_TOKEN" gh api --method POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f "labels[]=agent:merge" --silent
-              gh workflow run agent-merge.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" -f commit="$(jq -r .commit "$answer")"
+              .github/actions/labels/ask-for-merge "$PR_NUMBER" "$(jq -r .commit "$answer")"
               exit 0
               ;;
             implement | review)
@@ -869,18 +861,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: gh pr edit "$PR_NUMBER" --remove-label "agent:in-progress" || true
-
-      - name: Hand over to CI's result
-        # Last, once no agent is on the PR: CI may have ended during the run,
-        # when agent-ci-result.yml waited for it. A ticket's has its next
-        # step already.
-        if: always() && needs.claim.outputs.ticket != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" \
-            || echo "::warning::Could not start agent-ci-result.yml; CI's next result on this PR starts it."
 
       - name: Start the spec's next step
         # Last, once the labels are right: into a spec's branch, a merge closes the ticket, and that or a stop lets the

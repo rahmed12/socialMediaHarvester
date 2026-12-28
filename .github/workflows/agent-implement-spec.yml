@@ -48,7 +48,10 @@ name: Agent — Implement A Spec
 #     `create-tickets` only.
 #   secrets.FACTORY_PAT — every step that talks to GitHub, in no job that runs
 #     an agent: a label added with GITHUB_TOKEN would start no build.
-#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, and for the
+#     final pull request's facts and its `agent:merge`.
+#   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging a small, safe
+#     spec's (docs/agents/software-factory.md, "Setting it up").
 #   The `agent:implement-spec` label: scripts/create-github-labels.
 
 on:
@@ -285,11 +288,10 @@ jobs:
             open-pr)
               # No agent reviews the whole, and a rerun finds it, so it opens once.
               branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$SPEC")"
-              gh pr list --base "$branch" --state merged --limit 500 --json number,title > "$RUNNER_TEMP/merged.json"
-              jq -n --argjson spec "$SPEC" --slurpfile merged "$RUNNER_TEMP/merged.json" \
-                '{$spec, description: null, merged: $merged[0]}' \
-                | node .sandcastle/agent-workflows/decide/cli.ts final-description \
-                | jq -r .description > "$RUNNER_TEMP/pr-body.md"
+              # `final-pull-request` adds the list of its pull requests.
+              # shellcheck disable=SC2016 # the backticks are Markdown
+              printf 'Closes #%s.\n\nEvery ticket of the spec, built by the factory on `%s`, each in a small pull request of its own that was reviewed and tested before it merged there.\n' \
+                "$SPEC" "$branch" > "$RUNNER_TEMP/pr-body.md"
               url="$(gh pr create --draft --base "$DEFAULT_BRANCH" --head "$branch" \
                 --title "$(gh issue view "$SPEC" --json title --jq .title)" --body-file "$RUNNER_TEMP/pr-body.md")"
               echo "$url"
@@ -347,14 +349,19 @@ jobs:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
+          branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$SPEC")"
+          # An `agent:merge` whose run GitHub never started, as on a conflict, or lost: left on, this run would leave the
+          # rest to a merge that never comes. One whose run is under way stays.
+          under_way="$(gh run list --workflow agent-merge.yml --branch "$branch" --event pull_request --limit 50 \
+            --json status --jq 'any(.[]; .status != "completed")')"
+          if [ "$under_way" = "false" ]; then gh pr edit "$PR_NUMBER" --remove-label "agent:merge"; fi
           # The spec's label answers a stop, as every step's does. One that goes on from here is a new stop.
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
           if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then gh pr ready --undo "$PR_NUMBER"; fi
-          branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$SPEC")"
           gh pr list --base "$branch" --state merged --limit 500 --json number,title > "$RUNNER_TEMP/merged.json"
           # The description is read just before it is written, so a box a person ticks meanwhile is kept.
           gh pr view "$PR_NUMBER" --json body \
-            | jq --argjson spec "$SPEC" --slurpfile merged "$RUNNER_TEMP/merged.json" '{$spec, description: .body, merged: $merged[0]}' \
+            | jq --slurpfile merged "$RUNNER_TEMP/merged.json" '{description: .body, merged: $merged[0]}' \
             | node .sandcastle/agent-workflows/decide/cli.ts final-description > "$RUNNER_TEMP/description.json"
           if [ "$(jq .changed "$RUNNER_TEMP/description.json")" = "true" ]; then
             jq -r .description "$RUNNER_TEMP/description.json" > "$RUNNER_TEMP/description.md"
@@ -380,8 +387,6 @@ jobs:
           [ -z "$failed_run" ] || .github/actions/failing-log/failing-log "$failed_run" "$RUNNER_TEMP/failing-log.md"
 
       - name: Mark it ready, stop it, or let the spec go on
-        # For a merge, GITHUB_TOKEN puts `agent:merge` on, which starts no run, and agent-merge.yml is started with the
-        # commit that passed, as in agent-review.yml: a run the label starts takes it for the maintainer's.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           LABEL_TOKEN: ${{ github.token }}
@@ -417,12 +422,7 @@ jobs:
               gh pr ready "$PR_NUMBER"
               say "$answer" "$RUNNER_TEMP/merge.json"
               if [ "$(jq -r .action "$RUNNER_TEMP/merge.json")" = "merge" ]; then
-                GH_TOKEN="$LABEL_TOKEN" gh api --method POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f "labels[]=agent:merge" --silent
-                if ! gh workflow run agent-merge.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" -f commit="$(jq -r .commit "$answer")"; then
-                  # Left on, it would say that a merge is on its way.
-                  gh pr edit "$PR_NUMBER" --remove-label "agent:merge"
-                  exit 1
-                fi
+                .github/actions/labels/ask-for-merge "$PR_NUMBER" "$(jq -r .commit "$answer")"
               fi
               ;;
             *)

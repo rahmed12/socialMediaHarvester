@@ -2,7 +2,7 @@
 // it ends, an agent's run on it does, or the hourly run asks: from the
 // review's result, CI's, the commit each is for, the rounds used and how long
 // it has waited. No GitHub calls: plain data in, an action and its reason
-// out. Node runs it with no packages.
+// out. Node runs it with no packages. Nothing asks it any more: #291 deletes it.
 import { isTheFactorysToChange, LEFT_TO_ITS_OWN_RUNS, LEFT_TO_ITS_SPEC } from "./chain.ts";
 import { type CiResult, FAILING } from "./ci-wait.ts";
 import {
@@ -217,13 +217,6 @@ function ready(facts: ResultFacts, reason: string): ResultStep {
     };
   }
   return { action: "mark-ready", marker: readyMarker(facts.pullRequest.head), reason };
-}
-
-/** The open pull requests agent-ci-result.yml's hourly run asks about: the factory's, by number. */
-export function factoryPullRequests(
-  pullRequests: (Parameters<typeof whyLeftAlone>[0] & { number: number })[],
-): number[] {
-  return pullRequests.filter((pr) => whyNotActedOn(pr) === null).map((pr) => pr.number);
 }
 
 /** The answers that make any pull request a draft again, whoever marked it ready: the failing ones. */

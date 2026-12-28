@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# ask-for-merge <pull request> <the commit that passed>. Needs GH_REPO, DEFAULT_BRANCH, FACTORY_PAT as GH_TOKEN and
+# GITHUB_TOKEN as LABEL_TOKEN: its label starts no run, which would take itself for the maintainer's and merge any commit.
+set -euo pipefail
+
+# Off first: one that is on already would keep the name of who added it.
+gh pr edit "$1" --remove-label "agent:merge" || true
+GH_TOKEN="$LABEL_TOKEN" gh api --method POST "repos/$GH_REPO/issues/$1/labels" -f "labels[]=agent:merge" --silent
+if ! gh workflow run agent-merge.yml --ref "$DEFAULT_BRANCH" -f pr="$1" -f commit="$2"; then
+  # Left on, it would say that a merge is on its way.
+  gh pr edit "$1" --remove-label "agent:merge"
+  exit 1
+fi

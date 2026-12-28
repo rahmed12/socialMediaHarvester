@@ -1,5 +1,5 @@
 // What CI and GitHub say about a pull request's head while a run waits on it:
-// shared by the review (after-review.ts) and the merge step (merge-step.ts).
+// shared by the review (after-review.ts), a spec's run (final-step.ts) and the merge step (merge-step.ts).
 import { type Mergeable, short } from "./factory.ts";
 
 export interface CiResult {

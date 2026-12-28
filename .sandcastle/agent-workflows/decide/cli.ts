@@ -14,7 +14,7 @@ import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-st
 import { mergeOrLeave } from "./merge.ts";
 import { afterMergeRun, nextMergeStep } from "./merge-step.ts";
 import { pushOrRefuse } from "./push.ts";
-import { factoryPullRequests, resultsAnswer, whyNotActedOn } from "./results.ts";
+import { resultsAnswer, whyNotActedOn } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
 import { nextSpecStep, SUB_ISSUE_LIMIT, specBranch, specOfBranch } from "./spec-step.ts";
 import { afterRunOnPullRequest } from "./next-ticket.ts";
@@ -32,7 +32,6 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   "merge-step": nextMergeStep,
   "merge-run": afterMergeRun,
   "left-alone": (pullRequest) => ({ reason: whyNotActedOn(pullRequest) }),
-  "factory-pull-requests": factoryPullRequests,
   "final-step": finalStep,
   "final-merge": finalMerge,
   "final-description": finalDescription,

@@ -13,7 +13,7 @@ import { type SpecFacts, specOfBranch } from "./spec-step.ts";
 
 export interface MergeStepFacts extends WaitFacts {
   /**
-   * The commit the review step asked to merge: only that one may, since a later one was never reviewed. Null when the
+   * The commit the review, or a spec's run, asked to merge: only that one may, since a later one never passed. Null when the
    * maintainer added the label: that is their approval of whatever CI passes.
    */
   approved: string | null;
@@ -59,7 +59,7 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   if (declined) return { action: "decline", reason: `\`${MERGE}\` came off and nothing was merged. ${declined}` };
 
   const parked = pr.labels.includes(PARKED);
-  // The review takes a stop off as it starts, so on a merge the review asked for, one that is on came later too.
+  // The factory's runs take a stop off as they start, so on a merge one of them asked for, one that is on came later too.
   if (stoppedSince(MERGE, { labels: pr.labels, labelsAdded: facts.labelsAdded }) || (approved !== null && parked)) {
     return stop(`\`${PARKED}\` went on after \`${MERGE}\`, so nothing was merged. If a run of the factory added it, that run's comment says why.`);
   }

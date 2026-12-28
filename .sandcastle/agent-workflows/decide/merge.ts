@@ -1,6 +1,7 @@
 // Whether a spec's final pull request that passed merges itself, or is left to a
 // person, and what makes any change small and safe: docs/agents/software-factory-merging.md has the rules. No GitHub calls:
 // plain data in, an action and its reason out. Node runs it with no packages.
+// #291 deletes `mergeOrLeave`: final-step.ts decides a spec's final one now.
 // Why the factory merges these itself, and why GitHub's auto-merge, rulesets and
 // CODEOWNERS don't fit: docs/adr/0019-the-factory-merges-small-safe-pull-requests.md
 // for the default branch, docs/adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md

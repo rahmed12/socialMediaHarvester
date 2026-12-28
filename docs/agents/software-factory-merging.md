@@ -25,7 +25,7 @@ Add `agent:merge` to a factory pull request, into `main` or a spec's branch, and
 
 It also stops at `needs-a-human`, each time saying why, when CI failed or ended without a result, when the pull request conflicts with its base, when CI has not started after 15 minutes or finished after two hours, when GitHub has not worked out within 15 minutes whether it conflicts (`decide/merge-step.ts`), or when GitHub keeps refusing the merge. Settle it, then add `agent:merge` again. On a person's pull request the label comes off with a comment.
 
-**On a pull request that already conflicts, the label does nothing**: GitHub starts no workflow for it, so the label stays on with no comment and no `needs-a-human`. Settling the conflict doesn't start it later either. Settle the conflict first, then take `agent:merge` off and add it again. A pull request whose newest commit says `[skip ci]` is the same.
+**On a pull request that already conflicts, the label does nothing**: GitHub starts no workflow for it, so the label stays on with no comment and no `needs-a-human`. Settling the conflict doesn't start it later either. Settle the conflict first, then take `agent:merge` off and add it again. A pull request whose newest commit says `[skip ci]` is the same. On a spec's final one, `agent:implement-spec` on the spec takes such a leftover label off as its run starts.
 
 ## Into `main`
 
@@ -52,10 +52,10 @@ Once it is [ready](software-factory-building-a-spec.md#the-final-pull-request), 
 - it changes no file only a person merges, as for a [single ticket's](#into-main);
 - no ticket and no pull request into the spec's branch ever had `needs-a-human`, nor did the final one itself. So once it stopped, it waits for you, also when you add `agent:merge` and take it off again;
 - every pull request into the spec's branch belongs to one of the spec's tickets;
-- every commit on it is a small pull request's that the factory merged after its review. One pushed straight onto the spec's branch, or merged there by you, leaves it to you;
+- every commit on it is a small pull request's that the factory merged after its review. One pushed straight onto the spec's branch, or merged there by you, leaves it to you. The factory's `agent:merge` counts only when it was still on at the merge;
 - the switch is not off.
 
-They are read from GitHub at that moment, and nothing is kept from earlier. The risk and the door the small reviews stated don't count here.
+They are read from GitHub at that moment, and nothing is kept from earlier. Only the switch is read before the wait for CI: to stop a spec that is already waiting, take `agent:implement-spec` off it. The risk and the door the small reviews stated don't count here.
 
 One built with `/implement-spec`, from `spec/<n>`, is always yours: the factory acts only on branches that start `agent/`.
 

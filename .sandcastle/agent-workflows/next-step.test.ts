@@ -87,8 +87,11 @@ test("a merge into a spec's branch ends its comment with what the spec's final p
   assert.ok(act(t, { action: "merge", commit: HEAD, reason: "Both passed." }).comments.endsWith("\n`factory:status`\n"));
 });
 
-test("a merge run that could not be started fails the step, so a person is asked", (t) => {
-  assert.notEqual(act(t, { action: "merge", commit: HEAD, reason: "" }, {}, { FAILS: "workflow run" }).status, 0);
+test("a merge run that could not be started takes agent:merge off again and fails the step, so a person is asked", (t) => {
+  const failed = act(t, { action: "merge", commit: HEAD, reason: "" }, {}, { FAILS: "workflow run" });
+
+  assert.notEqual(failed.status, 0);
+  assert.equal(failed.calls.at(-1), "pat: pr edit 900 --remove-label agent:merge");
 });
 
 test("one left to the maintainer goes ready, with the reason and no label", (t) => {

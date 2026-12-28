@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import {
   afterResults,
-  factoryPullRequests,
   resultsAnswer,
   WAIT_LIMIT,
   type ResultFacts,
@@ -202,17 +201,5 @@ describe("marking a commit ready once", () => {
     const quoted = { body: `${markedReady(HEAD).body}\n\nQuoted above.`, at: "2026-12-23T11:50:00Z" };
 
     assert.equal(afterResults(passing(quoted)).action, "mark-ready");
-  });
-});
-
-describe("the hourly run", () => {
-  test("asks about no pull request: a ticket's is left to its own runs, and a spec's final one to its spec's", () => {
-    const pr = (number: number, headRefName: string, baseRefName = "main") =>
-      ({ number, state: "OPEN" as const, headRefName, baseRefName, isCrossRepository: false, labels: [] });
-
-    assert.deepEqual(
-      factoryPullRequests([pr(1, "agent/spec-1"), pr(2, "fix-login"), pr(3, "agent/issue-101-1"), pr(4, "agent/issue-101-1", "agent/spec-1")]),
-      [],
-    );
   });
 });

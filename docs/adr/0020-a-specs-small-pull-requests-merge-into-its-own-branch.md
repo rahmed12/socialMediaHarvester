@@ -20,4 +20,4 @@ The costs:
 - **A person reviews a small pull request after it merged.** A mistake its review and CI both missed has later tickets built on it. [The rules for a fix](../agents/fixing-a-mistake.md) make correcting those likely, not certain.
 - **No agent checks how the tickets fit together**, since none reviews the whole. CI on the combined code, at the next small pull request and the final one, is what catches tickets that break each other.
 - **Tiny tickets in a mixed spec wait** for the final merge with the rest. An urgent one is better as its own issue.
-- **A merge pressed in the seconds between a ticket reopening and the final pull request becoming a draft** goes through without the fix, which then needs a new ticket.
+- **A merge pressed between a ticket reopening and the final pull request becoming a draft**, when that ticket's build starts, goes through without the fix, which then needs a new ticket.

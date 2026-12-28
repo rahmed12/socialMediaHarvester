@@ -1,8 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
-import { AGENT_MERGE_BY_THE_FACTORY, type FinalMergeFacts, type FinalStepFacts, finalMerge, finalStep } from "./final-step.ts";
-import { MERGE, PARKED, REVIEW } from "./factory.ts";
+import { type FinalMergeFacts, type FinalStepFacts, finalMerge, finalStep, GITHUB_TOKEN_ACCOUNT } from "./final-step.ts";
+import { MERGE, PARKED } from "./factory.ts";
 import { after, CI_URL, ciRun, FIRST_TICKET, HEAD, NOW, PULL_REQUEST, pullRequestFor, SECOND_TICKET, spec, SPEC, specFacts, squashOf, ticket } from "./test-facts.ts";
 
 const closed = [ticket(FIRST_TICKET, { state: "CLOSED" }), ticket(SECOND_TICKET, { state: "CLOSED" })];
@@ -28,7 +28,7 @@ describe("a spec's final pull request, while the spec's run waits on it", () => 
     assert.deepEqual(step(), {
       action: "ready",
       commit: HEAD,
-      reason: `[CI](${CI_URL}) passed on c0ffee0, every ticket of spec #100 is closed, and no pull request into its branch is open.`,
+      reason: `[CI](${CI_URL}) passed on c0ffee0. Every ticket of spec #100 is closed, and no pull request into its branch is open.`,
     });
   });
 
@@ -86,9 +86,8 @@ describe("a spec's final pull request, while the spec's run waits on it", () => 
   });
 });
 
-const reviewed = [{ label: REVIEW, at: NOW, by: "someone" }, { label: MERGE, at: NOW, by: AGENT_MERGE_BY_THE_FACTORY }];
 const small = (number: number, named: number, overrides: Partial<FinalMergeFacts["intoBranch"][number]> = {}) => ({
-  number, state: "MERGED" as const, body: `Closes #${named}.`, labelsAdded: reviewed, mergeCommit: squashOf(number), ...overrides,
+  number, state: "MERGED" as const, body: `Closes #${named}.`, labelsAdded: [], mergeAskedBy: GITHUB_TOKEN_ACCOUNT, mergeCommit: squashOf(number), ...overrides,
 });
 
 /** A spec of two small tickets, each merged by the factory after its review. Each test changes the one fact it is about. */
@@ -142,13 +141,13 @@ describe("whether the factory merges a spec's final pull request that is ready",
   });
 
   test("a pull request of a ticket that ever had it does too, one closed without merging included", () => {
-    const stopped = [{ label: PARKED, at: NOW, by: "someone" }];
-    leftBecause(easy({ intoBranch: [small(801, FIRST_TICKET, { labelsAdded: [...stopped, ...reviewed] }), small(802, SECOND_TICKET)] }), /#801 had `needs-a-human`/);
-    leftBecause(easy({ intoBranch: [...easy().intoBranch, small(803, SECOND_TICKET, { state: "CLOSED", labelsAdded: stopped })] }), /#803 had `needs-a-human`/);
+    const labelsAdded = [{ label: PARKED, at: NOW }];
+    leftBecause(easy({ intoBranch: [small(801, FIRST_TICKET, { labelsAdded }), small(802, SECOND_TICKET)] }), /#801 had `needs-a-human`/);
+    leftBecause(easy({ intoBranch: [...easy().intoBranch, small(803, SECOND_TICKET, { state: "CLOSED", labelsAdded })] }), /#803 had `needs-a-human`/);
   });
 
   test("a stop on the final one itself does, so agent:merge added after it and taken off again leaves it waiting", () => {
-    const labelsAdded = [PARKED, MERGE].map((label) => ({ label, at: NOW, by: "someone" }));
+    const labelsAdded = [PARKED, MERGE].map((label) => ({ label, at: NOW }));
     leftBecause(easy({}, { labelsAdded }), /it stopped for a person before/);
   });
 
@@ -161,11 +160,10 @@ describe("whether the factory merges a spec's final pull request that is ready",
   test("a commit no reviewed small pull request brought leaves it: pushed onto the branch, or merged by a person", () => {
     leftBecause(easy({}, { commits: [squashOf(801), HEAD, squashOf(802)], commitCount: 3 }), /without the factory's review of a small pull request: c0ffee0/);
     leftBecause(easy({}, { commitCount: 3 }), /2 of its 3 commits/);
-    const mergedBy = (labelsAdded: FinalMergeFacts["intoBranch"][number]["labelsAdded"]) =>
-      easy({ intoBranch: [small(801, FIRST_TICKET, { labelsAdded }), small(802, SECOND_TICKET)] });
     // Merged with the button, and with a label of the maintainer's own, which merges any commit CI passes on.
-    leftBecause(mergedBy([]), /: 801cccc/);
-    leftBecause(mergedBy([...reviewed, { label: MERGE, at: NOW, by: "someone" }]), /: 801cccc/);
+    for (const mergeAskedBy of [null, "someone"]) {
+      leftBecause(easy({ intoBranch: [small(801, FIRST_TICKET, { mergeAskedBy }), small(802, SECOND_TICKET)] }), /: 801cccc/);
+    }
   });
 
   test("the switch turned off leaves it", () => {

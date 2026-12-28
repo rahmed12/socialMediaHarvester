@@ -241,11 +241,11 @@ test("after three lost runs the pull request stops for a person", (t) => {
 });
 
 test("with every ticket closed the final pull request opens as a draft", (t) => {
-  const opened = specRun(t, { "pr list --base agent/spec-100 --state merged": [{ number: 900, title: "A" }], "issue view 100": { title: "S" }, ...spec({ tickets: [ticket(101, { state: "CLOSED" })] }) });
+  const opened = specRun(t, { "issue view 100": { title: "S" }, ...spec({ tickets: [ticket(101, { state: "CLOSED" })] }) });
 
   assert.equal(opened.status, 0, opened.stderr);
   assert.deepEqual(opened.calls, ["pr create --draft --base main --head agent/spec-100 --title S"]);
-  assert.match(opened.comments, /Closes #100[^]*#900/);
+  assert.match(opened.comments, /^Closes #100\.\n\nEvery ticket of the spec, built by the factory on `agent\/spec-100`/);
   assert.match(opened.read("output"), /^final=950$/m);
 });
 

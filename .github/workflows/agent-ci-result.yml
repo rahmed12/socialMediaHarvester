@@ -6,29 +6,8 @@ name: Agent — Act On A Pull Request's CI Result
 # skipped. What is below goes once the new way has been proven (#291).
 #
 # WHAT TRIGGERS IT
-#   A ticket's pull request, a single one's or one into a spec's branch, is
-#   left alone: agent-review.yml waits for its CI and starts what follows
-#   (docs/adr/0021-each-factory-step-starts-the-next.md).
-#
-#   Every CI run on a pull request, when it ends. Also a run started for one
-#   pull request by its number, which review, update-branch and fix-spec each
-#   start as their run's last step: CI may have ended while an
-#   agent was on the pull request, when this workflow only waited. And an hourly timer,
-#   which starts a run for each open final one, so a wait that
-#   nothing else ends stops for a person once it has lasted too long. By hand,
-#   for one pull request or, with no number, for all of them:
+#   Nothing. By hand it says that it leaves the pull request alone:
 #     gh workflow run agent-ci-result.yml --ref main -f pr=<number>
-#
-#   Also a ticket reopening or closing, and a pull request into a spec's
-#   branch opening or closing, whoever did it: each starts a run for the
-#   spec's final pull request, which is a draft while anything of the spec is
-#   open. `pull_request_target`, since `pull_request` starts nothing on a pull
-#   request with conflicts, and would run the spec's branch's copy.
-#
-# ALWAYS MAIN'S COPY
-#   `workflow_run`, `issues` and `pull_request_target` always run the default
-#   branch's copy, and `act` runs only on the default branch, so a dispatch
-#   from another branch does nothing either.
 #
 # WHAT IT DOES
 #   Reads the pull request, CI's latest run on its head and the pull
@@ -51,8 +30,7 @@ name: Agent — Act On A Pull Request's CI Result
 #     count reads. Starting agent-fix-spec.yml too.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging small, safe
 #     pull requests (docs/agents/software-factory.md, "Setting it up").
-#   secrets.GITHUB_TOKEN — supplied by Actions, for the reads, the log and
-#     starting a run of this workflow for another pull request.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the reads and the log.
 #
 # A CAUTION THAT COMES WITH IT
 #   The log is the output of the branch's code, and the comment hands it to
@@ -60,29 +38,14 @@ name: Agent — Act On A Pull Request's CI Result
 #   only the repository owner's and those of FACTORY_PAT's account. It goes to
 #   GitHub as a file, never into a script, and only on the factory's own
 #   branches, whose code only the factory and people with write access wrote.
-#   `pull_request_target` runs with this repository's secrets, for a fork's
-#   pull request too: the job it starts checks out the default branch only,
-#   and must never check out or run anything of the pull request's.
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
-        description: The pull request's number; blank for every open factory pull request
-        required: false
+        description: The pull request's number
+        required: true
         type: string
-  issues:
-    types: [reopened, closed]
-  pull_request_target:
-    # `edited` for one a person points at the spec's branch.
-    types: [opened, reopened, closed, edited]
-    # A spec's branch: specBranch in .sandcastle/agent-workflows/decide/spec-step.ts.
-    branches: ["agent/spec-*"]
-  schedule:
-    - cron: "47 * * * *"
 
 permissions:
   contents: read # the checkout of the decision module, and the head's and base's commits
@@ -93,128 +56,18 @@ permissions:
 # One run per pull request at a time, so two never add the same round. A
 # newer run reads every fact again, so a waiting one may be replaced.
 concurrency:
-  group: agent-ci-result-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  group: agent-ci-result-${{ inputs.pr }}
   cancel-in-progress: false
 
 env:
   GH_REPO: ${{ github.repository }}
-  # Empty for a fork's pull request: GitHub lists none for its CI runs.
-  PR_NUMBER: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
+  PR_NUMBER: ${{ inputs.pr }}
   RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  # The timer, or a run by hand with no number: a run of this workflow for
-  # each open factory pull request, in that pull request's group.
-  every-pull-request:
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && !inputs.pr &&
-       github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-
-    permissions:
-      contents: read # the checkout of the decision module
-      pull-requests: read # listing the open pull requests
-      actions: write # starting this workflow for each
-
-    steps:
-      - name: Checkout the decision module
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
-
-      # The decision module needs Node 22.18 or later, and none of the factory's packages.
-      - name: Setup Node.js 22
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-
-      - name: Start a run for each open factory pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh pr list --state open --limit 500 \
-            --json number,state,headRefName,baseRefName,isCrossRepository,labels \
-            --jq 'map(.labels |= map(.name))' > "$RUNNER_TEMP/pull-requests.json"
-          node .sandcastle/agent-workflows/decide/cli.ts factory-pull-requests \
-            < "$RUNNER_TEMP/pull-requests.json" > "$RUNNER_TEMP/numbers.json"
-          for number in $(jq -r '.[]' "$RUNNER_TEMP/numbers.json"); do
-            gh workflow run agent-ci-result.yml --ref "$GITHUB_REF_NAME" -f pr="$number"
-            echo "Started a run for #${number}."
-          done
-
-  # Something of a spec opened or closed: a run of this workflow for the
-  # spec's final pull request, in that pull request's group. A run already
-  # going there may have read the facts before this event; the new one follows
-  # it and reads them again.
-  final-pull-request:
-    if: >-
-      github.event_name == 'issues' ||
-      (github.event_name == 'pull_request_target' &&
-       (github.event.action != 'edited' || github.event.changes.base))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-
-    permissions:
-      contents: read # the checkout of the decision module
-      issues: read # the ticket's spec
-      pull-requests: read # finding the final pull request
-      actions: write # starting this workflow for it
-
-    env:
-      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-
-    steps:
-      - name: Checkout the decision module
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Never the pull request's: see the caution above.
-          ref: ${{ env.DEFAULT_BRANCH }}
-          persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
-
-      # The decision module needs Node 22.18 or later, and none of the factory's packages.
-      - name: Setup Node.js 22
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-
-      - name: Start a run for the spec's final pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE: ${{ github.event.issue.number }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: |
-          set -euo pipefail
-          branch="$BASE_REF"
-          if [ -n "$ISSUE" ]; then
-            # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
-            spec="$(gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ISSUE" -f query='
-              query($owner: String!, $repo: String!, $n: Int!) {
-                repository(owner: $owner, name: $repo) { issue(number: $n) { parent { number } } }
-              }' --jq '.data.repository.issue.parent.number // empty')"
-            if [ -z "$spec" ]; then
-              echo "#${ISSUE} is no spec's ticket."
-              exit 0
-            fi
-            branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$spec")"
-          fi
-          number="$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
-            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')"
-          if [ -z "$number" ]; then
-            echo "No final pull request is open from ${branch}."
-            exit 0
-          fi
-          gh workflow run agent-ci-result.yml --ref "$DEFAULT_BRANCH" -f pr="$number"
-          echo "Started a run for #${number}."
-
   act:
-    if: >-
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      ((github.event_name == 'workflow_dispatch' && inputs.pr) || github.event.workflow_run.event == 'pull_request')
+    # The default branch's copy only.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -242,7 +95,6 @@ jobs:
         # doesn't know about yet is read again a few times, as
         # agent-check-conflicts.yml does; the decision module acts on no
         # mergeability it doesn't know.
-        if: env.PR_NUMBER != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -315,7 +167,7 @@ jobs:
           set -euo pipefail
           gh pr view "$PR_NUMBER" --json body \
             | jq --slurpfile spec "$RUNNER_TEMP/spec.json" \
-              '{spec: $spec[0].number, description: .body, merged: ($spec[0].pullRequests | map(select(.state == "MERGED")))}' \
+              '{description: .body, merged: ($spec[0].pullRequests | map(select(.state == "MERGED")))}' \
             | node .sandcastle/agent-workflows/decide/cli.ts final-description > "$RUNNER_TEMP/description.json"
           if [ "$(jq .changed "$RUNNER_TEMP/description.json")" = "true" ]; then
             jq -r .description "$RUNNER_TEMP/description.json" > "$RUNNER_TEMP/description.md"
