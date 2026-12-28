@@ -430,6 +430,7 @@ jobs:
           elif [ "$EXPLORE_RESULT" != "success" ]; then
             # Apply never runs after a failed explore job, whichever step failed.
             why="The explore job ${status}, so no plan was applied and nothing was written."
+            [ "$EXPLORE_RESULT" = "failure" ] && why+=" Read the log before a retry: the same error twice means its cause has to be fixed first."
           elif [ -n "$PROBLEMS" ]; then
             mapfile -t problems <<< "$PROBLEMS"
             why="The plan the explore run handed back was refused, so nothing was written:"$'\n\n'"$(printf -- '- %s\n' "${problems[@]}")"

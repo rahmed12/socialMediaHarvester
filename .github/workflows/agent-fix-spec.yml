@@ -389,7 +389,7 @@ jobs:
             why="Claiming this pull request, or reading it and its spec, failed or was cancelled, so no agent ran."
           elif [ "$FIX_RESULT" = "failure" ]; then
             why="$PROBLEM"
-            [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed."
+            [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed. Read the log before a retry: the same error twice means its cause has to be fixed first."
           elif [ "$PUSH_RESULT" = "failure" ]; then
             why="The push to \`${BRANCH}\` failed."
           else

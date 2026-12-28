@@ -147,7 +147,7 @@ function whyCutShort(facts: ReviewRunFacts): Stop | null {
       action: "stop",
       reason:
         "The review's job failed before it handed its verdict and fixes over, so nothing was pushed or posted. " +
-        RETRY,
+        `Read the log before a retry: the same error twice means its cause has to be fixed first. ${RETRY}`,
     };
   }
   if (facts.jobs.push === "failure") {

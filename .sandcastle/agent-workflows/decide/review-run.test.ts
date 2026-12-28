@@ -76,6 +76,7 @@ describe("a run that did not get as far as the review's outcome", () => {
       action: "stop",
       reason:
         "The review's job failed before it handed its verdict and fixes over, so nothing was pushed or posted. " +
+        "Read the log before a retry: the same error twice means its cause has to be fixed first. " +
         "Re-add `agent:review` to retry.",
     });
   });

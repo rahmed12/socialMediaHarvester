@@ -21,12 +21,15 @@ excerpt() {
       gsub(/\033\[[0-9;]*m/, "", line)
       gsub(/~~~~~/, "~ ~ ~", line)
       lines[key, ++n[key]] = line
+      # Each part stops here: under UNKNOWN STEP gh prints the whole job, and its clean-up would push the failure out.
+      if (line ~ /^##\[error\]/) error[key] = n[key]
     }
     END {
       for (i = 1; i <= k; i++) {
         key = order[i]
         printf "#### %s\n\n~~~~~text\n", key
-        for (j = (n[key] > keep ? n[key] - keep + 1 : 1); j <= n[key]; j++) print lines[key, j]
+        last = (key in error ? error[key] : n[key])
+        for (j = (last > keep ? last - keep + 1 : 1); j <= last; j++) print lines[key, j]
         print "~~~~~\n"
       }
     }' "$RUNNER_TEMP/failed.log"

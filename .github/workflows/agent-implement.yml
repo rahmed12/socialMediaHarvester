@@ -607,7 +607,7 @@ jobs:
               why="Claiming the ticket or reading it failed or was cancelled, so no agent ran."
             elif [ "$IMPLEMENT_RESULT" = "failure" ]; then
               why="$PROBLEM"
-              [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed."
+              [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed. Read the log before a retry: the same error twice means its cause has to be fixed first."
             elif [ "$IMPLEMENT_RESULT" = "cancelled" ]; then
               why="The run was cancelled before the agent's job handed its commits over, so nothing was pushed."
             elif [ -n "$PR_URL" ]; then
