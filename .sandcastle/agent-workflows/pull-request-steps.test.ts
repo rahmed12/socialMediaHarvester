@@ -46,7 +46,7 @@ function runSteps(
   chmodSync(join(root, "gh"), 0o755);
   for (const step of steps) {
     // What the jobs hand each other is in /tmp there, and in this test's own folder here.
-    writeFileSync(join(root, "step.sh"), stepScript(workflow, step).replaceAll("/tmp/", `${root}/`));
+    writeFileSync(join(root, "step.sh"), stepScript(workflow, step));
     const run = spawnSync("bash", [join(root, "step.sh")], {
       cwd: repository,
       encoding: "utf8",

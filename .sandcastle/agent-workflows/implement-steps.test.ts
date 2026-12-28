@@ -40,7 +40,7 @@ test("a ticket whose turn it is not is declined, and its spec still goes on afte
 });
 
 const opened = (t: Test, env: Record<string, string>) =>
-  run(t, stepScript("agent-implement.yml", "Open the draft pull request").replaceAll("/tmp/", "$RUNNER_TEMP/"), {
+  run(t, stepScript("agent-implement.yml", "Open the draft pull request"), {
     "issue view 101 --json title": { title: "Fix $(touch x)" },
     "issue view 101 --json labels": { labels: [{ name: "points:2" }] },
   }, { env: { ISSUE_NUMBER: "101", BRANCH: "agent/issue-101-7", ...env }, files: { "pr-body.md": "Fixes #100" } });
@@ -114,7 +114,7 @@ test("a fix of a spec's failed CI goes to review too, and stops for a person whe
 });
 
 const report = (t: Test, env: Record<string, string>) =>
-  run(t, stepScript("agent-implement.yml", "Report back on the ticket").replaceAll("/tmp/", "$RUNNER_TEMP/"), {}, {
+  run(t, stepScript("agent-implement.yml", "Report back on the ticket"), {}, {
     env: {
       ISSUE_NUMBER: "101", BRANCH: "b", SPEC: "100", CLAIM_RESULT: "success", IMPLEMENT_RESULT: "success", PUSH_RESULT: "success",
       PROBLEM: "", DECISION: "push", REASON: "", PR_URL: "", HELD: "", ...env,
