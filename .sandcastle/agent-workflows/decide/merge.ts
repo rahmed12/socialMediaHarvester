@@ -139,23 +139,35 @@ const ONLY_A_PERSON_MERGES: Protected[] = [
 ];
 
 export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
-  const head = facts.pullRequest.head;
+  const { spec, pullRequest: { head } } = facts;
   const leave = (reason: string): MergeAnswer => ({
     action: "leave",
     ...mergeComment(facts, "leave", head, `Left to a person: ${reason}`),
   });
   const results = afterResults(facts);
-  if (!bothPassed(results)) {
+  // Only a spec's final pull request ever passes here.
+  if (!spec || !bothPassed(results)) {
     return leave(`review and CI have not both passed for ${short(head)}. ${results.reason}`);
   }
   // The factory's own draft goes ready this run; a draft after that is a person's.
   const aPersonsDraft =
     facts.isDraft && results.action !== "mark-ready" &&
     "it is a draft: a person made it one after the factory marked it ready.";
-  const merge = (merged: string) => ({
-    action: "merge" as const,
+  const green = `CI is green on ${short(head)} and nothing of spec #${spec.number} is open`;
+  const reasons = [aPersonsDraft, ...notAllSmallAndSafe(facts, spec), ...whySwitchedOff(facts.mergeSwitch)].filter(isReason);
+  if (reasons.length > 0) return leave(`${green}, but\n\n${listed(reasons)}`);
+  return {
+    action: "merge",
     commit: head,
-    merged: mergeComment(facts, "merge", head, merged),
+    merged: mergeComment(
+      facts,
+      "merge",
+      head,
+      `This pull request merged itself: ${green}. Every pull request merged into its branch ` +
+        `(${mergedOf(spec).map((n) => `#${n}`).join(", ")}) is 1 or 2 points, was judged low risk and a two-way door ` +
+        "by its review, and changes no file only a person merges. The switch for merging small, safe pull requests is " +
+        `on (\`${SMALL_SAFE_MERGE_SWITCH}\`).`,
+    ),
     refused: mergeComment(
       facts,
       "refused",
@@ -163,19 +175,7 @@ export function mergeOrLeave(facts: MergeFacts): MergeAnswer {
       `GitHub refused to merge ${short(head)}, which passed everything that lets a pull request merge itself; the logs ` +
         "say why. A new head gets its own CI and review, which decide again; otherwise a person merges it.",
     ),
-  });
-  if (facts.spec) {
-    const green = `CI is green on ${short(head)} and nothing of spec #${facts.spec.number} is open`;
-    const reasons = [aPersonsDraft, ...notAllSmallAndSafe(facts, facts.spec), ...whySwitchedOff(facts.mergeSwitch)].filter(isReason);
-    if (reasons.length > 0) return leave(`${green}, but\n\n${listed(reasons)}`);
-    return merge(
-      `This pull request merged itself: ${green}. Every pull request merged into its branch ` +
-        `(${mergedOf(facts.spec).map((n) => `#${n}`).join(", ")}) is 1 or 2 points, was judged low risk and a two-way door ` +
-        "by its review, and changes no file only a person merges. The switch for merging small, safe pull requests is " +
-        `on (\`${SMALL_SAFE_MERGE_SWITCH}\`).`,
-    );
-  }
-  return leave("it is not a spec's final pull request.");
+  };
 }
 
 const isReason = (reason: string | false): reason is string => typeof reason === "string";

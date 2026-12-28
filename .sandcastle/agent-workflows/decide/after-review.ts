@@ -3,7 +3,7 @@
 // GitHub calls: plain data in, an action and its reason out.
 import { conflict, tryNumber, triesUsed, whyLeftToOthers } from "./chain.ts";
 import { CI_START_LIMIT, type CiResult, ciOnHead, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequestHistory, REVIEW, reviewedMarker, short, TRIES } from "./factory.ts";
+import { IN_PROGRESS, LOOP_LABELS, MERGE, type PullRequestHistory, reviewedMarker, short, TRIES } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import type { ResultPullRequest } from "./results.ts";
 import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";

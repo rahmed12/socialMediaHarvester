@@ -191,6 +191,8 @@ describe("whose pull request it is", () => {
     const labels = (...on: string[]) => action({}, { baseRefName: "agent/spec-100", labels: on });
     assert.equal(labels(), "stop");
     for (const on of [PARKED, IN_PROGRESS, REVIEW, IMPLEMENT]) assert.equal(labels(on), "nothing", on);
+    // The spec's tickets never wait for a person's.
+    assert.equal(action({}, { headRefName: "fix-login", baseRefName: "agent/spec-100", labels: [] }), "nothing");
   });
 
   test("one that had stopped for a person before `agent:merge` went on is merged, since that label is the approval", () => {

@@ -211,6 +211,14 @@ describe("a spec being built by hand", () => {
     });
   });
 
+  test("says so once, since its label stays on and the timer asks again", () => {
+    const facts = specFacts({ spec: spec(SPEC, [IN_PROGRESS]), tickets: [ticket(FIRST_TICKET)] });
+    const { reason } = nextSpecStep(facts);
+    const lastBuiltByHandNoticeBody = `${reason}\n\nIf nothing is working on it, take \`agent:in-progress\` off.\n\n\`factory:status\`\n\`factory:built-by-hand\``;
+
+    assert.deepEqual(nextSpecStep({ ...facts, lastBuiltByHandNoticeBody }), { action: "nothing", reason: `${reason} The spec already says so.` });
+  });
+
   test("leaves it alone with every ticket closed too, so the hand build finishes it", () => {
     const step = nextSpecStep(
       specFacts({

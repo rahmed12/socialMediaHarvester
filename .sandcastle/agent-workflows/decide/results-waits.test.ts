@@ -11,15 +11,14 @@ import {
   type ResultStep,
 } from "./results.ts";
 import {
+  added,
   after,
   CI_URL,
   ciRun,
-  green,
+  finalFacts as facts,
   HEAD,
   markedReady,
-  NOW,
-  passedReview,
-  resultFacts as facts,
+  resolvedMerge,
   REVIEWED,
 } from "./test-facts.ts";
 
@@ -28,16 +27,16 @@ import {
 describe("mergeability GitHub has not worked out yet", () => {
   const unknown = { mergeable: "UNKNOWN" as const };
 
-  test("is no pass, though both results pass", () => {
-    assert.equal(afterResults(facts({ ci: green, comments: [passedReview(HEAD)] }, unknown)).action, "wait");
-  });
-
-  test("starts no CI fix, which a conflict would leave unstarted", () => {
+  test("is no pass, though CI passed", () => {
     assert.equal(afterResults(facts({}, unknown)).action, "wait");
   });
 
-  test("starts no fresh review", () => {
-    assert.equal(afterResults(facts({ ci: green }, unknown)).action, "wait");
+  test("starts no fix of a failed CI, whose merge a conflict would keep from passing", () => {
+    assert.equal(afterResults(facts({ ci: ciRun("failure") }, unknown)).action, "wait");
+  });
+
+  test("starts no review of a conflict an agent resolved", () => {
+    assert.equal(afterResults(facts({ comments: [resolvedMerge(HEAD, REVIEWED)] }, unknown)).action, "wait");
   });
 
   test("puts no lost label back", () => {
@@ -107,7 +106,7 @@ describe("a wait that lasts too long stops for a person", () => {
     {
       waitingFor: "GitHub's word on whether it merges, from when the head last moved",
       facts: (now) =>
-        facts({ now, ci: green }, { mergeable: "UNKNOWN", headCommittedAt: SINCE, baseCommittedAt: "2026-12-23T09:00:00Z" }),
+        facts({ now }, { mergeable: "UNKNOWN", headCommittedAt: SINCE, baseCommittedAt: "2026-12-23T09:00:00Z" }),
       stop:
         "Waited since 14:02 UTC on 2026-12-23 for GitHub to work out whether c0ffee0 merges with its base. " +
         "Take `needs-a-human` off to ask again.",
@@ -141,35 +140,12 @@ describe("a wait that lasts too long stops for a person", () => {
   test("the limit is longer than a run on a pull request can take, its jobs' timeouts together", () => {
     for (const workflow of ["agent-review.yml", "agent-implement-pr.yml", "agent-update-branch.yml"]) {
       const text = readFileSync(new URL(`../../../.github/workflows/${workflow}`, import.meta.url), "utf8");
-      // Review's wait for CI is on single tickets' pull requests only, which this limit is not for.
+      // Review's wait for CI is on tickets' pull requests only, which this limit is not for.
       const onASpecs = text.replace(/^  ci:\n[\s\S]*?(?=^  finish:$)/m, "");
       const minutes = [...onASpecs.matchAll(/^\s+timeout-minutes: (\d+)$/gm)].reduce((sum, [, n]) => sum + Number(n), 0);
 
       assert.ok(minutes > 0 && minutes * 60 * 1000 < WAIT_LIMIT, `${workflow}: ${minutes} minutes`);
     }
-  });
-});
-
-describe("a small pull request that conflicts with its spec's branch", () => {
-  const TOO_LONG_AGO = after(NOW, -WAIT_LIMIT - 60_000);
-  const conflicting = (baseCommittedAt: string) =>
-    afterResults(
-      facts(
-        { ci: green, comments: [passedReview(HEAD)] },
-        // The head is older than the limit, so only the spec's branch moving explains a wait.
-        { baseRefName: "agent/spec-100", mergeable: "CONFLICTING", headCommittedAt: TOO_LONG_AGO, baseCommittedAt },
-      ),
-    );
-
-  test("waits for update-branch, timed from when the spec's branch moved", () => {
-    const step = conflicting("2026-12-23T11:00:00Z");
-
-    assert.equal(step.action, "wait");
-    assert.match(step.reason, /agent-check-conflicts\.yml starts update-branch/);
-  });
-
-  test("stops for a person once update-branch has not come for too long", () => {
-    assert.equal(conflicting(TOO_LONG_AGO).action, "stop");
   });
 });
 
@@ -184,12 +160,12 @@ describe("making the pull request a draft again", () => {
     { labels: [IMPLEMENT] },
   );
   const answers: [ResultStep["action"], ResultFacts, boolean][] = [
-    ["fix-ci", facts(), true],
-    ["review-again", facts({ ci: green }), true],
+    ["fix-spec", facts({ ci: ciRun("failure") }), true],
+    ["review-again", facts({ comments: [resolvedMerge(HEAD, REVIEWED)] }), true],
     ["stop", facts({ ci: ciRun("cancelled") }), true],
-    ["wait", facts({ ci: ciRun(null) }), false],
+    ["wait", facts({ labelsAdded: added(IN_PROGRESS) }, { labels: [IN_PROGRESS] }), false],
     ["retry", lost, false],
-    ["mark-ready", facts({ ci: green, comments: [passedReview(HEAD)] }), false],
+    ["mark-ready", facts(), false],
     ["nothing", facts({}, { headRefName: "fix-login" }), false],
   ];
 
@@ -204,15 +180,14 @@ describe("making the pull request a draft again", () => {
 });
 
 describe("marking a commit ready once", () => {
-  const passing = (comments: ResultFacts["comments"], labelsAdded: ResultFacts["labelsAdded"] = []) =>
-    facts({ ci: green, comments: [passedReview(HEAD), ...comments], labelsAdded });
+  const passing = (...comments: ResultFacts["comments"]) => facts({ comments });
 
   test("a later pass for a commit the factory marked ready leaves ready alone, so a person's draft stays one", () => {
-    assert.deepEqual(resultsAnswer(passing([markedReady(HEAD)])), {
+    assert.deepEqual(resultsAnswer(passing(markedReady(HEAD))), {
       action: "nothing",
       markedReady: true,
       reason:
-        "The review passed and CI is green, both for c0ffee0. The factory marked it ready already, so a draft since is a person's.",
+        "CI is green on c0ffee0, every ticket of spec #100 is closed, and no pull request into its branch is open. The factory marked it ready already, so a draft since is a person's.",
       draft: false,
       // Still passed, so the merge is decided again: one GitHub refused before is tried again.
       passed: true,
@@ -220,32 +195,23 @@ describe("marking a commit ready once", () => {
   });
 
   test("an older commit marked ready does not count for the head", () => {
-    assert.equal(afterResults(passing([markedReady(REVIEWED)])).action, "mark-ready");
+    assert.equal(afterResults(passing(markedReady(REVIEWED))).action, "mark-ready");
   });
-
-  for (const label of [IMPLEMENT, REVIEW, PARKED]) {
-    test(`\`${label}\` going on since, as each answer that makes it a draft again does, marks it ready again`, () => {
-      const since = { label, at: "2026-12-23T11:55:00Z" };
-      const passedAgain = { ...passedReview(HEAD), at: "2026-12-23T11:58:00Z" };
-
-      assert.equal(afterResults(passing([markedReady(HEAD), passedAgain], [since])).action, "mark-ready");
-    });
-  }
 
   test("a ready marker quoted inside a comment, not ending it, does not count", () => {
     const quoted = { body: `${markedReady(HEAD).body}\n\nQuoted above.`, at: "2026-12-23T11:50:00Z" };
 
-    assert.equal(afterResults(passing([quoted])).action, "mark-ready");
+    assert.equal(afterResults(passing(quoted)).action, "mark-ready");
   });
 });
 
 describe("the hourly run", () => {
-  test("asks about every open factory pull request, a running one included, and no other", () => {
+  test("asks about every spec's open final pull request, a running one included, and no other", () => {
     const pr = (number: number, overrides: Partial<Parameters<typeof factoryPullRequests>[0][number]> = {}) => ({
       number,
       state: "OPEN" as const,
-      headRefName: `agent/issue-${number}-1`,
-      baseRefName: "agent/spec-100",
+      headRefName: `agent/spec-${number}`,
+      baseRefName: "main",
       isCrossRepository: false,
       labels: [],
       ...overrides,
@@ -258,7 +224,8 @@ describe("the hourly run", () => {
         pr(3, { headRefName: "fix-login" }),
         pr(4, { isCrossRepository: true }),
         pr(5, { labels: [PARKED] }),
-        pr(6, { baseRefName: "main" }),
+        pr(6, { headRefName: "agent/issue-101-1" }),
+        pr(7, { headRefName: "agent/issue-101-1", baseRefName: "agent/spec-1" }),
       ]),
       [1, 2],
     );

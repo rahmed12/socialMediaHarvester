@@ -234,6 +234,10 @@ describe("a pass on a pull request into a spec's branch", () => {
     assert.equal(answer.action === "merge" && answer.marker, `\`factory:reviewed ${HEAD} risk:high door:two-way\``);
   });
 
+  test("merges a fix of the spec's final one the same way, which has no points", () => {
+    assert.equal(next({}, { headRefName: "agent/fix-100-7", baseRefName: "agent/spec-100", labels: [IN_PROGRESS] }).action, "merge");
+  });
+
   test("starts the same rounds as a single ticket's when CI fails or it conflicts", () => {
     const base = { baseRefName: "agent/spec-100" };
     assert.equal(next({ ci: ci("failure") }, base).action, "implement");
