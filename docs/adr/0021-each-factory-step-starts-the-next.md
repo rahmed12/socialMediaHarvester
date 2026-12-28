@@ -11,7 +11,7 @@ On a single ticket's pull request, every run starts the next step itself before 
 
 **What the count is.** A pull request gets three tries: how often `agent:review` went on since `needs-a-human` last did. That is GitHub's own history, so no comment has to be written or read to count it. A failed CI run counts because a review follows its fix.
 
-**One rule for every label that starts an agent.** Before a run changes anything, it checks that its label is still on and that no `needs-a-human` went on after it. Otherwise it changes nothing. GitHub can log one label twice and start two runs, and a run can queue behind another: without the rule the second run built a ticket again, or wiped a stop the first had made.
+**One rule for `agent:implement` and `agent:review`.** Before a run changes anything, it checks that its label is still on and that no `needs-a-human` went on after it. Otherwise it starts nothing. With the label off it changes nothing; after a later stop it takes the label off, since GitHub starts no run for a label that is already on, so your answer to the stop would be lost. GitHub can log one label twice and start two runs, and a run can queue behind another: without the rule the second run built a ticket again, or wiped a stop the first had made.
 
 **How a merge names its commit.** The factory's token acts as the maintainer, so a label can't say who added it, and the two mean different things: the maintainer's `agent:merge` approves whatever commit CI passes on, the factory's only the commit that was reviewed. So the review puts the label on with `GITHUB_TOKEN`, which starts no workflow, and starts `agent-merge.yml` with that commit.
 
@@ -29,5 +29,5 @@ Considered and not chosen:
 
 The costs:
 
-- **A job that only waits.** The review holds a runner while CI runs, usually a few minutes and at most two and a half hours (15 minutes for CI to start, two hours for it to run, 15 minutes for GitHub to say whether there is a conflict), and other agents on that pull request queue behind it.
+- **A job that only waits.** The review holds a runner while CI runs, usually a few minutes and at most two and three quarter hours (15 minutes for the review's own push to show, 15 for CI to start, two hours for it to run, 15 for GitHub to say whether there is a conflict), and other agents on that pull request queue behind it.
 - **A lost run is not picked up.** When GitHub loses a runner, the pull request keeps `agent:in-progress` until someone takes it off and adds the label again.

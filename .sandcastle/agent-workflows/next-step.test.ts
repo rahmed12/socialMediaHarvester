@@ -65,7 +65,7 @@ const act = (t: Parameters<typeof runScript>[0], next: object, files: Record<str
   runScript(
     t,
     stepScript("agent-review.yml", "Act on the decision"),
-    { "next.json": next, "pr.json": { state: "OPEN" }, "github.json": { isDraft: true }, ...files },
+    { "next.json": next, "pr.json": { state: "OPEN" }, "github.json": { isDraft: true, labels: [] }, ...files },
     env,
   );
 
@@ -147,6 +147,16 @@ test("a failing log that is empty, as after a lost runner, says so like one that
   assert.match(failingLog(t, "lint\tRun shellcheck\t2026-12-27T23:00:00.0Z SC2086\n"), /^#### lint \/ Run shellcheck\n\n~~~~~text\nSC2086\n/);
 });
 
+test("a stop since the decision keeps the next label off, and a comment says so", (t) => {
+  for (const action of ["implement", "review"]) {
+    const run = act(t, { action, reason: "Try 2 of 3: CI failed." }, { "github.json": { isDraft: true, labels: [{ name: "needs-a-human" }] } });
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.calls.every((call) => !call.includes("--add-label")), action);
+    assert.match(run.comments, new RegExp(`\\n\`needs-a-human\` went on meanwhile, so \`agent:${action}\` did not\\.`));
+  }
+});
+
 const send = (t: Parameters<typeof runScript>[0], mergeable: string) =>
   runScript(t, ".github/actions/send-to-review/send-to-review 900", {
     "github.json": { state: "OPEN", headRefOid: HEAD, headRefName: "agent/issue-101-1", baseRefName: "main", mergeable, changedFiles: 1, labels: [] },
@@ -163,6 +173,22 @@ test("a pull request goes to review with a comment saying which try it is", (t) 
 test("one that conflicts gets needs-a-human, not a label that would start nothing", (t) => {
   const run = send(t, "CONFLICTING");
 
-  assert.deepEqual(run.calls.slice(1), ["pat: pr edit 900 --add-label needs-a-human", "pat: pr comment 900"]);
+  assert.deepEqual(run.calls.slice(1), [
+    "pat: pr edit 900 --remove-label agent:implement",
+    "pat: pr edit 900 --remove-label agent:review",
+    "pat: pr edit 900 --add-label needs-a-human",
+    "pat: pr comment 900",
+  ]);
   assert.match(run.comments, /conflicts with `main`/);
+});
+
+test("a stop between the answer and the label keeps agent:review off, and a comment says so", (t) => {
+  // `gh` answers the first read without the stop, and each later one with it.
+  const pr = { state: "OPEN", headRefOid: HEAD, headRefName: "agent/issue-101-1", baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 1, labels: [] };
+  const stopsNow = `gh() { command gh "$@"; local s=$?; case "$1 $2" in "pr view") jq '.labels = [{name: "needs-a-human"}]' "$RUNNER_TEMP/github.json" > "$RUNNER_TEMP/n" && mv "$RUNNER_TEMP/n" "$RUNNER_TEMP/github.json" ;; esac; return $s; }; export -f gh; `;
+  const run = runScript(t, `${stopsNow}.github/actions/send-to-review/send-to-review 900`, { "github.json": pr });
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(run.calls.every((call) => !call.includes("--add-label")));
+  assert.match(run.comments, /\n`needs-a-human` went on meanwhile, so `agent:review` did not\./);
 });

@@ -8,7 +8,8 @@ name: Agent — Implement A Ticket
 #   On a ticket whose spec is being built, by the factory or by hand, `check`
 #   declines it (.sandcastle/agent-workflows/decide/may-start.ts). A run whose
 #   label is off by its turn does nothing: GitHub can log one label twice and
-#   start two runs.
+#   start two runs. One whose label was followed by `needs-a-human` takes the
+#   label off and does nothing else.
 #
 # WHAT IT DOES
 #   Checks the repo out, gives an agent the ticket and the repo's own
@@ -106,9 +107,8 @@ env:
 
 jobs:
   # ── Whether the label starts anything ─────────────────────────────────────
-  # The one rule for every label that starts an agent: a run goes on only while
-  # its label is still on and no `needs-a-human` went on after it. Any other
-  # changes nothing, and no later job runs, `finish` included.
+  # By decide/may-start.ts. Unless it answers `start`, no later job runs,
+  # `finish` included.
   check:
     # Every other label on every other issue stops here, for free.
     if: github.event.label.name == 'agent:implement'
@@ -162,7 +162,7 @@ jobs:
           jq . "$RUNNER_TEMP/start.json"
           action="$(jq -r .action "$RUNNER_TEMP/start.json")"
           echo "action=$action" >> "$GITHUB_OUTPUT"
-          if [ "$action" = "nothing" ]; then echo "::notice::$(jq -r .reason "$RUNNER_TEMP/start.json")"; fi
+          if [ "$action" = "nothing" ] || [ "$action" = "withdraw" ]; then echo "::notice::$(jq -r .reason "$RUNNER_TEMP/start.json")"; fi
 
       - name: Decline the label
         if: steps.decide.outputs.action == 'decline'
@@ -180,11 +180,23 @@ jobs:
           } > "$RUNNER_TEMP/declined.md"
           gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
+      - name: Take the label off after a stop
+        # And nothing else: the stop has had its comment. Left on, the label
+        # would start nothing when you add it again.
+        if: steps.decide.outputs.action == 'withdraw'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          for label in $(jq -r '.labels[]' "$RUNNER_TEMP/start.json"); do
+            gh issue edit "$ISSUE_NUMBER" --remove-label "$label"
+          done
+
       - name: Transition labels
-        # Right after the decision, so no stop slips in between. The trigger
-        # comes off, so a second run for it does nothing, and putting it back
-        # on is how you retry. `agent:in-progress` goes on until the run ends,
-        # however it ends.
+        # The trigger comes off, so a second run for it does nothing, and
+        # putting it back on is how you retry. `needs-a-human` comes off only
+        # when it was on at the decision: one added since is a new stop.
+        # `agent:in-progress` goes on until the run ends, however it ends.
         if: steps.decide.outputs.action == 'start'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
@@ -196,7 +208,9 @@ jobs:
             --description "The factory stopped here. Its comment says why" || true
           gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
           gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
-          gh issue edit "$ISSUE_NUMBER" --remove-label "needs-a-human" || true
+          if jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; then
+            gh issue edit "$ISSUE_NUMBER" --remove-label "needs-a-human" || true
+          fi
 
   # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
   claim:
@@ -438,7 +452,8 @@ jobs:
     needs: [check, claim, implement, push]
     if: >-
       always() && github.event.label.name == 'agent:implement' &&
-      needs.check.outputs.action != 'decline' && needs.check.outputs.action != 'nothing'
+      needs.check.outputs.action != 'decline' && needs.check.outputs.action != 'withdraw' &&
+      needs.check.outputs.action != 'nothing'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -492,6 +507,8 @@ jobs:
             fi
             [ -z "$PR_URL" ] && [ "$DECISION" != "refuse" ] && why="${why} Re-add \`agent:implement\` to retry."
             # The same label as any other stop: a person decides what happens next.
+            # Off first: left on, it would start nothing when you add it again.
+            gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement" || true
             gh issue edit "$ISSUE_NUMBER" --add-label "needs-a-human" || true
           fi
 

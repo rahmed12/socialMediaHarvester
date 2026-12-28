@@ -10,8 +10,8 @@ const OTHERS = ["agent/issue-101-7", "agent/fix-100-7", "agent/spec-100-7", "fix
 /** The label that started the run is on, and nothing went on after it. */
 const asked = (label: string) => ({ labels: [label], labelsAdded: added(label) });
 
-describe("every label that starts an agent", () => {
-  const steps: [string, string, (facts: { labels: string[]; labelsAdded: ReturnType<typeof added> }) => { action: string; reason: string }][] = [
+describe("agent:implement and agent:review", () => {
+  const steps: [string, string, (facts: { labels: string[]; labelsAdded: ReturnType<typeof added> }) => { action: string; reason: string; labels?: string[] }][] = [
     ["a ticket's build", "agent:implement", (facts) => mayImplementTicket({ ...facts, parent: null })],
     ["work on a pull request", "agent:implement", (facts) => mayImplementPullRequest({ ...facts, headRefName: "agent/issue-101-7" })],
     ["a review", "agent:review", (facts) => mayReview({ ...facts, headRefName: "agent/issue-101-7", comments: [] })],
@@ -31,13 +31,22 @@ describe("every label that starts an agent", () => {
       }
     });
 
-    test(`${what}: nothing when needs-a-human went on after the label, though it is off again`, () => {
+    test(`${what}: its label comes off when needs-a-human went on after it, though that is off again`, () => {
       for (const labels of [[label, "needs-a-human"], [label]]) {
         const answer = may({ labels, labelsAdded: added(label, "needs-a-human") });
 
-        assert.equal(answer.action, "nothing");
+        assert.equal(answer.action, "withdraw");
+        assert.deepEqual(answer.labels, [label]);
         assert.match(answer.reason, new RegExp(`^\`needs-a-human\` went on after \`${label}\``));
       }
+    });
+
+    test(`${what}: the other label comes off too when the stop came after both, since GitHub dropped its run, and not one added since`, () => {
+      const other = label === "agent:review" ? "agent:implement" : "agent:review";
+      const labels = [other, label, "needs-a-human"];
+
+      assert.deepEqual(may({ labels, labelsAdded: added(other, label, "needs-a-human") }).labels, ["agent:review", "agent:implement"]);
+      assert.deepEqual(may({ labels, labelsAdded: added(label, "needs-a-human", other) }).labels, [label]);
     });
   }
 

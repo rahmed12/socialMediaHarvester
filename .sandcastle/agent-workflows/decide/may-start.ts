@@ -1,16 +1,20 @@
 // Whether agent:implement or agent:review starts an agent where it was put, asked before the run changes anything. A
-// run whose label is off, or was followed by a stop, does nothing. On a spec's final pull request and on the tickets of
-// a spec being built, an agent would go around the spec's small pull requests, so it is declined there.
+// run whose label is off does nothing, and one whose label was followed by a stop only takes it off. On a spec's final
+// pull request and on the tickets of a spec being built, an agent would go around the spec's small pull requests, so it
+// is declined there.
 // No GitHub calls: plain data in, plain data out.
-import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, type Labelled, PARKED, type PullRequestHistory, REVIEW, stoppedSince } from "./factory.ts";
+import { IMPLEMENT, IMPLEMENT_SPEC, IN_PROGRESS, type Labelled, LOOP_LABELS, PARKED, type PullRequestHistory, REVIEW, stoppedSince } from "./factory.ts";
 import { unreviewedResolutions } from "./final-pull-request.ts";
 import { type IssueState, specOfBranch } from "./spec-step.ts";
 
 /**
  * `decline`: take the label off and comment the reason, which says what to do instead.
- * `nothing`: change nothing at all, since the labels are another run's or a person's by now; only the log says why.
+ * `withdraw`: take `labels` off and change nothing else, so adding one again starts a run; only the log says why.
+ * `nothing`: change nothing at all, since another run took the label; only the log says why.
  */
-export type StartAnswer = { action: "start" | "decline" | "nothing"; reason: string };
+export type StartAnswer =
+  | { action: "start" | "decline" | "nothing"; reason: string }
+  | { action: "withdraw"; labels: string[]; reason: string };
 
 /**
  * Why a run's label no longer asks for it; null when it does. GitHub can log one label twice and start a run for each,
@@ -21,7 +25,9 @@ function noLongerAsked(label: string, facts: Labelled): StartAnswer | null {
     return { action: "nothing", reason: `\`${label}\` is off: another run took it, or someone called it off. Add it again to start one.` };
   }
   if (stoppedSince(label, facts)) {
-    return { action: "nothing", reason: `\`${PARKED}\` went on after \`${label}\`. To start a run, take \`${label}\` off and add it again.` };
+    // The other one too when the stop came after it as well: GitHub keeps one waiting run for a pull request, so its run is gone.
+    const labels = LOOP_LABELS.filter((on) => facts.labels.includes(on) && stoppedSince(on, facts));
+    return { action: "withdraw", labels, reason: `\`${PARKED}\` went on after \`${label}\`, so \`${label}\` comes off. Add it again to start a run.` };
   }
   return null;
 }

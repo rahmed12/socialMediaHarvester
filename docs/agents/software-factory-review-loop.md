@@ -25,7 +25,12 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 
 **Tries.** A pull request gets three: the first review and two more. The number is how often `agent:review` went on since `needs-a-human` last did, from GitHub's own history; a label logged twice within seconds counts once. Each new one has a comment, "Try 2 of 3", saying why. After a stop, answer in a comment and add `agent:implement`, or `agent:review` when nothing has to change; the count starts again. Work you ask for with `agent:implement` is always reviewed once, past the third too.
 
-**A label whose run does nothing.** A run for `agent:implement` or `agent:review`, on a ticket too, first checks that its label is still on and that no `needs-a-human` went on after it (`decide/may-start.ts`). Otherwise it changes no label and posts no comment; only its log says why. So a label GitHub logged twice starts one run, and a stop you add while a run is queued stands. The label then stays on next to your `needs-a-human`: to go on, take it off and add it again.
+**A label whose run does nothing.** A run for `agent:implement` or `agent:review`, on a ticket too, first checks that its label is still on and that no `needs-a-human` went on after it (`decide/may-start.ts`). Otherwise it starts nothing and posts no comment; only its log says why:
+
+- **The label is off**: it changes nothing. So a label GitHub logged twice starts one run.
+- **`needs-a-human` went on after it**: it takes the label off and changes nothing else, so the stop stands. `agent:implement` and `agent:review` both come off when the stop came after both, since GitHub keeps only the newest waiting run. To go on, add the label you want; taking `needs-a-human` off starts nothing.
+
+A run that stops at `needs-a-human` takes both labels off first. So once no run is on the pull request or waiting, neither label is on, and adding one starts a run, unless the pull request conflicts. The exception is a waiting run you cancel yourself, or that a hand-started `agent-update-branch.yml` replaces: its label stays on, so take it off before you add it again.
 
 A run that is cancelled or fails ends at `needs-a-human` too. While a run is on the pull request, its CI wait included, `agent:in-progress` is on, and `agent:merge` is turned away.
 

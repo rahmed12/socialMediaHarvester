@@ -21,6 +21,9 @@ esac
 if [ "$action" = "stop" ]; then
   # A fresh clone of this repository does not have this label yet.
   gh label create "needs-a-human" --color FF69B4 --description "The factory stopped here. Its comment says why" 2> /dev/null || true
+  # Off first: left on, neither would start anything when you add it again.
+  gh pr edit "$number" --remove-label "agent:implement" || true
+  gh pr edit "$number" --remove-label "agent:review" || true
   gh pr edit "$number" --add-label "needs-a-human"
 fi
 {
@@ -34,5 +37,11 @@ gh pr comment "$number" --body-file "$RUNNER_TEMP/send.md"
 if [ "$action" = "send" ]; then
   # Off first: a label that is on already starts nothing when it is added again.
   gh pr edit "$number" --remove-label "agent:review" || true
+  # Read once more: a run takes off a `needs-a-human` that is older than its label.
+  if gh pr view "$number" --json labels --jq '.labels[].name' | grep -qx "needs-a-human"; then
+    printf '%s\n' "\`needs-a-human\` went on meanwhile, so \`agent:review\` did not." "" "\`factory:status\`" > "$RUNNER_TEMP/held.md"
+    gh pr comment "$number" --body-file "$RUNNER_TEMP/held.md"
+    exit 0
+  fi
   gh pr edit "$number" --add-label "agent:review"
 fi

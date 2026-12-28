@@ -6,6 +6,7 @@ import { unknownMergeability } from "./ci-wait.ts";
 import {
   FACTORY_BRANCH_PREFIX,
   IN_PROGRESS,
+  type Labelled,
   lastAdded,
   LOOP_LABELS,
   PARKED,
@@ -31,14 +32,14 @@ export const isSingleTickets = (pr: { headRefName: string; baseRefName: string; 
 export const LEFT_TO_ITS_OWN_RUNS = "It is a single ticket's: each run on it starts the next, or stops for a person.";
 
 /** GitHub can log one label twice within seconds. The second starts no review (may-start.ts), and no review is this short. */
-const SAME_LABEL = 10_000;
+const SAME_LABEL_MS = 10_000;
 
 /** How often the pull request was sent to review since it last got `needs-a-human`. */
 export function triesUsed(history: Pick<PullRequestHistory, "labelsAdded">): number {
   const stoppedAt = lastAdded(history, PARKED);
   return history.labelsAdded
     .filter(({ label, at }) => label === REVIEW && Date.parse(at) > stoppedAt)
-    .filter(({ at }, i, reviews) => i === 0 || Date.parse(at) - Date.parse(reviews[i - 1].at) > SAME_LABEL).length;
+    .filter(({ at }, i, reviews) => i === 0 || Date.parse(at) - Date.parse(reviews[i - 1].at) > SAME_LABEL_MS).length;
 }
 
 /** `Try 2 of 3`. Past the limit only when a person asked for more. */
@@ -52,10 +53,8 @@ export function triesSoFar(history: PullRequestHistory): string[] {
     .map(({ body }) => body.split("\n\n")[0]);
 }
 
-type Labels = Pick<PullRequestHistory, "labelsAdded"> & { labels: string[] };
-
 /** Why a run that is still on the pull request starts nothing: a person stopped it, or another step is next in line. Null when neither. */
-export function whyLeftToOthers(pr: Labels): string | null {
+export function whyLeftToOthers(pr: Labelled): string | null {
   if (pr.labels.includes(PARKED)) {
     return `\`${PARKED}\` went on during this run, so it started nothing: a person decides what happens next.`;
   }

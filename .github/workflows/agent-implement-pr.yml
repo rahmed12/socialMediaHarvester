@@ -10,7 +10,8 @@ name: Agent — Work Through A Pull Request's Feedback
 #   and neither ever sees the other's events.
 #   On a spec's final pull request, whose branch is the spec's own, `check`
 #   declines it (.sandcastle/agent-workflows/decide/may-start.ts). A run whose
-#   label is off by its turn, or was followed by `needs-a-human`, does nothing.
+#   label is off by its turn does nothing; one whose label was followed by
+#   `needs-a-human` takes the label off and does nothing else.
 #
 # WHAT IT DOES
 #   Reads the PR's feedback from people with write access: the unresolved
@@ -109,9 +110,8 @@ env:
 
 jobs:
   # ── Whether the label starts anything ─────────────────────────────────────
-  # The one rule for every label that starts an agent: a run goes on only while
-  # its label is still on and no `needs-a-human` went on after it. Any other
-  # changes nothing, and no later job runs, `finish` included.
+  # By decide/may-start.ts. Unless it answers `start`, no later job runs,
+  # `finish` included.
   check:
     if: >-
       github.event.label.name == 'agent:implement' &&
@@ -159,7 +159,7 @@ jobs:
           jq . "$RUNNER_TEMP/start.json"
           action="$(jq -r .action "$RUNNER_TEMP/start.json")"
           echo "action=$action" >> "$GITHUB_OUTPUT"
-          if [ "$action" = "nothing" ]; then echo "::notice::$(jq -r .reason "$RUNNER_TEMP/start.json")"; fi
+          if [ "$action" = "nothing" ] || [ "$action" = "withdraw" ]; then echo "::notice::$(jq -r .reason "$RUNNER_TEMP/start.json")"; fi
 
       - name: Decline the label
         if: steps.decide.outputs.action == 'decline'
@@ -177,11 +177,23 @@ jobs:
           } > "$RUNNER_TEMP/declined.md"
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
 
+      - name: Take the label off after a stop
+        # And nothing else: the stop has had its comment. Left on, the label
+        # would start nothing when you add it again.
+        if: steps.decide.outputs.action == 'withdraw'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          for label in $(jq -r '.labels[]' "$RUNNER_TEMP/start.json"); do
+            gh pr edit "$PR_NUMBER" --remove-label "$label"
+          done
+
       - name: Transition labels
-        # Right after the decision, so no stop slips in between. The trigger
-        # comes off, so a second run for it does nothing, and putting it back
-        # on is how you retry. `agent:in-progress` goes on until the run ends,
-        # however it ends.
+        # The trigger comes off, so a second run for it does nothing, and
+        # putting it back on is how you retry. `needs-a-human` comes off only
+        # when it was on at the decision: one added since is a new stop.
+        # `agent:in-progress` goes on until the run ends, however it ends.
         if: steps.decide.outputs.action == 'start'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
@@ -194,7 +206,9 @@ jobs:
           # First, so the PR never looks idle to agent-ci-result.yml in between.
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
           gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
-          gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+          if jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; then
+            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+          fi
 
   # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
   claim:
@@ -457,7 +471,8 @@ jobs:
       github.event.label.name == 'agent:implement' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      needs.check.outputs.action != 'decline' && needs.check.outputs.action != 'nothing'
+      needs.check.outputs.action != 'decline' && needs.check.outputs.action != 'withdraw' &&
+      needs.check.outputs.action != 'nothing'
     runs-on: ubuntu-24.04
     # Longer than GitHub may take to say whether the PR conflicts (MERGEABLE_LIMIT, decide/ci-wait.ts).
     timeout-minutes: 25
@@ -538,6 +553,9 @@ jobs:
           fi
           # The same label as any other stop: a person decides what happens next.
           if [ -n "$why" ]; then
+            # Off first: left on, neither would start anything when you add it again.
+            gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
+            gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
             gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
           fi
 
@@ -571,6 +589,9 @@ jobs:
         # Not failure(), which is false when the job ran out of time.
         if: always() && (steps.report.outcome != 'success' || steps.send.outcome == 'failure' || steps.send.outcome == 'cancelled')
         run: |
+          # Off first: left on, neither would start anything when you add it again.
+          gh pr edit "$PR_NUMBER" --remove-label "agent:implement" || true
+          gh pr edit "$PR_NUMBER" --remove-label "agent:review" || true
           gh pr edit "$PR_NUMBER" --add-label "needs-a-human" || true
           printf '%s\n' "The implementer's run ended, but reporting on it or starting the review failed — [logs](${RUN_URL}). Add \`agent:review\` to go on." "" \
             "\`factory:status\`" > /tmp/stopped.md

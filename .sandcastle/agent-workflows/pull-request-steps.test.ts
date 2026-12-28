@@ -153,13 +153,20 @@ describe("whether a label starts a run", () => {
     { workflow: "agent-review.yml", label: "agent:review", decide: REVIEW_STEPS[0] },
   ];
   for (const { workflow, label, decide } of ALL) {
-    test(`${workflow}: a run whose label is off, or was followed by needs-a-human, is \`nothing\` and calls nothing that writes`, (t) => {
-      for (const facts of [history(label, { labels: [] }), history(label, { later: ["needs-a-human"] })]) {
-        const run = runSteps(t, workflow, [decide], { ...facts, ...noParent }, { BRANCH: "agent/issue-101-7" });
+    test(`${workflow}: a run whose label is off is \`nothing\` and calls nothing that writes`, (t) => {
+      const run = runSteps(t, workflow, [decide], { ...history(label, { labels: [] }), ...noParent }, { BRANCH: "agent/issue-101-7" });
 
-        assert.equal(run.output, "action=nothing\n");
-        assert.doesNotMatch(run.calls, /^(issue|pr|label) /m);
-      }
+      assert.equal(run.output, "action=nothing\n");
+      assert.doesNotMatch(run.calls, /^(issue|pr|label) /m);
+    });
+
+    test(`${workflow}: a run whose label was followed by needs-a-human takes it off, and writes nothing else`, (t) => {
+      const files = { ...history(label, { later: ["needs-a-human"] }), ...noParent };
+      const run = runSteps(t, workflow, [decide, "Take the label off after a stop"], files, { BRANCH: "agent/issue-101-7" });
+
+      assert.equal(run.output, "action=withdraw\n");
+      const writes = run.calls.split("\n").filter((call) => /^(issue|pr|label) /.test(call));
+      assert.deepEqual(writes, [workflow === "agent-implement.yml" ? `issue edit 101 --remove-label ${label}` : `pr edit 900 --remove-label ${label}`]);
     });
 
     test(`${workflow}: nothing changes before the decision, and only a start goes past the first job`, () => {
@@ -174,11 +181,11 @@ describe("whether a label starts a run", () => {
       assert.doesNotMatch(steps.slice(0, decided + 1).join("\n"), /gh (issue|pr) (edit|comment)|gh label/);
       assert.deepEqual(
         steps.slice(decided + 1).map((step) => /if: (.*)/.exec(step)?.[1]),
-        ["steps.decide.outputs.action == 'decline'", "steps.decide.outputs.action == 'start'"],
+        ["steps.decide.outputs.action == 'decline'", "steps.decide.outputs.action == 'withdraw'", "steps.decide.outputs.action == 'start'"],
       );
       assert.match(jobs.claim, /\n    needs: check\n    if: needs\.check\.outputs\.action == 'start'\n/);
       const finishIf = jobs.finish.slice(0, jobs.finish.indexOf("runs-on"));
-      for (const action of ["decline", "nothing"]) assert.ok(finishIf.includes(`needs.check.outputs.action != '${action}'`), action);
+      for (const action of ["decline", "withdraw", "nothing"]) assert.ok(finishIf.includes(`needs.check.outputs.action != '${action}'`), action);
     });
   }
 });
