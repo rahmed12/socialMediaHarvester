@@ -1,7 +1,7 @@
 // Runs the one step of agent-hold-spec.yml: what reopening ticket 101 of spec 100 changes on GitHub.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { off, run, spec, type Test, ticket } from "./spec-github.ts";
+import { off, run, spec, type Test } from "./spec-github.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const reopen = (t: Test, github: Record<string, unknown>, { parent = { number: 100 } as object | null, env = {} } = {}) =>

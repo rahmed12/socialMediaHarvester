@@ -87,7 +87,7 @@ export function mayImplementTicket(facts: TicketFacts): StartAnswer {
     return declined(
       IMPLEMENT,
       `its spec, #${number}, is closed, but its branch, \`${specBranch(number)}\`, is not merged yet. ${INTO_THE_DEFAULT_BRANCH}`,
-      `Reopen this ticket if it is closed, then #${number}, and put \`${IMPLEMENT_SPEC}\` on that if it is off, and the factory builds this ticket when it is its turn. ` +
+      `Reopen this ticket if it is closed, then #${number}, wait a minute, and put \`${IMPLEMENT_SPEC}\` on that if it is off, and the factory builds this ticket when it is its turn. ` +
         "If you gave the spec up, delete that branch first.",
     );
   }

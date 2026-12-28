@@ -7,9 +7,8 @@ name: Agent — Review A Pull Request
 #   Someone puts the `agent:review` label on a pull request. The
 #   implementer does this itself for every pull request it opens or changes,
 #   and agent-implement-spec.yml for one whose run was lost. Add it by hand to review again, or when that
-#   hand-off failed. On a spec's final pull request it starts a review only
-#   while a conflict an agent resolved waits for one: `check` declines any
-#   other (.sandcastle/agent-workflows/decide/may-start.ts). A run whose label
+#   hand-off failed. On a spec's final pull request `check` declines it
+#   (.sandcastle/agent-workflows/decide/may-start.ts). A run whose label
 #   is off by its turn does nothing; one whose label was followed by
 #   `needs-a-human` takes the label off and does nothing else.
 #
@@ -44,7 +43,7 @@ name: Agent — Review A Pull Request
 #   It commits those fixes on the PR's branch. A fix that changes behaviour,
 #   and an easy question with the answer it chose, goes to the implementer,
 #   whose work a fresh run of this workflow reviews; only a stop reason goes
-#   to a human. On a person's PR, or a spec's final one, no implementer starts
+#   to a human. On a person's PR no implementer starts
 #   by itself, so anything left goes to a human. What it leaves is in its
 #   verdict, and inline on its file and line. The push job pushes the
 #   commits, never forced. If someone pushed to the branch during the run,
@@ -79,7 +78,8 @@ name: Agent — Review A Pull Request
 #     commits and posts its verdict and inline comments, so it needs
 #     Contents and Pull requests: write.
 #   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, reading CI,
-#     and putting `agent:merge` on without starting a run.
+#     putting `agent:merge` on without starting a run, and the comments that
+#     no agent reads: github-actions[bot] writes those.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — `false` leaves every merge into the
 #     default branch to the maintainer.
 #   The `agent:review` label. A fresh clone of this repository does not have
@@ -104,16 +104,15 @@ on:
   pull_request:
     types: [labeled]
 
-# A ceiling on the GITHUB_TOKEN, which only checks the code out. Reading the
-# PR and the ticket, pushing the fixes, posting the verdict and the inline
-# comments, and acting on the review's outcome all go through FACTORY_PAT.
+# A ceiling on the GITHUB_TOKEN. The jobs that comment as github-actions[bot]
+# ask for more; an agent's job never does.
 permissions:
   contents: read # the checkout
 
 # One agent per PR, never cancelled: a cancelled review would lose the
 # commits it made. A fresh `agent:review` waits for the one running, and so
-# do agent-implement-pr.yml and agent-update-branch.yml, which share the
-# group because they push to the same branch. Only those labels join it:
+# does agent-implement-pr.yml, which shares the group because it pushes to
+# the same branch. Only those labels join it:
 # every other label gets a throwaway group of its own, so labelling a PR
 # under review `bug` queues nothing.
 concurrency:
@@ -204,7 +203,8 @@ jobs:
         if: steps.decide.outputs.action == 'withdraw'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: gh pr edit "$PR_NUMBER" --remove-label "agent:review"
+        run: |
+          gh pr edit "$PR_NUMBER" --remove-label "agent:review"
 
       - name: Transition labels
         # The trigger comes off, so a second run for it does nothing, and
@@ -621,7 +621,7 @@ jobs:
     timeout-minutes: 10
 
     # No agent, and nothing from the PR: the checkout is the default branch's
-    # decision module. Labels and comments go through FACTORY_PAT, on steps,
+    # decision module. Labels and pushes go through FACTORY_PAT, on steps,
     # except `agent:merge`: .github/actions/labels/ask-for-merge says why.
     permissions:
       contents: read # the checkout of the decision module
@@ -657,7 +657,7 @@ jobs:
           path: ${{ runner.temp }}/handover
           merge-multiple: true
 
-      - name: Read the PR's history, which the round count is read from
+      - name: Read the PR's history, which the tries are counted from
         uses: ./.github/actions/pull-request-history
         with:
           pull-request: ${{ env.PR_NUMBER }}

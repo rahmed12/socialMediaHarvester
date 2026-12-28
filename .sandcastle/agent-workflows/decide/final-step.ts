@@ -129,7 +129,7 @@ export function finalMerge(facts: FinalMergeFacts): FinalMerge {
   return {
     action: "merge",
     reason:
-      "Every ticket is 1 or 2 points, no file only a person merges changed, and no ticket or pull request of the spec ever needed a person, so " +
+      "Every ticket is 1 or 2 points, no file only a person merges changed, and no ticket, no pull request into its branch, and not this one ever needed a person, so " +
       `\`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, take \`${MERGE}\` off if it is on, and add it yourself.`,
   };
 }

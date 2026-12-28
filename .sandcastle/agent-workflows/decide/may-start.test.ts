@@ -148,7 +148,7 @@ describe("agent:implement on a ticket", () => {
       }
     }
     const closed = specFacts({ tickets: [waiting(FIRST_TICKET)], spec: { number: SPEC, state: "CLOSED", labels: ["agent:implement-spec"], labelsAdded: [] } });
-    assert.match(onTicket(FIRST_TICKET, closed).reason, /Reopen this ticket if it is closed, then #100, and put `agent:implement-spec` on that/);
+    assert.match(onTicket(FIRST_TICKET, closed).reason, /Reopen this ticket if it is closed, then #100, wait a minute, and put `agent:implement-spec` on that/);
   });
 
   test("is declined while its open spec lacks the label, with or without a branch, and the comment names the label and where it goes", () => {

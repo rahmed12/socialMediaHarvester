@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 // docs/agents/software-factory.md, "The push job": no job that runs an agent holds FACTORY_PAT, and its
-// GITHUB_TOKEN may only read. Read without a YAML parser, since CI runs these tests before any install.
+// GITHUB_TOKEN may only read. Also: each agent script gets every
+// variable it requires. Read without a YAML parser, since CI runs these tests before any install.
 
 const workflows = new URL("../../.github/workflows/", import.meta.url);
 
@@ -143,7 +144,6 @@ test("finds a workflow with no agent job, which a workflow that runs none must b
   assert.deepEqual(problems(claimOnly), ["no job runs an agent, so this check would pass on anything"]);
 });
 
-/** The names in the `env:` of these sections. */
 const envNames = (found: Map<string, string[]>, indent: number): string[] => [
   ...sections(found.get("env")?.slice(1) ?? [], indent).keys(),
 ];
@@ -176,6 +176,11 @@ test("reads what a step gets from its workflow, its job and itself, and no other
 env:
   TOP: a
 jobs:
+  another:
+    env:
+      ANOTHER_JOBS: e
+    steps:
+      - run: npm ci
   build:
     env:
       JOB: b

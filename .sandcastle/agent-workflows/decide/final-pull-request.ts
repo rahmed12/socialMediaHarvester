@@ -24,7 +24,7 @@ function named(noun: string, all: { number: number; state: string }[], where = "
 export interface DescriptionFacts {
   /** The final pull request's description now. */
   description: string;
-  /** Every pull request merged into the spec's branch, whoever merged it. */
+  /** Every pull request merged into the spec's branch, whoever merged it; on a spec reopened after its final merge, only those since. */
   merged: { number: number; title: string }[];
 }
 

@@ -44,8 +44,7 @@ name: Agent — Work Through A Pull Request's Feedback
 # A PR WITH MERGE CONFLICTS
 #   GitHub sends no `pull_request` event for a PR it cannot merge, so this
 #   workflow does not start on one. Settle the conflict on the branch, then take
-#   the label off and add it again. On a person's, agent-update-branch.yml,
-#   started by hand, can settle it.
+#   the label off and add it again.
 #
 # THE PUSH IS NEVER FORCED
 #   If someone pushed to the branch during the run, GitHub rejects the push.
@@ -60,7 +59,9 @@ name: Agent — Work Through A Pull Request's Feedback
 #   secrets.FACTORY_PAT — the factory's one token. Only the steps that call
 #     GitHub get it; the agent's job does not. Pushes made with it start CI
 #     on the PR, which a GITHUB_TOKEN push would not.
-#   secrets.GITHUB_TOKEN — supplied by Actions, used only for the checkouts.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts and for what
+#     the reviewer does not read: the replies, the inline comments and the
+#     reports, which github-actions[bot] writes.
 #   The `agent:implement` label, which agent-implement.yml already needs.
 #
 # WHERE THE TOKENS GO
@@ -81,14 +82,14 @@ on:
   pull_request:
     types: [labeled]
 
-# A ceiling on the GITHUB_TOKEN, which only checks the code out. Everything
-# that writes goes through FACTORY_PAT.
+# A ceiling on the GITHUB_TOKEN. The jobs that comment as github-actions[bot]
+# ask for more; an agent's job never does.
 permissions:
   contents: read # the checkout
 
 # One agent per PR at a time, never cancelled: a cancelled run would lose its
-# commits. agent-update-branch.yml and agent-review.yml share the group,
-# since all three push to the PR's branch. Every other label gets a
+# commits. agent-review.yml shares the group, since both push to the PR's
+# branch. Every other label gets a
 # throwaway group of its own.
 concurrency:
   group: ${{ github.event.label.name == 'agent:implement' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
@@ -181,7 +182,8 @@ jobs:
         if: steps.decide.outputs.action == 'withdraw'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
+        run: |
+          gh pr edit "$PR_NUMBER" --remove-label "agent:implement"
 
       - name: Transition labels
         # The trigger comes off, so a second run for it does nothing, and
@@ -445,7 +447,7 @@ jobs:
     timeout-minutes: 25
 
     # No agent, and nothing from the PR: the checkout is the default branch's.
-    # It writes labels and comments with FACTORY_PAT.
+    # It writes labels with FACTORY_PAT.
     permissions:
       contents: read # the checkout of the decision module
       pull-requests: write # the comments, as github-actions[bot]

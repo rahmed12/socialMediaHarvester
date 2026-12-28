@@ -1,4 +1,5 @@
-// Runs agent-implement.yml's steps that differ for a spec's ticket: where it starts from, where it goes, and what follows.
+// Runs agent-implement.yml's steps that differ for a spec's ticket: where it starts from, where it goes, and
+// what follows. Also what every workflow's report says after its agent's own job failed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -160,6 +161,10 @@ test("after the agent's own job failed, the comment says to read the log before 
 
     assert.match(comments, /Read the log before a retry: the same error twice means its cause has to be fixed first\./, `${workflow}: ${stderr}`);
   }
+  const explore = { "issue view 101": { labels: [{ name: "agent:in-progress" }] } };
+  const cancelled = run(t, stepScript("agent-explore.yml", "Stop for a person on failure"), explore, { env: { ...env, EXPLORE_RESULT: "cancelled" } });
+  assert.match(cancelled.comments, /\*\*cancelled\*\*/);
+  assert.doesNotMatch(cancelled.comments, /Read the log/);
   const refused = run(t, stepScript("agent-implement-spec.yml", "Comment what was created"), { "api graphql": {} }, {
     env: { ...env, CREATE_TICKETS: "success", PUBLISH: "failure", PROBLEMS: "- No tickets." },
   });

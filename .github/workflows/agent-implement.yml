@@ -55,8 +55,8 @@ name: Agent — Implement A Ticket
 #     hops need it anyway — by default the built-in GITHUB_TOKEN cannot open a
 #     pull request at all, and a label it applies starts no workflow. That
 #     second hop is `agent:review`, the label that starts the reviewer.
-#   secrets.GITHUB_TOKEN — supplied by Actions, and now used for one thing:
-#     the checkout. The `permissions:` block below shrinks it to match.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkout and for the
+#     reports no agent reads. Each job's `permissions:` shrinks it to match.
 #   The `agent:implement` label. A fresh clone of this repository does not
 #     have it, and no workflow can create the label that starts it. Create it
 #     once:
@@ -91,9 +91,9 @@ on:
     types: [labeled]
 
 # The permissions block. It is per-workflow, and it is a ceiling on the
-# GITHUB_TOKEN — and the GITHUB_TOKEN now only checks the code out. Everything
-# that writes goes through FACTORY_PAT, whose reach is set where you created
-# it, not here.
+# GITHUB_TOKEN — only the jobs that comment as github-actions[bot] ask for more.
+# Everything else that writes goes through FACTORY_PAT, whose reach is set
+# where you created it, not here.
 permissions:
   contents: read # the checkout
 
@@ -226,7 +226,8 @@ jobs:
         if: steps.decide.outputs.action == 'withdraw'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
+        run: |
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
 
       - name: Transition labels
         id: transition
@@ -558,7 +559,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
+    # No checkout and no agent. It writes labels with FACTORY_PAT.
     permissions:
       issues: write # the comments, as github-actions[bot]
       pull-requests: write # the one on its pull request

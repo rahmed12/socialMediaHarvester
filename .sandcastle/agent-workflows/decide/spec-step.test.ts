@@ -327,7 +327,7 @@ describe("a finished spec", () => {
     assert.deepEqual(step, {
       action: "stop",
       reason: noCommits,
-      todo: "Reopen the tickets still to be built, and wait a minute, since reopening takes the label off. If they were built elsewhere, close the spec.",
+      todo: "If the tickets were built elsewhere, close the spec. Otherwise reopen those still to be built. Wait a minute after reopening one, since that takes the label off.",
     });
   });
 });

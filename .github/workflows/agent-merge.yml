@@ -55,9 +55,10 @@ name: Agent — Merge A Pull Request
 #   docs/agents/software-factory-merging.md, "With `agent:merge`".
 #
 # WHAT IT NEEDS
-#   secrets.FACTORY_PAT — merges, labels and comments, on the steps that do.
+#   secrets.FACTORY_PAT — merges and labels, on the steps that do.
 #     A merge made with GITHUB_TOKEN would start no CI on `main`.
-#   secrets.GITHUB_TOKEN — supplied by Actions, only reads.
+#   secrets.GITHUB_TOKEN — supplied by Actions, reads, and comments as
+#     github-actions[bot].
 #   The `agent:merge` label: scripts/create-github-labels.
 #
 # WHOSE COPY RUNS

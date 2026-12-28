@@ -50,7 +50,10 @@ const poll = { head: "${HEAD}", state: "OPEN", mergeable: "MERGEABLE", isDraft: 
 const unparked = existsSync(root + "/unparked") ? Number(readFileSync(root + "/unparked", "utf8")) : 0;
 const stops = poll.added.filter((name) => name === "needs-a-human").length;
 if (stops <= unparked) poll.labels = poll.labels.filter((name) => name !== "needs-a-human");
-if (args[1] === "edit" && args[3] === "--remove-label" && args[4] === "needs-a-human") writeFileSync(root + "/unparked", String(stops));
+if (args[1] === "edit" && args[3] === "--remove-label" && args[4] === "needs-a-human") {
+  if (process.env.UNPARK_FAILS) process.exit(1);
+  writeFileSync(root + "/unparked", String(stops));
+}
 const answer = (value) => {
   const jq = args.indexOf("--jq");
   const run = spawnSync("jq", ["-r", jq >= 0 ? args[jq + 1] : "."], { input: JSON.stringify(value), encoding: "utf8" });
@@ -214,6 +217,13 @@ test("the maintainer's label takes needs-a-human off at once, before CI ended, a
   assert.match(run.output, /^action=stop\nreason=`needs-a-human` went on after `agent:merge`/);
   // Put on by hand as the review asked for its merge.
   assert.deepEqual(wait(t, [answered], { APPROVED: HEAD }).calls, []);
+});
+
+test("a needs-a-human that will not come off ends the run, and merges nothing", (t) => {
+  const run = wait(t, [{ labels: ["agent:merge", "needs-a-human"], added: ["needs-a-human", "agent:merge"] }], { UNPARK_FAILS: "1" });
+
+  assert.notEqual(run.status, 0);
+  assert.deepEqual(run.calls.filter((call) => call.includes("merge 900")), []);
 });
 
 test("a label turned away leaves needs-a-human on", (t) => {

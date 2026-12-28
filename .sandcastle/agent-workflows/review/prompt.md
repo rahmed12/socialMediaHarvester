@@ -49,7 +49,7 @@ prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
 the implementer's run and CI already cover this head. Run builds in the
 foreground. The workflow pushes your commits. Don't merge or rebase onto the
 base branch, since it can't push that. A conflict with the base is no finding:
-the workflow stops for a person or brings the branch up to date.
+the workflow stops for a person.
 Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
 `.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
 

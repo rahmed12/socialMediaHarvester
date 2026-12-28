@@ -1,4 +1,4 @@
-# For counting a pull request's rounds, and for whether a label still starts a run, on an issue too.
+# For counting a pull request's tries, and for whether a label still starts a run, on an issue too.
 # One copy, since its comment filter decides whose comments the count trusts.
 name: Read a pull request's history
 description: >-

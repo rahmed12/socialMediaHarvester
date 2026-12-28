@@ -17,7 +17,7 @@ import {
 import { specOfBranch } from "./spec-step.ts";
 
 /**
- * Whether it is a ticket's pull request, or a fix's into a spec's branch: the factory's own, whose steps start one
+ * Whether it is a ticket's pull request, or another into a spec's branch: the factory's own, whose steps start one
  * another until it merges or stops. On a person's nobody asked for the factory's commits, and a spec's final one
  * changes only through small pull requests.
  */

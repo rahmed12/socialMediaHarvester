@@ -4,7 +4,7 @@
 /** The label that starts a review. */
 export const REVIEW = "agent:review";
 
-/** The label that starts the implementer on a pull request, a CI fix included. */
+/** The label that starts the implementer, on a ticket or a pull request. */
 export const IMPLEMENT = "agent:implement";
 
 /** The label that merges a pull request once CI has passed on its head; a person's is their approval. */
