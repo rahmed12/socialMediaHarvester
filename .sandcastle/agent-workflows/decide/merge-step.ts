@@ -3,6 +3,7 @@
 // added the label, only CI counts: merge.ts decides which pull requests the
 // factory merges by itself. No GitHub calls: plain data in, an action and its
 // reason out. Node runs it with no packages.
+import { isTheFactorysToChange } from "./chain.ts";
 import { ciOnHead, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
 import type { ResultPullRequest } from "./results.ts";
@@ -44,9 +45,9 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   const { pullRequest: pr, approved } = facts;
   if (pr.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pr.state.toLowerCase()}.` };
   if (!pr.labels.includes(MERGE)) {
-    // Nothing else would move the spec on: a stop says so, and lets its other tickets go on.
+    // Nothing else would move the spec on: a stop says so, and lets its other tickets go on. A person's holds none up.
     const next = [PARKED, IN_PROGRESS, ...LOOP_LABELS].some((label) => pr.labels.includes(label));
-    if (specOfBranch(pr.baseRefName) !== null && !next) return stop(`\`${MERGE}\` was taken off, so the merge is called off.`);
+    if (isTheFactorysToChange(pr) && specOfBranch(pr.baseRefName) !== null && !next) return stop(`\`${MERGE}\` was taken off, so the merge is called off.`);
     return { action: "nothing", reason: `\`${MERGE}\` was taken off, so the merge is called off.` };
   }
   const declined = whyDeclined(facts);

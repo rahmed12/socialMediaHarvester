@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { isSingleTickets, type SendFacts, sendToReview } from "./chain.ts";
+import { isTheFactorysToChange, type SendFacts, sendToReview } from "./chain.ts";
 import { MERGEABLE_LIMIT } from "./ci-wait.ts";
 import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import { added, after, HEAD, NOW } from "./test-facts.ts";
@@ -14,15 +14,15 @@ const send = (overrides: Partial<SendFacts> = {}, pullRequest: Partial<SendFacts
     ...overrides,
   });
 
-test("a single ticket's pull request is the factory's, and neither a spec's final one nor one into a spec's branch", () => {
-  const pr = { headRefName: "agent/issue-101-1", baseRefName: "main", isCrossRepository: false };
+test("a ticket's pull request, or a fix's, is the factory's to change, and neither a spec's final one nor a person's", () => {
+  const ours = (headRefName: string, isCrossRepository = false) => isTheFactorysToChange({ headRefName, isCrossRepository });
 
-  assert.equal(isSingleTickets(pr), true);
-  assert.equal(isSingleTickets({ ...pr, headRefName: "agent/spec-100-12345" }), true, "a review's fallback of a spec's");
-  assert.equal(isSingleTickets({ ...pr, headRefName: "agent/spec-100" }), false);
-  assert.equal(isSingleTickets({ ...pr, baseRefName: "agent/spec-100" }), false);
-  assert.equal(isSingleTickets({ ...pr, headRefName: "fix-login" }), false);
-  assert.equal(isSingleTickets({ ...pr, isCrossRepository: true }), false);
+  assert.equal(ours("agent/issue-101-1"), true);
+  assert.equal(ours("agent/fix-100-7"), true);
+  assert.equal(ours("agent/spec-100-12345"), true, "a review's fallback of a spec's");
+  assert.equal(ours("agent/spec-100"), false);
+  assert.equal(ours("fix-login"), false);
+  assert.equal(ours("agent/issue-101-1", true), false);
 });
 
 describe("sending a pull request to review", () => {

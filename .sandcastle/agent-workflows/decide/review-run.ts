@@ -44,8 +44,11 @@ export function afterReviewRun(facts: ReviewRunFacts): ReviewRunStep | AfterRevi
   const step = nextLoopStep(facts);
   const { labels } = facts.pullRequest;
   if (step.action === "pass") {
-    if (labels.includes(PARKED)) return { action: "nothing", reason: `${whyLeftToOthers({ labels, labelsAdded: facts.labelsAdded })} ${step.reason}` };
     const ready = specOfBranch(facts.branch) === null;
+    // On a spec's final one the pass is recorded all the same: it marks nothing ready, and unrecorded the review would run again.
+    if (ready && labels.includes(PARKED)) {
+      return { action: "nothing", reason: `${whyLeftToOthers({ labels, labelsAdded: facts.labelsAdded })} ${step.reason}` };
+    }
     const next = ready
       ? "Not a factory branch, so it goes ready; the merge is yours."
       : "CI on this commit decides what comes next.";
@@ -91,10 +94,15 @@ function afterATickets(facts: ReviewRunFacts, cutShort: Stop | null): AfterRevie
 }
 
 /** The reason, and what the review left for the implementer when the reason does not say it. */
-function withWhatIsLeft({ review }: ReviewRunFacts, reason: string): string {
+function withWhatIsLeft({ review, jobs, push }: ReviewRunFacts, reason: string): string {
   const judged = judge(review);
   if (judged.verdict !== "left" || reason.includes(judged.reason)) return reason;
-  return `${reason}\n\nThe ${judged.reason}. \`${IMPLEMENT}\` has its answers built.`;
+  // The implementer reads the answers in the verdict, which the push job posts, after a refused push too.
+  const posted = jobs.push === "success" || push.decision === "refuse";
+  const goOn = posted
+    ? `\`${IMPLEMENT}\` has its answers built.`
+    : `Its verdict may not have reached the pull request, so add \`${REVIEW}\`, not \`${IMPLEMENT}\`.`;
+  return `${reason}\n\nThe ${judged.reason}. ${goOn}`;
 }
 
 /** The wait's answer, or another when the pull request changed in the half minute since. */

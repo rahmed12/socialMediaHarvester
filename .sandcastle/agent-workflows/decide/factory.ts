@@ -120,7 +120,7 @@ export const short = (sha: string) => sha.slice(0, 7);
  * Why the factory adds a loop label itself:
  * docs/agents/software-factory-review-loop.md says what each kind is for.
  */
-export const ROUND_KINDS = ["review", "ci", "update", "unreviewed", "retry"] as const;
+export const ROUND_KINDS = ["review", "update", "unreviewed", "retry"] as const;
 
 export type RoundKind = (typeof ROUND_KINDS)[number];
 

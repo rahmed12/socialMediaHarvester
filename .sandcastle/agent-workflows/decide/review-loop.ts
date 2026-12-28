@@ -72,9 +72,6 @@ export type LoopStep =
 /** The extra rounds a pull request gets after its first review. */
 export const EXTRA_ROUNDS = TRIES - 1;
 
-/** The kinds of the factory's own loop labels that are rounds. */
-const COUNTED: RoundKind[] = ["review", "ci"];
-
 type Stopping = Finding & { stop: StopReason };
 
 /** A finding the review left for a person: one with a stop reason, whatever its severity. */
@@ -274,7 +271,8 @@ export function roundsUsed(history: PullRequestHistory): Round[] {
     );
     if (announcement) {
       announced.splice(announced.indexOf(announcement), 1);
-      if (COUNTED.includes(announcement.kind)) rounds.push(announcement);
+      // The other kinds start a review without a finding, so they use up no round.
+      if (announcement.kind === "review") rounds.push(announcement);
     } else {
       rounds = [];
     }

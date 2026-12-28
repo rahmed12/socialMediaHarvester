@@ -32,6 +32,13 @@ describe("a ticket the implementer is on, or about to be", () => {
     assert.equal(stepWith([IN_PROGRESS], 0, [starts[0], ...ago(5 * RUN_LIMIT, PARKED), ...starts.slice(2)]).action, "build");
   });
 
+  test("is next in line again once its label was declined or withdrawn, or the stop after it was taken off", () => {
+    for (const history of [ago(MINUTE, IMPLEMENT), ago(MINUTE, IMPLEMENT, PARKED)]) {
+      const step = stepWith([], 0, history);
+      assert.equal(step.action === "build" && step.ticket, FIRST_TICKET);
+    }
+  });
+
   test("counts as a person's work when no agent:implement went on since the last stop, and holds back no other", () => {
     for (const history of [ago(MINUTE, IN_PROGRESS), [...ago(2 * RUN_LIMIT, IMPLEMENT, PARKED), ...ago(MINUTE, IN_PROGRESS)]]) {
       const step = stepWith([IN_PROGRESS], 0, history);

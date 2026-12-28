@@ -1,20 +1,16 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mayFixSpec } from "./fix-spec.ts";
-import { mergeOrLeave } from "./merge.ts";
 import { resultsAnswer, WAIT_LIMIT } from "./results.ts";
 import {
   after,
   askedForFix,
-  CI_URL,
   ciRun,
   finalFacts,
   fixPullRequest,
   HEAD,
   intoSpecBranch,
   markedReady,
-  passedReview,
-  resultFacts,
   specProgress,
 } from "./test-facts.ts";
 import { IMPLEMENT, IN_PROGRESS, PARKED } from "./factory.ts";
@@ -49,7 +45,6 @@ describe("CI failing on a spec's final pull request", () => {
     for (const comments of rounds) {
       const answer = resultsAnswer(finalFacts({ ci: failed, comments, spec: withFix({ state: "MERGED" }) }));
 
-      assert.notEqual(answer.action, "fix-ci");
       assert.ok(!JSON.stringify(answer).includes(IMPLEMENT), answer.reason);
     }
   });
@@ -245,12 +240,4 @@ describe("a run that makes a fix", () => {
       assert.equal(run(pullRequest).action, "refuse", JSON.stringify(pullRequest));
     }
   });
-});
-
-test("a fix's pull request merges on a passing review and a green CI, and closes no ticket its text goes on to name", () => {
-  const facts = resultFacts({ ci: ciRun("success"), comments: [passedReview(HEAD)] }, { headRefName: "agent/fix-100-7", baseRefName: "agent/spec-100" });
-  const body = "Fixes #100 as a whole, not one of its tickets: CI failed on its final pull request, #900.\n\n---\n\nFixes #101's test.";
-  const answer = mergeOrLeave({ ...facts, files: [], changedFiles: 0, mergeSwitch: "", isDraft: true, body, specWork: null, finalPullRequest: null });
-
-  assert.deepEqual(answer.action === "merge" && answer.intoSpec, { spec: 100, ticket: null });
 });

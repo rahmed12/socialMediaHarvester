@@ -9,7 +9,7 @@ import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import { resultsAnswer, whyLeftAlone } from "./results.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { after, afterReviewFacts, branchCommits, ciRun, HEAD, mergeOfMain, NOW, resolvedMerge, resultFacts, REVIEWED, specProgress, squashOf } from "./test-facts.ts";
+import { after, afterReviewFacts, branchCommits, ciRun, HEAD, mergeOfMain, finalFacts, NOW, resolvedMerge, REVIEWED, specProgress, squashOf } from "./test-facts.ts";
 
 const FINDING: Finding = { summary: "Which code for a gone post", severity: "minor", fixed: false, stop: null, answer: "Answer 404." };
 const LEFT = [FINDING];
@@ -53,8 +53,8 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
   };
   const ciResult = () => {
     if (whyLeftAlone(live()) !== null) return;
-    const spec = branches === FINAL ? specProgress(branchCommits(squashOf(801), squashOf(802), mergeOfMain(REVIEWED))) : null;
-    const facts = resultFacts({ now, ci: ciRun(conclusion), spec, labelsAdded, comments }, live());
+    const spec = specProgress(branchCommits(squashOf(801), squashOf(802), mergeOfMain(REVIEWED)));
+    const facts = finalFacts({ now, ci: ciRun(conclusion), spec, labelsAdded, comments }, live());
     act(resultsAnswer(facts));
   };
   const reviewRun = () => {
@@ -140,14 +140,16 @@ describe("findings left again and again", () => {
     });
   }
 
-  test("PERSONS: the first stops, and starts no implementer; one the person starts is reviewed once", () => {
-    const pr = pullRequest(PERSONS, () => LEFT);
+  for (const [name, branches] of Object.entries({ PERSONS, PERSONS_INTO_SPEC })) {
+    test(`${name}: the first stops, and starts no implementer; one the person starts is reviewed once`, () => {
+      const pr = pullRequest(branches, () => LEFT);
 
-    assert.deepEqual(pr.personAdds(REVIEW), [REVIEW]);
-    assert.ok(pr.stopped);
-    assert.deepEqual(pr.personAdds(IMPLEMENT), [IMPLEMENT, REVIEW]);
-    assert.ok(pr.stopped);
-  });
+      assert.deepEqual(pr.personAdds(REVIEW), [REVIEW]);
+      assert.ok(pr.stopped);
+      assert.deepEqual(pr.personAdds(IMPLEMENT), [IMPLEMENT, REVIEW]);
+      assert.ok(pr.stopped);
+    });
+  }
 
   test("FINAL: the first stops, and no further review is asked for", () => {
     const pr = pullRequest(FINAL, () => LEFT);

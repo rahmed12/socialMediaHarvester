@@ -22,6 +22,14 @@ describe("a run that ended on a pull request into a spec's branch", () => {
     }
   });
 
+  test("closes no ticket when the description names none that could be read", () => {
+    const answer = afterRunOnPullRequest({
+      pullRequest: { state: "MERGED", labels: [], baseRefName: "agent/spec-100", body: "Part of #100.", createdAt: "2026-12-23T10:00:00Z" },
+      ticket: null,
+    });
+    assert.equal(answer.action === "start" && answer.close, null);
+  });
+
   test("starts nothing while the pull request is on its way", () => {
     assert.equal(ended({ state: "OPEN", labels: [REVIEW] }).action, "nothing");
   });
@@ -36,7 +44,9 @@ describe("a run that ended on a pull request into a spec's branch", () => {
   });
 
   test("closes neither a closed ticket again nor the spec itself", () => {
-    for (const answer of [ended({}, { state: "CLOSED" }), ended({ body: "Closes #100." }, { number: SPEC })]) {
+    // As agent-fix-spec.yml words it, with the agent's own text after it.
+    const fix = "Fixes #100 as a whole, not one of its tickets: CI failed on its final pull request, #900.\n\n---\n\nFixes #101's test.";
+    for (const answer of [ended({}, { state: "CLOSED" }), ...["Closes #100.", fix].map((body) => ended({ body }, { number: SPEC })), ended({ body: fix })]) {
       assert.equal(answer.action === "start" && answer.close, null);
     }
   });
