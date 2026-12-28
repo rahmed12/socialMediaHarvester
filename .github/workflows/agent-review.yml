@@ -229,10 +229,13 @@ jobs:
             --description "The factory stopped here. Its comment says why" || true
           # First, so the PR never looks idle in between.
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
-          gh pr edit "$PR_NUMBER" --remove-label "agent:review"
+          # Before the trigger: a stop counts as answered only while a step's label is on (isStopped,
+          # decide/run-state.ts), so the other way round a spec's run could take this PR for stopped. A failure ends
+          # the run here, and the finish job stops the PR and says so: going on would leave it looking stopped.
           if jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; then
-            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human" || true
+            gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
           fi
+          gh pr edit "$PR_NUMBER" --remove-label "agent:review"
 
   # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
   claim:

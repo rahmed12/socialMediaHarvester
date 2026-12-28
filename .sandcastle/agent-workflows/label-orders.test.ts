@@ -1,16 +1,17 @@
 // Puts each label a person or another run may change between every two calls of the steps that start a spec's ticket,
-// with those steps as they are and the real decision module: no order builds two tickets at once or loses a stop.
+// and reads the labels between the calls that start a run on its pull request, with those steps as they are and the
+// real decision module: no order builds two tickets at once, loses a stop or makes one up.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IMPLEMENT, IN_PROGRESS, PARKED } from "./decide/factory.ts";
+import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./decide/factory.ts";
 import { mayImplementTicket } from "./decide/may-start.ts";
 import { START_LIMIT } from "./decide/run-state.ts";
 import { nextSpecStep } from "./decide/spec-step.ts";
-import { added, after, FIRST_TICKET, NOW, SECOND_TICKET, specFacts, ticket } from "./decide/test-facts.ts";
+import { added, after, FIRST_TICKET, NOW, pullRequestFor, SECOND_TICKET, specFacts, ticket } from "./decide/test-facts.ts";
 import { stepScript } from "./workflow-step.ts";
 
 /** One label change that is not the step's own, just before its call number `at`; past its last call, once it ended. */
@@ -26,7 +27,7 @@ change() {
 meanwhile() { while read -r at what label; do if [ "$at" = "$1" ]; then change "$what" "$label"; fi; done < plan; }
 gh() {
   case "$1 $2" in
-    "issue view" | "issue edit") ;;
+    "issue view" | "issue edit" | "pr edit") ;;
     "workflow run") echo "$*" >> started; return 0 ;;
     "label create") return 0 ;;
     *) echo "unexpected: gh $*" >&2; return 1 ;;
@@ -36,7 +37,7 @@ gh() {
   meanwhile "$n"
   case "$4" in
     --add-label) change add "$5" ;;
-    --remove-label) change remove "$5" ;;
+    --remove-label) if grep -qx "$5" refused; then return 1; fi; change remove "$5" ;;
     --json) cat labels ;;
     *) return 1 ;;
   esac
@@ -44,21 +45,24 @@ gh() {
 /** More than either step makes. */
 const CALLS = 9;
 
-/** Runs the step on ticket 101 with these labels, all put on over half an hour ago, and these changes meanwhile. */
-function during(script: string, before: string[], plan: Change[], files: Record<string, object>, apart: number) {
+/**
+ * Runs the step on ticket 101 with these labels, all put on over half an hour ago, and these changes meanwhile. GitHub
+ * fails to take the label `refused` off.
+ */
+function during(script: string, before: string[], plan: Change[], files: Record<string, object>, apart: number, refused = "") {
   const root = mkdtempSync(join(tmpdir(), "label-orders-"));
   try {
     const lines = (all: string[]) => all.map((line) => `${line}\n`).join("");
     for (const [name, content] of Object.entries({
-      labels: lines(before), plan: lines(plan.map(({ at, change, label }) => `${at} ${change} ${label}`)), log: "", calls: "", started: "", output: "",
+      labels: lines(before), plan: lines(plan.map(({ at, change, label }) => `${at} ${change} ${label}`)), log: "", refused: lines([refused].filter(Boolean)), calls: "", started: "", output: "",
       ...Object.fromEntries(Object.entries(files).map(([file, json]) => [file, JSON.stringify(json)])),
     })) writeFileSync(join(root, name), content);
     const rest = `for n in $(seq $(($(wc -l < calls) + 1)) ${CALLS + 1}); do meanwhile "$n"; done`;
-    const ran = spawnSync("bash", ["-c", `${GH}\n( ${script}\n)\nstatus=$?\n${rest}\nexit $status`], {
+    const ran = spawnSync("bash", ["-c", `${GH}\n( set -e\n${script}\n)\nstatus=$?\n${rest}\nexit $status`], {
       cwd: root, encoding: "utf8",
-      env: { PATH: process.env.PATH, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"), ISSUE_NUMBER: String(FIRST_TICKET), SPEC: "100", DEFAULT_BRANCH: "main", RUN_URL: "https://github.test/runs/1" },
+      env: { PATH: process.env.PATH, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"), ISSUE_NUMBER: String(FIRST_TICKET), PR_NUMBER: "900", SPEC: "100", DEFAULT_BRANCH: "main", RUN_URL: "https://github.test/runs/1" },
     });
-    assert.equal(ran.status, 0, ran.stderr);
+    assert.equal(ran.status, refused ? 1 : 0, ran.stderr);
     const read = (name: string) => readFileSync(join(root, name), "utf8").split("\n").filter(Boolean);
     assert.ok(read("calls").length <= CALLS);
     const log = read("log").map((line, i) => {
@@ -67,7 +71,7 @@ function during(script: string, before: string[], plan: Change[], files: Record<
     });
     const logged = (what: string) => log.filter(({ change }) => change === what).map(({ label, at }) => ({ label, at }));
     return {
-      output: read("output"), started: read("started"),
+      output: read("output"), started: read("started"), log,
       ticket: ticket(FIRST_TICKET, {
         labels: read("labels"),
         labelsAdded: [...before.map((label) => ({ label, at: after(NOW, -START_LIMIT - 60_000) })), ...logged("add")],
@@ -145,6 +149,38 @@ describe("while a build of a spec's ticket starts", () => {
     assert.match(workflow, /\n {6}action: \$\{\{ steps\.transition\.outputs\.action \|\| steps\.decide\.outputs\.action \}\}\n/);
     assert.match(workflow, /- name: Transition labels\n {8}id: transition\n/);
   });
+});
+
+describe("while a label starts a stopped pull request again", () => {
+  for (const [workflow, label] of [["agent-review.yml", REVIEW], ["agent-implement-pr.yml", IMPLEMENT]]) {
+    const before = [PARKED, label];
+    const start = (refused?: string) =>
+      during(stepScript(workflow, "Transition labels"), before, [], { "history.json": { labels: before } }, 1000, refused).log;
+    /** What the spec's run answers when it reads the labels after each change, the first time before any. */
+    const answers = (log: ReturnType<typeof start>) =>
+      [...log.keys(), log.length].flatMap((count) => {
+        const changes = log.slice(0, count);
+        const on = changes.reduce((labels, { change, label }) => (change === "add" ? [...labels, label] : labels.filter((name) => name !== label)), before);
+        const labelsAdded = [...added(PARKED, label), ...changes.filter(({ change }) => change === "add")];
+        const first = pullRequestFor(FIRST_TICKET, { labels: on, labelsAdded });
+        const waiting = ticket(SECOND_TICKET, { blockedBy: [{ number: FIRST_TICKET, state: "OPEN" }] });
+        return [ticket(SECOND_TICKET), waiting].map((second) => {
+          const { action } = nextSpecStep(specFacts({ tickets: [ticket(FIRST_TICKET), second], pullRequestsIntoBranch: [first] }));
+          return `${action} at ${on.join(" and ")}`;
+        });
+      });
+
+    test(`${workflow}: it never counts as stopped in between, nor when the stop's label can't come off`, () => {
+      const holds = (log: ReturnType<typeof start>, expected: string[]) => {
+        assert.deepEqual(answers(log).filter((answer) => !answer.startsWith("nothing ")), []);
+        assert.deepEqual(log.map(({ change, label }) => `${change} ${label}`), expected);
+      };
+
+      holds(start(), [`add ${IN_PROGRESS}`, `remove ${PARKED}`, `remove ${label}`]);
+      // The step fails with all three on, and the finish job stops the pull request with a comment.
+      holds(start(PARKED), [`add ${IN_PROGRESS}`]);
+    });
+  }
 });
 
 describe("while the spec's run starts a ticket, or gives up on one,", () => {
