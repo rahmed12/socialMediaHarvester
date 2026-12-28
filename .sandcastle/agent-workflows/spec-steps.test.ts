@@ -1,108 +1,8 @@
-// Runs the steps and scripts that take a spec from one ticket to the next, in bash with a stand-in `gh` and the real
-// decision module: that every fact it asks for is read, and which labels, comments and runs follow.
+// Runs what takes a spec from one ticket to the next: which facts are read, and which labels, comments and runs follow.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { AT, labelled, labels, LATER, off, on, pullRequest, run, spec, type Test, ticket, TIP } from "./spec-github.ts";
 import { stepScript } from "./workflow-step.ts";
-
-const repository = fileURLToPath(new URL("../../", import.meta.url));
-const TIP = "c0ffee0000000000000000000000000000000000";
-const MAIN = "1111111000000000000000000000000000000000";
-const AT = "2026-12-23T10:00:00Z";
-const LATER = "2026-12-23T11:00:00Z";
-
-/** Logs each call that changes something, unless it has an answer, and answers the reads by what their arguments contain; `gh` fails on any other, and on FAILS. */
-const GH = `#!/usr/bin/env node
-const { readFileSync, appendFileSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
-const args = process.argv.slice(2);
-const line = args.join(" ");
-const root = process.env.RUNNER_TEMP;
-if (process.env.FAILS && line.includes(process.env.FAILS)) process.exit(1);
-const answers = JSON.parse(readFileSync(root + "/answers.json", "utf8"));
-const key = Object.keys(answers).find((part) => line.includes(part));
-if (key !== undefined) {
-  const jq = args.indexOf("--jq");
-  const run = spawnSync("jq", ["-r", jq >= 0 ? args[jq + 1] : "."], { input: JSON.stringify(answers[key]), encoding: "utf8" });
-  process.stdout.write(run.stdout);
-  process.stderr.write(run.stderr);
-  process.exit(run.status);
-}
-if (args[0] === "label") process.exit(0);
-if (!/^((pr|issue) (edit|comment|close|create) |workflow run |api --method POST )/.test(line)) { console.error("unexpected: gh " + line); process.exit(1); }
-const body = args.indexOf("--body-file");
-if (body >= 0) appendFileSync(root + "/comments", readFileSync(args[body + 1]));
-const said = args.indexOf("--comment");
-if (said >= 0) appendFileSync(root + "/comments", args[said + 1]);
-appendFileSync(root + "/calls", line.replace(/ --(body-file|comment) [^]*/, "") + "\\n");
-`;
-
-type Test = { after: (fn: () => void) => void };
-
-function run(t: Test, script: string, answers: Record<string, unknown>, { files = {}, env = {} }: { files?: Record<string, unknown>; env?: Record<string, string> } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "spec-steps-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const [name, content] of Object.entries({ ...files, "answers.json": answers })) writeFileSync(join(root, name), JSON.stringify(content));
-  writeFileSync(join(root, "gh"), GH);
-  chmodSync(join(root, "gh"), 0o755);
-  const { status, stdout, stderr } = spawnSync("bash", ["-c", script], {
-    cwd: repository,
-    encoding: "utf8",
-    env: {
-      PATH: `${root}:${process.env.PATH}`,
-      RUNNER_TEMP: root,
-      GITHUB_OUTPUT: join(root, "output"),
-      GITHUB_SHA: MAIN,
-      GH_REPO: "o/r",
-      GH_TOKEN: "pat",
-      DEFAULT_BRANCH: "main",
-      RUN_URL: "https://github.test/runs/1",
-      SPEC: "100",
-      ...env,
-    },
-  });
-  const read = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8") : "");
-  return { status, stdout, stderr, read, calls: read("calls").split("\n").filter(Boolean), comments: read("comments") };
-}
-
-const labels = (...names: string[]) => ({ nodes: names.map((name) => ({ name })) });
-const labelled = (...names: string[]) => ({ nodes: names.map((name) => ({ createdAt: AT, label: { name } })) });
-
-/** A ticket as GitHub's GraphQL answers it. */
-const ticket = (number: number, more: object = {}) => ({
-  number, state: "OPEN", labels: labels(), blockedBy: { nodes: [] },
-  reopenings: { nodes: [] }, unlabelings: { nodes: [] }, labelings: { nodes: [] }, ...more,
-});
-
-/** What GitHub says of spec 100. */
-function spec({ tickets = [ticket(101)], on = ["agent:implement-spec"], tip = TIP as string | null, into = [] as object[], events = {} } = {}): Record<string, unknown> {
-  return {
-    "query($owner: String!, $repo: String!, $n: Int!, $branch": {
-      data: {
-        repository: {
-          defaultBranchRef: { name: "main" },
-          ref: tip && { target: { oid: tip } },
-          pullRequests: { nodes: [] },
-          issue: {
-            number: 100, state: "OPEN", labels: labels(...on), comments: { nodes: [] },
-            subIssues: { totalCount: tickets.length, nodes: tickets },
-          },
-        },
-      },
-    },
-    "compare/main...agent/spec-100": { ahead_by: 3 },
-    "pr list --base agent/spec-100": into,
-    ...events,
-  };
-}
-
-const pullRequest = (more: object = {}) => ({
-  number: 900, state: "OPEN", headRefName: "agent/issue-101-1", labels: [], body: "Closes #101.", createdAt: AT, closedAt: null, isCrossRepository: false, ...more,
-});
 
 const READ = `.github/actions/spec-facts/read-spec 100 "$RUNNER_TEMP/facts.json"`;
 
@@ -201,9 +101,6 @@ const specRun = (t: Test, github: Record<string, unknown>, env = {}) =>
     { "issue view 101": { labels: [] }, ...github },
     { env },
   );
-
-const off = (kind: string, number: number, ...names: string[]) => names.map((label) => `${kind} edit ${number} --remove-label ${label}`);
-const on = (kind: string, number: number, label: string) => `${kind} edit ${number} --add-label ${label}`;
 
 test("the next ticket gets agent:implement, off first, so a label left by a lost run starts one too", (t) => {
   const built = specRun(t, spec());
