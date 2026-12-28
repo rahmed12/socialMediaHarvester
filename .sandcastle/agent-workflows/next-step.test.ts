@@ -101,6 +101,14 @@ test("failed CI goes to the implementer in a comment from the maintainer's accou
   assert.match(run.comments, /^Try 2 of 3: CI failed\.\n\nthe log\n/);
 });
 
+test("a stop's reason comes from github-actions[bot], as the last status the spec quotes, and only CI's log from the maintainer's account", (t) => {
+  const run = act(t, { action: "stop", failedRun: 7, reason: "All 3 tries are used up." }, { "failing-log.md": "the log\n" });
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.calls.slice(-2), ["pat: pr comment 900", "actions: pr comment 900"]);
+  assert.match(run.comments, /the log\n[^]*Review stopped for a person[^]*All 3 tries are used up\.\n$/);
+});
+
 test("one a person took over, or merged, keeps its labels", (t) => {
   assert.deepEqual(act(t, { action: "nothing", reason: "Left." }).calls, ["actions: pr comment 900"]);
   assert.deepEqual(act(t, { action: "nothing", reason: "Merged." }, { "pr.json": { state: "MERGED" } }).calls, []);

@@ -771,13 +771,17 @@ jobs:
           esac
           is_draft || gh pr ready --undo "$PR_NUMBER"
           came_off="$(.github/actions/labels/stop-for-a-person "$PR_NUMBER")"
+          # The log on its own and first: the spec quotes the last comment by github-actions[bot] as why this stopped.
+          if [ -s "$log" ]; then
+            { printf 'The failing part of CI:\n\n'; cat "$log"; } > "$RUNNER_TEMP/said.md"
+            say
+          fi
           {
             printf 'Review stopped for a person — [logs](%s).\n\n' "$RUN_URL"
             jq -r .reason "$answer"
             if [ -n "$came_off" ]; then printf '\n%s\n' "$came_off"; fi
-            if [ -s "$log" ]; then echo ""; cat "$log"; fi
           } > "$RUNNER_TEMP/said.md"
-          say
+          GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"
 
       - name: Stop for a person when no decision was made
         # Only when the steps above broke, so nobody said what the run came to.
