@@ -58,11 +58,12 @@ if [ "$(jq '.data.repository.ref != null' "$RUNNER_TEMP/spec.json")" = true ]; t
 fi
 
 # Read by their base, not through each ticket: GitHub links a ticket only to a pull request into the default branch.
-# One from another repository could name any ticket, so it says nothing here.
+# One from another repository keeps the final one waiting too, but could name any ticket, so its description says nothing.
 gh pr list --base "$branch" --state all --limit 500 \
-  --json number,state,headRefName,labels,body,createdAt,closedAt,isCrossRepository \
-  --jq 'map(select(.isCrossRepository | not)
-            | {number, state, headRefName, labels: [.labels[].name], body, createdAt, closedAt})' > "$RUNNER_TEMP/into-branch.json"
+  --json number,state,headRefName,headRepositoryOwner,labels,body,createdAt,closedAt,isCrossRepository \
+  --jq 'map({number, state, labels: [.labels[].name], createdAt, closedAt,
+             headRefName: ((if .isCrossRepository then "\(.headRepositoryOwner.login // "gone"):" else "" end) + .headRefName),
+             body: (if .isCrossRepository then "" else .body end)})' > "$RUNNER_TEMP/into-branch.json"
 # When each label went on says whether a run on an open one was lost.
 : > "$RUNNER_TEMP/labels-added.jsonl"
 for number in $(jq '.[] | select(.state == "OPEN") | .number' "$RUNNER_TEMP/into-branch.json"); do

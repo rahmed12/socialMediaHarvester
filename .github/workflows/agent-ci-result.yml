@@ -1,9 +1,9 @@
 name: Agent — Act On A Pull Request's CI Result
 
-# On a spec's final pull request: gets a failed CI run fixed, marks it ready
-# once CI has passed and nothing of the spec is open, and then merges it, if
-# all of it is small and safe, or leaves it to a person, saying why. No agent
-# runs here.
+# Acts on no pull request any more: a ticket's own runs start what follows, and
+# a spec's own run waits for the CI of its final one (agent-implement-spec.yml).
+# The `left-alone` question says so on every run, and the steps after it are
+# skipped. What is below goes once the new way has been proven (#291).
 #
 # WHAT TRIGGERS IT
 #   A ticket's pull request, a single one's or one into a spec's branch, is
@@ -263,7 +263,7 @@ jobs:
           echo "factory-pull-request=$factory_pull_request" >> "$GITHUB_OUTPUT"
 
       - name: Read the pull request's history, which the round count is read from
-        if: env.PR_NUMBER != ''
+        if: steps.pr.outputs.factory-pull-request == 'true'
         uses: ./.github/actions/pull-request-history
         with:
           pull-request: ${{ env.PR_NUMBER }}
@@ -275,7 +275,7 @@ jobs:
         # Every ticket, and every pull request into the spec's branch, a
         # fork's too: any open one keeps this a draft. And the commits it takes
         # to its base, where a merge an agent made needs a review.
-        if: env.PR_NUMBER != ''
+        if: steps.pr.outputs.factory-pull-request == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -324,15 +324,11 @@ jobs:
 
       - name: Decide what happens next
         id: decide
+        if: steps.pr.outputs.factory-pull-request == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -z "$PR_NUMBER" ]; then
-            echo "No pull request in this repository for this CI run, so nothing to do."
-            echo "action=nothing" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           head="$(jq -r .head "$RUNNER_TEMP/pr.json")"
           base="$(jq -r .baseRefName "$RUNNER_TEMP/pr.json")"
           # When each side last moved: a wait on a conflict is timed from these and when the pull request opened.
@@ -415,6 +411,7 @@ jobs:
 
       - name: Act on the decision
         id: act
+        if: steps.pr.outputs.factory-pull-request == 'true'
         # Every comment but a CI failure's (fix-spec) is tagged, so the
         # implementer leaves it out of what it reads; that one is what it reads.
         env:

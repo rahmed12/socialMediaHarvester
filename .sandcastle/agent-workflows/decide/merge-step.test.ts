@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { IMPLEMENT, IN_PROGRESS, MERGE, PARKED, REVIEW } from "./factory.ts";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
 import { afterMergeRun, type MergeRunFacts, type MergeStepFacts, nextMergeStep } from "./merge-step.ts";
-import { added, after, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
+import { added, after, CI_URL, ciRun, FIRST_TICKET, HEAD, NOW, pullRequestFor, specFacts, ticket } from "./test-facts.ts";
 
 const EARLIER_COMMIT = "1111111000000000000000000000000000000000";
 
@@ -17,6 +17,7 @@ function facts(overrides: Partial<MergeStepFacts> = {}, pullRequest: Partial<Mer
     refused: 0,
     labelsAdded: added(MERGE),
     defaultBranch: "main",
+    spec: null,
     pullRequest: {
       state: "OPEN",
       head: HEAD,
@@ -208,6 +209,39 @@ describe("whose pull request it is", () => {
     assert.equal(action({}, { state: "MERGED" }), "nothing");
     assert.equal(action({}, { state: "CLOSED" }), "nothing");
     assert.equal(action({}, { labels: [] }), "nothing");
+  });
+});
+
+describe("a spec's final pull request", () => {
+  const FINAL = { headRefName: "agent/spec-100" };
+  const spec = specFacts({ tickets: [ticket(FIRST_TICKET, { state: "CLOSED" })], pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { state: "MERGED" })] });
+
+  test("merges once CI passed and nothing of the spec is open", () => {
+    assert.equal(action({ spec }, FINAL), "merge");
+  });
+
+  test("with something of the spec open is turned away, whoever added the label and whatever CI says", () => {
+    const open = [
+      specFacts({ tickets: [ticket(FIRST_TICKET)] }),
+      specFacts({ tickets: spec.tickets, pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { headRefName: "someone:my-fix" })] }),
+    ];
+    for (const approved of [null, HEAD]) {
+      for (const ci of [null, ciRun("success")]) for (const one of open) assert.equal(action({ approved, ci, spec: one }, FINAL), "decline");
+    }
+    assert.match(nextMergeStep(facts({ spec: open[0] }, FINAL)).reason, /still has open: ticket #101\..*Add `agent:merge` again/);
+    assert.match(nextMergeStep(facts({ spec: open[1] }, FINAL)).reason, /still has open: pull request #900 into its branch\./);
+  });
+
+  test("a commit pushed after the factory asked for the merge stops it, without advice to have it reviewed", () => {
+    const step = nextMergeStep(facts({ approved: EARLIER_COMMIT, spec }, FINAL));
+
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /c0ffee0 was pushed after CI passed on 1111111/);
+    assert.doesNotMatch(step.reason, /agent:review/);
+  });
+
+  test("with agent:merge added after a stop and taken off again is called off, and starts nothing", () => {
+    assert.equal(action({ labelsAdded: added(PARKED, MERGE), spec }, { ...FINAL, labels: [] }), "nothing");
   });
 });
 

@@ -5,10 +5,11 @@
 // reason out. Node runs it with no packages.
 import { isTheFactorysToChange } from "./chain.ts";
 import { ciOnHead, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
+import { stillOpen } from "./final-pull-request.ts";
 import { IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
 import type { ResultPullRequest } from "./results.ts";
 import type { JobResult } from "./review-run.ts";
-import { specOfBranch } from "./spec-step.ts";
+import { type SpecFacts, specOfBranch } from "./spec-step.ts";
 
 export interface MergeStepFacts extends WaitFacts {
   /**
@@ -21,6 +22,8 @@ export interface MergeStepFacts extends WaitFacts {
   /** Every label ever added, oldest first. */
   labelsAdded: PullRequestHistory["labelsAdded"];
   defaultBranch: string;
+  /** The spec whose final pull request this is, read again on each look; null on any other. */
+  spec: Pick<SpecFacts, "spec" | "tickets" | "pullRequestsIntoBranch"> | null;
   pullRequest: Pick<
     ResultPullRequest,
     "state" | "head" | "headRefName" | "baseRefName" | "isCrossRepository" | "mergeable" | "labels"
@@ -32,7 +35,8 @@ export interface MergeStepFacts extends WaitFacts {
  * `unpark`: take `needs-a-human` off, which the maintainer's label answers, then ask again. One on after that is a new stop.
  * `merge`: merge `commit` and nothing else; `reason` is for after it.
  * `stop`: `needs-a-human`, with the reason.
- * `decline`: not one this step merges, or an agent is on it; the label comes off and a comment says why.
+ * `decline`: not one this step merges, or an agent is on it, or its spec still has something open; the label comes off and
+ * a comment says why.
  * `nothing`: closed, merged or called off meanwhile.
  */
 export type MergeStep =
@@ -63,6 +67,7 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
 
   const head = short(pr.head);
   if (approved !== null && pr.head !== approved) {
+    if (facts.spec) return stop(`${head} was pushed after CI passed on ${short(approved)}, so nothing was merged.`);
     return stop(
       `${head} was pushed after the review of ${short(approved)}, so nobody reviewed it and nothing was merged. ` +
         `Add \`${REVIEW}\` for a fresh review.`,
@@ -89,7 +94,7 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
 
 const stop = (reason: string): MergeStep => ({ action: "stop", reason });
 
-function whyDeclined({ pullRequest: pr, defaultBranch }: MergeStepFacts): string | null {
+function whyDeclined({ pullRequest: pr, defaultBranch, spec }: MergeStepFacts): string | null {
   // `needs-a-human` doesn't count here: nextMergeStep asks whether `agent:merge` answers it.
   const notTheFactorys = whyNotTheFactorys({ ...pr, labels: pr.labels.filter((label) => label !== PARKED) });
   if (notTheFactorys) return `${notTheFactorys} Merge it yourself.`;
@@ -98,6 +103,8 @@ function whyDeclined({ pullRequest: pr, defaultBranch }: MergeStepFacts): string
   }
   const agent = [IN_PROGRESS, ...LOOP_LABELS].find((label) => pr.labels.includes(label));
   if (agent) return `It has \`${agent}\`, so something is still working on it. Add \`${MERGE}\` again when it has finished.`;
+  const open = spec && stillOpen({ tickets: spec.tickets, pullRequests: spec.pullRequestsIntoBranch });
+  if (open) return `Spec #${spec.spec.number} still has open: ${open}. Add \`${MERGE}\` again when nothing of it is open.`;
   return null;
 }
 

@@ -241,15 +241,31 @@ describe("a finished spec", () => {
     assert.deepEqual(step, { action: "open-pr", reason: "Every ticket of spec #100 is closed." });
   });
 
-  test("a finished spec whose pull request is open changes nothing on a rerun", () => {
+  test("a finished spec whose pull request is open goes on with that one", () => {
     const step = nextSpecStep(
       specFacts({ tickets: finished, newestPullRequest: { number: PULL_REQUEST, state: "OPEN" } }),
     );
 
     assert.deepEqual(step, {
-      action: "nothing",
+      action: "finish",
+      pullRequest: PULL_REQUEST,
       reason: "Every ticket of spec #100 is closed, and its pull request #900 is open.",
     });
+  });
+
+  test("one opened already waits for a person's pull request into the spec's branch too, a fork's included", () => {
+    for (const headRefName of ["my-fix", "someone:my-fix"]) {
+      const step = nextSpecStep(
+        specFacts({
+          tickets: finished,
+          newestPullRequest: { number: PULL_REQUEST, state: "OPEN" },
+          pullRequestsIntoBranch: [pullRequestFor(FIRST_TICKET, { number: 805, headRefName, body: "", labels: [] })],
+        }),
+      );
+
+      assert.equal(step.action, "stop");
+      assert.match(step.reason, /waits for open ones into agent\/spec-100: #805/);
+    }
   });
 
   test("a finished spec whose pull request merged changes nothing", () => {

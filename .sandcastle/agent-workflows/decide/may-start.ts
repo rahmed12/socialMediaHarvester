@@ -35,8 +35,8 @@ function noLongerAsked(label: string, facts: Labelled): StartAnswer | null {
 }
 
 const ASK_FOR_A_CHANGE =
-  "To have something changed, comment on its ticket saying what is wrong, then reopen the ticket, or tell Claude in a " +
-  "chat session. The change arrives as a small pull request of its own.";
+  `To have something changed, comment on its ticket saying what is wrong, then reopen the ticket and put \`${IMPLEMENT_SPEC}\` on the spec ` +
+  "if it is off, or tell Claude in a chat session. The change arrives as a small pull request of its own.";
 
 const INTO_THE_DEFAULT_BRANCH =
   "Built here, the ticket would go into the default branch, without the code of the spec's other tickets.";

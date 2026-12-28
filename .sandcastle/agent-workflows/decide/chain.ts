@@ -30,6 +30,9 @@ export const isTheFactorysToChange = (pr: { headRefName: string; isCrossReposito
 /** Why the workflows that react to CI results and conflicts leave such a pull request alone. */
 export const LEFT_TO_ITS_OWN_RUNS = "It is a ticket's: each run on it starts the next, or stops for a person.";
 
+/** Why they leave a spec's final one alone too. */
+export const LEFT_TO_ITS_SPEC = "It is a spec's final one: the spec's own run waits for its CI, and a conflict is a person's to settle.";
+
 /** How often the pull request was sent to review since it last got `needs-a-human`. */
 export const triesUsed = (history: Pick<PullRequestHistory, "labelsAdded">): number => startsSinceStop(history, REVIEW);
 

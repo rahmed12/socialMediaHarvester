@@ -9,9 +9,10 @@ name: Agent — Merge A Pull Request
 #   the points, the risk or the files.
 #
 #   agent-review.yml asks for a merge the same way once a small, safe pull
-#   request, or any into a spec's branch, passed, but names the commit: it puts the label on with
+#   request, or any into a spec's branch, passed, and agent-implement-spec.yml
+#   once a small, safe spec's final one did, but they name the commit: it puts the label on with
 #   GITHUB_TOKEN, which starts nothing, and starts this workflow with the
-#   commit. Only that commit may merge, since nobody reviewed a later one. The
+#   commit. Only that commit may merge, since nobody checked a later one. The
 #   label alone can't say whose it is: FACTORY_PAT acts as the maintainer.
 #
 # WHAT IT DOES
@@ -26,7 +27,9 @@ name: Agent — Merge A Pull Request
 #
 #   It waits for CI only, never for an agent. When a look finds
 #   `agent:in-progress`, `agent:review` or `agent:implement`, `agent:merge`
-#   comes off with a comment to add it again once the agent has finished.
+#   comes off with a comment to add it again once the agent has finished. The
+#   same on a spec's final pull request while a ticket of the spec, or a pull
+#   request into its branch, is open.
 #
 #   The maintainer's label answers a `needs-a-human` that was there before it,
 #   which comes off at the first look. One that goes on after `agent:merge` is a
@@ -121,7 +124,10 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
+          sparse-checkout: |
+            .github/actions/render-issue
+            .github/actions/spec-facts
+            .sandcastle/agent-workflows/decide
 
       # The decision module needs Node 22.18 or later, and none of the factory's packages.
       - name: Setup Node.js 22
@@ -140,6 +146,15 @@ jobs:
           ci="$RUNNER_TEMP/ci.json"
           answer="$RUNNER_TEMP/next.json"
           added="$RUNNER_TEMP/labels-added.json"
+          spec_facts="$RUNNER_TEMP/spec-facts.json"
+
+          # Of a spec's final pull request: what of the spec is open. `null` on any other.
+          read_spec() {
+            local spec
+            echo null > "$spec_facts"
+            spec="$(node .sandcastle/agent-workflows/decide/cli.ts spec-of-branch "$(jq -r .headRefName "$pr")")" || return 1
+            [ -z "$spec" ] || .github/actions/spec-facts/read-spec "$spec" "$spec_facts"
+          }
 
           # `&&` throughout: `set -e` is off inside a function an `if` calls.
           read_pull_request() {
@@ -153,7 +168,8 @@ jobs:
                           {commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end),
                            startedAt: .run_started_at, url: .html_url} end' > "$ci" &&
               gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events" \
-                --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' | jq -s . > "$added"
+                --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' | jq -s . > "$added" &&
+              read_spec
           }
 
           # A draft can't be merged, and the implementer opens drafts.
@@ -197,10 +213,10 @@ jobs:
             else
               unknown_since=""
             fi
-            jq -n --slurpfile pr "$pr" --slurpfile ci "$ci" --slurpfile added "$added" --arg now "$now" --arg headSince "$head_since" \
+            jq -n --slurpfile pr "$pr" --slurpfile ci "$ci" --slurpfile added "$added" --slurpfile spec "$spec_facts" --arg now "$now" --arg headSince "$head_since" \
               --arg unknownSince "$unknown_since" --argjson refused "$refused" --arg defaultBranch "$DEFAULT_BRANCH" --arg approved "$APPROVED" \
               '{$now, $headSince, unknownSince: (if $unknownSince == "" then null else $unknownSince end),
-                approved: (if $approved == "" then null else $approved end), $refused, $defaultBranch, labelsAdded: $added[0], pullRequest: $pr[0], ci: $ci[0]}' \
+                approved: (if $approved == "" then null else $approved end), $refused, $defaultBranch, labelsAdded: $added[0], spec: $spec[0], pullRequest: $pr[0], ci: $ci[0]}' \
               | node .sandcastle/agent-workflows/decide/cli.ts merge-step > "$answer"
             action="$(jq -r .action "$answer")"
             # Once each: a wait asks every half minute.
@@ -320,9 +336,8 @@ jobs:
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/report.md"
 
       - name: Always take agent:merge off
-        # After the stop, so agent-ci-result.yml and agent-check-conflicts.yml never see
-        # a stopped pull request without `needs-a-human`. With `agent:merge`
-        # off, adding it again starts a new run.
+        # After the stop, so nothing sees a stopped pull request without
+        # `needs-a-human`. With `agent:merge` off, adding it again starts a new run.
         if: always()
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}

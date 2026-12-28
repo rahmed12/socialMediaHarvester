@@ -3,7 +3,7 @@
 // review's result, CI's, the commit each is for, the rounds used and how long
 // it has waited. No GitHub calls: plain data in, an action and its reason
 // out. Node runs it with no packages.
-import { isTheFactorysToChange, LEFT_TO_ITS_OWN_RUNS } from "./chain.ts";
+import { isTheFactorysToChange, LEFT_TO_ITS_OWN_RUNS, LEFT_TO_ITS_SPEC } from "./chain.ts";
 import { type CiResult, FAILING } from "./ci-wait.ts";
 import {
   draftMarker,
@@ -32,6 +32,7 @@ import {
 import { owedReview, type SpecProgress, stillOpen } from "./final-pull-request.ts";
 import { nextFix } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayReview } from "./may-start.ts";
+import { specOfBranch } from "./spec-step.ts";
 
 export interface ResultPullRequest {
   number: number;
@@ -222,7 +223,7 @@ function ready(facts: ResultFacts, reason: string): ResultStep {
 export function factoryPullRequests(
   pullRequests: (Parameters<typeof whyLeftAlone>[0] & { number: number })[],
 ): number[] {
-  return pullRequests.filter((pr) => whyLeftAlone(pr) === null).map((pr) => pr.number);
+  return pullRequests.filter((pr) => whyNotActedOn(pr) === null).map((pr) => pr.number);
 }
 
 /** The answers that make any pull request a draft again, whoever marked it ready: the failing ones. */
@@ -247,7 +248,12 @@ export function resultsAnswer(facts: ResultFacts): ResultStep & { draft: boolean
   return { ...step, draft, passed: bothPassed(step) };
 }
 
-/** Why agent-ci-result.yml leaves the pull request alone, or null when it acts on it. */
+/** Asked before anything else: a spec's final one is its spec's own run's (final-step.ts), so nothing is left to act on here. */
+export function whyNotActedOn(pr: Parameters<typeof whyLeftAlone>[0]): string | null {
+  return specOfBranch(pr.headRefName) !== null ? LEFT_TO_ITS_SPEC : whyLeftAlone(pr);
+}
+
+/** Why the rest of this module leaves the pull request alone, or null when it does not. */
 export function whyLeftAlone(pr: Pick<ResultPullRequest, "state" | "headRefName" | "baseRefName" | "isCrossRepository" | "labels">) {
   if (pr.state !== "OPEN") return `The pull request is ${pr.state.toLowerCase()}.`;
   if (isTheFactorysToChange(pr)) return LEFT_TO_ITS_OWN_RUNS;

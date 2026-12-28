@@ -29,12 +29,13 @@ export interface Ticket extends Labelled {
   lastUnparkedAt: string | null;
 }
 
-/** A pull request from this repository into the spec's branch, whoever opened it. */
+/** A pull request into the spec's branch, whoever opened it. */
 export interface PullRequestIntoBranch extends Labelled {
   number: number;
   state: PullRequestState;
+  /** With the owner before it, `owner:branch`, when it is in another repository, so it is never taken for the factory's. */
   headRefName: string;
-  /** Its description, which names its ticket: ticketNamedIn. */
+  /** Its description, which names its ticket: ticketNamedIn. Empty for one from another repository, which could name any. */
   body: string;
   createdAt: string;
   /** When it was closed or merged; null while it is open. */
@@ -75,7 +76,10 @@ export type SpecStep =
    * labelling it again. `stopped`: where the factory's last comment says why each ticket stopped.
    */
   | { action: "stop"; reason: string; todo: string; stopped?: Stopped[] }
-  | { action: "open-pr"; reason: string };
+  /** Open the final pull request, then go on as with `finish`. */
+  | { action: "open-pr"; reason: string }
+  /** Wait for CI on the open final pull request, then mark it ready: final-step.ts. */
+  | { action: "finish"; pullRequest: number; reason: string };
 
 /** Where a ticket's `needs-a-human` is: on its pull request, or on the ticket when none is open. */
 type Stopped = { kind: "pr" | "issue"; number: number };
@@ -181,7 +185,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
         ticket: ticket.number,
         pullRequest: pullRequest.number,
         reason: `#${ticket.number}'s pull request #${pullRequest.number} carries ${PARKED}, so its ticket waits for a person too.`,
-        todo: `${restart(pullRequest)} This ticket closes when that merges.`,
+        todo: `${howToRestart(pullRequest)} This ticket closes when that merges.`,
       };
     }
     if (pullRequest?.state === "CLOSED" && !ticket.labels.includes(PARKED) && !askedForAgain(ticket, pullRequest)) {
@@ -212,7 +216,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const reason = `${specName} has ${count} and none can be built: ${whyNone}.`;
     const onPullRequests = inOrder.flatMap(({ pullRequest: pr }) => (pr?.state === "OPEN" && pr.labels.includes(PARKED) ? [pr] : []));
     const onTickets = inOrder.flatMap(({ ticket, pullRequest: pr }) => (pr?.state !== "OPEN" && ticket.labels.includes(PARKED) ? [ticket.number] : []));
-    const todo = onPullRequests.map(restart);
+    const todo = onPullRequests.map(howToRestart);
     if (onTickets.length > 0) todo.push(`Take \`${PARKED}\` off ${onTickets.map((n) => `#${n}`).join(", ")} to have it built again.`);
     if (todo.length === 0) todo.push("Settle what holds them back.");
     const stopped = [
@@ -222,19 +226,15 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     return { action: "stop", reason, todo: todo.join(" "), stopped };
   }
   const allClosedReason = `Every ticket of spec #${facts.spec.number} is closed`;
-  // Once opened, the spec's one pull request is the person's: a closed one
-  // stays closed until they reopen it.
-  if (facts.newestPullRequest) {
-    const { number, state } = facts.newestPullRequest;
-    if (state === "CLOSED") {
-      const reason = `${allClosedReason}, and its pull request #${number} was closed without merging.`;
-      const todo = `Reopen #${number} if you still want it.`;
-      return { action: "stop", reason, todo };
-    }
-    return {
-      action: "nothing",
-      reason: `${allClosedReason}, and its pull request #${number} is ${state.toLowerCase()}.`,
-    };
+  const final = facts.newestPullRequest;
+  // A closed one stays closed until a person reopens it.
+  if (final?.state === "CLOSED") {
+    const reason = `${allClosedReason}, and its pull request #${final.number} was closed without merging.`;
+    const todo = `Reopen #${final.number} if you still want it.`;
+    return { action: "stop", reason, todo };
+  }
+  if (final?.state === "MERGED") {
+    return { action: "nothing", reason: `${allClosedReason}, and its pull request #${final.number} is merged.` };
   }
   const intoBranch = facts.pullRequestsIntoBranch.filter((pr) => pr.state === "OPEN");
   if (intoBranch.length > 0) {
@@ -244,6 +244,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
     const todo = "Merge or close each: they are left to you.";
     return { action: "stop", reason, todo };
   }
+  if (final) return { action: "finish", pullRequest: final.number, reason: `${allClosedReason}, and its pull request #${final.number} is open.` };
   if (facts.commitsAheadOfDefault === 0) {
     const reason = `${allClosedReason}, and ${branch} has no commits to open a pull request with.`;
     const todo = "Reopen the tickets still to be built. If they were built elsewhere, close the spec.";
@@ -253,7 +254,7 @@ export function nextSpecStep(facts: SpecFacts): SpecStep {
 }
 
 /** Which label starts a stopped pull request again; the factory merges none of a person's. */
-const restart = ({ number, headRefName }: PullRequestIntoBranch): string =>
+const howToRestart = ({ number, headRefName }: PullRequestIntoBranch): string =>
   headRefName.startsWith(FACTORY_BRANCH_PREFIX)
     ? `Add \`${MERGE}\` to #${number} after a merge problem, or \`${IMPLEMENT}\` or \`${REVIEW}\` after a review problem.`
     : `Merge #${number} yourself, or add \`${IMPLEMENT}\` or \`${REVIEW}\` to it.`;

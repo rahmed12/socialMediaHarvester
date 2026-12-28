@@ -156,7 +156,7 @@ function everyWayOnWorks(it: Underway, what: string) {
   assert.ok(it.add("agent:merge"));
   const { labels, labelsAdded } = it.state();
   const step = (labels: string[]) => nextMergeStep({
-    now: NOW, headSince: NOW, unknownSince: null, approved: null, refused: 0, defaultBranch: "main", labelsAdded,
+    now: NOW, headSince: NOW, unknownSince: null, approved: null, refused: 0, spec: null, defaultBranch: "main", labelsAdded,
     ci: { commit: HEAD, conclusion: "success", startedAt: NOW, url: "https://github.test/runs/2" },
     pullRequest: { state: "OPEN", head: HEAD, headRefName: "agent/issue-101-1", baseRefName: "main", isCrossRepository: false, mergeable: "MERGEABLE", labels },
   });

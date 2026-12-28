@@ -29,7 +29,13 @@ name: Agent — Implement A Spec
 #     create-tickets a spec without tickets: an agent writes them by the
 #                    `to-tickets` skill's rules, and `publish-tickets` checks
 #                    and creates them as the spec's sub-issues
-#     open-pr        every ticket is closed: the final pull request
+#     open-pr,       every ticket is closed: the final pull request, opened as
+#     finish         a draft, or the one that is open. `final-pull-request`
+#                    waits for its CI, marks it ready, and asks for its merge
+#                    or leaves it to the maintainer, with why. Then the spec's
+#                    label comes off: the factory has finished with it. Failed
+#                    CI or a conflict stops the pull request at
+#                    `needs-a-human`, and no agent tries to fix it.
 #     stop           nothing can go on: the label comes off, and a comment
 #                    says why
 #     built-by-hand  something else works on the spec: a comment, once
@@ -107,6 +113,8 @@ jobs:
       mode: ${{ steps.decide.outputs.mode }}
       reason: ${{ steps.decide.outputs.reason }}
       sub-issue-limit: ${{ steps.decide.outputs.sub-issue-limit }}
+      # The final pull request's number, on `open-pr` and `finish`.
+      final: ${{ steps.act.outputs.final }}
 
     steps:
       - name: Checkout the decision module and the scripts
@@ -147,6 +155,7 @@ jobs:
           echo "::notice title=Spec #${SPEC}: $(jq -r .action "$RUNNER_TEMP/step.json")::$(jq -r .reason "$RUNNER_TEMP/step.json")"
 
       - name: Carry out the next step
+        id: act
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -204,6 +213,9 @@ jobs:
             # The jobs below write them.
             nothing | create-tickets) ;;
             build)
+              # A draft again until this ticket has merged and the whole is tested again.
+              final="$(jq -r '.newestPullRequest | select(.state == "OPEN") | .number' "$RUNNER_TEMP/facts.json")"
+              if [ -n "$final" ]; then gh pr ready --undo "$final"; fi
               # Before the label: agent-implement.yml builds a ticket into the default branch when its spec has no branch
               # and lost its label meanwhile.
               if [ "$(jq .branchExists "$RUNNER_TEMP/facts.json")" != true ]; then .github/actions/spec-facts/cut-branch "$SPEC"; fi
@@ -278,14 +290,148 @@ jobs:
                 '{$spec, description: null, merged: $merged[0]}' \
                 | node .sandcastle/agent-workflows/decide/cli.ts final-description \
                 | jq -r .description > "$RUNNER_TEMP/pr-body.md"
-              gh pr create --draft --base "$DEFAULT_BRANCH" --head "$branch" \
-                --title "$(gh issue view "$SPEC" --json title --jq .title)" --body-file "$RUNNER_TEMP/pr-body.md"
+              url="$(gh pr create --draft --base "$DEFAULT_BRANCH" --head "$branch" \
+                --title "$(gh issue view "$SPEC" --json title --jq .title)" --body-file "$RUNNER_TEMP/pr-body.md")"
+              echo "$url"
+              echo "final=${url##*/}" >> "$GITHUB_OUTPUT"
+              ;;
+            finish) echo "final=$pr" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::The decision module gave an answer this step does not know."
+              exit 1
+              ;;
+          esac
+
+  # ── Every ticket is closed: the final pull request ────────────────────────
+  # When this fails or is cancelled, `failed` says so on the spec, whose label
+  # is then still on, since it comes off last: the next timer run tries again.
+  final-pull-request:
+    needs: step
+    if: needs.step.outputs.mode == 'open-pr' || needs.step.outputs.mode == 'finish'
+    runs-on: ubuntu-24.04
+    # The most GitHub allows, and more than the limits in decide/ci-wait.ts add up to, so a wait ends with its own reason.
+    timeout-minutes: 360
+
+    permissions:
+      contents: read # the checkout of the decision module, and the spec's branch
+      actions: read # CI's runs and the failing log
+      issues: read # the spec, its tickets, and when labels went on
+      pull-requests: write # `agent:merge`, and the reads
+
+    env:
+      PR_NUMBER: ${{ needs.step.outputs.final }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+    steps:
+      - name: Checkout the decision module and the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ask-until-answered
+            .github/actions/failing-log
+            .github/actions/labels
+            .github/actions/render-issue
+            .github/actions/spec-facts
+            .sandcastle/agent-workflows/decide
+
+      # The decision module needs Node 22.18 or later, and none of the factory's packages.
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Make it a draft with every small pull request listed
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          # The spec's label answers a stop, as every step's does. One that goes on from here is a new stop.
+          gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
+          if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then gh pr ready --undo "$PR_NUMBER"; fi
+          branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$SPEC")"
+          gh pr list --base "$branch" --state merged --limit 500 --json number,title > "$RUNNER_TEMP/merged.json"
+          # The description is read just before it is written, so a box a person ticks meanwhile is kept.
+          gh pr view "$PR_NUMBER" --json body \
+            | jq --argjson spec "$SPEC" --slurpfile merged "$RUNNER_TEMP/merged.json" '{$spec, description: .body, merged: $merged[0]}' \
+            | node .sandcastle/agent-workflows/decide/cli.ts final-description > "$RUNNER_TEMP/description.json"
+          if [ "$(jq .changed "$RUNNER_TEMP/description.json")" = "true" ]; then
+            jq -r .description "$RUNNER_TEMP/description.json" > "$RUNNER_TEMP/description.md"
+            gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/description.md"
+          fi
+
+      - name: Wait for CI on its newest commit, then decide whether it merges itself
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMALL_SAFE_MERGE_SWITCH: ${{ vars.FACTORY_MERGES_SMALL_SAFE_PRS }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/next.json"
+          echo '{}' > "$RUNNER_TEMP/no-more-facts.json"
+          .github/actions/ask-until-answered/ask-until-answered final-step "$PR_NUMBER" "$RUNNER_TEMP/no-more-facts.json" "$answer" "$SPEC"
+          if [ "$(jq -r .action "$answer")" = "ready" ]; then
+            .github/actions/spec-facts/read-final-merge "$PR_NUMBER" "$RUNNER_TEMP/now-spec.json" "$RUNNER_TEMP/final-merge.json"
+            jq --arg mergeSwitch "$SMALL_SAFE_MERGE_SWITCH" '. + {$mergeSwitch}' "$RUNNER_TEMP/final-merge.json" | tee "$RUNNER_TEMP/final-merge-facts.json"
+            node .sandcastle/agent-workflows/decide/cli.ts final-merge < "$RUNNER_TEMP/final-merge-facts.json" > "$RUNNER_TEMP/merge.json"
+            jq . "$RUNNER_TEMP/merge.json"
+          fi
+          failed_run="$(jq -r '.failedRun // empty' "$answer")"
+          [ -z "$failed_run" ] || .github/actions/failing-log/failing-log "$failed_run" "$RUNNER_TEMP/failing-log.md"
+
+      - name: Mark it ready, stop it, or let the spec go on
+        # For a merge, GITHUB_TOKEN puts `agent:merge` on, which starts no run, and agent-merge.yml is started with the
+        # commit that passed, as in agent-review.yml: a run the label starts takes it for the maintainer's.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          LABEL_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          answer="$RUNNER_TEMP/next.json"
+          log="$RUNNER_TEMP/failing-log.md"
+          came_off=""
+          # say <answer>...: their reasons, and the failing log if there is one, on the pull request.
+          say() {
+            {
+              for one in "$@"; do jq -r '.reason + "\n"' "$one"; done
+              if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
+              if [ -s "$log" ]; then cat "$log"; echo ""; fi
+              printf '[Logs](%s).\n\n%s\n' "$RUN_URL" "\`factory:status\`"
+            } > "$RUNNER_TEMP/said.md"
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/said.md"
+          }
+
+          jq -r .reason "$answer"
+          case "$(jq -r .action "$answer")" in
+            go-on)
+              # Its label stays on. This run holds the spec's group, so the one it starts waits for it to end.
+              gh workflow run agent-implement-spec.yml --ref "$DEFAULT_BRANCH" -f spec_issue="$SPEC"
+              exit 0
+              ;;
+            nothing) ;;
+            stop)
+              came_off="$(.github/actions/labels/stop-for-a-person "$PR_NUMBER")"
+              say "$answer"
+              ;;
+            ready)
+              gh pr ready "$PR_NUMBER"
+              say "$answer" "$RUNNER_TEMP/merge.json"
+              if [ "$(jq -r .action "$RUNNER_TEMP/merge.json")" = "merge" ]; then
+                GH_TOKEN="$LABEL_TOKEN" gh api --method POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f "labels[]=agent:merge" --silent
+                if ! gh workflow run agent-merge.yml --ref "$DEFAULT_BRANCH" -f pr="$PR_NUMBER" -f commit="$(jq -r .commit "$answer")"; then
+                  # Left on, it would say that a merge is on its way.
+                  gh pr edit "$PR_NUMBER" --remove-label "agent:merge"
+                  exit 1
+                fi
+              fi
               ;;
             *)
               echo "::error::The decision module gave an answer this step does not know."
               exit 1
               ;;
           esac
+          # Last: while it is on, a run that was lost is started again.
+          gh issue edit "$SPEC" --remove-label "agent:implement-spec"
 
   # ── A spec without tickets: an agent writes them ──────────────────────────
   # It hands them back as data; `publish-tickets` creates them the way
@@ -648,9 +794,9 @@ jobs:
           } > /tmp/failed.md
           gh issue comment "$SPEC" --body-file /tmp/failed.md
 
-  # A `step` or `tickets-failed` that ended before it could say anything itself.
+  # A `step`, `final-pull-request` or `tickets-failed` that ended before it could say anything itself.
   failed:
-    needs: [step, tickets-failed]
+    needs: [step, final-pull-request, tickets-failed]
     if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5

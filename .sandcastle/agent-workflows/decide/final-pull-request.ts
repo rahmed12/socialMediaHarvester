@@ -44,7 +44,10 @@ export interface SpecProgress {
 }
 
 /** What of the spec is still open, or null when nothing is. */
-export function stillOpen({ tickets, pullRequests }: SpecProgress): string | null {
+export function stillOpen({ tickets, pullRequests }: {
+  tickets: { number: number; state: IssueState }[];
+  pullRequests: { number: number; state: PullRequestState }[];
+}): string | null {
   const open = [
     named("ticket", tickets),
     named("pull request", pullRequests, " into its branch"),

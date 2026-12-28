@@ -1,7 +1,8 @@
 name: Agent — Find Factory Pull Requests With Conflicts
 
-# Keeps each spec's final pull request mergeable without anyone noticing a
-# conflict.
+# Starts nothing any more: a conflict on any pull request of the factory's is a
+# person's to settle, and the run that waits on it says so. What is below goes
+# once the new way has been proven (#291).
 #
 # WHAT TRIGGERS IT
 #   Every change to `main` or to a spec's branch, which is what makes a pull

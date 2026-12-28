@@ -7,13 +7,14 @@
 import { readFileSync } from "node:fs";
 import { afterReview } from "./after-review.ts";
 import { isTheFactorysToChange, sendToReview } from "./chain.ts";
+import { finalMerge, finalStep } from "./final-step.ts";
 import { finalDescription, reviewScope } from "./final-pull-request.ts";
 import { mayFixSpec } from "./fix-spec.ts";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
 import { mergeOrLeave } from "./merge.ts";
 import { afterMergeRun, nextMergeStep } from "./merge-step.ts";
 import { pushOrRefuse } from "./push.ts";
-import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
+import { factoryPullRequests, resultsAnswer, whyNotActedOn } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
 import { nextSpecStep, SUB_ISSUE_LIMIT, specBranch, specOfBranch } from "./spec-step.ts";
 import { afterRunOnPullRequest } from "./next-ticket.ts";
@@ -30,8 +31,10 @@ const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
   merge: mergeOrLeave,
   "merge-step": nextMergeStep,
   "merge-run": afterMergeRun,
-  "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
+  "left-alone": (pullRequest) => ({ reason: whyNotActedOn(pullRequest) }),
   "factory-pull-requests": factoryPullRequests,
+  "final-step": finalStep,
+  "final-merge": finalMerge,
   "final-description": finalDescription,
   "may-implement-pull-request": mayImplementPullRequest,
   "may-implement-ticket": mayImplementTicket,

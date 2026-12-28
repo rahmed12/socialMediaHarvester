@@ -62,7 +62,7 @@ describe("rule 2: a step label answers needs-a-human", () => {
 const PERSONS = "fix-login";
 const mergeStep = (headRefName: string, baseRefName: string, labels: string[]) =>
   nextMergeStep({
-    now: NOW, headSince: NOW, unknownSince: null, approved: null, refused: 0, defaultBranch: "main", labelsAdded: added(...labels),
+    now: NOW, headSince: NOW, unknownSince: null, approved: null, refused: 0, spec: null, defaultBranch: "main", labelsAdded: added(...labels),
     ci: { commit: HEAD, conclusion: "success", startedAt: NOW, url: "https://github.test/runs/1" },
     pullRequest: { state: "OPEN", head: HEAD, headRefName, baseRefName, isCrossRepository: false, mergeable: "MERGEABLE", labels },
   }).action;
