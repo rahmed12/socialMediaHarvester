@@ -77,11 +77,11 @@ export default function ScheduleTab({ handleId, canChange }: { handleId: string 
 
   const saveAndShow = (path: string, change: unknown) => {
     setError(null)
-    const save = ++saves.latestSent
+    const saveNumber = ++saves.latestSent
     return send<Schedule>('PUT', `/api/handles/${handleId}/${path}`, change)
       .then((body) => {
-        if (!body || save < saves.latestShown) return
-        saves.latestShown = save
+        if (!body || saveNumber < saves.latestShown) return
+        saves.latestShown = saveNumber
         setSchedule(body)
       })
       .catch((failure: Error) => setError(failure.message))

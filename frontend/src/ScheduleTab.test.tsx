@@ -115,9 +115,13 @@ describe('when saves are answered out of order', () => {
     }))
   })
 
+  function letLateAnswersArrive() {
+    return new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
   async function answerSave(url: string, response: Response) {
     present(pendingSaves.get(url))(response)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await letLateAnswersArrive()
   }
 
   async function saveTrackingWindowThenTimes() {
@@ -138,6 +142,7 @@ describe('when saves are answered out of order', () => {
     expect(screen.getByText('15:00')).toBeInTheDocument()
     expect(screen.queryByText('09:00')).not.toBeInTheDocument()
   })
+
   test('an earlier save answered after the later one failed is shown next to the error', async () => {
     await saveTrackingWindowThenTimes()
 

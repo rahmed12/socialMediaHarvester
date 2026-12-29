@@ -195,10 +195,14 @@ describe('when another Handle opens in place on the Schedule tab', () => {
     }))
   })
 
+  function letLateAnswersArrive() {
+    return new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
   async function answer(request: string, response: Response) {
     await waitFor(() => expect([...pending.keys()]).toContain(request))
     present(pending.get(request))(response)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await letLateAnswersArrive()
   }
 
   function openNbaSchedule() {
