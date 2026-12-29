@@ -5,23 +5,35 @@ name: Agent — Implement A Ticket
 # WHAT TRIGGERS IT
 #   Someone puts the `agent:implement` label on an issue. That is the whole
 #   interface. No comment, no trigger phrase, no @mention — one label.
-#   On a ticket whose spec is being built, by the factory or by hand, `check`
-#   declines it (.sandcastle/agent-workflows/decide/may-start.ts).
+#   agent-explore.yml adds it to a clear ticket, and agent-implement-spec.yml to
+#   a spec's next one. On a spec's ticket whose turn it is not, or whose spec is
+#   open without its label, built by hand, or closed with its branch not merged
+#   yet, `check` declines it
+#   (.sandcastle/agent-workflows/decide/may-start.ts). A run whose
+#   label is off by its turn does nothing: GitHub can log one label twice and
+#   start two runs. One whose label was followed by `needs-a-human` takes the
+#   label off and does nothing else, also when either happens just as it starts.
 #
 # WHAT IT DOES
 #   Checks the repo out, gives an agent the ticket and the repo's own
 #   verification checks, and opens a DRAFT pull request with whatever the
 #   agent committed, carrying the ticket's `points:<N>` label.
 #
+#   A spec's ticket is built the same way, but from the latest commit of the
+#   spec's branch, agent/spec-<n>, and into it. The run's last job starts the
+#   spec's next step, however the run ended.
+#
 #   Then it hands that pull request to the reviewer: it adds `agent:review`,
-#   which starts agent-review.yml. The PR goes ready once its review and CI
-#   have both passed for the same commit. It merges itself only as
-#   docs/agents/software-factory-merging.md says; a person merges the rest.
+#   which starts agent-review.yml. When `needs-a-human` went on the ticket
+#   during the build, that goes on the pull request instead, and nothing starts.
+#   The PR goes ready once its review and CI have both passed for the same
+#   commit. Which ones merge themselves:
+#   docs/agents/software-factory-merging.md.
 #
 #   Every run pushes to a branch of its own, `agent/issue-<n>-<run id>`. A
 #   retry never pushes onto the branch an earlier run left behind, so nothing
-#   is there to reject the push and no run's work is lost. Two runs on one
-#   ticket means two pull requests; close the one you do not want.
+#   is there to reject the push and no run's work is lost. A ticket you label
+#   again gets a second pull request; close the one you do not want.
 #
 #   The commits reach that branch through the push job that
 #   docs/agents/software-factory.md, "The push job", describes; it has no
@@ -37,14 +49,14 @@ name: Agent — Implement A Ticket
 #     agent or how it is billed, see
 #     .sandcastle/agent-workflows/shared/common.ts.
 #   secrets.FACTORY_PAT — a fine-grained PAT on this repository with Issues,
-#     Pull requests, Contents, Workflows and Actions, all read/write. Every
-#     step that talks to GitHub uses it: reading the ticket, pushing, opening
-#     the pull request, commenting. One token for the whole factory, because some
+#     Pull requests, Contents, Workflows and Actions, all read/write. It
+#     reads the ticket, pushes, opens the pull request and moves the labels.
+#     One token for the whole factory, because some
 #     hops need it anyway — by default the built-in GITHUB_TOKEN cannot open a
 #     pull request at all, and a label it applies starts no workflow. That
 #     second hop is `agent:review`, the label that starts the reviewer.
-#   secrets.GITHUB_TOKEN — supplied by Actions, and now used for one thing:
-#     the checkout. The `permissions:` block below shrinks it to match.
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkout and for the
+#     reports no agent reads. Each job's `permissions:` shrinks it to match.
 #   The `agent:implement` label. A fresh clone of this repository does not
 #     have it, and no workflow can create the label that starts it. Create it
 #     once:
@@ -79,14 +91,14 @@ on:
     types: [labeled]
 
 # The permissions block. It is per-workflow, and it is a ceiling on the
-# GITHUB_TOKEN — and the GITHUB_TOKEN now only checks the code out. Everything
-# that writes goes through FACTORY_PAT, whose reach is set where you created
-# it, not here.
+# GITHUB_TOKEN — only the jobs that comment as github-actions[bot] ask for more.
+# Everything else that writes goes through FACTORY_PAT, whose reach is set
+# where you created it, not here.
 permissions:
   contents: read # the checkout
 
 # One run per ticket. A second `agent:implement` on the same issue waits for
-# the first to finish rather than building the same ticket twice at once.
+# the first to finish; `check` then says whether it still has anything to do.
 # Every other label, the factory's own included, gets a throwaway group of
 # its own, so it can never replace the run that waits.
 concurrency:
@@ -104,6 +116,8 @@ env:
 
 jobs:
   # ── Whether the label starts anything ─────────────────────────────────────
+  # By decide/may-start.ts. Unless it answers `start`, no later job runs,
+  # `finish` included.
   check:
     # Every other label on every other issue stops here, for free.
     if: github.event.label.name == 'agent:implement'
@@ -111,17 +125,28 @@ jobs:
     timeout-minutes: 5
 
     permissions:
-      contents: read # the checkout of the decision module
+      contents: read # the checkout of the decision module and the history action
+      issues: write # the comments, as github-actions[bot]
 
+    # Where the ticket starts and where it goes: every later job takes these from here, never from the agent's job.
     outputs:
-      action: ${{ steps.decide.outputs.action }}
+      action: ${{ steps.transition.outputs.action || steps.decide.outputs.action }}
+      # The spec the ticket is built for; empty for a single ticket.
+      spec: ${{ steps.decide.outputs.spec }}
+      base: ${{ steps.decide.outputs.base }}
+      base-ref: ${{ steps.decide.outputs.base-ref }}
+      # The labelled spec that waits for this run, also when the label starts nothing; empty for none.
+      next-spec: ${{ steps.decide.outputs.next-spec }}
 
     steps:
-      - name: Checkout the decision module
+      - name: Checkout the decision module and the history action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .sandcastle/agent-workflows/decide
+          sparse-checkout: |
+            .github/actions/pull-request-history
+            .github/actions/spec-facts
+            .sandcastle/agent-workflows/decide
 
       # The decision module needs Node 22.18 or later, and none of the factory's packages.
       - name: Setup Node.js 22
@@ -129,10 +154,18 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Read the ticket's labels, and when each went on
+        uses: ./.github/actions/pull-request-history
+        with:
+          pull-request: ${{ env.ISSUE_NUMBER }}
+          path: ${{ runner.temp }}/history.json
+          token: ${{ secrets.FACTORY_PAT }}
+
       - name: Decide whether the label starts the implementer
         id: decide
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
@@ -141,16 +174,42 @@ jobs:
               repository(owner: $owner, name: $repo) {
                 issue(number: $n) { parent { number state labels(first: 50) { nodes { name } } } }
               }
-            }' --jq '.data.repository.issue.parent
-              | {parent: (if . == null then null else {number, state, labels: [.labels.nodes[].name]} end)}' \
+            }' --jq .data.repository.issue.parent > "$RUNNER_TEMP/parent.json"
+          echo "next-spec=$(jq -r 'select(. != null and .state == "OPEN" and any(.labels.nodes[]; .name == "agent:implement-spec")) | .number' \
+            "$RUNNER_TEMP/parent.json")" >> "$GITHUB_OUTPUT"
+          echo null > "$RUNNER_TEMP/spec-facts.json"
+          parent="$(jq -r '.number // empty' "$RUNNER_TEMP/parent.json")"
+          if [ -n "$parent" ]; then .github/actions/spec-facts/read-spec "$parent" "$RUNNER_TEMP/spec-facts.json"; fi
+          jq --argjson ticket "$ISSUE_NUMBER" --slurpfile spec "$RUNNER_TEMP/spec-facts.json" '. + {$ticket, spec: $spec[0]}' \
+            "$RUNNER_TEMP/history.json" \
             | node .sandcastle/agent-workflows/decide/cli.ts may-implement-ticket > "$RUNNER_TEMP/start.json"
           jq . "$RUNNER_TEMP/start.json"
-          echo "action=$(jq -r .action "$RUNNER_TEMP/start.json")" >> "$GITHUB_OUTPUT"
+          action="$(jq -r .action "$RUNNER_TEMP/start.json")"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          if [ "$action" = "nothing" ] || [ "$action" = "withdraw" ]; then echo "::notice::$(jq -r .reason "$RUNNER_TEMP/start.json")"; fi
+          [ "$action" = "start" ] || exit 0
+          spec="$(jq -r '.spec // empty' "$RUNNER_TEMP/start.json")"
+          base="$GITHUB_SHA"
+          base_ref="$DEFAULT_BRANCH"
+          if [ -n "$spec" ]; then
+            base_ref="$(jq -r .branch "$RUNNER_TEMP/start.json")"
+            base="$(jq -r '.branchTip // empty' "$RUNNER_TEMP/spec-facts.json")"
+            if [ -z "$base" ]; then
+              # Only when you labelled the ticket yourself before the spec's first run, which cuts the branch.
+              base="$(.github/actions/spec-facts/cut-branch "$spec")"
+            fi
+          fi
+          {
+            echo "spec=$spec"
+            echo "base=$base"
+            echo "base-ref=$base_ref"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Decline the label
         if: steps.decide.outputs.action == 'decline'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
@@ -158,10 +217,64 @@ jobs:
             jq -r .reason "$RUNNER_TEMP/start.json"
             echo ""
             printf '[Logs](%s).\n' "$RUN_URL"
-            echo ""
-            echo "\`factory:status\`"
           } > "$RUNNER_TEMP/declined.md"
-          gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
+          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/declined.md"
+
+      - name: Take the label off after a stop
+        # And nothing else: a run's stop has its comment, and yours needs none.
+        # Left on, the label would start nothing when you add it again.
+        if: steps.decide.outputs.action == 'withdraw'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
+
+      - name: Transition labels
+        id: transition
+        # The labels can change between the decision and here. So once
+        # `agent:in-progress` is on, it looks again: with the trigger off, or a
+        # new stop on, the run ends as after a stop, before any agent starts.
+        # A spec's run then never sees a build whose trigger came off before
+        # its `agent:in-progress` went on, which it takes for a person's work
+        # (isAPersonsWork, decide/run-state.ts).
+        #
+        # The trigger comes off, so a second run for it does nothing, and
+        # putting it back on is how you retry. `needs-a-human` comes off only
+        # when it was on at the decision: one added since is a new stop.
+        # `agent:in-progress` goes on until the run ends, however it ends.
+        if: steps.decide.outputs.action == 'start'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          labels_now() { gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name'; }
+          stop_was_on() { jq -e '.labels | index("needs-a-human")' "$RUNNER_TEMP/history.json" > /dev/null; }
+          # A fresh clone of this repository does not have these labels yet.
+          gh label create "agent:in-progress" --color FBCA04 \
+            --description "Something is working on this: a factory run or a person's session" || true
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here. Its comment says why" || true
+          before="$(labels_now)"
+          gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
+          on="$(labels_now)"
+          why=""
+          if ! grep -qx "agent:implement" <<< "$on"; then
+            why="agent:implement came off"
+          elif grep -qx "needs-a-human" <<< "$on" && ! stop_was_on; then
+            why="needs-a-human went on"
+            gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
+          fi
+          if [ -n "$why" ]; then
+            # One that was on already stays: a person's, who took the ticket over, or on a single ticket a lost run's.
+            grep -qx "agent:in-progress" <<< "$before" || gh issue edit "$ISSUE_NUMBER" --remove-label "agent:in-progress"
+            echo "action=withdraw" >> "$GITHUB_OUTPUT"
+            echo "::notice::$why just as this run started, so it built nothing. Add agent:implement again to start one."
+            exit 0
+          fi
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement"
+          if stop_was_on; then
+            gh issue edit "$ISSUE_NUMBER" --remove-label "needs-a-human" || true
+          fi
 
   # ── The claim job: docs/agents/software-factory.md, "The push job" ────────
   claim:
@@ -174,21 +287,6 @@ jobs:
       contents: read # the checkout of the renderer
 
     steps:
-      - name: Transition labels
-        # The trigger comes off, so putting it back on is how you retry.
-        # `agent:in-progress` goes on until the run ends, however it ends.
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-        run: |
-          # A fresh clone of this repository does not have these labels yet.
-          gh label create "agent:in-progress" --color FBCA04 \
-            --description "Something is working on this: a factory run or a person's session" || true
-          gh label create "needs-a-human" --color FF69B4 \
-            --description "The factory stopped here. Its comment says why" || true
-          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement" || true
-          gh issue edit "$ISSUE_NUMBER" --remove-label "needs-a-human" || true
-          gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
-
       - name: Checkout the renderer
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,9 +295,9 @@ jobs:
 
       # A comment reaches the agent only when the person who wrote it has
       # write access to this repo. The factory posts with FACTORY_PAT, so its
-      # comments are yours, and they pass. The factory's status lines should
-      # not ("Building", "run failed"), so every one of them ends with a
-      # `factory:status` tag line and the renderer drops it.
+      # findings are yours, and they pass. Its status lines should not
+      # ("Building", "run failed"): github-actions[bot] posts those, and the
+      # renderer drops them.
       - name: Read the ticket
         uses: ./.github/actions/render-issue
         with:
@@ -207,16 +305,28 @@ jobs:
           path: /tmp/ticket.md
           token: ${{ secrets.FACTORY_PAT }}
 
-      - name: Hand the ticket to the agent's job
+      - name: Read its spec
+        # The implementer's prompt reads /tmp/spec.md, when it exists, as the spec this ticket is part of.
+        if: needs.check.outputs.spec != ''
+        uses: ./.github/actions/render-issue
+        with:
+          issue: ${{ needs.check.outputs.spec }}
+          path: /tmp/spec.md
+          token: ${{ secrets.FACTORY_PAT }}
+          kind: Spec
+
+      - name: Hand the ticket, and its spec if it has one, to the agent's job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-input
-          path: /tmp/ticket.md
+          path: |
+            /tmp/ticket.md
+            /tmp/spec.md
           if-no-files-found: error
           retention-days: 1
 
   implement:
-    needs: claim
+    needs: [check, claim]
     runs-on: ubuntu-24.04
     # The agent ends with `scripts/verify-branch` (clean verify and mutation tests), which alone takes a while.
     timeout-minutes: 90
@@ -232,6 +342,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # On a spec's ticket, the code of every ticket merged before it.
+          ref: ${{ needs.check.outputs.base }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -258,14 +370,11 @@ jobs:
         uses: ./.github/actions/agent-environment
 
       - name: Open the branch
-        id: branch
         run: |
           set -euo pipefail
           git config user.name "agent-factory[bot]"
           git config user.email "agent-factory[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
-          # Where the agent starts. Anything after this is a commit it made.
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           # The repo's pre-commit hook, installed the way README.md says. If it
           # were missing, the agent's commits would skip it without anyone noticing.
           git config core.hooksPath scripts/git-hooks
@@ -285,7 +394,7 @@ jobs:
         # goes red rather than green-and-empty. The why goes to the finish job.
         id: check
         env:
-          BASE: ${{ steps.branch.outputs.base }}
+          BASE: ${{ needs.check.outputs.base }}
         run: |
           set -euo pipefail
           commits=$(git rev-list --count "$BASE..HEAD")
@@ -306,24 +415,28 @@ jobs:
       - name: Hand the commits and the results to the push job
         uses: ./.github/actions/hand-over-commits
         with:
-          base: ${{ steps.branch.outputs.base }}
+          base: ${{ needs.check.outputs.base }}
           results: |
             /tmp/pr-body.md
             /tmp/evidence
 
   # ── The push job: docs/agents/software-factory.md, "The push job" ─────────
   push:
-    needs: implement
+    needs: [check, implement]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Longer than GitHub may take to say whether the pull request conflicts (MERGEABLE_LIMIT, decide/ci-wait.ts).
+    timeout-minutes: 25
 
     permissions:
       contents: read # the checkout of the push action and the decision module
+      pull-requests: write # the comments, as github-actions[bot]
 
     outputs:
       decision: ${{ steps.push.outputs.decision }}
       reason: ${{ steps.push.outputs.reason }}
       url: ${{ steps.pr.outputs.url }}
+      # `true` when a stop on the ticket kept the pull request from its review
+      held: ${{ steps.hand-off.outputs.held }}
 
     steps:
       - name: Checkout the push action and the decision module
@@ -333,15 +446,18 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/ask-until-answered
             .github/actions/push-agent-commits
+            .github/actions/labels
+            .github/actions/send-to-review
             .sandcastle/agent-workflows/decide
 
       - name: Check and push the agent's commits
         id: push
-        # The event's commit, where the agent's checkout started.
+        # From where the agent's checkout started, as `check` read it.
         uses: ./.github/actions/push-agent-commits
         with:
-          base: ${{ github.sha }}
+          base: ${{ needs.check.outputs.base }}
           branch: ${{ env.BRANCH }}
           results: |
             pr-body.md
@@ -361,7 +477,8 @@ jobs:
           # /tmp/evidence path in the body for its URL. It needs a PAT too:
           # GITHUB_TOKEN is rejected.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE_REF: ${{ needs.check.outputs.base-ref }}
+          SPEC: ${{ needs.check.outputs.spec }}
         run: |
           set -euo pipefail
           title="$(gh issue view "$ISSUE_NUMBER" --json title --jq .title)"
@@ -369,15 +486,18 @@ jobs:
           labels=()
           while IFS= read -r label; do labels+=(--label "$label"); done \
             < <(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name | select(startswith("points:"))')
-          body_file=/tmp/pr-body.md
-          [ -s "$body_file" ] || echo "Built by the implementer workflow." > "$body_file"
+          # "Closes" comes before the agent's text: whatever reads the ticket
+          # from the description takes the first one.
           {
-            echo ""
-            echo "---"
-            echo ""
-            echo "Closes #${ISSUE_NUMBER}. Built unattended by [this run](${RUN_URL})."
-            echo "The reviewer has been asked to read it. It stays a draft until its review and CI both pass for the same commit."
-          } >> "$body_file"
+            if [ -n "$SPEC" ]; then
+              echo "Closes #${ISSUE_NUMBER}, a ticket of spec #${SPEC}. Built unattended by [this run](${RUN_URL})."
+              echo "It merges itself into \`${BASE_REF}\` once its review and CI have both passed for the same commit, which also closes the ticket."
+            else
+              echo "Closes #${ISSUE_NUMBER}. Built unattended by [this run](${RUN_URL})."
+              echo "The reviewer has been asked to read it. It stays a draft until its review and CI have both passed for the same commit."
+            fi
+            if [ -s /tmp/pr-body.md ]; then printf '\n---\n\n'; cat /tmp/pr-body.md; fi
+          } > /tmp/pull-request.md
 
           # nullglob: no screenshots means no --attach, and the PR still opens.
           shopt -s nullglob
@@ -386,42 +506,67 @@ jobs:
 
           url="$(gh pr create \
             --draft \
-            --base "$DEFAULT_BRANCH" \
+            --base "$BASE_REF" \
             --head "$BRANCH" \
             --title "$title" \
-            --body-file "$body_file" \
+            --body-file /tmp/pull-request.md \
             "${labels[@]}" \
             "${attach[@]}")"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Hand the pull request to the reviewer
+        id: hand-off
         env:
           # The other hop that needs FACTORY_PAT. agent-review.yml triggers
           # on `pull_request: [labeled]`, and a label applied with the
           # built-in token starts no workflow. With GITHUB_TOKEN the label
           # lands, the run goes green, and the reviewer never starts.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          ACTIONS_TOKEN: ${{ github.token }}
           PR_URL: ${{ steps.pr.outputs.url }}
         run: |
           set -euo pipefail
+          number="${PR_URL##*/}"
+          # A stop put on the ticket during the build: there was no pull request to put it on. A read that fails stops too.
+          hold_after_a_stop() {
+            on="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name')"
+            grep -qx "needs-a-human" <<< "$on" || return 0
+            .github/actions/labels/stop-for-a-person "$number" > /dev/null
+            printf '%s\n\n[Logs](%s).\n' \
+              "\`needs-a-human\` went on #${ISSUE_NUMBER} while it was built, so this pull request waits for you too. To go on, add \`agent:review\` here, or \`agent:implement\` with a comment saying what to change." \
+              "$RUN_URL" > "$RUNNER_TEMP/held-by-ticket.md"
+            GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$number" --body-file "$RUNNER_TEMP/held-by-ticket.md"
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          hold_after_a_stop
           # No `|| true` here, on purpose. If this fails, the chain has
-          # stopped at its last hop, and a red run says so. A green run over
-          # a chain that stopped says nothing.
-          gh pr edit "$PR_URL" --add-label "agent:review"
+          # stopped at its last hop, and a red run says so. The base can have
+          # moved while the agent worked, so a conflict stops the pull request
+          # at `needs-a-human`: the label would start nothing on it.
+          .github/actions/send-to-review/send-to-review "$number"
+          # That can wait minutes for GitHub to say whether there is a conflict.
+          hold_after_a_stop
 
   # The jobs above are one run, so the run's end is here: the report on the
   # ticket and the label steps, however the run ended.
   finish:
     needs: [check, claim, implement, push]
-    if: always() && github.event.label.name == 'agent:implement' && needs.check.outputs.action != 'decline'
+    if: >-
+      always() && github.event.label.name == 'agent:implement' &&
+      needs.check.outputs.action != 'decline' && needs.check.outputs.action != 'withdraw' &&
+      needs.check.outputs.action != 'nothing'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
-    permissions: {}
+    # No checkout and no agent. It writes labels with FACTORY_PAT.
+    permissions:
+      issues: write # the comments, as github-actions[bot]
+      pull-requests: write # the one on its pull request
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      ACTIONS_TOKEN: ${{ github.token }}
 
     steps:
       - name: Report back on the ticket
@@ -433,6 +578,9 @@ jobs:
           DECISION: ${{ needs.push.outputs.decision }}
           REASON: ${{ needs.push.outputs.reason }}
           PR_URL: ${{ needs.push.outputs.url }}
+          HELD: ${{ needs.push.outputs.held }}
+          # The second when `check` failed before it answered.
+          SPEC: ${{ needs.check.outputs.spec || needs.check.outputs.next-spec }}
         run: |
           set -uo pipefail
           if [[ " $CLAIM_RESULT $IMPLEMENT_RESULT $PUSH_RESULT " == *" failure "* ]]; then
@@ -446,36 +594,71 @@ jobs:
           where=""
           [ -n "$PR_URL" ] && where=" Pull request: ${PR_URL}, from \`${BRANCH}\`."
           why=""
+          [ "$HELD" = "true" ] && why="\`needs-a-human\` went on this ticket while it was built, so its pull request waits for you: add \`agent:review\` there to go on."
+          retry="Re-add \`agent:implement\` to retry."
+          if [ -n "$SPEC" ]; then
+            retry="The spec's tickets that do not depend on this one are still built. To retry, take \`needs-a-human\` off this ticket, and put \`agent:implement-spec\` on #${SPEC} if it is off."
+          fi
           if [ "$status" != "success" ]; then
             if [ "$DECISION" = "refuse" ]; then
-              why="The push job refused the agent's commits, so nothing was pushed. ${REASON} If it names files only a person changes, make those changes yourself, or change the ticket so it needs none, then re-add \`agent:implement\`."
+              why="The push job refused the agent's commits, so nothing was pushed. ${REASON} If it names files only a person changes, make those changes yourself, or change the ticket so it needs none. ${retry}"
             elif [ "$DECISION" = "nothing" ]; then
               why="${REASON}"
             elif [ "$CLAIM_RESULT" != "success" ]; then
               why="Claiming the ticket or reading it failed or was cancelled, so no agent ran."
             elif [ "$IMPLEMENT_RESULT" = "failure" ]; then
               why="$PROBLEM"
-              [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed."
+              [ -n "$why" ] || why="The agent's job failed before it handed its commits over, so nothing was pushed. Read the log before a retry: the same error twice means its cause has to be fixed first."
             elif [ "$IMPLEMENT_RESULT" = "cancelled" ]; then
               why="The run was cancelled before the agent's job handed its commits over, so nothing was pushed."
             elif [ -n "$PR_URL" ]; then
               # The pull request exists, so only the hand-off failed. A new
               # implement run would open a second pull request.
-              why="The pull request was not handed to the reviewer. Add \`agent:review\` to it to have it reviewed."
+              why="The pull request was not handed to the reviewer. It has \`needs-a-human\` too: add \`agent:review\` to it to have it reviewed."
             else
               why="The push job failed or was cancelled before a pull request opened."
             fi
-            [ -z "$PR_URL" ] && [ "$DECISION" != "refuse" ] && why="${why} Re-add \`agent:implement\` to retry."
+            [ -z "$PR_URL" ] && [ "$DECISION" != "refuse" ] && why="${why} ${retry}"
             # The same label as any other stop: a person decides what happens next.
+            # Off first: left on, it would start nothing when you add it again.
+            gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement" || true
             gh issue edit "$ISSUE_NUMBER" --add-label "needs-a-human" || true
           fi
 
-          # Tagged, so the next run on this ticket leaves it out of the ticket.
+          # Posted as github-actions[bot], so the next run on this ticket leaves it out of the ticket.
           body="Implementer run **${status}** — [logs](${RUN_URL}).${where}"
           [ -n "$why" ] && body+=$'\n\n'"$why"
-          printf '%s\n' "$body" "" "\`factory:status\`" > /tmp/report.md
-          gh issue comment "$ISSUE_NUMBER" --body-file /tmp/report.md
+          printf '%s\n' "$body" > /tmp/report.md
+          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$ISSUE_NUMBER" --body-file /tmp/report.md
+          # The pull request stops with its ticket, or the spec would wait for it. Its labels off first, as on the ticket.
+          if [ "$status" != "success" ] && [ -n "$PR_URL" ]; then
+            for label in agent:implement agent:review; do gh pr edit "$PR_URL" --remove-label "$label" || true; done
+            gh pr edit "$PR_URL" --add-label "needs-a-human"
+            GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$PR_URL" --body-file /tmp/report.md
+          fi
 
       - name: Always remove in-progress
         if: always()
         run: gh issue edit "$ISSUE_NUMBER" --remove-label "agent:in-progress" || true
+
+  # A spec builds one ticket at a time, so it waits for this run: also for one
+  # whose label was declined, was followed by a stop, or came off just as the
+  # run started. When it was off before that, the run that took it off does this.
+  next-spec-step:
+    needs: [check, finish]
+    if: always() && needs.check.outputs.next-spec != '' && needs.check.outputs.action != 'nothing'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions: {}
+
+    steps:
+      - name: Start the spec's next step
+        # Once the ticket's labels are right. With its pull request on its way, the spec's run only sees that it waits.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          SPEC: ${{ needs.check.outputs.next-spec }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run agent-implement-spec.yml --ref "$DEFAULT_BRANCH" -f spec_issue="$SPEC" \
+            || echo "::warning::Could not start spec #${SPEC}'s next step; its next timer run does."

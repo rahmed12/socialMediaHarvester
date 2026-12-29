@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# ask-until-answered <question> <pull request> <JSON file with more facts> <JSON file to write> [spec]
+# Asks until the answer is not `wait`. Each look at a spec leaves its facts in now-spec.json. Needs GH_TOKEN, GH_REPO, RUNNER_TEMP.
+set -euo pipefail
+
+question="$1"
+number="$2"
+more="$3"
+out="$4"
+spec="${5:-}"
+pr="$RUNNER_TEMP/now-pr.json"
+ci="$RUNNER_TEMP/now-ci.json"
+added="$RUNNER_TEMP/now-labels-added.json"
+files="$RUNNER_TEMP/now-files.json"
+now_spec="$RUNNER_TEMP/now-spec.json"
+echo null > "$now_spec"
+
+# `&&` throughout: `set -e` is off inside a function an `if` calls.
+read_facts() {
+  { [ -z "$spec" ] || .github/actions/spec-facts/read-spec "$spec" "$now_spec"; } &&
+    gh pr view "$number" \
+    --json state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,labels,changedFiles \
+    --jq '{state, head: .headRefOid, headRefName, baseRefName, isCrossRepository, mergeable, changedFiles,
+           labels: [.labels[].name]}' > "$pr" &&
+    gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$(jq -r .head "$pr")&event=pull_request&per_page=20" \
+      --jq '.workflow_runs | sort_by(.created_at) | last
+            | if . == null then null else
+                {id, commit: .head_sha, conclusion: (if .status == "completed" then .conclusion else null end),
+                 startedAt: .run_started_at, url: .html_url} end' > "$ci" &&
+    gh api --paginate "repos/$GH_REPO/issues/$number/events" \
+      --jq '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}' | jq -s . > "$added" &&
+    gh api --paginate "repos/$GH_REPO/pulls/$number/files?per_page=100" \
+      --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' | jq -s . > "$files"
+}
+
+head="" head_since="" unknown_since="" said="" unread=0
+while true; do
+  if ! read_facts; then
+    unread=$((unread + 1))
+    if [ "$unread" -ge 5 ]; then
+      echo "::error::GitHub did not answer ${unread} times in a row."
+      exit 1
+    fi
+    sleep 30
+    continue
+  fi
+  unread=0
+  now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if [ "$(jq -r .head "$pr")" != "$head" ]; then
+    head="$(jq -r .head "$pr")"
+    head_since="$now"
+  fi
+  if [ "$(jq -r .mergeable "$pr")" = "UNKNOWN" ]; then
+    unknown_since="${unknown_since:-$now}"
+  else
+    unknown_since=""
+  fi
+  jq --slurpfile pr "$pr" --slurpfile ci "$ci" --slurpfile added "$added" --slurpfile files "$files" --slurpfile spec "$now_spec" \
+    --arg now "$now" --arg headSince "$head_since" --arg unknownSince "$unknown_since" \
+    '. + {$now, $headSince, unknownSince: (if $unknownSince == "" then null else $unknownSince end),
+          pullRequest: $pr[0], ci: $ci[0], labelsAdded: $added[0], files: $files[0], changedFiles: $pr[0].changedFiles, spec: $spec[0]}' "$more" \
+    | node .sandcastle/agent-workflows/decide/cli.ts "$question" > "$out"
+  # Once each: a wait asks every half minute.
+  if [ "$(cat "$out")" != "$said" ]; then
+    said="$(cat "$out")"
+    echo "${now} ${said}"
+  fi
+  [ "$(jq -r .action "$out")" = "wait" ] || exit 0
+  sleep 30
+done

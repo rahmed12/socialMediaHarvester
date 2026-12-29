@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# stop-for-a-person <pull request>. Needs GH_REPO, and FACTORY_PAT as GH_TOKEN. Puts `needs-a-human` on, and prints a
+# line for the stop's comment about each label that came off with it.
+set -euo pipefail
+
+on="$(gh pr view "$1" --json labels --jq '.labels[].name' || true)"
+# Off first: left on, neither would start anything when it is added again.
+for label in agent:implement agent:review; do
+  gh pr edit "$1" --remove-label "$label" > /dev/null || true
+  if grep -qx "$label" <<< "$on"; then
+    echo "\`$label\` was waiting and came off with this stop. Add it again if you still want it."
+  fi
+done
+gh pr edit "$1" --add-label "needs-a-human" > /dev/null

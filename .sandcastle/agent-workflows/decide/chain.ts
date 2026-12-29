@@ -1,0 +1,72 @@
+// What the steps of a ticket's pull request share: which pull requests
+// those are, how many tries one has had, whether one was stopped meanwhile,
+// and whether a run may send one to review. No GitHub calls: plain data in,
+// plain data out. Why each step starts the next: docs/adr/0021-each-factory-step-starts-the-next.md.
+import { unknownMergeability } from "./ci-wait.ts";
+import {
+  FACTORY_BRANCH_PREFIX,
+  lastAdded,
+  PARKED,
+  type PullRequest,
+  type PullRequestHistory,
+  REVIEW,
+  short,
+  startsSinceStop,
+  TRIES,
+} from "./factory.ts";
+import { specOfBranch } from "./spec-step.ts";
+
+/**
+ * Whether it is a ticket's pull request, or another into a spec's branch: the factory's own, whose steps start one
+ * another until it merges or stops. On a person's nobody asked for the factory's commits, and a spec's final one
+ * changes only through small pull requests.
+ */
+export const isTheFactorysToChange = (pr: { headRefName: string; isCrossRepository: boolean }): boolean =>
+  !pr.isCrossRepository && pr.headRefName.startsWith(FACTORY_BRANCH_PREFIX) && specOfBranch(pr.headRefName) === null;
+
+/** How often the pull request was sent to review since it last got `needs-a-human`. */
+export const triesUsed = (history: Pick<PullRequestHistory, "labelsAdded">): number => startsSinceStop(history, REVIEW);
+
+/** `Try 2 of 3`. Past the limit only when a person asked for more. */
+export const tryNumber = (n: number) => (n <= TRIES ? `Try ${n} of ${TRIES}` : `Try ${n}, past the usual ${TRIES},`);
+
+/** The first paragraph of each comment that announced a try since the last stop, for a person to read. Nothing is decided by it. */
+export function triesSoFar(history: PullRequestHistory): string[] {
+  const stoppedAt = lastAdded(history, PARKED);
+  return history.comments
+    .filter(({ body, at }) => /^Try \d+ of \d+: /.test(body) && Date.parse(at) > stoppedAt)
+    .map(({ body }) => body.split("\n\n")[0]);
+}
+
+/** Why a run that is still on the pull request starts nothing: `needs-a-human` went on meanwhile, since the run took an older one off. */
+export const whyStoppedMeanwhile = (labels: string[]): string | null =>
+  labels.includes(PARKED) ? `\`${PARKED}\` went on during this run, so it started nothing: a person decides what happens next.` : null;
+
+export interface SendFacts extends Pick<PullRequestHistory, "labelsAdded"> {
+  now: string;
+  /** Since when GitHub has not said whether the head merges with its base; null when it has. */
+  unknownSince: string | null;
+  pullRequest: Pick<PullRequest, "state" | "head" | "baseRefName" | "mergeable" | "labels">;
+}
+
+/**
+ * `send`: comment the reason and put `agent:review` on. `wait`: ask again
+ * shortly. `stop`: `needs-a-human`, with the reason. `nothing`: comment only.
+ */
+export type SendAnswer = { action: "send" | "wait" | "stop" | "nothing"; reason: string };
+
+/** What a run that built or changed a pull request does last: send it to review, unless GitHub would start nothing. */
+export function sendToReview(facts: SendFacts): SendAnswer {
+  const { pullRequest: pr } = facts;
+  if (pr.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pr.state.toLowerCase()}, so no review follows.` };
+  if (pr.mergeable === "CONFLICTING") return { action: "stop", reason: conflict(pr) };
+  const unknown = unknownMergeability(facts, "so no review was started");
+  if (unknown) return unknown;
+  const stopped = whyStoppedMeanwhile(pr.labels);
+  if (stopped) return { action: "nothing", reason: stopped };
+  return { action: "send", reason: `${tryNumber(triesUsed(facts) + 1)} starts: a fresh review checks ${short(pr.head)}.` };
+}
+
+export const conflict = ({ head, baseRefName }: { head: string; baseRefName: string }) =>
+  `${short(head)} conflicts with \`${baseRefName}\`, and GitHub starts neither CI nor an agent until that is settled. ` +
+  `Settle it on the branch, then add \`${REVIEW}\`.`;

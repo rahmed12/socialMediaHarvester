@@ -18,17 +18,18 @@ name: Agent — Explore The Tickets
 #   back a plan: one entry per ticket, with the comment to post on it. It does
 #   not edit a file, open a branch or open a pull request.
 #
-#   It does not even post its own comments. There are three jobs:
+#   It does not even post its own comments. There are four jobs:
 #
 #     claim     lists the batch and moves its labels. No agent; its checkout
 #               is the renderer's, for the comment filter.
 #     explore   runs the agent. The job holds no GitHub token but a
 #               GITHUB_TOKEN that can read the code.
 #     apply     runs no agent. It checks the plan, and only then writes.
+#     finish    runs no agent. It says why a run failed, and moves its labels.
 #
 #   Read where FACTORY_PAT goes before you read anything else. It is the
 #   enforcement, not the description. The prompt asks the agent to stay
-#   read-only; the PAT is in claim and apply only, so the agent has nothing
+#   read-only; the PAT is in the other three only, so the agent has nothing
 #   to write with. docs/agents/software-factory.md, "The push job", says
 #   the same of every agent workflow.
 #
@@ -45,11 +46,13 @@ name: Agent — Explore The Tickets
 #   branches on it:
 #
 #     easy-call       →  `agent:implement`, which starts agent-implement.yml.
-#                        The factory keeps going without being asked.
+#                        The factory keeps going without being asked,
+#                        unless `needs-a-human` went on meanwhile.
 #     anything else   →  `needs-a-human`, and it stops for a person
 #                        (docs/agents/software-factory.md, "Stop reasons").
 #                        You answer it, and label `agent:implement`
-#                        yourself, or leave it.
+#                        yourself, or leave it. On a ticket of an open spec
+#                        its comment names the spec's label instead.
 #     a duplicate     →  closed, whatever its tag.
 #
 #   That is an if/else in the apply job, on a value the agent chose, not a
@@ -73,15 +76,15 @@ name: Agent — Explore The Tickets
 # WHAT IT NEEDS
 #   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
 #   secrets.FACTORY_PAT — a fine-grained personal access token on this
-#     repository. Every call this workflow makes to GitHub uses it: listing
-#     the batch, posting the findings, moving the labels, closing duplicates.
+#     repository, for listing the batch, posting the findings, moving the
+#     labels and closing duplicates.
 #     The step from explore to implement is why it is needed: a label
 #     applied with the built-in GITHUB_TOKEN does not start another workflow
 #     (GitHub suppresses that, so a workflow cannot trigger itself into a
 #     loop), and `agent:implement` has to start agent-implement.yml. The rest
 #     of the factory needs it too, so explore uses the same one.
-#   secrets.GITHUB_TOKEN — supplied by Actions, and used only to check the
-#     code out. Scoped per job below.
+#   secrets.GITHUB_TOKEN — supplied by Actions, to check the code out and
+#     to write the reports no agent reads. Scoped per job below.
 #   The `agent:explore` label. No workflow can create the label that starts
 #     it: `scripts/create-github-labels` does, with the rest.
 
@@ -104,8 +107,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    permissions:
-      contents: read # the checkout of the renderer
+    permissions: {}
 
     # The batch, for the other three jobs.
     outputs:
@@ -115,12 +117,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
 
     steps:
-      - name: Checkout the renderer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/actions/render-issue
-
       - name: List the batch
         id: batch
         env:
@@ -135,8 +131,8 @@ jobs:
           # go straight into a file. They never pass through the shell or an
           # Actions expression. The agent reads the file. A comment goes in
           # only when the person who wrote it has write access to this repo,
-          # and is not one of the factory's own status lines (they end with a
-          # `factory:status` tag line: closing-tags.jq says which lines count).
+          # and is not one of the factory's own status lines, which
+          # github-actions[bot] writes.
           mkdir -p /tmp/explore
           # GraphQL's `repository.issues`, not `gh issue list --label`: with a
           # label, gh asks the search index, which can lag the label by more
@@ -148,14 +144,13 @@ jobs:
               repository(owner: $owner, name: $name) {
                 issues(labels: ["agent:explore"], states: OPEN, first: 100) {
                   nodes { number title body createdAt
-                    comments(first: 100) { nodes { author { login } authorAssociation body createdAt } } }
+                    comments(first: 100) { nodes { author { login __typename } authorAssociation body createdAt } } }
                 }
               }
             }' \
-            | jq -L .github/actions/render-issue 'include "closing-tags";
-                .data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
+            | jq '.data.repository.issues.nodes | map(.comments = (.comments.nodes | map(select(
                 (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
-                and (.body | tagged("factory:status") | not)))))' \
+                and (.author.__typename != "Bot" or .author.login != "github-actions")))))' \
             > /tmp/explore/issues.json
 
           numbers="$(jq -c '[.[].number] | sort' /tmp/explore/issues.json)"
@@ -260,7 +255,7 @@ jobs:
       problems: ${{ steps.check.outputs.problems }}
 
     # No checkout and no agent, so the GITHUB_TOKEN gets nothing. This job
-    # writes with FACTORY_PAT, and it is the only job that can.
+    # writes with FACTORY_PAT.
     permissions: {}
 
     env:
@@ -347,9 +342,8 @@ jobs:
         # workflow, so with it `agent:implement` would land, this run would go
         # green, and agent-implement.yml would never start.
         #
-        # The findings comments are NOT tagged `factory:status`. They are the
-        # one thing the implementer most needs to read, and the factory's
-        # footer ends each, so the agent's text is never their closing tags.
+        # The findings comments come from FACTORY_PAT, not github-actions[bot]:
+        # they are the one thing the implementer most needs to read.
         run: |
           set -euo pipefail
           # nullglob: an issue with no screenshots gets no --attach.
@@ -361,13 +355,20 @@ jobs:
             entry="$(jq -c --argjson n "$n" '.issues[] | select(.number == $n)' /tmp/plan.json)"
             dup="$(jq -r '.duplicate_of // empty' <<< "$entry")"
             tag="$(jq -r '.tag' <<< "$entry")"
+            go_on="label \`agent:implement\` yourself. On a ticket of an open spec, take \`needs-a-human\` off instead, and put \`agent:implement-spec\` on the spec if it is off."
 
             if [ -n "$dup" ]; then
               next="Closed as duplicate of #$dup."
             elif [ "$tag" = "easy-call" ]; then
               next="Easy call. Handed to the implementer. Nobody is being asked first."
+              # Claim took an older `needs-a-human` off, so one that is on is a new stop. A read that fails starts nothing.
+              on="$(gh issue view "$n" --json labels --jq '.labels[].name')"
+              if grep -qx "needs-a-human" <<< "$on"; then
+                tag="needs-a-human"
+                next="Easy call, but \`needs-a-human\` went on meanwhile, so nothing was started. To go on, $go_on"
+              fi
             else
-              next="Stopped at \`$tag\` for the reason above. Answer it, then label \`agent:implement\` yourself."
+              next="Stopped at \`$tag\` for the reason above. Answer it, then $go_on"
             fi
 
             jq -r '.comment' <<< "$entry" > /tmp/comment.md
@@ -401,11 +402,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
-    # No checkout and no agent. It writes labels and comments with FACTORY_PAT.
-    permissions: {}
+    # No checkout and no agent. It writes labels with FACTORY_PAT.
+    permissions:
+      issues: write # the comments, as github-actions[bot]
 
     env:
       GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+      ACTIONS_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       BATCH: ${{ needs.claim.outputs.batch }}
       RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -429,6 +432,7 @@ jobs:
           elif [ "$EXPLORE_RESULT" != "success" ]; then
             # Apply never runs after a failed explore job, whichever step failed.
             why="The explore job ${status}, so no plan was applied and nothing was written."
+            [ "$EXPLORE_RESULT" = "failure" ] && why+=" Read the log before a retry: the same error twice means its cause has to be fixed first."
           elif [ -n "$PROBLEMS" ]; then
             mapfile -t problems <<< "$PROBLEMS"
             why="The plan the explore run handed back was refused, so nothing was written:"$'\n\n'"$(printf -- '- %s\n' "${problems[@]}")"
@@ -443,8 +447,8 @@ jobs:
               | grep -qx "agent:in-progress" || continue
             gh issue edit "$n" --add-label "needs-a-human" || true
             printf '%s\n' "Explore run **${status}** — [logs](${RUN_URL}). ${why}" "" \
-              "Re-add \`agent:explore\` to retry." "" "\`factory:status\`" > /tmp/failed.md
-            gh issue comment "$n" --body-file /tmp/failed.md || true
+              "Re-add \`agent:explore\` to retry." > /tmp/failed.md
+            GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$n" --body-file /tmp/failed.md || true
           done
 
       - name: Always remove in-progress

@@ -1,0 +1,64 @@
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { isTheFactorysToChange, type SendFacts, sendToReview } from "./chain.ts";
+import { MERGEABLE_LIMIT } from "./ci-wait.ts";
+import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
+import { added, after, HEAD, NOW } from "./test-facts.ts";
+
+const send = (overrides: Partial<SendFacts> = {}, pullRequest: Partial<SendFacts["pullRequest"]> = {}) =>
+  sendToReview({
+    now: NOW,
+    unknownSince: null,
+    labelsAdded: added(REVIEW, IMPLEMENT, IN_PROGRESS),
+    pullRequest: { state: "OPEN", head: HEAD, baseRefName: "main", mergeable: "MERGEABLE", labels: [IN_PROGRESS], ...pullRequest },
+    ...overrides,
+  });
+
+test("a ticket's pull request, or a fix's, is the factory's to change, and neither a spec's final one nor a person's", () => {
+  const ours = (headRefName: string, isCrossRepository = false) => isTheFactorysToChange({ headRefName, isCrossRepository });
+
+  assert.equal(ours("agent/issue-101-1"), true);
+  assert.equal(ours("agent/fix-100-7"), true);
+  assert.equal(ours("agent/spec-100-12345"), true, "named after a spec's, but not its own");
+  assert.equal(ours("agent/spec-100"), false);
+  assert.equal(ours("fix-login"), false);
+  assert.equal(ours("agent/issue-101-1", true), false);
+});
+
+describe("sending a pull request to review", () => {
+  test("says which try it starts", () => {
+    assert.deepEqual(send(), { action: "send", reason: "Try 2 of 3 starts: a fresh review checks c0ffee0." });
+    assert.match(send({ labelsAdded: [] }, { labels: [] }).reason, /^Try 1 of 3/);
+  });
+
+  test("the implementer's work is reviewed even past the limit, since only a person asks for it there", () => {
+    const step = send({ labelsAdded: added(REVIEW, REVIEW, REVIEW, IMPLEMENT, IN_PROGRESS) });
+
+    assert.equal(step.action, "send");
+    assert.match(step.reason, /^Try 4, past the usual 3, starts/);
+  });
+
+  test("a conflict stops, since the label would start nothing", () => {
+    const step = send({}, { mergeable: "CONFLICTING" });
+
+    assert.equal(step.action, "stop");
+    assert.match(step.reason, /conflicts with `main`/);
+  });
+
+  test("unknown mergeability is waited for, then stops", () => {
+    assert.equal(send({ unknownSince: NOW }, { mergeable: "UNKNOWN" }).action, "wait");
+    assert.equal(send({ unknownSince: after(NOW, -MERGEABLE_LIMIT - 1000) }, { mergeable: "UNKNOWN" }).action, "stop");
+  });
+
+  test("a stop is left as it is", () => {
+    assert.equal(send({ labelsAdded: added(REVIEW, IN_PROGRESS, PARKED) }, { labels: [IN_PROGRESS, PARKED] }).action, "nothing");
+  });
+
+  test("a review's label whose own run was replaced is sent again", () => {
+    assert.equal(send({ labelsAdded: added(REVIEW, IMPLEMENT, IN_PROGRESS) }, { labels: [REVIEW, IN_PROGRESS] }).action, "send");
+  });
+
+  test("a closed pull request gets none", () => {
+    assert.equal(send({}, { state: "CLOSED" }).action, "nothing");
+  });
+});

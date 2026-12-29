@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# next-spec-step <pull request>: every run on one ends with it, once its labels are right. Asks `next-ticket`. Needs
+# GH_REPO, RUNNER_TEMP, RUN_URL, DEFAULT_BRANCH, FACTORY_PAT as GH_TOKEN, and GITHUB_TOKEN as ACTIONS_TOKEN.
+set -euo pipefail
+
+number="$1"
+gh pr view "$number" --json state,labels,baseRefName,body,createdAt --jq '.labels |= map(.name)' > "$RUNNER_TEMP/ended.json"
+# As ticketNamedIn in decide/spec-step.ts reads it. An agent wrote part of the text, so only digits are taken from it.
+ticket="$(jq -r .body "$RUNNER_TEMP/ended.json" | grep -oiE '(closes|fixes|resolves) #[0-9]+' | sed -n '1s/.*#//p' || true)"
+echo null > "$RUNNER_TEMP/ended-ticket.json"
+if [ -n "$ticket" ]; then
+  # shellcheck disable=SC2016 # $owner, $repo and $n are GraphQL variables
+  gh api graphql -f owner="${GH_REPO%/*}" -f repo="${GH_REPO#*/}" -F n="$ticket" -f query='
+    query($owner: String!, $repo: String!, $n: Int!) {
+      repository(owner: $owner, name: $repo) {
+        issue(number: $n) {
+          number
+          state
+          timelineItems(itemTypes: [REOPENED_EVENT], last: 1) { nodes { ... on ReopenedEvent { createdAt } } }
+        }
+      }
+    }' --jq '.data.repository.issue
+      | if . == null then null else {number, state, lastReopenedAt: (.timelineItems.nodes | last | .createdAt // null)} end' \
+    > "$RUNNER_TEMP/read-ticket.json" && mv "$RUNNER_TEMP/read-ticket.json" "$RUNNER_TEMP/ended-ticket.json" ||
+    echo "::warning::#${ticket} could not be read, so it is not closed here; the spec's next step does that."
+fi
+jq -n --slurpfile pr "$RUNNER_TEMP/ended.json" --slurpfile ticket "$RUNNER_TEMP/ended-ticket.json" \
+  '{pullRequest: $pr[0], ticket: $ticket[0]}' \
+  | node .sandcastle/agent-workflows/decide/cli.ts next-ticket > "$RUNNER_TEMP/next-ticket.json"
+jq -r .reason "$RUNNER_TEMP/next-ticket.json"
+[ "$(jq -r .action "$RUNNER_TEMP/next-ticket.json")" = "start" ] || exit 0
+
+spec="$(jq -r .spec "$RUNNER_TEMP/next-ticket.json")"
+close="$(jq -r '.close // empty' "$RUNNER_TEMP/next-ticket.json")"
+if [ -n "$close" ]; then
+  .github/actions/next-spec-step/close-ticket "$close" "$number" "$spec" ||
+    echo "::warning::#${number} merged, but its ticket #${close} could not be closed; the spec's next step closes it."
+fi
+gh workflow run agent-implement-spec.yml --ref "$DEFAULT_BRANCH" -f spec_issue="$spec"

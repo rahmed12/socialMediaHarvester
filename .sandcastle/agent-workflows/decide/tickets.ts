@@ -21,7 +21,7 @@ export function ticketProblems(answer: unknown): string[] {
     problems.push("The ticket writer returned no tickets.");
   } else if (tickets.length > SUB_ISSUE_LIMIT) {
     problems.push(
-      `The ticket writer returned ${tickets.length} tickets; survey reads at most ${SUB_ISSUE_LIMIT}.`,
+      `The ticket writer returned ${tickets.length} tickets; the factory reads at most ${SUB_ISSUE_LIMIT}.`,
     );
   }
   (Array.isArray(tickets) ? tickets : []).forEach((ticket: unknown, i) => {

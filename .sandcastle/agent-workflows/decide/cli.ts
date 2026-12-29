@@ -5,36 +5,37 @@
 // The module imports only Node's own modules, so the jobs and the push action
 // that run it install no packages.
 import { readFileSync } from "node:fs";
-import { finalDescription, reviewScope } from "./final-pull-request.ts";
-import { mayFixSpec } from "./fix-spec.ts";
+import { afterReview } from "./after-review.ts";
+import { isTheFactorysToChange, sendToReview } from "./chain.ts";
+import { finalMerge, finalStep } from "./final-step.ts";
+import { finalDescription } from "./final-pull-request.ts";
+import { holdSpec } from "./hold-spec.ts";
 import { mayImplementPullRequest, mayImplementTicket, mayReview } from "./may-start.ts";
-import { mergeOrLeave } from "./merge.ts";
+import { afterMergeRun, nextMergeStep } from "./merge-step.ts";
 import { pushOrRefuse } from "./push.ts";
-import { factoryPullRequests, resultsAnswer, whyLeftAlone } from "./results.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { SUB_ISSUE_LIMIT, specBranch, specOfBranch } from "./spec-step.ts";
-import { surveySpecs } from "./survey.ts";
+import { nextSpecStep, SUB_ISSUE_LIMIT, specBranch, specOfBranch } from "./spec-step.ts";
+import { afterRunOnPullRequest } from "./next-ticket.ts";
 import { ticketProblems } from "./tickets.ts";
-import { afterUpdate, checkConflicts, mayUpdate } from "./update-branch.ts";
 
 // The facts are whatever the workflow wrote, so each question takes them as its own.
 const JSON_QUESTIONS: Record<string, (facts: any) => unknown> = {
-  survey: surveySpecs,
+  "spec-step": nextSpecStep,
+  "next-ticket": afterRunOnPullRequest,
+  "hold-spec": holdSpec,
   push: pushOrRefuse,
-  results: resultsAnswer,
-  "fix-spec": mayFixSpec,
-  merge: mergeOrLeave,
-  "left-alone": (pullRequest) => ({ reason: whyLeftAlone(pullRequest) }),
-  "factory-pull-requests": factoryPullRequests,
+  "merge-step": nextMergeStep,
+  "merge-run": afterMergeRun,
+  "final-step": finalStep,
+  "final-merge": finalMerge,
   "final-description": finalDescription,
   "may-implement-pull-request": mayImplementPullRequest,
   "may-implement-ticket": mayImplementTicket,
   "may-review": mayReview,
-  "review-scope": reviewScope,
+  "after-review": afterReview,
   "review-run": afterReviewRun,
-  conflicts: checkConflicts,
-  "update-branch": mayUpdate,
-  "after-update": afterUpdate,
+  "send-to-review": sendToReview,
+  "a-tickets": (pullRequest) => ({ ticket: isTheFactorysToChange(pullRequest) }),
 };
 
 const [question, argument] = process.argv.slice(2);

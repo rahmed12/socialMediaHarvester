@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { FACTORY_COMMITTER } from "./decide/factory.ts";
 
 // docs/agents/software-factory.md, "The push job": no job that runs an agent holds FACTORY_PAT, and its
-// GITHUB_TOKEN may only read. Read without a YAML parser, since CI runs these tests before any install.
+// GITHUB_TOKEN may only read. Also: each agent script gets every
+// variable it requires. Read without a YAML parser, since CI runs these tests before any install.
 
 const workflows = new URL("../../.github/workflows/", import.meta.url);
 
@@ -144,10 +144,58 @@ test("finds a workflow with no agent job, which a workflow that runs none must b
   assert.deepEqual(problems(claimOnly), ["no job runs an agent, so this check would pass on anything"]);
 });
 
-test("update-branch's agent commits under the name the decision module knows the factory's merges by", () => {
-  const workflow = readFileSync(new URL("agent-update-branch.yml", workflows), "utf8");
+/** The names in the `env:` of these sections. */
+const envNames = (found: Map<string, string[]>, indent: number): string[] => [
+  ...sections(found.get("env")?.slice(1) ?? [], indent).keys(),
+];
 
-  assert.ok(workflow.includes(`git config user.name "${FACTORY_COMMITTER}"`));
+/** Each step that runs an agent script: the script, and the names its workflow, job and own `env:` give it. */
+function scriptSteps(workflow: string): { script: string; given: string[] }[] {
+  const { top, jobs } = parsed(workflow);
+  return jobs.flatMap((job) => {
+    const keys = sections(job.lines.slice(1), 4);
+    const steps = (keys.get("steps")?.slice(1) ?? []).join("\n").split(/^ {6}- /m);
+    return steps.flatMap((step) => {
+      const script = /\/tsx \.sandcastle\/agent-workflows\/(\S+\.ts)/.exec(step)?.[1];
+      if (script === undefined) return [];
+      const own = sections(`        ${step}`.split("\n"), 8);
+      return [{ script, given: [...envNames(top, 2), ...envNames(keys, 6), ...envNames(own, 10)] }];
+    });
+  });
+}
+
+/** The variables a script stops without: its own `required("...")` calls, and those of shared/, which every one uses. */
+function requiredBy(script: string): string[] {
+  const shared = readdirSync(new URL("shared/", import.meta.url)).map((file) => `shared/${file}`);
+  return [script, ...shared].flatMap((file) =>
+    [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\brequired\("(\w+)"\)/g)].map(([, name]) => name),
+  );
+}
+
+test("reads what a step gets from its workflow, its job and itself, and no other step's", () => {
+  const workflow = `
+env:
+  TOP: a
+jobs:
+  another:
+    env:
+      ANOTHER_JOBS: e
+    steps:
+      - run: npm ci
+  build:
+    env:
+      JOB: b
+    steps:
+      - name: Another step
+        env:
+          OTHER: c
+        run: npm ci
+      - name: Build
+        env:
+          OWN: d
+        run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement/implement.ts
+`;
+  assert.deepEqual(scriptSteps(workflow), [{ script: "implement/implement.ts", given: ["TOP", "JOB", "OWN"] }]);
 });
 
 const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml$/.test(file));
@@ -156,10 +204,10 @@ const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml
  * The agent workflows that run no agent, named one by one: any other workflow with no agent job still fails, so
  * the check cannot pass by finding nothing.
  */
-const RUN_NO_AGENT = ["agent-check-conflicts.yml", "agent-ci-result.yml"];
+const RUN_NO_AGENT = ["agent-hold-spec.yml", "agent-merge.yml"];
 
 test("reads every agent workflow", () => {
-  assert.ok(agentWorkflows.length >= 8, `found only ${agentWorkflows.join(", ")}`);
+  assert.ok(agentWorkflows.length >= 7, `found only ${agentWorkflows.join(", ")}`);
   for (const file of RUN_NO_AGENT) assert.ok(agentWorkflows.includes(file), `${file} is not in .github/workflows`);
 });
 
@@ -172,6 +220,14 @@ for (const file of agentWorkflows) {
   } else {
     test(`${file}: no agent job holds FACTORY_PAT or a GITHUB_TOKEN that may write`, () => {
       assert.deepEqual(problems(workflow), []);
+    });
+    test(`${file}: gives its agent script every variable the script requires`, () => {
+      const steps = scriptSteps(workflow);
+      assert.ok(steps.length > 0, "no step runs an agent script, so this check would pass on anything");
+      for (const { script, given } of steps) {
+        const missing = requiredBy(script).filter((name) => !given.includes(name));
+        assert.deepEqual(missing, [], `${script} requires what its step is not given`);
+      }
     });
   }
 }

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# send-to-review <pull request>. Needs GH_REPO, RUNNER_TEMP, RUN_URL, FACTORY_PAT as GH_TOKEN, since a label added with
+# GITHUB_TOKEN starts no workflow, and GITHUB_TOKEN as ACTIONS_TOKEN for the comment, so no agent reads it.
+set -euo pipefail
+
+number="$1"
+answer="$RUNNER_TEMP/send.json"
+echo '{}' > "$RUNNER_TEMP/no-more-facts.json"
+.github/actions/ask-until-answered/ask-until-answered send-to-review "$number" "$RUNNER_TEMP/no-more-facts.json" "$answer"
+
+action="$(jq -r .action "$answer")"
+case "$action" in
+  send | stop | nothing) ;;
+  *)
+    echo "::error::The decision module answered \"$action\", which this script does not know."
+    exit 1
+    ;;
+esac
+# Merged or closed by hand meanwhile: nobody needs to hear more.
+[ "$(jq -r .state "$RUNNER_TEMP/now-pr.json")" = "OPEN" ] || exit 0
+came_off=""
+if [ "$action" = "stop" ]; then
+  # A fresh clone of this repository does not have this label yet.
+  gh label create "needs-a-human" --color FF69B4 --description "The factory stopped here. Its comment says why" 2> /dev/null || true
+  came_off="$(.github/actions/labels/stop-for-a-person "$number")"
+fi
+{
+  jq -r .reason "$answer"
+  echo ""
+  if [ -n "$came_off" ]; then printf '%s\n\n' "$came_off"; fi
+  printf '[Logs](%s).\n' "$RUN_URL"
+} > "$RUNNER_TEMP/send.md"
+if [ "$action" = "send" ]; then
+  COMMENT_TOKEN="$ACTIONS_TOKEN" .github/actions/labels/start-next "$number" "agent:review" "$RUNNER_TEMP/send.md"
+else
+  GH_TOKEN="$ACTIONS_TOKEN" gh pr comment "$number" --body-file "$RUNNER_TEMP/send.md"
+fi

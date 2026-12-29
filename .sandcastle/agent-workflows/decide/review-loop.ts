@@ -1,21 +1,6 @@
-// What agent-review.yml does after a review, decided from the review's result
-// and the rounds the pull request has used: an action and its reason.
-import {
-  type Door,
-  DOORS,
-  knownOrNull,
-  LOOP_LABELS,
-  markersIn,
-  type PullRequestHistory,
-  readRoundMarker,
-  REVIEW,
-  reviewedMarker,
-  type Risk,
-  RISKS,
-  type RoundKind,
-  roundMarker,
-  short,
-} from "./factory.ts";
+// What a review's result says of the pull request, and how its findings are
+// written down. What follows from it: after-review.ts and review-run.ts.
+import { type Door, DOORS, knownOrNull, type Risk, RISKS, short } from "./factory.ts";
 
 /** The stop reasons in docs/agents/software-factory.md, "Stop reasons", by name. */
 export const STOP_REASONS = {
@@ -35,8 +20,10 @@ export interface Finding {
   summary: string;
   severity: Severity;
   fixed: boolean;
-  /** The stop reason a finding was left unfixed for; null for a fixed one. */
+  /** The stop reason a finding was left for a person for; null for a fixed one, and for one left for the implementer. */
   stop: StopReason | null;
+  /** What to do about a finding the review left: decided for the implementer, or with a stop reason, the option to propose. */
+  answer: string | null;
 }
 
 /** One of the review's judgements of the change as a whole, with its reason. */
@@ -56,161 +43,135 @@ export interface ReviewResult {
   door: Judgement<Door> | null;
 }
 
-export interface LoopFacts extends PullRequestHistory {
-  /** The result of the review this run just finished. */
-  review: ReviewResult | null;
-}
+type Stopping = Finding & { stop: StopReason };
 
-export type LoopStep =
-  | { action: "pass"; marker: string; reason: string }
-  | { action: "stop"; reason: string }
-  | { action: "review-again"; round: number; label: string; marker: string; reason: string };
+/** A finding the review left for a person: one with a stop reason, whatever its severity. */
+const leftForAPerson = (finding: Finding): finding is Stopping => !finding.fixed && finding.stop !== null;
 
-/** The extra rounds a pull request gets after its first review. */
-export const EXTRA_ROUNDS = 2;
+/** One it left for the implementer: anything else it did not fix. */
+const leftForTheImplementer = ({ fixed, stop }: Finding) => !fixed && stop === null;
 
-/** The kinds of the factory's own loop labels that are rounds. */
-const COUNTED: RoundKind[] = ["review", "ci"];
+/** Its summary inside a sentence, without the mark the agent may have ended it with. */
+const inASentence = ({ summary }: Pick<Finding, "summary">) => summary.replace(/[.?!]$/, "");
 
-/** A finding the review left for a person: one with a stop reason, whatever its severity, or a serious one. */
-export const leftForAPerson = ({ severity, fixed, stop }: Pick<Finding, "severity" | "fixed" | "stop">) =>
-  !fixed && (stop !== null || severity === "serious");
+/** Its summary as a sentence of its own. */
+export const asASentence = ({ summary }: Pick<Finding, "summary">) => (/[.?!]$/.test(summary) ? summary : `${summary}.`);
 
 /** A finding left for a person, as the stop's reason and the verdict's `## Stops` name it. */
-const withItsReason = ({ summary, stop }: Pick<Finding, "summary" | "stop">) =>
-  `${summary} (${stop ? STOP_REASONS[stop] : "no reason given"})`;
+const withItsReason = (finding: Stopping) => `${inASentence(finding)} (${STOP_REASONS[finding.stop]})`;
 
-export function nextLoopStep(facts: LoopFacts): LoopStep {
-  const { review } = facts;
-  if (!review) return { action: "stop", reason: "The review produced no result, so nothing says it passed." };
+const NO_OPTION = "The review named no option.";
+
+/** What introduces the option the factory proposes to a person. */
+const WOULD_TAKE = "The factory would take";
+
+/** The findings as a stop lists them, each with the option the factory would take. */
+export const withOptions = <F extends Finding>(findings: F[], named: (finding: F) => string) =>
+  findings.map((finding) => `- ${named(finding)} ${finding.answer ? `${WOULD_TAKE}: ${finding.answer}` : NO_OPTION}`).join("\n");
+
+/**
+ * What a review's result says, whatever CI does. `left`: it left findings for
+ * the implementer. `fixed`: it fixed serious findings, so its fixes need a
+ * fresh review. The reason starts a sentence for `stop` and `passed`, and goes
+ * inside one for `left` and `fixed`.
+ */
+export type Judged =
+  | { verdict: "stop"; reason: string }
+  | { verdict: "left"; reason: string; findings: Finding[] }
+  | { verdict: "fixed"; reason: string; fixed: string }
+  | { verdict: "passed"; reason: string; risk: Risk | null; door: Door | null };
+
+export function judge(review: ReviewResult | null): Judged {
+  if (!review) return { verdict: "stop", reason: "The review produced no result, so nothing says it passed." };
   const reviewOf = `review of ${short(review.reviewedCommit)}`;
   const left = review.findings.filter(leftForAPerson);
   if (left.length > 0) {
     return {
-      action: "stop",
-      reason: `The ${reviewOf} left ${count(left.length, "finding")} for a person: ${left.map(withItsReason).join("; ")}.`,
+      verdict: "stop",
+      reason:
+        `The ${reviewOf} left ${count(left.length, "finding")} for a person:\n\n` + withOptions(left, (finding) => `${withItsReason(finding)}.`),
+    };
+  }
+  const forTheImplementer = review.findings.filter(leftForTheImplementer);
+  if (forTheImplementer.length > 0) {
+    return {
+      verdict: "left",
+      reason:
+        `${reviewOf} left ${count(forTheImplementer.length, "finding")} for the implementer: ` +
+        forTheImplementer.map(inASentence).join("; "),
+      findings: forTheImplementer,
     };
   }
   const serious = review.findings.filter((finding) => finding.severity === "serious");
   if (serious.length > 0) {
-    const fixed = `fixed ${count(serious.length, "serious finding")}`;
-    const what = serious.map((finding) => finding.summary).join("; ");
-    const rounds = roundsUsed(facts);
-    if (rounds.length >= EXTRA_ROUNDS) {
-      return roundsUsedUp(rounds, `the ${reviewOf} ${fixed} again`, `This review: fixed ${what}, now at ${short(review.head)}.`);
-    }
-    const round = rounds.length + 1;
     return {
-      action: "review-again",
-      round,
-      label: REVIEW,
-      marker: roundMarker("review", REVIEW),
-      reason:
-        `Round ${round} of ${EXTRA_ROUNDS}: the ${reviewOf} ${fixed}, so a fresh review checks ` +
-        `${short(review.head)}. Fixed: ${what}.`,
+      verdict: "fixed",
+      reason: `${reviewOf} fixed ${count(serious.length, "serious finding")}`,
+      fixed: serious.map(inASentence).join("; "),
     };
   }
-  // The reviewer's own minor fixes are in the result, so it is for the head after them.
   // The result comes from the agent's job, so only a known risk or door counts.
   const risk = review.risk && knownOrNull(RISKS, review.risk.value) ? review.risk : null;
   const door = review.door && knownOrNull(DOORS, review.door.value) ? review.door : null;
-  const marker = reviewedMarker({ commit: review.head, risk: risk?.value ?? null, door: door?.value ?? null });
   const judged = [
     risk ? `Risk: ${risk.value}. ${risk.reason}` : "Risk: not stated, so the review cannot count as low risk.",
     door ? `Door: ${door.value}. ${door.reason}` : "Door: not stated, so the review cannot count as a two-way door.",
   ].join("\n");
-  const fixedMinor = review.findings.filter((finding) => finding.fixed).length;
   const found =
     review.findings.length === 0
       ? `The ${reviewOf} found nothing.`
       : `The ${reviewOf} found nothing serious: ` +
-        `${count(review.findings.length, "minor finding")}, ${fixedMinor} fixed.`;
-  return { action: "pass", marker, reason: `${found}\n\n${judged}` };
+        `${count(review.findings.length, "minor finding")}, all fixed.`;
+  return { verdict: "passed", risk: risk?.value ?? null, door: door?.value ?? null, reason: `${found}\n\n${judged}` };
 }
+
+/** How the comment that starts the implementer on a review's findings ends. */
+export const BUILDS_ITS_ANSWERS = "so the implementer builds its answers, then a fresh review checks the result.";
 
 /** A finding as the review's structured output gives it, where it was left included. */
 export interface VerdictFinding extends Finding {
   path: string | null;
   line: number | null;
-  /** The inline comment: the rule or spec line it breaks, and what to do instead. */
+  /** The inline comment: the rule or spec line it breaks, or what is open. */
   body: string | null;
 }
 
+/** What a finding left says under its summary: its comment, then the answer or the option. The inline comment is the same text. */
+export function commentOn({ body, stop, answer }: VerdictFinding): string {
+  const label = stop ? WOULD_TAKE : "Answer";
+  const last = answer ? `**${label}:** ${answer}` : stop ? NO_OPTION : null;
+  return [body, last].filter((part) => part !== null).join("\n\n");
+}
+
 /**
- * The verdict with its `## Stops` section made from the findings left for a
- * person, so a stop is never only in its text: in place of the agent's own
- * section, or else before the retro's list, or at the end.
+ * The verdict with its `## For the implementer` and `## Stops` sections made
+ * from the findings left, so what the next step works from is never only in the
+ * agent's own text: in place of its own sections, before the retro's list or
+ * at the end.
  */
-export function withStops(verdict: string, findings: VerdictFinding[]): string {
-  const left = findings.filter(leftForAPerson);
-  const items = left.map((finding) => {
+export function withFindingsLeft(verdict: string, findings: VerdictFinding[]): string {
+  const item = (finding: VerdictFinding, name: string) => {
     const where = finding.path ? ` \`${finding.path}${finding.line ? `:${finding.line}` : ""}\`` : "";
-    const body = finding.body ? `\n\n${finding.body.replace(/^/gm, "  ")}` : "";
-    return `- ${withItsReason(finding)}${where}${body}`;
-  });
-  const section = ["## Stops", "", ...(items.length > 0 ? items : ["None."]), ""];
-  const lines = verdict.split("\n");
-  const start = lines.findIndex((line) => /^## Stops\s*$/.test(line));
-  if (start >= 0) {
-    const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
-    return [...lines.slice(0, start), ...section, ...lines.slice(next >= 0 ? next : lines.length)].join("\n");
-  }
-  const retro = lines.findIndex((line) => line.startsWith("## Rules this review wanted"));
-  if (retro >= 0) return [...lines.slice(0, retro), ...section, ...lines.slice(retro)].join("\n");
-  return [verdict.replace(/\n*$/, ""), "", ...section].join("\n");
-}
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-
-/**
- * How soon after its comment the factory's own label must follow. A label
- * call that failed leaves its comment unanswered, and a person's label much
- * later is still a person's.
- */
-const ANNOUNCED_WITHIN = 10 * 60 * 1000;
-
-export interface Round {
-  kind: RoundKind;
-  label: string;
-  at: number;
-  /** The first paragraph of the round's comment. */
-  summary: string;
-}
-
-/** The factory's rounds since a person last added a loop label. */
-export function roundsUsed(history: PullRequestHistory): Round[] {
-  const announced: Round[] = markersIn(history.comments, readRoundMarker).map(({ marker, at, body }) => ({
-    ...marker,
-    at,
-    summary: body.split("\n\n")[0],
-  }));
-  const labels = history.labelsAdded
-    .filter(({ label }) => LOOP_LABELS.includes(label))
-    .map(({ label, at }) => ({ label, at: Date.parse(at) }));
-  let rounds: Round[] = [];
-  for (const added of labels) {
-    const announcement = announced.find(
-      (round) => round.label === added.label && round.at <= added.at && added.at - round.at <= ANNOUNCED_WITHIN,
-    );
-    if (announcement) {
-      announced.splice(announced.indexOf(announcement), 1);
-      if (COUNTED.includes(announcement.kind)) rounds.push(announcement);
-    } else {
-      rounds = [];
-    }
-  }
-  return rounds;
-}
-
-/** The stop once the extra rounds are used up: what happened again, each round, and this one. */
-export function roundsUsedUp(rounds: Pick<Round, "summary">[], again: string, last: string): { action: "stop"; reason: string } {
-  return {
-    action: "stop",
-    reason: [
-      `The ${EXTRA_ROUNDS} extra rounds are used up, and ${again}, so a person takes over. The rounds:`,
-      "",
-      ...rounds.map((round) => `- ${round.summary}`),
-      `- ${last}`,
-    ].join("\n"),
+    const comment = commentOn(finding);
+    return `- ${name}${where}${comment ? `\n\n${comment.replace(/^(?=.)/gm, "  ")}` : ""}`;
   };
+  const section = (heading: string, items: string[]) => [heading, "", ...(items.length > 0 ? items : ["None."]), ""];
+  const sections = [
+    ...section(FOR_THE_IMPLEMENTER, findings.filter(leftForTheImplementer).map((finding) => item(finding, finding.summary))),
+    ...section(STOPS, findings.flatMap((finding) => (leftForAPerson(finding) ? [item(finding, withItsReason(finding))] : []))),
+  ];
+  let ours = false;
+  const lines = verdict.split("\n").filter((line) => {
+    if (line.startsWith("## ")) ours = [FOR_THE_IMPLEMENTER, STOPS].includes(line.trim());
+    return !ours;
+  });
+  const retro = lines.findIndex((line) => line.startsWith("## Rules this review wanted"));
+  const [before, after] = retro >= 0 ? [lines.slice(0, retro), lines.slice(retro)] : [lines, []];
+  const start = before.join("\n").trimEnd();
+  return [...(start ? [start, ""] : []), ...sections, ...after].join("\n");
 }
+
+const FOR_THE_IMPLEMENTER = "## For the implementer";
+const STOPS = "## Stops";
+
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
