@@ -46,10 +46,14 @@ export default function ManualRunForm({ label, scope, platforms, allPlatforms = 
 
   useEffect(() => {
     if (!open) return
+    // A change of Platform or override asks again; an answer to an older request comes too late to show.
+    let cancelled = false
     setEstimates(null)
+    setError(null)
     getJson<Estimate[]>(`/api/manual-runs/estimate?${query}`)
-      .then((body) => { if (body) setEstimates(body) })
-      .catch((failure: Error) => setError(failure.message))
+      .then((body) => { if (!cancelled && body) setEstimates(body) })
+      .catch((failure: Error) => { if (!cancelled) setError(failure.message) })
+    return () => { cancelled = true }
   }, [open, query])
 
   const start = (event: SubmitEvent) => {
