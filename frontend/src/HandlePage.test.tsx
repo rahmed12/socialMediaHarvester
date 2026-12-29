@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { forgetCsrfToken } from './api.ts'
 import HandlePage from './HandlePage.tsx'
-import { fireEvent, present, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const NBA_HANDLE = {
@@ -170,4 +170,90 @@ test('the Posts tab marks an Unavailable Post', async () => {
 
   const postsTab = await screen.findByRole('tabpanel', { name: 'Posts' })
   expect(await within(postsTab).findByText(/^Unavailable since/)).toBeInTheDocument()
+})
+
+describe('when another Handle opens in place on the Schedule tab', () => {
+  const NBA_SCHEDULE = {
+    times: ['09:00'], dayRule: 'EVERY_DAY', weekdays: null, monthDays: null, everyDays: null, startDate: null,
+    trackingWindowDays: 14, nextRunAt: null, longestGapHours: 24, gapLongerThanTrackingWindow: false, pushedTimes: [],
+  }
+  const OTHER_SCHEDULE = { ...NBA_SCHEDULE, times: ['18:00'] }
+  const NBA_LOAD = 'GET /api/handles/7/schedule'
+  const NBA_SAVE = 'PUT /api/handles/7/schedule'
+  const OTHER_LOAD = 'GET /api/handles/8/schedule'
+
+  let pending: Map<string, (response: Response) => void>
+
+  beforeEach(() => {
+    pending = new Map()
+    vi.stubGlobal('fetch', vi.fn((url: string, options: RequestInit = {}) => {
+      if (url.endsWith('/schedule')) {
+        return new Promise<Response>((resolve) => { pending.set(`${options.method ?? 'GET'} ${url}`, resolve) })
+      }
+      if (url === '/api/csrf') return Promise.resolve(json(CSRF))
+      return Promise.resolve(json(url.endsWith('/runs') ? [] : NBA_HANDLE))
+    }))
+  })
+
+  async function answer(request: string, response: Response) {
+    await waitFor(() => expect([...pending.keys()]).toContain(request))
+    present(pending.get(request))(response)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  function openNbaSchedule() {
+    const { rerender } = render(<HandlePage handleId="7" canChangeSchedule />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }))
+    return { openOtherHandle: () => rerender(<HandlePage handleId="8" canChangeSchedule />) }
+  }
+
+  function expectOnlyTheOtherTimes() {
+    expect(screen.getByText('18:00')).toBeInTheDocument()
+    expect(screen.queryByText('09:00')).not.toBeInTheDocument()
+  }
+
+  test("a late answer to the previous Handle's load is not shown", async () => {
+    const { openOtherHandle } = openNbaSchedule()
+    openOtherHandle()
+
+    await answer(OTHER_LOAD, json(OTHER_SCHEDULE))
+    await answer(NBA_LOAD, json(NBA_SCHEDULE))
+
+    expectOnlyTheOtherTimes()
+  })
+
+  test("a late answer to the previous Handle's save is not shown", async () => {
+    const { openOtherHandle } = openNbaSchedule()
+    await answer(NBA_LOAD, json(NBA_SCHEDULE))
+    fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
+    await waitFor(() => expect([...pending.keys()]).toContain(NBA_SAVE))
+    openOtherHandle()
+
+    await answer(OTHER_LOAD, json(OTHER_SCHEDULE))
+    await answer(NBA_SAVE, json(NBA_SCHEDULE))
+
+    expectOnlyTheOtherTimes()
+  })
+
+  test("a late failure of the previous Handle's load shows no error", async () => {
+    const { openOtherHandle } = openNbaSchedule()
+    openOtherHandle()
+
+    await answer(OTHER_LOAD, json(OTHER_SCHEDULE))
+    await answer(NBA_LOAD, json({ status: 503, detail: 'Schedule not loaded' }, 503))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expectOnlyTheOtherTimes()
+  })
+
+  test("the previous Handle's times are gone while the new Handle's load, and a failed load shows its error", async () => {
+    const { openOtherHandle } = openNbaSchedule()
+    await answer(NBA_LOAD, json(NBA_SCHEDULE))
+    openOtherHandle()
+
+    expect(screen.queryByText('09:00')).not.toBeInTheDocument()
+    await answer(OTHER_LOAD, json({ status: 503, detail: 'Schedule not loaded' }, 503))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Schedule not loaded')
+  })
 })

@@ -115,7 +115,7 @@ export default function HandlePage(
         {tab === 'Runs' && <RunsTable runs={runs} />}
         {tab === 'Posts' && <PostsBrowser handleId={handleId} canSeeRawPayloads={canSeeRawPayloads} />}
         {tab === 'Charts' && <HandleCharts handleId={handleId} />}
-        {tab === 'Schedule' && <ScheduleTab handleId={handleId} canChange={canChangeSchedule} />}
+        {tab === 'Schedule' && <ScheduleTab key={handleId} handleId={handleId} canChange={canChangeSchedule} />}
         {tab === 'Authorization' && <AuthorizationTab authorizations={authorizations} />}
       </div>
     </section>
