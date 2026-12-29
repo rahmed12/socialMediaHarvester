@@ -96,7 +96,7 @@ concurrency:
   cancel-in-progress: false
 
 # The same in every job. No token here: tokens go on steps, or on a job that
-# runs no code (finish).
+# runs only the default branch's code (finish).
 env:
   GH_REPO: ${{ github.repository }}
   PR_NUMBER: ${{ github.event.pull_request.number }}
