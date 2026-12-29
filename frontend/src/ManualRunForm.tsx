@@ -46,7 +46,6 @@ export default function ManualRunForm({ label, scope, platforms, allPlatforms = 
 
   useEffect(() => {
     if (!open) return
-    // A change of Platform or override asks again; an answer to an older request comes too late to show.
     let cancelled = false
     setEstimates(null)
     setError(null)

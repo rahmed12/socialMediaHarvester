@@ -141,8 +141,6 @@ describe('on one Handle or one Brand', () => {
   })
 })
 
-// Each change of Platform or Tracking Window Override asks for the estimate again; the answers may come back in any
-// order, and only the latest request's answer is shown.
 describe('when estimate answers come back out of order', () => {
   let pending: Map<string, { resolve: (response: Response) => void }>
 
