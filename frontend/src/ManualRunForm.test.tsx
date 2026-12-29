@@ -213,6 +213,23 @@ describe('when estimate answers come back out of order', () => {
     expect(within(form).getByText(/expected cost 30 units/)).toBeInTheDocument()
   })
 
+  test('an error from an earlier choice goes away once the form asks again', async () => {
+    render(<ManualRunForm label="Start Manual Run" scope={{ handleId: 7 }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start Manual Run' }))
+    const form = await screen.findByRole('form', { name: 'Start Manual Run' })
+    await waitFor(() => expect(pending.has('/api/manual-runs/estimate?handleId=7')).toBe(true))
+    answer('/api/manual-runs/estimate?handleId=7', json({ status: 503, detail: 'Old estimate failed' }, 503))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Old estimate failed')
+
+    fireEvent.change(within(form).getByLabelText('Tracking Window Override in days (optional)'),
+      { target: { value: '30' } })
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    answer('/api/manual-runs/estimate?handleId=7&overrideDays=30', estimateCosting(30))
+    expect(await within(form).findByText(/expected cost 30 units/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   test('a failure of the latest request still shows its error', async () => {
     await openAndEnterOverride()
 
