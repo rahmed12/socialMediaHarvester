@@ -140,3 +140,107 @@ describe('on one Handle or one Brand', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('No active Handles to run.')
   })
 })
+
+describe('when estimate answers come back out of order', () => {
+  let pending: Map<string, { resolve: (response: Response) => void }>
+
+  function answer(url: string, response: Response) {
+    const request = pending.get(url)
+    if (!request) throw new Error(`No pending request for ${url}`)
+    request.resolve(response)
+  }
+
+  function estimateCosting(expectedCost: number) {
+    return json([{
+      platform: 'youtube', platformName: 'YouTube', handles: 1, handlesWithoutEstimate: 0, expectedCost,
+      remainingReserve: null, remainingForManualRuns: null,
+    }])
+  }
+
+  beforeEach(() => {
+    pending = new Map()
+    vi.stubGlobal('fetch', vi.fn((url: string) => new Promise<Response>((resolve) => {
+      pending.set(url, { resolve })
+    })))
+  })
+
+  function letLateAnswersArrive() {
+    return new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  async function openForm() {
+    render(<ManualRunForm label="Start Manual Run" scope={{ handleId: 7 }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start Manual Run' }))
+    const form = await screen.findByRole('form', { name: 'Start Manual Run' })
+    await waitFor(() => expect(pending.has('/api/manual-runs/estimate?handleId=7')).toBe(true))
+    return form
+  }
+
+  async function openAndEnterOverride() {
+    const form = await openForm()
+    fireEvent.change(within(form).getByLabelText('Tracking Window Override in days (optional)'),
+      { target: { value: '30' } })
+    await waitFor(() => expect(pending.has('/api/manual-runs/estimate?handleId=7&overrideDays=30')).toBe(true))
+    return form
+  }
+
+  test('the cost of the latest choice stays, though the older answer comes last', async () => {
+    const form = await openAndEnterOverride()
+
+    answer('/api/manual-runs/estimate?handleId=7&overrideDays=30', estimateCosting(30))
+    expect(await within(form).findByText(/expected cost 30 units/)).toBeInTheDocument()
+    answer('/api/manual-runs/estimate?handleId=7', estimateCosting(14))
+    await letLateAnswersArrive()
+
+    expect(within(form).getByText(/expected cost 30 units/)).toBeInTheDocument()
+    expect(within(form).queryByText(/expected cost 14 units/)).not.toBeInTheDocument()
+  })
+
+  test('an older answer that comes while the latest is loading is not shown in its place', async () => {
+    const form = await openAndEnterOverride()
+
+    answer('/api/manual-runs/estimate?handleId=7', estimateCosting(14))
+    await letLateAnswersArrive()
+    expect(within(form).queryByText(/expected cost 14 units/)).not.toBeInTheDocument()
+    expect(within(form).getByText('Working out the expected cost…')).toBeInTheDocument()
+
+    answer('/api/manual-runs/estimate?handleId=7&overrideDays=30', estimateCosting(30))
+    expect(await within(form).findByText(/expected cost 30 units/)).toBeInTheDocument()
+  })
+
+  test('an older request that fails late shows no error', async () => {
+    const form = await openAndEnterOverride()
+
+    answer('/api/manual-runs/estimate?handleId=7&overrideDays=30', estimateCosting(30))
+    expect(await within(form).findByText(/expected cost 30 units/)).toBeInTheDocument()
+    answer('/api/manual-runs/estimate?handleId=7', json({ status: 503, detail: 'Old estimate failed' }, 503))
+    await letLateAnswersArrive()
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(form).getByText(/expected cost 30 units/)).toBeInTheDocument()
+  })
+
+  test('an error from an earlier choice goes away once the form asks again', async () => {
+    const form = await openForm()
+    answer('/api/manual-runs/estimate?handleId=7', json({ status: 503, detail: 'Old estimate failed' }, 503))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Old estimate failed')
+
+    fireEvent.change(within(form).getByLabelText('Tracking Window Override in days (optional)'),
+      { target: { value: '30' } })
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    answer('/api/manual-runs/estimate?handleId=7&overrideDays=30', estimateCosting(30))
+    expect(await within(form).findByText(/expected cost 30 units/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  test('a failure of the latest request still shows its error', async () => {
+    await openAndEnterOverride()
+
+    answer('/api/manual-runs/estimate?handleId=7', estimateCosting(14))
+    answer('/api/manual-runs/estimate?handleId=7&overrideDays=30',
+      json({ status: 503, detail: 'Estimate failed' }, 503))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Estimate failed')
+  })
+})
