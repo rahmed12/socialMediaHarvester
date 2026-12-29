@@ -164,11 +164,20 @@ describe('when estimate answers come back out of order', () => {
     })))
   })
 
-  async function openAndEnterOverride() {
+  function letLateAnswersArrive() {
+    return new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  async function openForm() {
     render(<ManualRunForm label="Start Manual Run" scope={{ handleId: 7 }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Start Manual Run' }))
     const form = await screen.findByRole('form', { name: 'Start Manual Run' })
     await waitFor(() => expect(pending.has('/api/manual-runs/estimate?handleId=7')).toBe(true))
+    return form
+  }
+
+  async function openAndEnterOverride() {
+    const form = await openForm()
     fireEvent.change(within(form).getByLabelText('Tracking Window Override in days (optional)'),
       { target: { value: '30' } })
     await waitFor(() => expect(pending.has('/api/manual-runs/estimate?handleId=7&overrideDays=30')).toBe(true))
@@ -181,7 +190,7 @@ describe('when estimate answers come back out of order', () => {
     answer('/api/manual-runs/estimate?handleId=7&overrideDays=30', estimateCosting(30))
     expect(await within(form).findByText(/expected cost 30 units/)).toBeInTheDocument()
     answer('/api/manual-runs/estimate?handleId=7', estimateCosting(14))
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await letLateAnswersArrive()
 
     expect(within(form).getByText(/expected cost 30 units/)).toBeInTheDocument()
     expect(within(form).queryByText(/expected cost 14 units/)).not.toBeInTheDocument()
@@ -191,7 +200,7 @@ describe('when estimate answers come back out of order', () => {
     const form = await openAndEnterOverride()
 
     answer('/api/manual-runs/estimate?handleId=7', estimateCosting(14))
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await letLateAnswersArrive()
     expect(within(form).queryByText(/expected cost 14 units/)).not.toBeInTheDocument()
     expect(within(form).getByText('Working out the expected cost…')).toBeInTheDocument()
 
@@ -205,17 +214,14 @@ describe('when estimate answers come back out of order', () => {
     answer('/api/manual-runs/estimate?handleId=7&overrideDays=30', estimateCosting(30))
     expect(await within(form).findByText(/expected cost 30 units/)).toBeInTheDocument()
     answer('/api/manual-runs/estimate?handleId=7', json({ status: 503, detail: 'Old estimate failed' }, 503))
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await letLateAnswersArrive()
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(within(form).getByText(/expected cost 30 units/)).toBeInTheDocument()
   })
 
   test('an error from an earlier choice goes away once the form asks again', async () => {
-    render(<ManualRunForm label="Start Manual Run" scope={{ handleId: 7 }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Start Manual Run' }))
-    const form = await screen.findByRole('form', { name: 'Start Manual Run' })
-    await waitFor(() => expect(pending.has('/api/manual-runs/estimate?handleId=7')).toBe(true))
+    const form = await openForm()
     answer('/api/manual-runs/estimate?handleId=7', json({ status: 503, detail: 'Old estimate failed' }, 503))
     expect(await screen.findByRole('alert')).toHaveTextContent('Old estimate failed')
 
