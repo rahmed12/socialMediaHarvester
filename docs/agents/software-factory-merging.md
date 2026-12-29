@@ -38,7 +38,7 @@ A single ticket's pull request merges itself only when it is small and safe, whi
 - its branch isn't named after a spec's, such as `agent/spec-<n>-2`, which only a person would do;
 - the switch is not off ([Setting it up](software-factory.md#setting-it-up), step 4).
 
-There is no limit on lines changed.
+There is no limit on lines changed. The switch is read before the wait for CI: to stop a ticket that is already waiting, put `needs-a-human` on its pull request.
 
 ## Into a spec's branch
 

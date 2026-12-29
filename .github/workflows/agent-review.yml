@@ -119,8 +119,7 @@ concurrency:
   group: ${{ github.event.label.name == 'agent:review' && format('agent-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
   cancel-in-progress: false
 
-# The same in every job. No token here: tokens go on steps, or on a job that
-# runs no code (finish).
+# The same in every job. No token here: tokens go on steps.
 env:
   GH_REPO: ${{ github.repository }}
   PR_NUMBER: ${{ github.event.pull_request.number }}
