@@ -57,7 +57,7 @@ class AlertControllerTest {
 	AlertRepository alertRows;
 
 	@Test
-	void aStoppedHandleRaisesAnAlertThatClosesOnceTheHandleIsRestarted() {
+	void aStoppedHandleRaisesARedAlertThatClosesOnceTheHandleIsRestarted() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
 		handleRows.markStopped(handle).block();
@@ -110,7 +110,7 @@ class AlertControllerTest {
 	}
 
 	@Test
-	void aFailedRunRaisesAnAlertThatClosesWhenALaterRunCompletes() {
+	void aFailedRunRaisesAYellowAlertThatClosesWhenALaterRunCompletes() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
 		handleRows.recordEndedRun(handle, CollectionRunStatus.COMPLETED, Instant.parse("2025-12-31T09:00:00Z"))
