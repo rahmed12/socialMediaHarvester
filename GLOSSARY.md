@@ -151,6 +151,9 @@ _Avoid_: Quota (except when quoting a Platform's own docs or API), budget, allow
 A Handle whose Collection Schedule has been halted because its Platform reported a lasting problem with it (e.g. unknown username, account gone). It gets no scheduled Collection Runs until an Operator or Admin acts on it; its history is kept.
 _Avoid_: Disabled handle, dead handle, paused handle
 
+**Alert level**:
+How urgent an alert is, set by what it is about. Red is urgent and emails every Admin once: a failed or missed daily purge, a Stopped Handle, an Expired Authorization. Yellow can wait and only shows on the Alerts page: a failed Collection Run, a stale Handle, Rate Limit pressure.
+
 **Retention Refresh**:
 A periodic re-fetch of Frozen Posts that a Platform's rules require us to refresh rather than leave untouched (e.g. YouTube Posts of Authorized Handles, monthly). It renews the Post, checks that it still exists and adds one Metric Snapshot. It is not a Collection Run and has lower priority than Collection Runs.
 _Avoid_: Re-sync, revalidation

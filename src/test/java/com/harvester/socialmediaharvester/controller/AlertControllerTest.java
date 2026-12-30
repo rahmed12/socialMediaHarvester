@@ -15,12 +15,16 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.harvester.socialmediaharvester.model.AlertKind;
+import com.harvester.socialmediaharvester.model.AlertProblem;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
+import com.harvester.socialmediaharvester.repository.AlertRepository;
 import com.harvester.socialmediaharvester.service.AlertService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.HandleRows;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
+import com.harvester.socialmediaharvester.support.RecordingMailSender;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
 
@@ -46,6 +50,12 @@ class AlertControllerTest {
 	@Autowired
 	TestClock clock;
 
+	@Autowired
+	RecordingMailSender mail;
+
+	@Autowired
+	AlertRepository alertRows;
+
 	@Test
 	void aStoppedHandleRaisesAnAlertThatClosesOnceTheHandleIsRestarted() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
@@ -68,6 +78,9 @@ class AlertControllerTest {
 
 		alerts.check().block();
 		operator.get().uri("/api/alerts").exchange().expectBody().jsonPath("$.length()").isEqualTo(1);
+		assertThat(mail.sent()).as("a Stopped Handle is a red Alert, emailed once").hasSize(1);
+		assertThat(mail.sent().getFirst().getTo()).containsExactly(signIn.firstAdminEmail());
+		assertThat(mail.sent().getFirst().getText()).contains("@NBA");
 
 		operator.post().uri("/api/handles/{id}/restart", handle).exchange().expectStatus().isOk();
 		clock.advance(Duration.ofMinutes(5));
@@ -78,6 +91,21 @@ class AlertControllerTest {
 				.jsonPath("$.length()").isEqualTo(1)
 				.jsonPath("$[0].state").isEqualTo("CLOSED")
 				.jsonPath("$[0].closedAt").isEqualTo("2026-01-01T00:05:00Z");
+	}
+
+	@Test
+	void aStoppedHandleAlertRaisedBeforeRedAlertsWereEmailedGetsItsOneEmailAtTheNextCheck() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
+		handleRows.markStopped(handle).block();
+		alertRows.raise(AlertProblem.ofHandle(AlertKind.STOPPED_HANDLE, handle, "@NBA was stopped"),
+				TestClock.START.minus(Duration.ofDays(3))).block();
+
+		alerts.check().block();
+		alerts.check().block();
+
+		assertThat(mail.sent()).hasSize(1);
+		assertThat(mail.sent().getFirst().getText()).contains("@NBA was stopped");
 	}
 
 	@Test
@@ -100,6 +128,7 @@ class AlertControllerTest {
 				.jsonPath("$[0].state").isEqualTo("OPEN")
 				.jsonPath("$[0].handleName").isEqualTo("@NBA")
 				.jsonPath("$[0].message").value(message -> assertThat((String) message).contains("#" + failed));
+		assertThat(mail.sent()).as("a failed Collection Run is a yellow Alert").isEmpty();
 
 		handleRows.recordEndedRun(handle, CollectionRunStatus.PARTIAL, Instant.parse("2026-01-01T10:00:00Z"))
 				.block();
@@ -137,6 +166,7 @@ class AlertControllerTest {
 				.jsonPath("$[0].kind").isEqualTo("STALE_HANDLE")
 				.jsonPath("$[0].handleId").isEqualTo(handle)
 				.jsonPath("$[0].state").isEqualTo("OPEN");
+		assertThat(mail.sent()).as("a stale Handle is a yellow Alert").isEmpty();
 
 		handleRows.recordEndedRun(handle, CollectionRunStatus.COMPLETED, Instant.parse("2026-01-03T00:30:00Z"))
 				.block();
@@ -262,6 +292,7 @@ class AlertControllerTest {
 				.jsonPath("$[0].kind").isEqualTo("RATE_LIMIT_PRESSURE")
 				.jsonPath("$[0].handleId").isEqualTo(nbaTv)
 				.jsonPath("$[0].message").value(message -> assertThat((String) message).contains("09:05", "09:10"));
+		assertThat(mail.sent()).as("Rate Limit pressure is a yellow Alert").isEmpty();
 
 		saveSchedule(admin, nbaTv, List.of("15:00")).expectStatus().isOk();
 		alerts.check().block();
