@@ -32,9 +32,6 @@ import reactor.core.publisher.Mono;
 public class AlertService {
 
 	private static final Logger log = LoggerFactory.getLogger(AlertService.class);
-	private static final List<AlertKind> EMAILED_KINDS = Arrays.stream(AlertKind.values())
-			.filter(kind -> kind.level().emailsAdmins())
-			.toList();
 
 	private final List<AlertRule> rules;
 	private final AlertRepository alerts;
@@ -109,7 +106,10 @@ public class AlertService {
 	}
 
 	private Mono<Void> emailAdmins(Instant now) {
-		return alerts.findAwaitingEmail(EMAILED_KINDS)
+		List<AlertKind> emailedKinds = Arrays.stream(AlertKind.values())
+				.filter(kind -> kind.level().emailsAdmins())
+				.toList();
+		return alerts.findAwaitingEmail(emailedKinds)
 				.concatMap(alert -> alerts.claimEmail(alert.id(), now)
 						.filter(Boolean::booleanValue)
 						.flatMap(claimed -> emailAdmins(alert)))
