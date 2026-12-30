@@ -67,6 +67,7 @@ function gapWarning(schedule: Schedule): string {
 export default function ScheduleTab({ handleId, canChange }: { handleId: string | number; canChange: boolean }) {
   const [schedule, setSchedule] = useState<Schedule | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Interim guard against an older save's answer, until the shared loading hook of #117 replaces it.
   const [saves] = useState(() => ({ latestSent: 0, latestShown: 0 }))
 
   useEffect(() => {

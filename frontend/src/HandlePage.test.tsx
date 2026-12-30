@@ -250,7 +250,7 @@ describe('when another Handle opens in place on the Schedule tab', () => {
     expectOnlyTheOtherTimes()
   })
 
-  test("the previous Handle's times are gone while the new Handle's load, and a failed load shows its error", async () => {
+  test("the previous Handle's times are gone while the new Handle's schedule loads, and a failed load shows its error", async () => {
     const { openOtherHandle } = openNbaSchedule()
     await answer(NBA_LOAD, json(NBA_SCHEDULE))
     openOtherHandle()
