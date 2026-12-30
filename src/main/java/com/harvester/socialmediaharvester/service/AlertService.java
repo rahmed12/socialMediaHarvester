@@ -26,14 +26,14 @@ import reactor.core.publisher.Mono;
 
 /**
  * The alerts module (#43): raises an alert per problem each {@link AlertRule} reports and closes those that cleared.
- * Emails every Admin about open alerts of kinds that call for it; Operators and Admins acknowledge them.
+ * Emails every Admin about open alerts whose level calls for it; Operators and Admins acknowledge them.
  */
 @Service
 public class AlertService {
 
 	private static final Logger log = LoggerFactory.getLogger(AlertService.class);
 	private static final List<AlertKind> EMAILED_KINDS = Arrays.stream(AlertKind.values())
-			.filter(AlertKind::emailsAdmins)
+			.filter(kind -> kind.level().emailsAdmins())
 			.toList();
 
 	private final List<AlertRule> rules;
@@ -55,7 +55,7 @@ public class AlertService {
 
 	/**
 	 * Raises an alert for every new problem, closes the alerts whose problem is gone and emails the Admins about new
-	 * alerts that call for it. An email that can't be sent is tried again at the next check.
+	 * alerts whose level calls for it. An email that can't be sent is tried again at the next check.
 	 */
 	public Mono<Void> check() {
 		return Mono.defer(() -> {
