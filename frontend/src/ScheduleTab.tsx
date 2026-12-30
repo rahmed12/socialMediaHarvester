@@ -67,6 +67,8 @@ function gapWarning(schedule: Schedule): string {
 export default function ScheduleTab({ handleId, canChange }: { handleId: string | number; canChange: boolean }) {
   const [schedule, setSchedule] = useState<Schedule | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Interim guard against an older save's answer, until the shared loading hook of #117 replaces it.
+  const [saves] = useState(() => ({ latestSent: 0, latestShown: 0 }))
 
   useEffect(() => {
     getJson<Schedule>(`/api/handles/${handleId}/schedule`)
@@ -74,19 +76,20 @@ export default function ScheduleTab({ handleId, canChange }: { handleId: string 
       .catch((failure: Error) => setError(failure.message))
   }, [handleId])
 
-  const save = (draft: ScheduleDraft) => {
+  const saveAndShow = (path: string, change: unknown) => {
     setError(null)
-    return send<Schedule>('PUT', `/api/handles/${handleId}/schedule`, draft)
-      .then((body) => { if (body) setSchedule(body) })
+    const saveNumber = ++saves.latestSent
+    return send<Schedule>('PUT', `/api/handles/${handleId}/${path}`, change)
+      .then((body) => {
+        if (!body || saveNumber < saves.latestShown) return
+        saves.latestShown = saveNumber
+        setSchedule(body)
+      })
       .catch((failure: Error) => setError(failure.message))
   }
 
-  const saveTrackingWindow = (days: number) => {
-    setError(null)
-    return send<Schedule>('PUT', `/api/handles/${handleId}/tracking-window`, { days })
-      .then((body) => { if (body) setSchedule(body) })
-      .catch((failure: Error) => setError(failure.message))
-  }
+  const saveSchedule = (draft: ScheduleDraft) => saveAndShow('schedule', draft)
+  const saveTrackingWindow = (days: number) => saveAndShow('tracking-window', { days })
 
   return (
     <>
@@ -110,7 +113,7 @@ export default function ScheduleTab({ handleId, canChange }: { handleId: string 
         </p>
       )}
       {schedule?.gapLongerThanTrackingWindow && <p role="note" className="notice">{gapWarning(schedule)}</p>}
-      {schedule && canChange && <ScheduleForm key={JSON.stringify(schedule)} schedule={schedule} onSave={save} />}
+      {schedule && canChange && <ScheduleForm key={JSON.stringify(schedule)} schedule={schedule} onSave={saveSchedule} />}
       {schedule && canChange && (
         <TrackingWindowForm key={schedule.trackingWindowDays} days={schedule.trackingWindowDays} onSave={saveTrackingWindow} />
       )}

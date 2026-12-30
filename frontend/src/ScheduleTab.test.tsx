@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import ScheduleTab from './ScheduleTab.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, waitFor, within } from './ui/testing.ts'
 
 const CSRF = { headerName: 'X-CSRF-TOKEN', token: 'csrf-token' }
 const DAILY = {
@@ -99,4 +99,67 @@ test('a Viewer cannot change the Tracking Window', async () => {
 
   expect(await screen.findByText('14 days')).toBeInTheDocument()
   expect(screen.queryByRole('form', { name: 'Edit Tracking Window' })).not.toBeInTheDocument()
+})
+
+describe('when saves are answered out of order', () => {
+  const TRACKING_WINDOW_URL = '/api/handles/7/tracking-window'
+  const SCHEDULE_URL = '/api/handles/7/schedule'
+
+  let pendingSaves: Map<string, (response: Response) => void>
+
+  beforeEach(() => {
+    pendingSaves = new Map()
+    vi.stubGlobal('fetch', vi.fn((url: string, options: RequestInit = {}) => {
+      if (options.method === 'PUT') return new Promise<Response>((resolve) => { pendingSaves.set(url, resolve) })
+      return Promise.resolve(json(url === '/api/csrf' ? CSRF : DAILY))
+    }))
+  })
+
+  function letLateAnswersArrive() {
+    return new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  async function answerSave(url: string, response: Response) {
+    present(pendingSaves.get(url))(response)
+    await letLateAnswersArrive()
+  }
+
+  async function saveTrackingWindowThenTimes() {
+    render(<ScheduleTab handleId="7" canChange />)
+    fireEvent.change(await screen.findByLabelText('Tracking Window in days'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Tracking Window' }))
+    fireEvent.change(screen.getByLabelText(/^Times/), { target: { value: '15:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
+    await waitFor(() => expect([...pendingSaves.keys()]).toEqual([TRACKING_WINDOW_URL, SCHEDULE_URL]))
+  }
+
+  test('the times of the later save stay, though the earlier save is answered last', async () => {
+    await saveTrackingWindowThenTimes()
+
+    await answerSave(SCHEDULE_URL, json({ ...DAILY, times: ['15:00'], trackingWindowDays: 30 }))
+    await answerSave(TRACKING_WINDOW_URL, json({ ...DAILY, times: ['09:00'], trackingWindowDays: 30 }))
+
+    expect(screen.getByText('15:00')).toBeInTheDocument()
+    expect(screen.queryByText('09:00')).not.toBeInTheDocument()
+  })
+
+  test('an earlier save answered after the later one failed is shown next to the error', async () => {
+    await saveTrackingWindowThenTimes()
+
+    await answerSave(SCHEDULE_URL, json({ status: 400, detail: 'Schedule refused' }, 400))
+    await answerSave(TRACKING_WINDOW_URL, json({ ...DAILY, trackingWindowDays: 30 }))
+
+    expect(screen.getByText('30 days')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Schedule refused')
+  })
+
+  test('an earlier save that fails last still shows its error', async () => {
+    await saveTrackingWindowThenTimes()
+
+    await answerSave(SCHEDULE_URL, json({ ...DAILY, times: ['15:00'] }))
+    await answerSave(TRACKING_WINDOW_URL, json({ status: 503, detail: 'Tracking Window not saved' }, 503))
+
+    expect(screen.getByText('15:00')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Tracking Window not saved')
+  })
 })
