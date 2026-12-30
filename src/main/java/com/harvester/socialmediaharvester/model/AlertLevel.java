@@ -1,6 +1,9 @@
 package com.harvester.socialmediaharvester.model;
 
-/** How urgent an alert is; each {@link AlertKind} names its level, which is not stored. */
+/**
+ * How urgent an alert is; each {@link AlertKind} names its level, which is not stored. Declared most urgent first:
+ * alerts that aren't closed are listed in this order.
+ */
 public enum AlertLevel {
 	/** Urgent: every Admin also gets an email. */
 	RED(true),

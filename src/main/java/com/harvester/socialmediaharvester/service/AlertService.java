@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -66,9 +67,15 @@ public class AlertService {
 		});
 	}
 
-	/** Open and acknowledged alerts, newest first, then the latest closed ones. */
+	/**
+	 * Open and acknowledged alerts, red before yellow and newest first within a level, then the latest closed ones,
+	 * last closed first.
+	 */
 	public Flux<Alert> shown() {
-		return alerts.findUnclosed().concatWith(alerts.findLatestClosed(settings.shownClosed()));
+		// The sort is stable, so each level keeps the repository's newest-first order.
+		return alerts.findUnclosed()
+				.sort(Comparator.comparing(alert -> alert.kind().level()))
+				.concatWith(alerts.findLatestClosed(settings.shownClosed()));
 	}
 
 	/**
