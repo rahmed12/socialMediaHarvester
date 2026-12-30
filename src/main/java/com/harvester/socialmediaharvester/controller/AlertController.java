@@ -35,7 +35,8 @@ public class AlertController {
 	}
 
 	private static AlertResponse toResponse(Alert alert) {
-		return new AlertResponse(alert.id(), alert.kind(), alert.state(), alert.handleId(), alert.handleName(),
-				alert.message(), alert.raisedAt(), alert.acknowledgedAt(), alert.acknowledgedBy(), alert.closedAt());
+		return new AlertResponse(alert.id(), alert.kind(), alert.kind().level(), alert.state(), alert.handleId(),
+				alert.handleName(), alert.message(), alert.raisedAt(), alert.acknowledgedAt(), alert.acknowledgedBy(),
+				alert.closedAt());
 	}
 }

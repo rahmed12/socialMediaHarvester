@@ -2,6 +2,7 @@ import { getJson, send } from './api.ts'
 import { useLoad, useState } from './ui/index.ts'
 import { Link } from './ui/router.tsx'
 import { handlePath } from './paths.ts'
+import StateChip from './StateChip.tsx'
 
 const KINDS: Record<string, string> = {
   FAILED_RUN: 'Failed run',
@@ -27,6 +28,7 @@ const SECTIONS: Section[] = [
 interface Alert {
   id: number
   kind: string
+  level: string
   state: string
   handleId: number | null
   handleName: string | null
@@ -95,8 +97,9 @@ function AlertTable({ section, alerts, onAcknowledge }: AlertTableProps) {
           <tbody>
             {alerts.map((alert) => (
               <tr key={alert.id}>
-                <td>
-                  <span className={section.state === 'OPEN' ? 'chip bad' : 'chip'}>{KINDS[alert.kind] ?? alert.kind}</span>
+                <td className="chips">
+                  <StateChip kind="alert level" state={alert.level} />
+                  <span className="chip">{KINDS[alert.kind] ?? alert.kind}</span>
                 </td>
                 <td>{alert.handleId ? <Link to={handlePath(alert.handleId)}>{alert.handleName}</Link> : ''}</td>
                 <td>{alert.message}</td>

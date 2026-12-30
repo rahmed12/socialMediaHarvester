@@ -87,6 +87,7 @@ button.link:hover { text-decoration: underline; }
   background: #fff; white-space: nowrap; margin-left: 4px; font-weight: 400;
 }
 td > .chip:first-child { margin-left: 0; }
+.chips { white-space: nowrap; }
 .chip.ok { border-color: #3a3; color: #262; }
 .chip.warn { border-color: #c80; color: #960; background: #fff8e8; }
 .chip.bad { border-color: #c33; color: #a22; background: #fdeeee; }

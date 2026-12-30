@@ -20,6 +20,8 @@ const COLOURS: [ChipKind, string, string, string][] = [
   ['run', 'COMPLETED', 'Completed', 'ok'],
   ['run', 'PARTIAL', 'Partial', 'warn'],
   ['run', 'FAILED', 'Failed', 'bad'],
+  ['alert level', 'RED', 'Red', 'bad'],
+  ['alert level', 'YELLOW', 'Yellow', 'warn'],
 ]
 
 test.each(COLOURS)('a %s in state %s shows "%s" in the %s colour', (kind, state, label, colour) => {

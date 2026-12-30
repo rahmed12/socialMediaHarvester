@@ -71,6 +71,7 @@ class AlertControllerTest {
 				.jsonPath("$.length()").isEqualTo(1)
 				.jsonPath("$[0].kind").isEqualTo("STOPPED_HANDLE")
 				.jsonPath("$[0].state").isEqualTo("OPEN")
+				.jsonPath("$[0].level").isEqualTo("RED")
 				.jsonPath("$[0].handleId").isEqualTo(handle)
 				.jsonPath("$[0].handleName").isEqualTo("@NBA")
 				.jsonPath("$[0].raisedAt").isEqualTo("2026-01-01T00:00:00Z")
@@ -126,6 +127,7 @@ class AlertControllerTest {
 				.jsonPath("$.length()").isEqualTo(1)
 				.jsonPath("$[0].kind").isEqualTo("FAILED_RUN")
 				.jsonPath("$[0].state").isEqualTo("OPEN")
+				.jsonPath("$[0].level").isEqualTo("YELLOW")
 				.jsonPath("$[0].handleName").isEqualTo("@NBA")
 				.jsonPath("$[0].message").value(message -> assertThat((String) message).contains("#" + failed));
 		assertThat(mail.sent()).as("a failed Collection Run is a yellow Alert").isEmpty();

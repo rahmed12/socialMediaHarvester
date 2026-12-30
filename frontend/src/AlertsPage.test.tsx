@@ -8,16 +8,16 @@ function json(body: unknown, status = 200) {
 }
 
 const STOPPED = {
-  id: 1, kind: 'STOPPED_HANDLE', state: 'OPEN', handleId: 7, handleName: '@NBA',
+  id: 1, kind: 'STOPPED_HANDLE', level: 'RED', state: 'OPEN', handleId: 7, handleName: '@NBA',
   message: '@NBA is a Stopped Handle', raisedAt: '2026-01-01T00:00:00Z',
 }
 const PURGE = {
-  id: 2, kind: 'PURGE_FAILED', state: 'ACKNOWLEDGED', handleId: null, handleName: null,
+  id: 2, kind: 'PURGE_FAILED', level: 'RED', state: 'ACKNOWLEDGED', handleId: null, handleName: null,
   message: 'The daily purge due at 2026-01-01T03:00:00Z failed', raisedAt: '2026-01-01T03:01:00Z',
   acknowledgedAt: '2026-01-01T04:00:00Z', acknowledgedBy: 'sam.operator',
 }
 const FAILED = {
-  id: 3, kind: 'FAILED_RUN', state: 'CLOSED', handleId: 8, handleName: '@WNBA',
+  id: 3, kind: 'FAILED_RUN', level: 'YELLOW', state: 'CLOSED', handleId: 8, handleName: '@WNBA',
   message: 'Collection Run #4 of @WNBA failed', raisedAt: '2025-12-31T09:00:00Z', closedAt: '2025-12-31T10:00:00Z',
 }
 
@@ -63,6 +63,31 @@ test('shows open, acknowledged and closed alerts apart', async () => {
 
   const closed = screen.getByRole('region', { name: 'Closed' })
   expect(within(closed).getByRole('row', { name: /Failed run/ })).toBeInTheDocument()
+})
+
+test('each alert shows its level as a chip beside its kind, in every section', async () => {
+  render(<AlertsPage />)
+  const open = screen.getByRole('region', { name: 'Open' })
+  const stopped = await within(open).findByRole('row', { name: /Stopped Handle/ })
+  const acknowledged = screen.getByRole('region', { name: 'Acknowledged' })
+  const purge = within(acknowledged).getByRole('row', { name: /Purge failed/ })
+  const closed = screen.getByRole('region', { name: 'Closed' })
+  const failed = within(closed).getByRole('row', { name: /Failed run/ })
+
+  expect(within(stopped).getByText('Red')).toHaveClass('chip', 'bad')
+  expect(within(purge).getByText('Red')).toHaveClass('chip', 'bad')
+  expect(within(failed).getByText('Yellow')).toHaveClass('chip', 'warn')
+})
+
+test('an open alert\'s kind is not red because it is open', async () => {
+  alerts = [{ ...FAILED, state: 'OPEN', closedAt: null }]
+
+  render(<AlertsPage />)
+  const open = screen.getByRole('region', { name: 'Open' })
+  const failed = await within(open).findByRole('row', { name: /Failed run/ })
+
+  expect(within(failed).getByText('Failed run')).not.toHaveClass('bad')
+  expect(within(failed).getByText('Yellow')).toHaveClass('chip', 'warn')
 })
 
 test('acknowledging an open alert moves it to the acknowledged ones', async () => {
