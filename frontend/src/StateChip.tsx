@@ -12,7 +12,8 @@ interface Chips {
   colours: Record<string, Colour>
 }
 
-// Green while collection works, amber when it needs a look soon, red when it stopped, grey when it is neither.
+// Green while collection works, amber when it needs a look soon or can wait, red when it stopped or is urgent, grey
+// when it is neither.
 const CHIPS: Record<ChipKind, Chips> = {
   handle: {
     labels: HANDLE_STATUS_LABELS,
