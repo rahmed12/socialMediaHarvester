@@ -2,8 +2,6 @@ import { render, screen } from './ui/testing.ts'
 import { expect, test } from 'vitest'
 import StateChip, { type ChipKind } from './StateChip.tsx'
 
-// Green (ok) when collection works, amber (warn) when it needs a look soon or can wait, red (bad) when it stopped or is
-// urgent, grey (muted) when it is neither good nor bad news.
 const COLOURS: [ChipKind, string, string, string][] = [
   ['handle', 'ACTIVE', 'Active', 'ok'],
   ['handle', 'STOPPED', 'Stopped', 'bad'],
