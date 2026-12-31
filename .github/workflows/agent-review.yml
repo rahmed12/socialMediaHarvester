@@ -476,6 +476,7 @@ jobs:
           DECISION: ${{ steps.push.outputs.decision }}
           FALLBACK: ${{ steps.push.outputs.fallback }}
           FALLBACK_URL: ${{ steps.fallback.outputs.url }}
+          PUSHED_HEAD: ${{ steps.push.outputs.head }}
         run: |
           set -euo pipefail
           [ -s /tmp/review-verdict.md ] || \
@@ -505,7 +506,8 @@ jobs:
             echo ""
             echo "---"
             echo ""
-            echo "Reviewed by the review workflow — [logs](${RUN_URL}). This run"
+            # The commit: a spec's final pull request says when another one merged (decide/posted-reviews.ts).
+            echo "Reviewed by the review workflow at ${PUSHED_HEAD:-$HEAD_SHA} — [logs](${RUN_URL}). This run"
             echo "saw the diff, the standards, the ticket, and the comments on both, but not what the implementer said of its work."
           } >> /tmp/review-verdict.md
           # Uploads the agent's screenshots and swaps each /tmp/evidence path

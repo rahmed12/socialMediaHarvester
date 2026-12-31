@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# describe-final <a spec's final pull request> <the spec's branch>. Lists every small pull request in the description, with
+# its reviews and their screenshots. Needs GH_REPO, RUNNER_TEMP, and FACTORY_PAT as GH_TOKEN, or a chat session's own login.
+set -euo pipefail
+
+here="$(dirname "$0")"
+final="$1"
+branch="$2"
+facts="$RUNNER_TEMP/describe-final"
+mkdir -p "$facts"
+
+# On a spec reopened after an earlier final one merged, only what came after that.
+earlier="$(gh pr list --head "$branch" --state merged --json mergedAt,isCrossRepository \
+  --jq 'map(select(.isCrossRepository | not) | .mergedAt) | max // ""')"
+gh pr list --base "$branch" --state merged --limit 500 --json number,title,mergedAt > "$facts/into-branch.json"
+jq -c --arg earlier "$earlier" '.[] | select(.mergedAt > $earlier) | {number, title}' "$facts/into-branch.json" > "$facts/small.jsonl"
+
+while IFS= read -r pr; do
+  number="$(jq .number <<< "$pr")"
+  # The list must not wait for a review: without its comments, the line says so.
+  if ! "$here/../pull-request-comments/read-comments" "$number" links "$facts/comments.json"; then
+    echo "::warning::Could not read the reviews of #${number}." >&2
+    echo null > "$facts/comments.json"
+  fi
+  jq --argjson pr "$pr" '$pr + {conversation: (if . then {comments: .conversation, head} else null end)}' "$facts/comments.json"
+done < "$facts/small.jsonl" | jq -s . > "$facts/merged.json"
+
+# The description is read just before it is written, so a box a person ticks meanwhile is kept.
+gh pr view "$final" --json body \
+  | jq --slurpfile merged "$facts/merged.json" '{description: .body, merged: $merged[0]}' \
+  | node "$here/../../../.sandcastle/agent-workflows/decide/cli.ts" final-description > "$facts/description.json"
+if [ "$(jq .changed "$facts/description.json")" = "true" ]; then
+  jq -r .description "$facts/description.json" > "$facts/description.md"
+  gh pr edit "$final" --body-file "$facts/description.md"
+fi

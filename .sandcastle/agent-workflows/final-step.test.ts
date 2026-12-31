@@ -2,7 +2,7 @@
 // spec workflow's own job, and what the merge step reads of the spec.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AT, labels, LATER, off, on, pullRequest, run, spec, type Test, ticket, TIP } from "./spec-github.ts";
+import { AT, labels, LATER, MAIN, off, on, pullRequest, run, spec, type Test, ticket, TIP } from "./spec-github.ts";
 import { stepScript } from "./workflow-step.ts";
 
 const SQUASH = "5a5a000000000000000000000000000000000000";
@@ -129,11 +129,12 @@ test("facts that could not all be read decide nothing", (t) => {
 });
 
 /** The step before the wait; `mergeRuns` are the runs of agent-merge.yml that a label on the final one started. */
-const start = (t: Test, mergeRuns: string[], env = {}, earlier: object[] = []) =>
+const start = (t: Test, mergeRuns: string[], env = {}, earlier: object[] = [], more: Record<string, unknown> = {}) =>
   run(t, stepScript("agent-implement-spec.yml", "Make it a draft with every small pull request listed"), {
     "pr view 950": { ...github()["pr view 950"], isDraft: false }, "pr list --base agent/spec-100 --state merged": [{ number: 900, title: "A", mergedAt: LATER }],
     "pr list --head agent/spec-100 --state merged": earlier,
     "run list --workflow agent-merge.yml --branch agent/spec-100 --event pull_request": mergeRuns.map((status) => ({ status })),
+    ...more,
   }, { env: { PR_NUMBER: "950", ...env } });
 
 test("before the wait it is a draft again, without the old stop or a leftover agent:merge, and lists each small pull request", (t) => {
@@ -141,7 +142,33 @@ test("before the wait it is a draft again, without the old stop or a leftover ag
 
   assert.equal(status, 0, stderr);
   assert.deepEqual(calls, [...off("pr", 950, "agent:merge", "needs-a-human"), "pr ready --undo 950", "pr edit 950"]);
-  assert.match(comments, /Closes #100\.[^]*- \[ \] #900 A/);
+  // GitHub said nothing of #900's comments: the list doesn't wait for them.
+  assert.match(comments, /Closes #100\.[^]*- \[ \] #900 \(its reviews could not be read\)/);
+});
+
+test("the list links to the reviews the maintainer's and the factory's accounts posted, and shows their screenshots", (t) => {
+  const picture = "https://github.com/user-attachments/assets/00000000-0000-4000-8000-000000000001";
+  const comment = (n: number, more: object = {}) => ({
+    author: { login: "maintainer", __typename: "User" }, authorAssociation: "OWNER", viewerDidAuthor: false, createdAt: LATER,
+    url: `https://github.com/o/r/pull/900#issuecomment-${n}`, body: `Review of commit ${TIP}.\n\n## Standards: PASS\n\n## Spec: PASS\n\n$(touch "$RUNNER_TEMP/ran") ![after](${picture})\n`, ...more,
+  });
+  const comments = [comment(1), comment(2, { authorAssociation: "NONE" }), comment(3, { authorAssociation: "NONE", author: { login: "github-actions", __typename: "Bot" } }), comment(4, { authorAssociation: "COLLABORATOR", viewerDidAuthor: true })];
+  const { status, stderr, read, comments: written } = start(t, ["completed"], {}, [], {
+    "api graphql": { data: { repository: { pullRequest: { comments: { nodes: comments }, commits: { nodes: [{ commit: { oid: TIP, committedDate: AT } }] }, reviews: { nodes: [] }, reviewThreads: { nodes: [] } } } } },
+  });
+
+  assert.equal(status, 0, stderr);
+  assert.ok(written.includes("- [ ] #900 ([review](https://github.com/o/r/pull/900#issuecomment-4): passed; earlier: [1](https://github.com/o/r/pull/900#issuecomment-1))\n"), written);
+  assert.ok(written.includes(`## Screenshots\n\n- #900\n\n  ![after](${picture})\n`), written);
+  assert.equal(read("ran"), "");
+});
+
+test("the review workflow's verdict names the commit it left, which the list compares with the one that merged", (t) => {
+  const post = (PUSHED_HEAD: string) =>
+    run(t, stepScript("agent-review.yml", "Post the verdict on the pull request"), {}, { env: { PR_NUMBER: "900", DECISION: "push", FALLBACK: "", HEAD_SHA: MAIN, PUSHED_HEAD } }).comments;
+
+  assert.match(post(TIP), new RegExp(`^Reviewed by the review workflow at ${TIP} — \\[logs\\]`, "m"));
+  assert.match(post(""), new RegExp(`^Reviewed by the review workflow at ${MAIN} `, "m"));
 });
 
 test("a reopened spec's second one lists only what merged into the branch after the first had merged", (t) => {

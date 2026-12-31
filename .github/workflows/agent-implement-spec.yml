@@ -342,8 +342,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/ask-until-answered
+            .github/actions/describe-final
             .github/actions/failing-log
             .github/actions/labels
+            .github/actions/pull-request-comments
             .github/actions/spec-facts
             .sandcastle/agent-workflows/decide
 
@@ -368,19 +370,7 @@ jobs:
           # The spec's label answers a stop, as every step's does. One that goes on from here is a new stop.
           gh pr edit "$PR_NUMBER" --remove-label "needs-a-human"
           if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq .isDraft)" = "false" ]; then gh pr ready --undo "$PR_NUMBER"; fi
-          # On a spec reopened after an earlier final one merged, only what came after that.
-          earlier="$(gh pr list --head "$branch" --state merged --json mergedAt,isCrossRepository \
-            --jq 'map(select(.isCrossRepository | not) | .mergedAt) | max // ""')"
-          gh pr list --base "$branch" --state merged --limit 500 --json number,title,mergedAt > "$RUNNER_TEMP/into-branch.json"
-          jq --arg earlier "$earlier" 'map(select(.mergedAt > $earlier) | {number, title})' "$RUNNER_TEMP/into-branch.json" > "$RUNNER_TEMP/merged.json"
-          # The description is read just before it is written, so a box a person ticks meanwhile is kept.
-          gh pr view "$PR_NUMBER" --json body \
-            | jq --slurpfile merged "$RUNNER_TEMP/merged.json" '{description: .body, merged: $merged[0]}' \
-            | node .sandcastle/agent-workflows/decide/cli.ts final-description > "$RUNNER_TEMP/description.json"
-          if [ "$(jq .changed "$RUNNER_TEMP/description.json")" = "true" ]; then
-            jq -r .description "$RUNNER_TEMP/description.json" > "$RUNNER_TEMP/description.md"
-            gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/description.md"
-          fi
+          .github/actions/describe-final/describe-final "$PR_NUMBER" "$branch"
 
       - name: Wait for CI on its newest commit, then decide whether it merges itself
         env:
