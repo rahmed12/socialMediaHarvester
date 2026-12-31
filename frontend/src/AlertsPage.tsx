@@ -11,6 +11,7 @@ const KINDS: Record<string, string> = {
   RATE_LIMIT_PRESSURE: 'Rate Limit pressure',
   PURGE_FAILED: 'Purge failed',
   PURGE_MISSED: 'Purge missed',
+  EXPIRED_AUTHORIZATION: 'Expired Authorization',
 }
 
 interface Section {

@@ -83,6 +83,20 @@ function kindCell(row: HTMLElement, kind: string) {
   return present(within(row).getByText(kind).closest('td'))
 }
 
+test('an alert about an Expired Authorization shows that kind by name', async () => {
+  alerts = [{
+    id: 4, kind: 'EXPIRED_AUTHORIZATION', level: 'RED', state: 'OPEN', handleId: null, handleName: null,
+    message: 'The Authorization for Twitter has expired', raisedAt: '2026-01-01T05:00:00Z',
+  }]
+
+  render(<AlertsPage />)
+  const open = screen.getByRole('region', { name: 'Open' })
+  const expired = await within(open).findByRole('row', { name: /Expired Authorization/ })
+
+  expect(within(kindCell(expired, 'Expired Authorization')).getByText('Red')).toHaveClass('chip', 'bad')
+  expect(within(expired).queryByText('EXPIRED_AUTHORIZATION')).not.toBeInTheDocument()
+})
+
 test('an open alert\'s kind chip has no colour; only its level chip has one', async () => {
   alerts = [{ ...FAILED, state: 'OPEN', closedAt: null }]
 
