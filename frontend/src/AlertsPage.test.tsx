@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AlertsPage from './AlertsPage.tsx'
 import { forgetCsrfToken } from './api.ts'
-import { fireEvent, render, screen, within } from './ui/testing.ts'
+import { fireEvent, present, render, screen, within } from './ui/testing.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -74,12 +74,16 @@ test('each alert shows its level as a chip beside its kind, in every section', a
   const closed = screen.getByRole('region', { name: 'Closed' })
   const failed = within(closed).getByRole('row', { name: /Failed run/ })
 
-  expect(within(stopped).getByText('Red')).toHaveClass('chip', 'bad')
-  expect(within(purge).getByText('Red')).toHaveClass('chip', 'bad')
-  expect(within(failed).getByText('Yellow')).toHaveClass('chip', 'warn')
+  expect(within(kindCell(stopped, 'Stopped Handle')).getByText('Red')).toHaveClass('chip', 'bad')
+  expect(within(kindCell(purge, 'Purge failed')).getByText('Red')).toHaveClass('chip', 'bad')
+  expect(within(kindCell(failed, 'Failed run')).getByText('Yellow')).toHaveClass('chip', 'warn')
 })
 
-test('an open alert\'s kind is not red because it is open', async () => {
+function kindCell(row: HTMLElement, kind: string) {
+  return present(within(row).getByText(kind).closest('td'))
+}
+
+test('an open alert\'s kind chip has no colour; only its level chip has one', async () => {
   alerts = [{ ...FAILED, state: 'OPEN', closedAt: null }]
 
   render(<AlertsPage />)
