@@ -13,12 +13,12 @@ const event = (name: string, login = "someone", kind = "labeled") => ({ event: k
 const merged = [{ event: "merged", created_at: AT, actor: { login: "someone" } }, event("agent:merge", "someone", "unlabeled")];
 
 /** What GitHub says once spec 100's one ticket, of a point, was built, reviewed and merged by the factory, and CI passed on the whole. */
-const github = ({ points = "points:1", state = "CLOSED", ci = "success", on = [] as string[], mergedBy = "github-actions[bot]" } = {}) => ({
+const github = ({ points = "points:1", state = "CLOSED", ci = "success", attempt = 1, on = [] as string[], mergedBy = "github-actions[bot]" } = {}) => ({
   "pr view 950": {
     state: "OPEN", isDraft: true, headRefOid: TIP, headRefName: "agent/spec-100", baseRefName: "main", isCrossRepository: false,
     mergeable: "MERGEABLE", changedFiles: 1, labels: on.map((name) => ({ name })), body: "Closes #100.",
   },
-  "ci.yml/runs": { workflow_runs: [{ id: 7, head_sha: TIP, status: "completed", conclusion: ci, created_at: AT, run_started_at: AT, html_url: "https://github.test/runs/7" }] },
+  "ci.yml/runs": { workflow_runs: [{ id: 7, head_sha: TIP, status: "completed", conclusion: ci, created_at: AT, run_started_at: AT, run_attempt: attempt, html_url: "https://github.test/runs/7" }] },
   "issues/950/events": [],
   "issues/900/events": [event("agent:review"), event("agent:merge", mergedBy), ...merged],
   "pulls/950/files": [{ filename: "App.java" }],
@@ -29,12 +29,12 @@ const github = ({ points = "points:1", state = "CLOSED", ci = "success", on = []
 });
 
 /** The job's wait and what it then does, with nothing but GitHub's answers handed from one to the other. */
-const finish = (t: Test, answers: Record<string, unknown>, env = {}) =>
+const finish = (t: Test, answers: Record<string, unknown>, env = {}, sleep = "sleep() { :; }") =>
   run(
     t,
     // What GitHub does not answer is asked again after half a minute.
-    `sleep() { :; }; export -f sleep
-    (${stepScript("agent-implement-spec.yml", "Wait for CI on its newest commit, then decide whether it merges itself")})
+    `${sleep}; export -f sleep
+    (GH_TOKEN=actions; ${stepScript("agent-implement-spec.yml", "Wait for CI on its newest commit, then decide whether it merges itself")})
     [ $? -eq 0 ] || exit 9
     ${stepScript("agent-implement-spec.yml", "Mark it ready, stop it, or let the spec go on")}`,
     answers,
@@ -74,11 +74,36 @@ test("a small one merged once the factory's agent:merge had come off again is le
 });
 
 test("failed CI stops it with the log, and it stays a draft", (t) => {
-  const { status, stderr, calls, comments } = finish(t, { "run view 7 --log-failed": "build\tTest\tThe test failed.", ...github({ ci: "failure" }) });
+  const { status, stderr, calls, comments } = finish(t, { "run view 7 --log-failed": "build\tTest\tThe test failed.", ...github({ ci: "failure", attempt: 2 }) });
 
   assert.equal(status, 0, stderr);
   assert.deepEqual(calls, [...off("pr", 950, "agent:implement", "agent:review"), on("pr", 950, "needs-a-human"), "actions: pr comment 950", ...LABEL_OFF]);
   assert.match(comments, /No agent fixes that here[^]*The test failed\./);
+});
+
+const RERUN = "actions: api --method POST repos/o/r/actions/runs/7/rerun-failed-jobs --silent";
+
+test("CI's first failure is rerun and said once, though GitHub goes on showing that failure at first; the rerun that passes counts", (t) => {
+  // The stand-in's answers change as time passes: the third look sees the second attempt.
+  const shown = JSON.stringify(github({ attempt: 2 }));
+  const { status, stderr, calls, comments } = finish(t, github({ ci: "failure" }), { SHOWN: shown }, `
+    sleep() { echo . >> "$RUNNER_TEMP/slept"; [ "$(wc -l < "$RUNNER_TEMP/slept")" -lt 2 ] || printf '%s' "$SHOWN" > "$RUNNER_TEMP/answers.json"; }`);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, [RERUN, "actions: pr comment 950", "pr ready 950", "actions: pr comment 950", ...MERGES, ...LABEL_OFF]);
+  assert.match(comments, /^\[CI\]\(https:\/\/github\.test\/runs\/7\) failed on c0ffee0\. Its failed jobs run once more/);
+});
+
+test("a rerun that cannot be started is asked for once, and the stop says so", (t) => {
+  const { status, stderr, calls, comments } = finish(
+    t,
+    { "run view 7 --log-failed": "build\tTest\tThe test failed.", ...github({ ci: "failure" }) },
+    { FAILS: "rerun-failed-jobs" },
+  );
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, [...off("pr", 950, "agent:implement", "agent:review"), on("pr", 950, "needs-a-human"), "actions: pr comment 950", ...LABEL_OFF]);
+  assert.match(comments, /^\[CI\].* failed on c0ffee0, and the rerun could not be started/);
 });
 
 test("a ticket that opened meanwhile sends the spec on with its label, and nothing is said or marked", (t) => {

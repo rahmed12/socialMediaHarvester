@@ -5,12 +5,13 @@ import { afterReview } from "./after-review.ts";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
 import { IMPLEMENT, IN_PROGRESS, PARKED, REVIEW } from "./factory.ts";
 import type { Finding } from "./review-loop.ts";
-import { added, after, afterReviewFacts, CI_URL, ciRun, HEAD, NOW } from "./test-facts.ts";
+import { added, after, afterReviewFacts, CI_URL, ciAttempt, HEAD, NOW } from "./test-facts.ts";
 
 const OTHER = "0ddba11000000000000000000000000000000000";
 const next = (...given: Parameters<typeof afterReviewFacts>) => afterReview(afterReviewFacts(...given));
 
-const ci = (conclusion: string | null, commit = HEAD) => ({ ...ciRun(conclusion, commit), id: 7 });
+/** On a commit whose CI was rerun already, so that a failure is real: rerun-ci.test.ts has the first one. */
+const ci = (conclusion: string | null, commit = HEAD) => ciAttempt(2, conclusion, commit);
 
 /** The review's result with these findings. */
 const found = (...findings: Partial<Finding>[]) => ({

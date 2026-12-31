@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./ci-wait.ts";
 import { type FinalMergeFacts, type FinalStepFacts, finalMerge, finalStep, GITHUB_TOKEN_ACCOUNT } from "./final-step.ts";
 import { MERGE, PARKED } from "./factory.ts";
-import { after, CI_URL, ciRun, FIRST_TICKET, HEAD, NOW, PULL_REQUEST, pullRequestFor, SECOND_TICKET, spec, SPEC, specFacts, squashOf, ticket } from "./test-facts.ts";
+import { after, CI_URL, ciAttempt, FIRST_TICKET, HEAD, NOW, PULL_REQUEST, pullRequestFor, SECOND_TICKET, spec, SPEC, specFacts, squashOf, ticket } from "./test-facts.ts";
 
 const closed = [ticket(FIRST_TICKET, { state: "CLOSED" }), ticket(SECOND_TICKET, { state: "CLOSED" })];
-const ci = (conclusion: string | null) => ({ ...ciRun(conclusion), id: 7 });
+/** On a commit whose CI was rerun already, so that a failure is real: rerun-ci.test.ts has the first one. */
+const ci = (conclusion: string | null) => ciAttempt(2, conclusion);
 
 /** Spec #100's final pull request, its head there for a minute, CI green on it and nothing of the spec open. */
 function waiting(overrides: Partial<FinalStepFacts> = {}, pullRequest: Partial<FinalStepFacts["pullRequest"]> = {}): FinalStepFacts {
@@ -16,6 +17,7 @@ function waiting(overrides: Partial<FinalStepFacts> = {}, pullRequest: Partial<F
     unknownSince: null,
     pullRequest: { state: "OPEN", head: HEAD, baseRefName: "main", mergeable: "MERGEABLE", labels: [], ...pullRequest },
     ci: ci("success"),
+    rerun: null,
     spec: specFacts({ tickets: closed, newestPullRequest: { number: PULL_REQUEST, state: "OPEN" } }),
     ...overrides,
   };

@@ -67,6 +67,9 @@ export const ciRun = (conclusion: string | null, commit = HEAD) => ({
   url: CI_URL,
 });
 
+/** The same as facts hold it: on this attempt of CI on the commit. The first one that failed is rerun. */
+export const ciAttempt = (attempt: 1 | 2, conclusion: string | null, commit = HEAD) => ({ ...ciRun(conclusion, commit), id: 7, rerunBefore: attempt > 1 });
+
 /** The commit a small pull request became on the spec's branch. */
 export const squashOf = (number: number) => `${number}`.padEnd(40, "c");
 
@@ -104,7 +107,8 @@ export function afterReviewFacts(
       labels: ["points:2", IN_PROGRESS],
       ...pullRequest,
     },
-    ci: { ...ciRun("success"), id: 1 },
+    ci: ciAttempt(1, "success"),
+    rerun: null,
     files: [{ path: "src/main/java/App.java", previousPath: null }],
     changedFiles: 1,
     mergeSwitch: "",

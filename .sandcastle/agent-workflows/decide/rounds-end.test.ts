@@ -8,7 +8,7 @@ import { IMPLEMENT, IN_PROGRESS, LOOP_LABELS, PARKED, REVIEW } from "./factory.t
 import { mayImplementPullRequest, mayReview } from "./may-start.ts";
 import type { Finding } from "./review-loop.ts";
 import { afterReviewRun } from "./review-run.ts";
-import { after, afterReviewFacts, ciRun, HEAD, NOW } from "./test-facts.ts";
+import { after, afterReviewFacts, ciAttempt, HEAD, NOW } from "./test-facts.ts";
 
 const FINDING: Finding = { summary: "Which code for a gone post", severity: "minor", fixed: false, stop: null, answer: "Answer 404." };
 const LEFT = [FINDING];
@@ -51,7 +51,7 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
   };
   const reviewRun = () => {
     const result = { ...afterReviewFacts().review!, findings: review(++reviews) };
-    const ci = { ...ciRun(conclusion), id: 7 };
+    const ci = ciAttempt(2, conclusion);
     const waited = ticket ? afterReview(afterReviewFacts({ now, review: result, labelsAdded, ci }, live())) : null;
     const jobs = { claim: "success", review: "success", push: "success" } as const;
     const push = { decision: "nothing", reason: "", fallback: false, fallbackUrl: "" } as const;

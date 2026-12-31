@@ -65,7 +65,7 @@ name: Agent — Review A Pull Request
 #   docs/agents/software-factory-review-loop.md says.
 #
 #   On a ticket's PR, a single one's or a spec's, the `ci` job first waits for CI on the commit the
-#   review left, and the answer (decide/after-review.ts) starts the next step:
+#   review left, rerunning failed CI once, and the answer (decide/after-review.ts) starts the next step:
 #   the merge, the implementer or a fresh review, or it is left ready for the
 #   maintainer, or stops. After a stop on one into a spec's branch, `finish`
 #   last starts the spec's next step.
@@ -77,7 +77,7 @@ name: Agent — Review A Pull Request
 #   secrets.FACTORY_PAT — the factory's one token. It pushes the review's
 #     commits and posts its verdict and inline comments, so it needs
 #     Contents and Pull requests: write.
-#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, reading CI,
+#   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, reading and rerunning CI,
 #     putting `agent:merge` on without starting a run, and the comments that
 #     no agent reads: github-actions[bot] writes those.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — `false` leaves every merge into the
@@ -559,9 +559,9 @@ jobs:
 
     permissions:
       contents: read # the checkout of the decision module
-      pull-requests: read
+      pull-requests: write # the comment that CI is rerun
       issues: read # when the labels went on
-      actions: read # CI's runs
+      actions: write # CI's runs, and the one rerun of a failed one
 
     outputs:
       answer: ${{ steps.wait.outputs.answer }}
