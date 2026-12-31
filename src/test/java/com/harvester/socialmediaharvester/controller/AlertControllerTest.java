@@ -81,6 +81,8 @@ class AlertControllerTest {
 		operator.get().uri("/api/alerts").exchange().expectBody().jsonPath("$.length()").isEqualTo(1);
 		assertThat(mail.sent()).as("a Stopped Handle is a red Alert, emailed once").hasSize(1);
 		assertThat(mail.sent().getFirst().getTo()).containsExactly(signIn.firstAdminEmail());
+		assertThat(mail.sent().getFirst().getSubject())
+				.isEqualTo("Social Media Harvester red alert: a Handle was stopped");
 		assertThat(mail.sent().getFirst().getText()).contains("@NBA");
 
 		operator.post().uri("/api/handles/{id}/restart", handle).exchange().expectStatus().isOk();

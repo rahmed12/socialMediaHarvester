@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -124,9 +125,11 @@ public class AlertService {
 	}
 
 	private Mono<Void> emailAdmins(Alert alert) {
+		String level = alert.kind().level().name().toLowerCase(Locale.ROOT);
+		String subject = "Social Media Harvester " + level + " alert: " + alert.kind().title();
 		return accounts.adminEmails().collectList()
 				.filter(admins -> !admins.isEmpty())
-				.flatMap(admins -> mail.send(admins, "Social Media Harvester alert: " + alert.kind().title(),
+				.flatMap(admins -> mail.send(admins, subject,
 						alert.message() + "\n\nRaised at " + alert.raisedAt() + ". See the Alerts page."))
 				.onErrorResume(failure -> {
 					log.warn("Could not email the Admins about alert {}, trying again at the next check: {}",
