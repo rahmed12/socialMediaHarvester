@@ -38,5 +38,5 @@ Considered and not chosen:
 
 The costs:
 
-- **A job that only waits.** The review holds a runner while CI runs, usually a few minutes and at most two and three quarter hours (15 minutes for the review's own push to show, 15 for CI to start, two hours for it to run, 15 for GitHub to say whether there is a conflict), and other agents on that pull request queue behind it.
+- **A job that only waits.** The review holds a runner while CI runs, usually a few minutes and at most five hours (15 minutes for the review's own push to show, 15 for CI to start, two hours for it to run, 15 for GitHub to say whether there is a conflict, and, when failed CI is rerun, 15 more minutes for the rerun to show and two more hours for it to run), and other agents on that pull request queue behind it.
 - **A lost run on a single ticket is not picked up.** The timer looks only at labelled specs. When GitHub loses a runner, the pull request keeps `agent:in-progress` until someone takes it off and adds the label again.

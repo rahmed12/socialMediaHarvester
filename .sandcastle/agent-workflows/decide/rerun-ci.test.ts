@@ -5,14 +5,14 @@ import { afterReview } from "./after-review.ts";
 import { CI_LIMIT, CI_START_LIMIT, type RerunFacts } from "./ci-wait.ts";
 import { IMPLEMENT, IN_PROGRESS, REVIEW } from "./factory.ts";
 import { finalStep } from "./final-step.ts";
-import { added, after, afterReviewFacts, CI_URL, ciRun, FIRST_TICKET, HEAD, NOW, PULL_REQUEST, specFacts, ticket } from "./test-facts.ts";
+import { added, after, afterReviewFacts, CI_URL, ciAttempt, FIRST_TICKET, HEAD, NOW, PULL_REQUEST, specFacts, ticket } from "./test-facts.ts";
 
 type Given = Partial<Pick<RerunFacts, "ci" | "rerun">> & Pick<Partial<Parameters<typeof afterReview>[0]>, "labelsAdded">;
 
 /** CI on the head: its first attempt, and one after which it had another. */
-const first = (conclusion: string | null) => ({ ...ciRun(conclusion), id: 7, rerunBefore: false });
-const second = (conclusion: string | null) => ({ ...first(conclusion), rerunBefore: true });
-const asked = (ago: number, refused = false) => ({ commit: HEAD, at: after(NOW, -ago), refused });
+const first = (conclusion: string | null) => ciAttempt(1, conclusion);
+const second = (conclusion: string | null) => ciAttempt(2, conclusion);
+const asked = (ago: number, notStarted = false) => ({ commit: HEAD, at: after(NOW, -ago), notStarted });
 
 const ticketStep = (given: Given) => afterReview(afterReviewFacts(given));
 const finalPullRequestStep = (given: Given) =>
@@ -77,14 +77,14 @@ for (const [name, step, passed, failed] of [
       assert.equal(step({ ci: second("failure"), rerun: asked(300_000) }).action, failed);
     });
 
-    test("a rerun GitHub refused leaves the failure real, and the comment says so", () => {
+    test("a rerun that could not be started leaves the failure real, and the comment says so", () => {
       const next = step({ ci: first("failure"), rerun: asked(30_000, true) });
 
       assert.equal(next.action, failed);
-      assert.match(next.reason, /failed on c0ffee0, and GitHub refused to rerun it, so/);
+      assert.match(next.reason, /failed on c0ffee0, and the rerun could not be started, so/);
     });
 
-    test("a rerun somebody else started just before GitHub refused the factory's is waited for", () => {
+    test("a rerun somebody else started just before the factory's request failed is waited for", () => {
       const next = step({ ci: { ...second(null), startedAt: NOW }, rerun: asked(30_000, true) });
 
       assert.equal(next.action, "wait");

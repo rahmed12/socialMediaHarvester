@@ -34,8 +34,9 @@ name: Agent — Implement A Spec
 #                    waits for its CI, marks it ready, and asks for its merge
 #                    or leaves it to the maintainer, with why. Then the spec's
 #                    label comes off: the factory has finished with it. Failed
-#                    CI or a conflict stops the pull request at
-#                    `needs-a-human`, and no agent tries to fix it.
+#                    CI is rerun once. A second failure or a conflict stops
+#                    the pull request at `needs-a-human`, and no agent tries
+#                    to fix it.
 #     stop           nothing can go on: the label comes off, and a comment
 #                    says why
 #     built-by-hand  something else works on the spec: a comment, once
@@ -50,8 +51,8 @@ name: Agent — Implement A Spec
 #     request, in no job that runs an agent: a label added with GITHUB_TOKEN
 #     would start no build.
 #   secrets.GITHUB_TOKEN — supplied by Actions, for the checkouts, the comments
-#     that no agent reads, and the final pull request's facts and its
-#     `agent:merge`.
+#     that no agent reads, and the final pull request's facts, the rerun of
+#     its failed CI and its `agent:merge`.
 #   vars.FACTORY_MERGES_SMALL_SAFE_PRS — the switch for merging a small, safe
 #     spec's (docs/agents/software-factory.md, "Setting it up").
 #   The `agent:implement-spec` label: scripts/create-github-labels.

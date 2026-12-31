@@ -1,7 +1,7 @@
 // A spec's final pull request, asked by the spec's own run (agent-implement-spec.yml) once every ticket is closed: first
 // again and again while it waits for CI, then, once that passed, whether the factory merges it or leaves it to the
 // maintainer. No GitHub calls: plain data in, an action and its reason out.
-import { ciOnHead, refusedRerun, type RerunFacts, rerunOnce, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
+import { ciOnHead, type Rerun, type RerunFacts, rerunNotStartedNote, rerunOnce, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { IMPLEMENT_SPEC, lastAdded, MERGE, PARKED, type PullRequestHistory, type PullRequestState, short } from "./factory.ts";
 import { type Change, whyFilesLeaveIt, whySizeLeavesIt, whySwitchedOff } from "./merge.ts";
 import { nextSpecStep, specBranch, type SpecFacts, type Ticket, ticketNamedIn } from "./spec-step.ts";
@@ -23,7 +23,7 @@ export interface FinalStepFacts extends WaitFacts, Pick<RerunFacts, "rerun"> {
  */
 export type FinalStep =
   | { action: "wait" | "go-on" | "nothing"; reason: string }
-  | { action: "rerun"; run: number; commit: string; reason: string }
+  | Rerun
   | { action: "ready"; commit: string; reason: string }
   | { action: "stop"; reason: string; failedRun?: number };
 
@@ -61,7 +61,7 @@ export function finalStep(facts: FinalStepFacts): FinalStep {
       action: "stop",
       failedRun: ci.ci.id,
       reason:
-        `[CI](${ci.ci.url}) failed on ${head}${refusedRerun(facts)}, ${therefore}. No agent fixes that here. ` +
+        `[CI](${ci.ci.url}) failed on ${head}${rerunNotStartedNote(facts)}, ${therefore}. No agent fixes that here. ` +
         `Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, ` +
         `or write a new ticket in the spec. Then add \`${IMPLEMENT_SPEC}\` to #${number}. If the code is right, re-run CI and add \`${MERGE}\` to this pull request.`,
     };

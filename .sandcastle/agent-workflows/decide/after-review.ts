@@ -2,7 +2,7 @@
 // again while agent-review.yml waits for CI on the commit the review left. No
 // GitHub calls: plain data in, an action and its reason out.
 import { conflict, tryNumber, triesUsed, whyStoppedMeanwhile } from "./chain.ts";
-import { CI_START_LIMIT, ciOnHead, refusedRerun, type RerunFacts, rerunOnce, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
+import { CI_START_LIMIT, ciOnHead, type Rerun, type RerunFacts, rerunNotStartedNote, rerunOnce, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { LOOP_LABELS, MERGE, type PullRequest, type PullRequestHistory, short, TRIES } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";
@@ -31,7 +31,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<RerunFacts, "rerun">, 
  */
 export type AfterReview =
   | { action: "wait" | "ready" | "review" | "nothing"; reason: string }
-  | { action: "rerun"; run: number; commit: string; reason: string }
+  | Rerun
   | { action: "merge"; commit: string; reason: string }
   | { action: "implement"; reason: string; failedRun?: number }
   | { action: "stop"; reason: string; failedRun?: number; usedUp?: true };
@@ -68,7 +68,7 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
     const left = judged.verdict === "left" ? `, and the ${judged.reason}` : "";
     return again(
       facts,
-      `[CI](${ci.ci.url}) failed on ${short(pr.head)}${refusedRerun(facts)}${left}`,
+      `[CI](${ci.ci.url}) failed on ${short(pr.head)}${rerunNotStartedNote(facts)}${left}`,
       (reason) => ({ action: "implement", failedRun, reason: `${reason}, so the implementer fixes it, then a fresh review checks the result.` }),
       failedRun,
     );

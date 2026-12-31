@@ -94,7 +94,7 @@ test("CI's first failure is rerun and said once, though GitHub goes on showing t
   assert.match(comments, /^\[CI\]\(https:\/\/github\.test\/runs\/7\) failed on c0ffee0\. Its failed jobs run once more/);
 });
 
-test("a rerun GitHub refuses is asked for once, and the stop says so", (t) => {
+test("a rerun that cannot be started is asked for once, and the stop says so", (t) => {
   const { status, stderr, calls, comments } = finish(
     t,
     { "run view 7 --log-failed": "build\tTest\tThe test failed.", ...github({ ci: "failure" }) },
@@ -103,7 +103,7 @@ test("a rerun GitHub refuses is asked for once, and the stop says so", (t) => {
 
   assert.equal(status, 0, stderr);
   assert.deepEqual(calls, [...off("pr", 950, "agent:implement", "agent:review"), on("pr", 950, "needs-a-human"), "actions: pr comment 950", ...LABEL_OFF]);
-  assert.match(comments, /^\[CI\].* failed on c0ffee0, and GitHub refused to rerun it/);
+  assert.match(comments, /^\[CI\].* failed on c0ffee0, and the rerun could not be started/);
 });
 
 test("a ticket that opened meanwhile sends the spec on with its label, and nothing is said or marked", (t) => {

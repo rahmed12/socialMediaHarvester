@@ -34,16 +34,16 @@ read_facts() {
       --jq '.[] | {path: .filename, previousPath: (.previous_filename // null)}' | jq -s . > "$files"
 }
 
-# rerun_ci: the failed jobs once more, as the answer says. Kept in `rerun` for the next look, since GitHub shows the rerun only a moment later.
+# Kept in `rerun` for the next look, since GitHub shows the rerun only a moment later.
 rerun_ci() {
-  local refused=false
+  local not_started=false
   if gh api --method POST "repos/$GH_REPO/actions/runs/$(jq -r .run "$out")/rerun-failed-jobs" --silent; then
     jq -r .reason "$out" > "$RUNNER_TEMP/rerun.md"
     gh pr comment "$number" --body-file "$RUNNER_TEMP/rerun.md" || echo "::warning::CI was rerun, but #${number} got no comment about it."
   else
-    refused=true
+    not_started=true
   fi
-  rerun="$(jq -c --arg at "$now" --argjson refused "$refused" '{commit, $at, $refused}' "$out")"
+  rerun="$(jq -c --arg at "$now" --argjson notStarted "$not_started" '{commit, $at, $notStarted}' "$out")"
 }
 
 rerun=null

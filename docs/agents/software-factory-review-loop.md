@@ -13,7 +13,7 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 | Nothing left, CI passed, and it goes [into a spec's branch](software-factory-merging.md#into-a-specs-branch) or is [small and safe](software-factory-merging.md#into-main) | It goes ready, and `agent:merge` merges exactly that commit |
 | The same, but it goes into `main` and is not small and safe | It goes ready for you, with a comment saying why. Merge it, or add `agent:merge` |
 | CI failed for the first time on that commit | [One rerun](#failed-ci-is-rerun-once), and the wait goes on |
-| CI failed again, or GitHub refused the rerun | `agent:implement`, with the failing part of the log in a comment; then a fresh review |
+| CI failed again, or the rerun could not be started | `agent:implement`, with the failing part of the log in a comment; then a fresh review |
 | CI passed, and the review left [findings or answered questions](#what-the-review-does-with-a-finding) for the implementer | `agent:implement`; then a fresh review. When CI failed too, both are one try |
 | CI passed, and the review only fixed something serious | `agent:review`, for a fresh review |
 | A commit was pushed after the review | `agent:review`, since nobody reviewed that commit |
@@ -30,9 +30,7 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 
 A failure can come from outside the code, such as a download that was refused. So on a ticket's pull request, and on [a spec's final one](software-factory-building-a-spec.md#the-final-pull-request), the factory reruns only CI's failed jobs, on the same commit, before it treats the failure as real (`rerunOnce`, `decide/ci-wait.ts`). A comment says so and links the run. The rerun uses up no [try](#tries-and-labels-whose-run-does-nothing), adds no label and starts no agent.
 
-**The limit is one rerun for each commit.** Once CI on a commit has had a second attempt, whoever started it, the factory reruns it no more, and a second failure is real. The time limits count from the rerun. When GitHub refuses the rerun, the failure is real at once, and the comment says it was refused.
-
-`agent:merge` and a review of a person's pull request rerun nothing.
+**The limit is one rerun for each commit.** Once CI on a commit has had a second attempt, whoever started it, the factory reruns it no more. The time limits count from the rerun. `agent:merge` reruns nothing.
 
 ### What the review does with a finding
 
