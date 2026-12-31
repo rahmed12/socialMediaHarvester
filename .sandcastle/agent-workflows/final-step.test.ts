@@ -122,7 +122,7 @@ test("before the wait it is a draft again, without the old stop or a leftover ag
 });
 
 test("the list links to the reviews the maintainer's and the factory's accounts posted, and shows their screenshots", (t) => {
-  const picture = "https://github.com/user-attachments/assets/a3619a90-f3b5-40a0-9a0d-caa4b9dc2169";
+  const picture = "https://github.com/user-attachments/assets/00000000-0000-4000-8000-000000000001";
   const comment = (n: number, more: object = {}) => ({
     author: { login: "maintainer", __typename: "User" }, authorAssociation: "OWNER", viewerDidAuthor: false, createdAt: LATER,
     url: `https://github.com/o/r/pull/900#issuecomment-${n}`, body: `Review of commit ${TIP}.\n\n## Standards: PASS\n\n## Spec: PASS\n\n$(touch "$RUNNER_TEMP/ran") ![after](${picture})\n`, ...more,

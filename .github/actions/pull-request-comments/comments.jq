@@ -1,5 +1,6 @@
-# What an agent reads of a pull request's comments. Only two accounts' count: the repository's owner, and the one the
-# token belongs to, which the factory's verdicts and failing logs come from. Nobody else's text reaches the agent.
+# What an agent reads of a pull request's comments, and, as `links`, what describe-final links to. Only two accounts'
+# count: the repository's owner, and the one the token belongs to, which the factory's verdicts and failing logs come
+# from. Nobody else's text gets through.
 #
 # What github-actions[bot] wrote is a status line, or what the implementer says of its own work: only this repository's
 # workflows can write as that account. The implementer still reads its own replies in a thread, to see what it answered;

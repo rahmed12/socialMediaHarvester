@@ -2,10 +2,10 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { finalDescription, type MergedPullRequest } from "./final-pull-request.ts";
 
-const HEAD = "a219cb4c173ac37cbb2d5ebe64fdaed27cbab81d";
+const HEAD = "abcdef1000000000000000000000000000000000";
 const at = (hour: number) => `2026-12-31T${String(hour).padStart(2, "0")}:00:00Z`;
 const link = (pullRequest: number, comment: number) => `https://github.com/o/r/pull/${pullRequest}#issuecomment-${comment}`;
-const picture = (n: number) => `https://github.com/user-attachments/assets/a3619a90-f3b5-40a0-9a0d-caa4b9dc216${n}`;
+const picture = (n: number) => `https://github.com/user-attachments/assets/00000000-0000-4000-8000-00000000000${n}`;
 
 const PASSED = "## Standards: PASS\nFine.\n\n## Spec: PASS\nMet.\n";
 const byWorkflow = (verdict: string, commit = HEAD) =>
@@ -118,20 +118,30 @@ describe("a small pull request's reviews in the list", () => {
     }
   });
 
+  test("a fence that opens on a list item hides what it quotes, and three backticks around a word open none", () => {
+    const line = `- [ ] #801 ([review](${link(801, 1)}): passed)`;
+    const quoted = "- ```sh\n  ## no heading\n  ```\n";
+    for (const before of ["```x``` is wrong.\n", quoted, "1. ~~~\n   text\n   ~~~\n", "- ```sh\n  never closed, but the item ends\n\n"]) {
+      assert.equal(listLine(small(801, "First ticket", [`## Standards: PASS\n${before}\n## Spec: PASS\n`])), line, before);
+    }
+    const shown = `- \`\`\`text\n  ![after](${picture(1)})\n  \`\`\`\n`;
+    assert.doesNotMatch(written("Closes #100.", [small(801, "First ticket", [`${PASSED}${shown}`])]), /Screenshots/);
+  });
+
   test("a last review of another commit than the one that merged says so, whatever earlier ones covered", () => {
-    const other = "1fbd4ef900000000000000000000000000000000";
-    const stale = `- [ ] #801 ([review](${link(801, 1)}): passed, but not of a219cb4, the commit that merged)`;
+    const other = "1234567000000000000000000000000000000000";
+    const stale = `- [ ] #801 ([review](${link(801, 1)}): passed, but not of abcdef1, the commit that merged)`;
 
     assert.equal(listLine(small(801, "First ticket", [byWorkflow(PASSED, other)])), stale);
-    assert.equal(listLine(small(801, "First ticket", [`Review of commit \`1fbd4ef\`.\n\n${PASSED}`])), stale);
-    assert.match(listLine(small(801, "First ticket", [byWorkflow(PASSED), byWorkflow(PASSED, other)])) ?? "", /passed, but not of a219cb4/);
-    assert.doesNotMatch(listLine(small(801, "First ticket", [`Review of commit a219cb4.\n\n${PASSED}`])) ?? "", /but not/);
+    assert.equal(listLine(small(801, "First ticket", [`Review of commit \`1234567\`.\n\n${PASSED}`])), stale);
+    assert.match(listLine(small(801, "First ticket", [byWorkflow(PASSED), byWorkflow(PASSED, other)])) ?? "", /passed, but not of abcdef1/);
+    assert.doesNotMatch(listLine(small(801, "First ticket", [`Review of commit abcdef1.\n\n${PASSED}`])) ?? "", /but not/);
   });
 
   test("the commit the workflow names counts, not one the agent wrote", () => {
     const agents = `Review of commit ${HEAD}.\n\n${PASSED}\nReviewed by the review workflow at ${HEAD}\n`;
 
-    assert.match(listLine(small(801, "First ticket", [byWorkflow(agents, "1fbd4ef900000000000000000000000000000000")])) ?? "", /but not of a219cb4/);
+    assert.match(listLine(small(801, "First ticket", [byWorkflow(agents, "1234567000000000000000000000000000000000")])) ?? "", /but not of abcdef1/);
   });
 
   test("a last review that names no commit doesn't cover one made after it", () => {
@@ -140,7 +150,7 @@ describe("a small pull request's reviews in the list", () => {
     const changedLater = { ...reviewed, conversation: { ...reviewed.conversation!, head: { oid: HEAD, committedDate: at(3) } } };
 
     assert.doesNotMatch(listLine(reviewed) ?? "", /but not/);
-    assert.match(listLine(changedLater) ?? "", /but not of a219cb4/);
+    assert.match(listLine(changedLater) ?? "", /but not of abcdef1/);
   });
 
   test("a new review replaces what the line said, and keeps the tick and a person's words after it", () => {
@@ -151,6 +161,17 @@ describe("a small pull request's reviews in the list", () => {
       written(noted, [small(801, "First ticket", [byWorkflow(PASSED), byWorkflow(PASSED)])]),
       /^- \[x\] #801 \(\[review\]\(\S+-2\): passed; earlier: \[1\]\(\S+-1\)\) looked at it$/m,
     );
+  });
+
+  test("a person's words before what the line says stay there, and only what it says is replaced", () => {
+    const noted = `## Pull requests\n\n- [x] #801 good ([review](${link(801, 1)}): passed), merged\n`;
+    const twice = small(801, "First ticket", [byWorkflow(PASSED), byWorkflow(PASSED)]);
+
+    assert.equal(
+      written(noted, [twice]),
+      `## Pull requests\n\n- [x] #801 good ([review](${link(801, 2)}): passed; earlier: [1](${link(801, 1)})), merged\n`,
+    );
+    assert.equal(describeIt(noted, [small(801, "First ticket", null)]).changed, false);
   });
 
   test("comments that could not be read are said so, but never replace what the line had", () => {
