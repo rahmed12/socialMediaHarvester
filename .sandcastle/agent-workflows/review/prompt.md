@@ -48,11 +48,15 @@ After your last fix, `scripts/verify-branch` must pass, and every mutant it
 prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
 the implementer's run and CI already cover this head.
 
-Run one build at a time, in the background only while you have other work to do:
-`<build> > /tmp/build.log 2>&1 & echo $! > /tmp/build.pid`. Then wait for the
-build itself, never for a fixed time:
-`tail --pid="$(cat /tmp/build.pid)" -f /dev/null`, and read its log. Don't
-finish while a build is running.
+Run at most one build in the background, and only while you have other work to
+do. Starting the app for screenshots is not a build. Start the build in an
+ordinary Bash call, since the Bash tool's own background option leaves you no
+way to wait for it:
+`<build> > /tmp/build.log 2>&1 & echo $! > /tmp/build.pid`. When that work is
+done, wait for the build itself, never for a fixed time:
+`tail --pid="$(cat /tmp/build.pid)" -f /dev/null`. That exits 0 whatever the
+build did, so the verdict is the end of `/tmp/build.log`. Finish only once every
+build you started has ended.
 
 The workflow pushes your commits. Don't merge or rebase onto the base branch,
 since it can't push that. A conflict with the base is no finding: the workflow

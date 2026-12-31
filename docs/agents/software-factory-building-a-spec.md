@@ -13,7 +13,7 @@ main
 
 You start it with the label `agent:implement-spec` on the spec, and merge the final pull request, unless [the factory may](software-factory-merging.md#a-specs-final-pull-request). In between, review the small pull requests whenever you like, merged ones too, and [ask for changes](#asking-for-a-change).
 
-`agent-implement-spec.yml` builds nothing itself. Each run reads the spec's facts from GitHub, `.sandcastle/agent-workflows/decide/` answers with the spec's next step and its reason, which the run's page shows, and the run carries it out. A ticket goes through the same [implement, review and merge steps](software-factory-review-loop.md#a-tickets-pull-request) as a single one, and the last job of each of their runs starts the spec's next step. So nothing waits for the timer, which is only the backup: it starts a run for each labelled spec, and [picks up a run that was lost](#when-it-stops). It is set to every 15 minutes, but GitHub has started it 3 to 11 hours apart, so a lost run can wait that long.
+`agent-implement-spec.yml` builds nothing itself. Each run reads the spec's facts from GitHub, `.sandcastle/agent-workflows/decide/` answers with the spec's next step and its reason, which the run's page shows, and the run carries it out. A ticket goes through the same [implement, review and merge steps](software-factory-review-loop.md#a-tickets-pull-request) as a single one, and the last job of each of their runs starts the spec's next step. So nothing waits for the timer, which is only the backup: it starts a run for each labelled spec, and [picks up a run that was lost](#when-it-stops). It is set to every 15 minutes, but GitHub has started it hours apart (3 to 11 in December 2026), so a lost run can wait that long.
 
 ## The tickets
 
