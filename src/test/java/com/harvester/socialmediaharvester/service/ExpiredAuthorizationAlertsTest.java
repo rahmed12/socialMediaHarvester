@@ -21,8 +21,8 @@ import com.harvester.socialmediaharvester.support.TestClock;
 import reactor.test.StepVerifier;
 
 /**
- * An Authorization that became Expired is an alert for Operators, with the countdown to the day it becomes Revoked
- * (YouTube: 21 days); the alert closes once it is reconnected or Revoked.
+ * An Authorization that became Expired is a red alert, emailed to every Admin, with the countdown to the day it
+ * becomes Revoked (YouTube: 21 days); the alert closes once it is reconnected or Revoked.
  */
 @AppTest
 class ExpiredAuthorizationAlertsTest {
@@ -67,7 +67,10 @@ class ExpiredAuthorizationAlertsTest {
 				.jsonPath("$[0].message").isEqualTo("The Authorization of @NBA (YouTube) is Expired since "
 						+ "2026-01-01: the owner's token stopped working. It becomes Revoked on 2026-01-22, in 21 "
 						+ "days, unless the owner reconnects through a new Connect Link.");
-		assertThat(mail.sent()).isEmpty();
+		StepVerifier.create(alerts.check()).verifyComplete();
+		assertThat(mail.sent()).as("an Expired Authorization is a red Alert, emailed once").hasSize(1);
+		assertThat(mail.sent().getFirst().getTo()).containsExactly(signIn.firstAdminEmail());
+		assertThat(mail.sent().getFirst().getText()).contains("@NBA (YouTube) is Expired");
 
 		platformApi.enqueueRecorded("youtube/oauth-revoked.json");
 		clock.advance(Duration.ofDays(21));

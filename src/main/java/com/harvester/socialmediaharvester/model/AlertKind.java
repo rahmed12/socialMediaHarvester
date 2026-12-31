@@ -5,20 +5,20 @@ package com.harvester.socialmediaharvester.model;
  * re-creating {@code alert_kind_check}.
  */
 public enum AlertKind {
-	FAILED_RUN("a Collection Run failed", false),
-	STOPPED_HANDLE("a Handle was stopped", false),
-	STALE_HANDLE("a Handle is stale", false),
-	RATE_LIMIT_PRESSURE("Rate Limit pressure", false),
-	PURGE_FAILED("the daily purge failed", true),
-	PURGE_MISSED("the daily purge didn't run", true),
-	EXPIRED_AUTHORIZATION("an Authorization is Expired", false);
+	FAILED_RUN("a Collection Run failed", AlertLevel.YELLOW),
+	STOPPED_HANDLE("a Handle was stopped", AlertLevel.RED),
+	STALE_HANDLE("a Handle is stale", AlertLevel.YELLOW),
+	RATE_LIMIT_PRESSURE("Rate Limit pressure", AlertLevel.YELLOW),
+	PURGE_FAILED("the daily purge failed", AlertLevel.RED),
+	PURGE_MISSED("the daily purge didn't run", AlertLevel.RED),
+	EXPIRED_AUTHORIZATION("an Authorization is Expired", AlertLevel.RED);
 
 	private final String title;
-	private final boolean emailsAdmins;
+	private final AlertLevel level;
 
-	AlertKind(String title, boolean emailsAdmins) {
+	AlertKind(String title, AlertLevel level) {
 		this.title = title;
-		this.emailsAdmins = emailsAdmins;
+		this.level = level;
 	}
 
 	/** What happened, in a few words, as an email subject. */
@@ -26,8 +26,7 @@ public enum AlertKind {
 		return title;
 	}
 
-	/** Whether every Admin also gets an email when an alert of this kind is raised. */
-	public boolean emailsAdmins() {
-		return emailsAdmins;
+	public AlertLevel level() {
+		return level;
 	}
 }

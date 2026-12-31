@@ -35,7 +35,7 @@ Environment variables:
 | `FACEBOOK_LOGIN_CONFIG_ID` | no | The same for Connect Facebook. Either way the owner must grant `pages_show_list`, `pages_read_engagement` and `read_insights`; each picked Page's Authorization holds its Page token, and its Posts' lifetime Insights (views, reach) become Private Metric Snapshots |
 | `META_FLB_CONFIG_ID` | no | The Facebook Login for Business configuration Connect Instagram and Connect Facebook fall back to when `META_INSTA_CONFIG_ID` or `FACEBOOK_LOGIN_CONFIG_ID` is unset. One configuration serves both Platforms only if it includes `instagram_basic`, `instagram_manage_insights`, `pages_show_list`, `pages_read_engagement` and `read_insights` |
 | `HARVESTER_PUBLIC_URL` | no (`http://localhost:<PORT>`) | The app's address as account owners reach it; Connect YouTube sends them back to it |
-| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | to email Admins | The SMTP server that emails every Admin about a failed or missed daily purge. Without a host the alert is still raised on the Alerts page, and the email is tried again at each check. The password is masked in Actuator |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | to email Admins | The SMTP server that emails every Admin about a red alert (see Alert level in GLOSSARY.md). Without a host the alert is still raised on the Alerts page, and the email is tried again at each check. The password is masked in Actuator |
 | `HARVESTER_MAIL_FROM` | no (`harvester@localhost`) | The sender of those emails |
 | `PORT` | no (8080) | HTTP port |
 | `HARVESTER_FIRST_ADMIN_STARTUP_TIMEOUT_MINUTES` | no (`1`) | How long startup waits for the first Admin to be saved |

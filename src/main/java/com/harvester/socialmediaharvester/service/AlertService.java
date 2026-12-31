@@ -4,7 +4,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -26,15 +28,12 @@ import reactor.core.publisher.Mono;
 
 /**
  * The alerts module (#43): raises an alert per problem each {@link AlertRule} reports and closes those that cleared.
- * Emails every Admin about open alerts of kinds that call for it; Operators and Admins acknowledge them.
+ * Emails every Admin about open alerts whose level calls for it; Operators and Admins acknowledge them.
  */
 @Service
 public class AlertService {
 
 	private static final Logger log = LoggerFactory.getLogger(AlertService.class);
-	private static final List<AlertKind> EMAILED_KINDS = Arrays.stream(AlertKind.values())
-			.filter(AlertKind::emailsAdmins)
-			.toList();
 
 	private final List<AlertRule> rules;
 	private final AlertRepository alerts;
@@ -55,7 +54,7 @@ public class AlertService {
 
 	/**
 	 * Raises an alert for every new problem, closes the alerts whose problem is gone and emails the Admins about new
-	 * alerts that call for it. An email that can't be sent is tried again at the next check.
+	 * alerts whose level calls for it. An email that can't be sent is tried again at the next check.
 	 */
 	public Mono<Void> check() {
 		return Mono.defer(() -> {
@@ -69,9 +68,15 @@ public class AlertService {
 		});
 	}
 
-	/** Open and acknowledged alerts, newest first, then the latest closed ones. */
+	/**
+	 * Open and acknowledged alerts, red before yellow and newest first within a level, then the latest closed ones,
+	 * last closed first.
+	 */
 	public Flux<Alert> shown() {
-		return alerts.findUnclosed().concatWith(alerts.findLatestClosed(settings.shownClosed()));
+		// The sort is stable, so each level keeps the repository's newest-first order.
+		return alerts.findUnclosed()
+				.sort(Comparator.comparing(alert -> alert.kind().level()))
+				.concatWith(alerts.findLatestClosed(settings.shownClosed()));
 	}
 
 	/**
@@ -109,7 +114,10 @@ public class AlertService {
 	}
 
 	private Mono<Void> emailAdmins(Instant now) {
-		return alerts.findAwaitingEmail(EMAILED_KINDS)
+		List<AlertKind> emailedKinds = Arrays.stream(AlertKind.values())
+				.filter(kind -> kind.level().emailsAdmins())
+				.toList();
+		return alerts.findAwaitingEmail(emailedKinds)
 				.concatMap(alert -> alerts.claimEmail(alert.id(), now)
 						.filter(Boolean::booleanValue)
 						.flatMap(claimed -> emailAdmins(alert)))
@@ -117,9 +125,11 @@ public class AlertService {
 	}
 
 	private Mono<Void> emailAdmins(Alert alert) {
+		String level = alert.kind().level().name().toLowerCase(Locale.ROOT);
+		String subject = "Social Media Harvester " + level + " alert: " + alert.kind().title();
 		return accounts.adminEmails().collectList()
 				.filter(admins -> !admins.isEmpty())
-				.flatMap(admins -> mail.send(admins, "Social Media Harvester alert: " + alert.kind().title(),
+				.flatMap(admins -> mail.send(admins, subject,
 						alert.message() + "\n\nRaised at " + alert.raisedAt() + ". See the Alerts page."))
 				.onErrorResume(failure -> {
 					log.warn("Could not email the Admins about alert {}, trying again at the next check: {}",
