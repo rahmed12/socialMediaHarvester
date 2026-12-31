@@ -2,8 +2,6 @@ import { render, screen } from './ui/testing.ts'
 import { expect, test } from 'vitest'
 import StateChip, { type ChipKind } from './StateChip.tsx'
 
-// Each state's colour: green (ok) when collection works, amber (warn) when it needs a look soon, red (bad) when it
-// stopped, grey (muted) when it is neither good nor bad news.
 const COLOURS: [ChipKind, string, string, string][] = [
   ['handle', 'ACTIVE', 'Active', 'ok'],
   ['handle', 'STOPPED', 'Stopped', 'bad'],
@@ -20,6 +18,8 @@ const COLOURS: [ChipKind, string, string, string][] = [
   ['run', 'COMPLETED', 'Completed', 'ok'],
   ['run', 'PARTIAL', 'Partial', 'warn'],
   ['run', 'FAILED', 'Failed', 'bad'],
+  ['alert level', 'RED', 'Red', 'bad'],
+  ['alert level', 'YELLOW', 'Yellow', 'warn'],
 ]
 
 test.each(COLOURS)('a %s in state %s shows "%s" in the %s colour', (kind, state, label, colour) => {
