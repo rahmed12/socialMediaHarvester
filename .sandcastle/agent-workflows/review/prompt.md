@@ -46,10 +46,17 @@ first of these ways that fits:
 
 After your last fix, `scripts/verify-branch` must pass, and every mutant it
 prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
-the implementer's run and CI already cover this head. Run builds in the
-foreground. The workflow pushes your commits. Don't merge or rebase onto the
-base branch, since it can't push that. A conflict with the base is no finding:
-the workflow stops for a person.
+the implementer's run and CI already cover this head.
+
+Run a build in the background only while you have other work to do:
+`<build> > /tmp/build.log 2>&1 & echo $! > /tmp/build.pid`. Then wait for the
+build itself, never for a fixed time:
+`tail --pid="$(cat /tmp/build.pid)" -f /dev/null`, and read its log. Don't
+finish while a build is running.
+
+The workflow pushes your commits. Don't merge or rebase onto the base branch,
+since it can't push that. A conflict with the base is no finding: the workflow
+stops for a person.
 Leave untouched every path in `PATHS_AND_NAMES_ONLY_A_PERSON_CHANGES`, in
 `.sandcastle/agent-workflows/decide/push.ts`: only a person changes them.
 
