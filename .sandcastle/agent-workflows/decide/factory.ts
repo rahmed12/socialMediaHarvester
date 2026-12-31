@@ -7,8 +7,11 @@ export const REVIEW = "agent:review";
 /** The label that starts the implementer, on a ticket or a pull request. */
 export const IMPLEMENT = "agent:implement";
 
-/** The label that merges a pull request once CI has passed on its head; a person's is their approval. */
+/** The label that merges a pull request once CI has passed on its head. A person's works only into a spec's branch, as their approval. */
 export const MERGE = "agent:merge";
+
+/** How a person merges a pull request into the default branch, where their `agent:merge` is turned away. */
+export const HOW_A_PERSON_MERGES = "Press Merge on GitHub, or ask Claude in a chat session.";
 
 /** The label that puts a spec in the factory's queue. */
 export const IMPLEMENT_SPEC = "agent:implement-spec";

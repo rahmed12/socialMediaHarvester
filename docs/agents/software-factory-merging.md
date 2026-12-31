@@ -7,7 +7,7 @@ Part of [the software factory](software-factory.md).
 | One [into a spec's branch](#into-a-specs-branch) | When its review and CI passed |
 | [A spec's final one](#a-specs-final-pull-request), into `main` | When the whole spec was small and safe, and the switch is not off |
 | A single ticket's, into `main` | When it is [small and safe](#into-main), and the switch is not off |
-| Any factory pull request [with `agent:merge`](#with-agentmerge) | When CI passed, whatever else holds |
+| One into a spec's branch [with your `agent:merge`](#with-agentmerge) | When CI passed, whatever else holds |
 
 Why: [ADR 0019](../adr/0019-the-factory-merges-small-safe-pull-requests.md) for `main`, [ADR 0020](../adr/0020-a-specs-small-pull-requests-merge-into-its-own-branch.md) for a spec's branch, [ADR 0021](../adr/0021-each-factory-step-starts-the-next.md) for who starts the merge.
 
@@ -15,17 +15,19 @@ A ticket's, a single one's or a spec's, is decided by its [review](software-fact
 
 ## With `agent:merge`
 
-Add `agent:merge` to a factory pull request, into `main` or a spec's branch, and walk away: that is your approval, so only CI counts, not the points, the risk, the files or the switch. The factory's own `agent:merge` is for one commit, the one that passed: a commit pushed after that stops the merge at `needs-a-human`, and so does any `needs-a-human`. `agent-merge.yml` waits for CI on the newest commit and squash-merges exactly that commit, marking a draft ready first. A commit pushed while it waits needs its own CI. To call the merge off, take the label off. The pull request then waits for you ([rule 3](software-factory.md#the-labels-and-who-adds-them)); a draft stays one unless GitHub had already refused a merge, which marks it ready first.
+**Into `main`, only the factory's own checks merge.** Your `agent:merge` there comes off with a comment and merges nothing, whatever the points or the switch, and `needs-a-human` stays as it was. Press Merge on GitHub, or ask Claude in a chat session. Why: [ADR 0021](../adr/0021-each-factory-step-starts-the-next.md), "Why the maintainer's `agent:merge` doesn't merge into `main`".
 
-**Add it once the agents have finished.** The step waits for CI only. When it finds `agent:in-progress`, `agent:review` or `agent:implement` on the pull request, at its start or while it waits, it takes `agent:merge` off, merges nothing, and comments to add it again when the agent has finished. That is not a stop: `needs-a-human` stays as it was, on or off.
+**Into a spec's branch**, add `agent:merge` to a factory pull request and walk away: that is your approval, so only CI counts, not the points, the risk or the files. The factory's own `agent:merge` is for one commit, the one that passed: a commit pushed after that stops the merge at `needs-a-human`, and so does any `needs-a-human`. `agent-merge.yml` waits for CI on the newest commit and squash-merges exactly that commit, marking a draft ready first. A commit pushed while it waits needs its own CI. To call the merge off, take the label off. The pull request then waits for you ([rule 3](software-factory.md#the-labels-and-who-adds-them)); a draft stays one unless GitHub had already refused a merge, which marks it ready first.
+
+**Add it once the agents have finished.** The step waits for CI only. When it finds `agent:in-progress`, `agent:review` or `agent:implement` on the pull request, at its start or while it waits, it takes `agent:merge` off, the factory's own too, merges nothing, and comments how to go on when the agent has finished. That is not a stop: `needs-a-human` stays as it was, on or off.
 
 **A spec's final pull request waits for the whole spec.** While one of its tickets, or a pull request into its branch, is open, the label comes off with a comment naming what is open. So [reopening a ticket](software-factory-building-a-spec.md#reopening-a-ticket-holds-the-spec) also stops a merge that already waits.
 
-**`needs-a-human` stops the merge when it went on after `agent:merge`**, even when another run has taken it off since. One that was already on is answered by your label, and comes off as the step starts, before it waits for CI.
+**`needs-a-human` stops the merge when it went on after `agent:merge`**, even when another run has taken it off since. Into a spec's branch, one that was already on is answered by your label, and comes off as the step starts, before it waits for CI.
 
-It also stops at `needs-a-human`, each time saying why, when CI failed or ended without a result, when the pull request conflicts with its base, when CI has not started after 15 minutes or finished after two hours, when GitHub has not worked out within 15 minutes whether it conflicts (`decide/merge-step.ts`), or when GitHub keeps refusing the merge. Settle it, then add `agent:merge` again. On a person's pull request the label comes off with a comment.
+It also stops at `needs-a-human`, each time saying why, when CI failed or ended without a result, when the pull request conflicts with its base, when CI has not started after 15 minutes or finished after two hours, when GitHub has not worked out within 15 minutes whether it conflicts (`decide/merge-step.ts`), or when GitHub keeps refusing the merge. Settle it, then go on as the comment says. On a person's pull request the label comes off with a comment.
 
-**On a pull request that already conflicts, the label does nothing**: GitHub starts no workflow for it, so the label stays on with no comment and no `needs-a-human`. Settling the conflict doesn't start it later either. Settle the conflict first, then take `agent:merge` off and add it again. A pull request whose newest commit says `[skip ci]` is the same. On a spec's final one, `agent:implement-spec` on the spec takes such a leftover label off as its run starts.
+**On a pull request that already conflicts, the label does nothing**: GitHub starts no workflow for it, so the label stays on with no comment and no `needs-a-human`. Settling the conflict doesn't start it later either. Settle the conflict first, then take `agent:merge` off and, into a spec's branch, add it again. A pull request whose newest commit says `[skip ci]` is the same. On a spec's final one, `agent:implement-spec` on the spec takes such a leftover label off as its run starts.
 
 ## Into `main`
 
@@ -50,7 +52,7 @@ Once it is [ready](software-factory-building-a-spec.md#the-final-pull-request), 
 
 - every ticket of the spec has one `points:` label, 1 or 2;
 - it changes no file only a person merges, as for a [single ticket's](#into-main);
-- no ticket and no pull request into the spec's branch ever had `needs-a-human`, nor did the final one itself. So once it stopped, it waits for you, also when you add `agent:merge` and take it off again;
+- no ticket and no pull request into the spec's branch ever had `needs-a-human`, nor did the final one itself. So once it stopped, it waits for you;
 - every pull request into the spec's branch belongs to one of the spec's tickets;
 - every commit on it is a small pull request's that the factory merged after its review. One pushed straight onto the spec's branch, or merged there by you, leaves it to you. The factory's `agent:merge` counts only when it was still on at the merge;
 - the switch is not off.

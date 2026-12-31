@@ -156,13 +156,14 @@ function everyWayOnWorks(it: Underway, what: string) {
   it.write("state.json", stopped);
   assert.ok(it.add("agent:merge"));
   const { labels, labelsAdded } = it.state();
-  const step = (labels: string[]) => nextMergeStep({
+  const step = (labels: string[], baseRefName = "agent/spec-100") => nextMergeStep({
     now: NOW, headSince: NOW, unknownSince: null, approved: null, refused: 0, spec: null, defaultBranch: "main", labelsAdded,
     ci: { commit: HEAD, conclusion: "success", startedAt: NOW, url: "https://github.test/runs/2" },
-    pullRequest: { state: "OPEN", head: HEAD, headRefName: "agent/issue-101-1", baseRefName: "main", isCrossRepository: false, mergeable: "MERGEABLE", labels },
+    pullRequest: { state: "OPEN", head: HEAD, headRefName: "agent/issue-101-1", baseRefName, isCrossRepository: false, mergeable: "MERGEABLE", labels },
   });
   assert.equal(step(labels).action, "unpark", what);
   assert.equal(step(labels.filter((label) => label !== STOP)).action, "merge", what);
+  assert.equal(step(labels, "main").action, "decline", what);
 }
 
 describe("a pull request stopped with a label queued", () => {

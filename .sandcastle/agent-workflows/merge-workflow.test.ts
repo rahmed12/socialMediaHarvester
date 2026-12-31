@@ -1,138 +1,15 @@
-// Runs agent-merge.yml's two scripts in bash with a stand-in `gh` and `sleep`
-// on the PATH: that every fact the decision module asks for is read, that the
-// facts are read again on each poll, and what the run does to the pull request.
+// Runs agent-merge.yml's two scripts in bash against a stand-in GitHub: that
+// every fact the decision module asks for is read, that the facts are read
+// again on each poll, and what the run does to the pull request.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./decide/ci-wait.ts";
-import { stepScript } from "./workflow-step.ts";
+import { HEAD } from "./decide/test-facts.ts";
+import { type Poll, repository, runStep } from "./merge-github.ts";
 
-const repository = fileURLToPath(new URL("../../", import.meta.url));
 const OLD_HEAD = "1111111000000000000000000000000000000000";
-const HEAD = "c0ffee0000000000000000000000000000000000";
-
-/** What GitHub says on one poll. */
-interface Poll {
-  head?: string;
-  state?: string;
-  mergeable?: string;
-  isDraft?: boolean;
-  /** CI's conclusion on the head; "running", or null when it has no run. */
-  ci?: string | null;
-  /** GitHub refuses this poll's merge. */
-  refuses?: boolean;
-  /** Its labels; `agent:merge` alone when left out. */
-  labels?: string[];
-  /** Every label added so far, a minute apart, oldest first; `agent:merge` alone when left out. */
-  added?: string[];
-  /** Reading the pull request fails. */
-  unread?: boolean;
-}
-
-/**
- * Logs what changes the pull request, with the token it was done with, and
- * fails on a call it does not know. `sleep` moves on to the next poll; the
- * last one repeats. A `needs-a-human` taken off stays off for as many polls as list no later one.
- */
-const GH = `#!/usr/bin/env node
-const { readFileSync, appendFileSync, existsSync, writeFileSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
-const args = process.argv.slice(2);
-const line = args.join(" ");
-const root = process.env.RUNNER_TEMP;
-const polls = JSON.parse(readFileSync(root + "/polls.json", "utf8"));
-const slept = existsSync(root + "/slept") ? readFileSync(root + "/slept", "utf8").length : 0;
-const poll = { head: "${HEAD}", state: "OPEN", mergeable: "MERGEABLE", isDraft: false, ci: "success", labels: ["agent:merge"], added: ["agent:merge"], ...polls[Math.min(slept, polls.length - 1)] };
-const unparked = existsSync(root + "/unparked") ? Number(readFileSync(root + "/unparked", "utf8")) : 0;
-const stops = poll.added.filter((name) => name === "needs-a-human").length;
-if (stops <= unparked) poll.labels = poll.labels.filter((name) => name !== "needs-a-human");
-if (args[1] === "edit" && args[3] === "--remove-label" && args[4] === "needs-a-human") writeFileSync(root + "/unparked", String(stops));
-const answer = (value) => {
-  const jq = args.indexOf("--jq");
-  const run = spawnSync("jq", ["-r", jq >= 0 ? args[jq + 1] : "."], { input: JSON.stringify(value), encoding: "utf8" });
-  process.stdout.write(run.stdout);
-  process.stderr.write(run.stderr);
-  process.exit(run.status);
-};
-if (line.startsWith("pr view 900")) {
-  if (poll.unread) process.exit(1);
-  answer({
-    number: 900, state: poll.state, headRefOid: poll.head, headRefName: process.env.TEST_BRANCH, baseRefName: "main",
-    isCrossRepository: false, isDraft: poll.isDraft, mergeable: poll.mergeable, labels: poll.labels.map((name) => ({ name })),
-  });
-}
-if (line.includes("workflows/ci.yml/runs?head_sha=" + poll.head + "&event=pull_request")) {
-  const done = poll.ci !== "running";
-  answer({ workflow_runs: poll.ci === null ? [] : [{
-    created_at: "2026-12-23T11:00:00Z", run_started_at: process.env.TEST_CLOCK || new Date().toISOString(), head_sha: poll.head,
-    status: done ? "completed" : "in_progress", conclusion: done ? poll.ci : null, html_url: "https://github.test/runs/2",
-  }, {
-    created_at: "2026-12-23T10:00:00Z", run_started_at: "2026-12-23T10:00:00Z", head_sha: poll.head,
-    status: "completed", conclusion: poll.ci === "failure" ? "success" : "failure", html_url: "https://github.test/runs/older",
-  }] });
-}
-if (line.startsWith("api --paginate repos/o/r/issues/900/events")) {
-  answer([{ event: "unlabeled", label: { name: "needs-a-human" }, created_at: "2026-12-23T12:00:00Z" },
-    ...poll.added.map((name, i) => ({ event: "labeled", label: { name }, created_at: new Date(Date.UTC(2026, 11, 23, 10, i)).toISOString() }))]);
-}
-if (args[0] === "label") process.exit(0);
-if (!/^pr (edit|ready|merge|comment) /.test(line)) { console.error("unexpected: gh " + line); process.exit(1); }
-const body = args.indexOf("--body-file");
-if (body >= 0) appendFileSync(root + "/comments", readFileSync(args[body + 1]));
-appendFileSync(root + "/calls", process.env.GH_TOKEN + ": " + line.replace(/ --body-file .*/, "") + "\\n");
-if (process.env.UNPARK_FAILS && args[4] === "needs-a-human") process.exit(1);
-process.exit(args[1] === "merge" && poll.refuses ? 1 : 0);
-`;
-
-function runStep(
-  t: { after: (fn: () => void) => void },
-  { step, polls = [{}], env = {} }: { step: string; polls?: Poll[]; env?: Record<string, string> },
-) {
-  const root = mkdtempSync(join(tmpdir(), "merge-workflow-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const executable = (name: string, content: string) => {
-    writeFileSync(join(root, name), content);
-    chmodSync(join(root, name), 0o755);
-  };
-  executable("gh", GH);
-  executable("sleep", '#!/usr/bin/env bash\nprintf x >> "$RUNNER_TEMP/slept"\n');
-  // With TEST_CLOCK, a clock that each `sleep` moves on by a minute.
-  executable(
-    "date",
-    `#!/usr/bin/env bash
-[ -n "\${TEST_CLOCK:-}" ] || exec /usr/bin/env PATH="\${PATH#*:}" date "$@"
-slept="$(cat "$RUNNER_TEMP/slept" 2> /dev/null || true)"
-exec /usr/bin/env PATH="\${PATH#*:}" date -d "$TEST_CLOCK + \${#slept} minutes" "$@"
-`,
-  );
-  writeFileSync(join(root, "polls.json"), JSON.stringify(polls));
-  writeFileSync(join(root, "step.sh"), stepScript("agent-merge.yml", step));
-  const run = spawnSync("bash", [join(root, "step.sh")], {
-    cwd: repository,
-    encoding: "utf8",
-    timeout: 60_000,
-    env: {
-      PATH: `${root}:${process.env.PATH}`,
-      RUNNER_TEMP: root,
-      GITHUB_OUTPUT: join(root, "output"),
-      GH_REPO: "o/r",
-      PR_NUMBER: "900",
-      RUN_URL: "https://github.test/runs/1",
-      ACTIONS_TOKEN: "actions",
-      DEFAULT_BRANCH: "main",
-      TEST_BRANCH: "agent/issue-101-1",
-      APPROVED: "",
-      ...env,
-    },
-  });
-  const read = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8") : "");
-  return { ...run, calls: read("calls").split("\n").filter(Boolean), comments: read("comments"), output: read("output"), slept: read("slept").length };
-}
-
 const WAIT = "Wait for CI on the head, then merge exactly that commit";
 const wait = (t: Parameters<typeof runStep>[0], polls: Poll[], env: Record<string, string> = {}) =>
   runStep(t, { step: WAIT, polls, env: { GH_TOKEN: "reads", MERGE_TOKEN: "pat", ...env } });
@@ -190,11 +67,29 @@ test("needs-a-human added while the merge waits stops the merge", (t) => {
 });
 
 test("a commit pushed after the review that asked for the merge is not merged, though CI passed on it", (t) => {
-  const run = wait(t, [{ ci: "success" }], { APPROVED: OLD_HEAD });
+  for (const TEST_BASE of ["main", "agent/spec-100"]) {
+    const run = wait(t, [{ ci: "success" }], { TEST_BASE, APPROVED: OLD_HEAD });
 
-  assert.deepEqual(run.calls, []);
-  assert.match(run.output, /^action=stop\nreason=c0ffee0 was pushed after the review of 1111111/);
-  assert.deepEqual(wait(t, [{ ci: "success" }], { APPROVED: HEAD }).calls, [merge(HEAD)]);
+    assert.deepEqual(run.calls, []);
+    assert.match(run.output, /^action=stop\nreason=c0ffee0 was pushed after the review of 1111111/);
+    assert.deepEqual(wait(t, [{ ci: "success" }], { TEST_BASE, APPROVED: HEAD }).calls, [merge(HEAD)]);
+  }
+});
+
+test("the maintainer's label on one into main merges nothing, leaves needs-a-human on, and says what to do instead", (t) => {
+  const stopped = { labels: ["agent:merge", "needs-a-human"], added: ["needs-a-human", "agent:merge"] };
+  for (const poll of [{ ci: "success" }, stopped]) {
+    const run = wait(t, [poll], { TEST_BASE: "main" });
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.calls, []);
+    assert.match(run.output, /^action=decline\nreason=.*Press Merge on GitHub, or ask Claude in a chat session\.\n/);
+    const REASON = /^reason=(.*)$/m.exec(run.output)?.[1] ?? "";
+    const reported = finish(t, { ACTION: "decline", REASON }, poll);
+    assert.deepEqual(reported.calls, ["actions: pr comment 900"]);
+    assert.match(reported.comments, /Press Merge on GitHub, or ask Claude/);
+    assert.deepEqual(labels(t, "decline", poll), ["pat: pr edit 900 --remove-label agent:merge"]);
+  }
 });
 
 test("needs-a-human there at the first look counts by when it went on: after agent:merge it stops, before it merges", (t) => {
@@ -257,7 +152,7 @@ test("a conflict that appears while it waits is recognised, not waited out", (t)
   const run = wait(t, [{ ci: "running" }, { ci: "running", mergeable: "UNKNOWN" }, { ci: "running", mergeable: "CONFLICTING" }]);
 
   assert.deepEqual(run.calls, []);
-  assert.match(run.output, /action=stop\nreason=c0ffee0 conflicts with `main`/);
+  assert.match(run.output, /action=stop\nreason=c0ffee0 conflicts with `agent\/spec-100`/);
 });
 
 test("a person's pull request is left as it is", (t) => {
@@ -320,7 +215,7 @@ test("a stop puts needs-a-human on, with the reason", (t) => {
 
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.calls, STOPPED);
-  assert.match(run.comments, /^CI failed\.\n\nSettle it, then add `agent:merge` again\.\n\n\[Logs\]/);
+  assert.match(run.comments, /^CI failed\.\n\n\[Logs\]/);
 });
 
 test("a cancelled run puts needs-a-human on, naming the step that stopped", (t) => {
@@ -350,6 +245,7 @@ test("when reporting failed or ran out of time, a person is asked, unless it is 
   const fallback = (state: string) => runStep(t, { step, polls: [{ state }], env: { GH_TOKEN: "pat" } });
 
   assert.deepEqual(fallback("OPEN").calls, STOPPED);
+  assert.match(fallback("OPEN").comments, /Into a spec's branch, add `agent:merge` again\. Into the default branch, .*`agent:review`.*`agent:implement-spec`.*press Merge/);
   for (const state of ["MERGED", "CLOSED"]) assert.deepEqual(fallback(state).calls, []);
   assert.match(condition(step), /^always\(\) &&/);
 });
@@ -357,12 +253,11 @@ test("when reporting failed or ran out of time, a person is asked, unless it is 
 const labels = (t: Parameters<typeof runStep>[0], ACTION: string, poll: Poll = {}, ANSWERED = "1") =>
   runStep(t, { step: "Always take agent:merge off", polls: [poll], env: { GH_TOKEN: "pat", ACTION, ANSWERED } }).calls;
 
-test("a merge into main that is called off starts nothing and says nothing, also on a pull request that had stopped", (t) => {
-  const added = ["needs-a-human", "agent:merge"];
-  const run = wait(t, [{ ci: "running", labels: ["agent:merge", "needs-a-human"], added }, { labels: [], added }]);
+test("a merge into main that is called off starts nothing and says nothing", (t) => {
+  const run = wait(t, [{ ci: "running" }, { labels: [] }], { TEST_BASE: "main", APPROVED: HEAD });
 
   assert.match(run.output, /^action=nothing\n/);
-  assert.deepEqual(run.calls, [UNPARK]);
+  assert.deepEqual(run.calls, []);
   assert.deepEqual(finish(t, { ACTION: "nothing", REASON: "Called off." }).calls, []);
 });
 

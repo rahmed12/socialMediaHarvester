@@ -16,7 +16,7 @@ label() { gh label create "$1" --color "$2" --description "$3" --force "${repo[@
 # Factory: .github/workflows/agent-*.yml. No workflow can create the label that starts it.
 label agent:implement 1D76DB "Hand this issue to the implementer agent"
 label agent:review 0052CC "Ask the review workflow to read this pull request"
-label agent:merge 006B75 "Merge this pull request once CI passes on its newest commit"
+label agent:merge 006B75 "Merge into a spec's branch once CI passes. Into main, only the factory's own checks do"
 label agent:explore 7057FF "The factory explores this ticket"
 label agent:implement-spec 3E4B9E "Work this spec through the implement-spec queue"
 label agent:in-progress FBCA04 "Something is working on this: a factory run or a person's session"

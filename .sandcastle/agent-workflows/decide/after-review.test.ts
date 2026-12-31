@@ -24,7 +24,7 @@ describe("nothing left to do and CI green", () => {
     const step = next();
 
     assert.equal(step.action === "merge" && step.commit, HEAD);
-    assert.match(step.reason, /both passed for c0ffee0\. It is small and safe, so `agent:merge` goes on/);
+    assert.match(step.reason, /both passed for c0ffee0\. It is small and safe, so `agent:merge` goes on and merges it\. If it has not merged in a few minutes, press Merge on GitHub/);
     assert.match(step.reason, /Risk: low\. A message\.\nDoor: two-way\. A revert\.$/);
   });
 
@@ -32,7 +32,7 @@ describe("nothing left to do and CI green", () => {
     const step = next({}, { labels: ["points:5", IN_PROGRESS] });
 
     assert.equal(step.action, "ready");
-    assert.match(step.reason, /yours to merge, since\n\n- it is 5 points; only 1 or 2 merge themselves\.\n\nMerge it, or add `agent:merge`/);
+    assert.match(step.reason, /yours to merge, since\n\n- it is 5 points; only 1 or 2 merge themselves\.\n\nPress Merge on GitHub, or ask Claude in a chat session\./);
   });
 
   test("a minor finding the review fixed holds nothing up", () => {

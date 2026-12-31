@@ -3,7 +3,7 @@
 // GitHub calls: plain data in, an action and its reason out.
 import { conflict, tryNumber, triesUsed, whyStoppedMeanwhile } from "./chain.ts";
 import { CI_START_LIMIT, ciOnHead, type Rerun, type RerunFacts, rerunNotStartedNote, rerunOnce, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { LOOP_LABELS, MERGE, type PullRequest, type PullRequestHistory, short, TRIES } from "./factory.ts";
+import { HOW_A_PERSON_MERGES, LOOP_LABELS, MERGE, type PullRequest, type PullRequestHistory, short, TRIES } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";
 import { specOfBranch } from "./spec-step.ts";
@@ -84,14 +84,14 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
   }
 
   const passed = `The review and [CI](${ci.ci.url}) both passed for ${short(pr.head)}.`;
-  const goesOn = `so \`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, take \`${MERGE}\` off if it is on, and add it yourself.`;
+  const goesOn = (otherwise: string) => `so \`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, ${otherwise}`;
   const spec = specOfBranch(pr.baseRefName);
   // The criteria and the switch are for the default branch: the spec's final pull request is held to them.
   if (spec !== null) {
     return {
       action: "merge",
       commit: pr.head,
-      reason: `${passed} It goes into spec #${spec}'s own branch, ${goesOn}\n\n${judged.reason}`,
+      reason: `${passed} It goes into spec #${spec}'s own branch, ${goesOn(`take \`${MERGE}\` off if it is on, and add it yourself.`)}\n\n${judged.reason}`,
     };
   }
   const reasons = whyLeftToTheMaintainer(facts, { risk: judged.risk, door: judged.door });
@@ -100,13 +100,13 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
       action: "ready",
       reason:
         `${passed} It is yours to merge, since\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}\n\n` +
-        `Merge it, or add \`${MERGE}\`.\n\n${judged.reason}`,
+        `${HOW_A_PERSON_MERGES}\n\n${judged.reason}`,
     };
   }
   return {
     action: "merge",
     commit: pr.head,
-    reason: `${passed} It is small and safe, ${goesOn}\n\n${judged.reason}`,
+    reason: `${passed} It is small and safe, ${goesOn("press Merge on GitHub.")}\n\n${judged.reason}`,
   };
 }
 

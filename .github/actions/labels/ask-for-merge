@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ask-for-merge <pull request> <the commit that passed>. Needs GH_REPO, DEFAULT_BRANCH, FACTORY_PAT as GH_TOKEN, and
-# GITHUB_TOKEN as ACTIONS_TOKEN: a label from FACTORY_PAT would start agent-merge.yml as the maintainer's does, for any commit.
+# GITHUB_TOKEN as ACTIONS_TOKEN: a label from FACTORY_PAT would start agent-merge.yml as the maintainer's does, without the commit.
 set -euo pipefail
 
 # Off first: one that is on already would keep the name of who added it.

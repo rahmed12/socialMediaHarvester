@@ -2,7 +2,7 @@
 // again and again while it waits for CI, then, once that passed, whether the factory merges it or leaves it to the
 // maintainer. No GitHub calls: plain data in, an action and its reason out.
 import { ciOnHead, type Rerun, type RerunFacts, rerunNotStartedNote, rerunOnce, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
-import { IMPLEMENT_SPEC, lastAdded, MERGE, PARKED, type PullRequestHistory, type PullRequestState, short } from "./factory.ts";
+import { HOW_A_PERSON_MERGES, IMPLEMENT_SPEC, lastAdded, MERGE, PARKED, type PullRequestHistory, type PullRequestState, short } from "./factory.ts";
 import { type Change, whyFilesLeaveIt, whySizeLeavesIt, whySwitchedOff } from "./merge.ts";
 import { nextSpecStep, specBranch, type SpecFacts, type Ticket, ticketNamedIn } from "./spec-step.ts";
 
@@ -35,27 +35,24 @@ export function finalStep(facts: FinalStepFacts): FinalStep {
   if (next.action !== "finish") return { action: "go-on", reason: next.reason };
   // The run took off one that was on when it started, so this is a new stop.
   if (pr.labels.includes(PARKED)) return { action: "nothing", reason: `\`${PARKED}\` went on meanwhile: a person decides what happens next.` };
-  if (pr.labels.includes(MERGE)) return { action: "nothing", reason: `It has \`${MERGE}\`: merging it is agent-merge.yml's.` };
 
   const head = short(pr.head);
-  const thenMerge =
-    `Then add \`${MERGE}\` to this pull request, which merges it once CI passes, or \`${IMPLEMENT_SPEC}\` to #${number}, ` +
-    "which has it tested again and left ready for you.";
+  const thenTest = `Then add \`${IMPLEMENT_SPEC}\` to #${number}, which has it tested again and left ready for you.`;
   // Before CI: GitHub starts none on a conflict, so waiting for it would never end.
   if (pr.mergeable === "CONFLICTING") {
     return {
       action: "stop",
       reason:
         `${head} conflicts with \`${pr.baseRefName}\`, and GitHub starts no CI until that is settled. No agent does that here. ` +
-        `Merge \`${pr.baseRefName}\` into \`${specBranch(number)}\` and push it, or ask Claude for it in a chat session. ${thenMerge}`,
+        `Merge \`${pr.baseRefName}\` into \`${specBranch(number)}\` and push it, or ask Claude for it in a chat session. ${thenTest}`,
     };
   }
   const therefore = "so this pull request is not ready";
   const rerun = rerunOnce(facts, therefore);
-  if (rerun) return rerun.action === "stop" ? { action: "stop", reason: `${rerun.reason} ${thenMerge}` } : rerun;
+  if (rerun) return rerun.action === "stop" ? { action: "stop", reason: `${rerun.reason} ${thenTest}` } : rerun;
   const ci = ciOnHead(facts, therefore);
   if (ci.action === "wait") return { action: "wait", reason: ci.reason };
-  if (ci.action === "stop") return { action: "stop", reason: `${ci.reason} ${thenMerge}` };
+  if (ci.action === "stop") return { action: "stop", reason: `${ci.reason} ${thenTest}` };
   if (ci.action === "failed") {
     return {
       action: "stop",
@@ -63,11 +60,14 @@ export function finalStep(facts: FinalStepFacts): FinalStep {
       reason:
         `[CI](${ci.ci.url}) failed on ${head}${rerunNotStartedNote(facts)}, ${therefore}. No agent fixes that here. ` +
         `Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, ` +
-        `or write a new ticket in the spec. Then add \`${IMPLEMENT_SPEC}\` to #${number}. If the code is right, re-run CI and add \`${MERGE}\` to this pull request.`,
+        `or write a new ticket in the spec. If the code is right, re-run CI. ${thenTest}`,
     };
   }
   const unknown = unknownMergeability(facts, "so this pull request is not ready");
-  if (unknown) return unknown.action === "wait" ? { action: "wait", reason: unknown.reason } : { action: "stop", reason: `${unknown.reason} ${thenMerge}` };
+  if (unknown) return unknown.action === "wait" ? { action: "wait", reason: unknown.reason } : { action: "stop", reason: `${unknown.reason} ${thenTest}` };
+  // A person's, since this run took a leftover one off and hasn't asked yet. Its own run turns it away within a minute,
+  // and would take the one this run adds off with it.
+  if (pr.labels.includes(MERGE)) return { action: "wait", reason: `A person added \`${MERGE}\`, and agent-merge.yml takes that off first.` };
   return {
     action: "ready",
     commit: pr.head,
@@ -128,14 +128,14 @@ export function finalMerge(facts: FinalMergeFacts): FinalMerge {
   if (reasons.length > 0) {
     return {
       action: "leave",
-      reason: `It is yours to merge, since\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}\n\nMerge it, or add \`${MERGE}\`.`,
+      reason: `It is yours to merge, since\n\n${reasons.map((reason) => `- ${reason}`).join("\n")}\n\n${HOW_A_PERSON_MERGES}`,
     };
   }
   return {
     action: "merge",
     reason:
       "Every ticket is 1 or 2 points, no file only a person merges changed, and no ticket, no pull request into its branch, and not this one ever needed a person, so " +
-      `\`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, take \`${MERGE}\` off if it is on, and add it yourself.`,
+      `\`${MERGE}\` goes on and merges it. If it has not merged in a few minutes, press Merge on GitHub.`,
   };
 }
 
