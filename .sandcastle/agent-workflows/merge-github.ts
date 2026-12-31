@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MERGE, PARKED } from "./decide/factory.ts";
+import { HEAD } from "./decide/test-facts.ts";
 import { stepScript } from "./workflow-step.ts";
 
 export const repository = fileURLToPath(new URL("../../", import.meta.url));
-export const HEAD = "c0ffee0000000000000000000000000000000000";
 
 /** What GitHub says on one poll. */
 export interface Poll {

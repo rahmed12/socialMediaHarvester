@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CI_LIMIT, CI_START_LIMIT, MERGEABLE_LIMIT } from "./decide/ci-wait.ts";
-import { HEAD, type Poll, repository, runStep } from "./merge-github.ts";
+import { HEAD } from "./decide/test-facts.ts";
+import { type Poll, repository, runStep } from "./merge-github.ts";
 
 const OLD_HEAD = "1111111000000000000000000000000000000000";
 const WAIT = "Wait for CI on the head, then merge exactly that commit";

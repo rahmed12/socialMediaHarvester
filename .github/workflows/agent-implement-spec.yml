@@ -321,7 +321,8 @@ jobs:
     needs: step
     if: needs.step.outputs.mode == 'open-pr' || needs.step.outputs.mode == 'finish'
     runs-on: ubuntu-24.04
-    # The most GitHub allows, and more than the limits in decide/ci-wait.ts add up to, so a wait ends with its own reason.
+    # The most GitHub allows, and more than the limits in decide/ci-wait.ts add up to, so a wait for CI or GitHub ends
+    # with its own reason. The wait for a person's `agent:merge` to come off (decide/final-step.ts) has no limit but this.
     timeout-minutes: 360
 
     permissions:

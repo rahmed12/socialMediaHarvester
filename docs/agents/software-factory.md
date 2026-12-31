@@ -24,10 +24,10 @@ Five GitHub Actions workflows that run Claude Code unattended (AFK) on this repo
 ## The labels, and who adds them
 
 1. **You add a label only to start work, or to start it again after a stop.** Pick the step to go on from: `agent:implement` or `agent:review` after a review problem; after a merge problem, `agent:merge` into a spec's branch, and `agent:review` on a single ticket's into `main`. Add none to something that is still running. With a pull request open, the label goes on the pull request, not on the ticket.
-2. **A step label answers `needs-a-human`.** Each step takes `needs-a-human` off as it starts, so you don't have to. One that appears after that is a new stop, and nothing is merged past it.
+2. **A step label answers `needs-a-human`.** Each step takes `needs-a-human` off as it starts, so you don't have to. One that appears after that is a new stop, and nothing is merged past it. The exception is `agent:merge` into `main`, which is [turned away](software-factory-merging.md#with-agentmerge) and leaves `needs-a-human` on.
 3. **On a pull request the factory opened, no label means it waits for you.** Taking `needs-a-human` off, or reopening a closed one, is not enough: add the label of the step you want. When you take `agent:merge` off a spec's small one, the factory puts `needs-a-human` on, so its timer leaves it alone. One exception: on a spec's small one that never stopped, the timer takes half an hour without a label for a lost run, and starts a fresh review.
 4. **Your own pull request**, one whose branch does not start `agent/`, is left alone until you label it. `agent:review` and `agent:implement` work on it. `agent:merge` is turned away: you merge it.
-5. **Into `main` the factory merges by itself** only a [small, safe change](software-factory-merging.md#into-main) from a ticket or spec you started it on. Your `agent:merge` is turned away there: press Merge on GitHub, or ask Claude in a chat session.
+5. **Into `main` the factory merges by itself** only a [small, safe change](software-factory-merging.md#into-main) from a ticket or spec you started it on. The rest [you merge yourself](software-factory-merging.md#with-agentmerge).
 
 Three stops are not on a factory's small pull request, so a label on that can't answer them:
 

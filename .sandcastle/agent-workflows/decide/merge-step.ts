@@ -44,12 +44,12 @@ export type MergeStep =
 const REFUSALS = 3;
 
 export function nextMergeStep(facts: MergeStepFacts): MergeStep {
-  const step = mergeStep(facts);
+  const step = stepWithoutAdvice(facts);
   // On one line, as a workflow's step output has to be.
   return step.action === "stop" ? { ...step, reason: `${step.reason} Settle it, then ${howToGoOn(facts)}` } : step;
 }
 
-function mergeStep(facts: MergeStepFacts): MergeStep {
+function stepWithoutAdvice(facts: MergeStepFacts): MergeStep {
   const { pullRequest: pr, approved } = facts;
   if (pr.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pr.state.toLowerCase()}.` };
   if (!pr.labels.includes(MERGE)) {
@@ -103,7 +103,7 @@ function howToGoOn({ pullRequest: pr, spec }: MergeStepFacts): string {
 
 function whyDeclined(facts: MergeStepFacts): string | null {
   const { pullRequest: pr, defaultBranch, spec, approved } = facts;
-  // `needs-a-human` doesn't count here: nextMergeStep asks whether `agent:merge` answers it.
+  // `needs-a-human` doesn't count here: stepWithoutAdvice asks whether `agent:merge` answers it.
   const notTheFactorys = whyNotTheFactorys({ ...pr, labels: pr.labels.filter((label) => label !== PARKED) });
   if (notTheFactorys) return `${notTheFactorys} Merge it yourself.`;
   if (pr.baseRefName !== defaultBranch && specOfBranch(pr.baseRefName) === null) {
@@ -113,7 +113,8 @@ function whyDeclined(facts: MergeStepFacts): string | null {
   const working = agent ? `It has \`${agent}\`, so something is still working on it.` : null;
   const open = spec && stillOpen({ tickets: spec.tickets, pullRequests: spec.pullRequestsIntoBranch });
   const unfinished = open ? `Spec #${spec.spec.number} still has open: ${open}.` : null;
-  if (approved === null && pr.baseRefName === defaultBranch) {
+  const addedByAPerson = approved === null;
+  if (addedByAPerson && pr.baseRefName === defaultBranch) {
     return [
       `Only the factory's own checks merge a pull request into \`${defaultBranch}\`, not this label.`,
       working ?? unfinished,
