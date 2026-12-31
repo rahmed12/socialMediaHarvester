@@ -1,0 +1,20 @@
+# Story size log: the factory's first live tickets
+
+The tickets that tried spec #281's factory in this repository, and the fixes to it that came out of them. Kept apart from [the story size log](story-size-log.md), where the columns are explained, so that each file is small enough for an agent to read whole. The same for every row:
+
+- **Main-session peak context** is the session's highest between its last compaction before the merge and the merge. One session ran them all, so it also holds the questions asked meanwhile.
+- **Subagents** are each agent's peak context, and not counted in the main session's. "Built by the factory" means its agents ran on GitHub, where their tokens were not measured.
+- **Mutants** come from `scripts/verify-branch`. Rows with 0 changed no main Java.
+
+| Story | Closed | Story points | Acceptance criteria | Files / lines changed | Main-session peak context | Mutants on changed lines | Notes |
+|---|---|---|---|---|---|---|---|
+| #305 Manual Run cost can be wrong | 2026-12-29 | 2 estimated, ~2 actual | 6 | 2 files, +109 / −2 | ~83k | 0 | PR #308. Built by the factory; a subagent (~105k) watched it. One extra round, to remove two comments the maintainer asked about. Merged by the maintainer's `agent:merge`. |
+| #306 Schedule tab can show old times | 2026-12-30 | 2 estimated, ~2 actual | 5 | 4 files, +171 / −15 | ~100k | 0 | PR #318. Built in chat by a subagent (~129k), with two reviewers (~64k and ~46k); then reviewed by the factory, which fixed two minor points and left the merge to a person. |
+| #320 Red Alerts email every Admin | 2026-12-30 | 2 estimated, ~2 actual | 6 | 7 files, +79 / −23 | ~262k (shared across spec #319) | see #319 | PR #323. Built by the factory in one try. A change asked for in chat after the spec was built, the level in the email's subject, is PR #328: 2 files, +6 / −1, one reviewer (~59k). |
+| #321 The Alerts page shows each Alert's level | 2026-12-31 | 2 estimated, ~3 actual | 4 | 8 files, +60 / −17 | ~262k (shared) | see #319 | PR #324. Built by the factory. Maven Central refused a download, so CI failed on code that had nothing wrong, and that used up all three tries; it led to #326. Then it conflicted with #325, settled in chat. |
+| #322 Red Alerts are listed before yellow ones | 2026-12-31 | 1 estimated, ~1 actual | 4 | 3 files, +30 / −3 | ~262k (shared) | see #319 | PR #325. Built by the factory in one try. |
+| #319 Red and yellow Alerts (spec; parent of #320–#322) | 2026-12-31 | 5 estimated, ~6 actual | 11 (user stories) | 14 files, +174 / −43 (the whole PR) | ~262k | 19: 18 killed, 1 survived (94%) | PR #327. The survivor, `ExpiredAuthorizationAlerts.java:59`, is on a line the spec didn't change, in a class mutated whole because its test changed. Accepted: only an Authorization on the day it becomes Revoked would tell the two apart. |
+| #329 A spec's final pull request links to every review and shows their screenshots | 2026-12-31 | 2 estimated, ~5 actual | 14 | 12 files, +514 / −78 | ~182k (shared with #326) | 0 | PR #331. Implementer ~173k, reviewers ~80k and ~77k. Seen live on #327. |
+| #326 The factory reruns failed CI once before it treats the failure as real | 2026-12-31 | 3 estimated, ~5 actual | 11 | 15 files, +258 / −44 | ~182k (shared with #329) | 0 | PR #330. Built at the same time as #329, so the two conflicted in one document. Implementer ~144k, reviewers ~87k and ~91k, a second review ~73k and ~66k. Not seen live: CI has not failed since. |
+| #332 Only the factory's own checks merge into main; a person's agent:merge doesn't | 2026-12-31 | 2 estimated, ~3 actual | 7 | 22 files, +400 / −253 | ~103k | 0 | PR #333. Came from the maintainer's label merging #327 in 20 seconds. Implementer ~204k, past the ~200k mark, reviewers ~84k and ~140k. Seen live on #335. |
+| #307 Alerts page shows EXPIRED_AUTHORIZATION | 2026-12-31 | 1 estimated, ~1 actual | 3 | 2 files, +15 / −0 | ~130k | 0 | PR #335. Built by the factory in one try, 22 minutes from label to ready, and the first pull request it merged into `main` by itself here. The implementer slept a fixed 10 minutes while its build ran; it led to #336. |
