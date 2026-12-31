@@ -110,6 +110,23 @@ class AlertControllerTest {
 	}
 
 	@Test
+	void redAlertsAreListedBeforeYellowOnesAndNewestFirstWithinALevel() {
+		WebTestClient admin = signedInAs(Role.ADMIN);
+		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
+		alertRows.raise(new AlertProblem(AlertKind.PURGE_FAILED, "purge:old", null, "older red"),
+				TestClock.START.minus(Duration.ofHours(3))).block();
+		alertRows.raise(AlertProblem.ofHandle(AlertKind.FAILED_RUN, handle, "newer yellow"),
+				TestClock.START.minus(Duration.ofHours(2))).block();
+		alertRows.raise(AlertProblem.ofHandle(AlertKind.STOPPED_HANDLE, handle, "newest red"),
+				TestClock.START.minus(Duration.ofHours(1))).block();
+
+		signedInAs(Role.OPERATOR).get().uri("/api/alerts").exchange()
+				.expectStatus().isOk()
+				.expectBody()
+				.jsonPath("$[*].message").isEqualTo(List.of("newest red", "older red", "newer yellow"));
+	}
+
+	@Test
 	void aFailedRunRaisesAYellowAlertThatClosesWhenALaterRunCompletes() {
 		WebTestClient admin = signedInAs(Role.ADMIN);
 		long handle = youTubeHandle(admin, addBrand(admin, "NBA"), "@NBA", "UCnba");
