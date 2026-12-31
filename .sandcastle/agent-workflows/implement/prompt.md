@@ -20,8 +20,8 @@ FRONTEND_CODING_STANDARDS.md for the side you touch. Use GLOSSARY.md's words.
   you changed, as AGENTS.md says. Before your last commit, `scripts/verify-branch`
   must pass, and every mutant it prints is accounted for (skill
   `mutation-testing`).
-- Run a build in the background only while you have other work to do:
-  `<build> > /tmp/build.log 2>&1 & echo $! > /tmp/build.pid`. Then wait for the
+- Run one build at a time, in the background only while you have other work to
+  do: `<build> > /tmp/build.log 2>&1 & echo $! > /tmp/build.pid`. Then wait for the
   build itself, never for a fixed time:
   `tail --pid="$(cat /tmp/build.pid)" -f /dev/null`, and read its log. Don't
   finish while a build is running.
