@@ -30,7 +30,7 @@ gh pr create --base spec/<spec> --head spec-<spec>/<ticket> --title "<the ticket
 
 The `pr` skill gives the body's shape. Its first line is `Closes #<ticket>`, or `Part of #<spec>` for a fix that belongs to no ticket.
 
-**Review.** A fresh subagent in its own worktree runs `git fetch origin && git switch --detach origin/spec-<spec>/<ticket>`, then calls the Skill tool with `code-review`, with `origin/spec/<spec>` as the fixed point and the ticket as the spec source. For a fix it also follows "Reviewing a fix" in [`fixing-a-mistake.md`](fixing-a-mistake.md). It posts the report as a comment on the pull request, naming the commit it reviewed, and marks each finding serious or minor as `.sandcastle/agent-workflows/review/prompt.md` defines them.
+**Review.** A fresh subagent in its own worktree runs `git fetch origin && git switch --detach origin/spec-<spec>/<ticket>`, then calls the Skill tool with `code-review`, with `origin/spec/<spec>` as the fixed point and the ticket as the spec source. For a fix it also follows "Reviewing a fix" in [`fixing-a-mistake.md`](fixing-a-mistake.md). It posts the report as a comment on the pull request, which starts `Review of commit <full SHA>` and ends each of the headings `## Standards:` and `## Spec:` with `PASS` or `CHANGES REQUESTED`: [the final pull request](#the-final-pull-request) reads them. It attaches screenshots of a change that shows in the UI with `gh pr comment --attach`, and marks each finding serious or minor as `.sandcastle/agent-workflows/review/prompt.md` defines them.
 
 **Wait for CI** on the same commit, as a background command:
 
@@ -60,14 +60,29 @@ GitHub closes issues only on a merge into the default branch, so the second comm
 
 ## The final pull request
 
-Open it when every ticket is closed and no pull request into the spec's branch is open, as a draft: `gh pr create --draft --base main --head spec/<spec> --title "<the spec's title>" --body-file <file>`. Its body is `Closes #<spec>.`, a sentence on what the spec adds, and a `## Pull requests` list with a box for each small one:
+Open it when every ticket is closed and no pull request into the spec's branch is open, as a draft: `gh pr create --draft --base main --head spec/<spec> --title "<the spec's title>" --body-file <file>`. Its body is `Closes #<spec>.` and a sentence on what the spec adds. Then, from the repository's root on an up-to-date `main`, have the factory's script add the small ones, with their reviews and screenshots:
 
 ```sh
-gh pr list --base spec/<spec> --state merged --limit 200 --json number,title \
-  --jq 'sort_by(.number)[] | "- [ ] #\(.number) \(.title)"'
+GH_REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner) RUNNER_TEMP=$(mktemp -d) \
+  .github/actions/describe-final/describe-final <number> spec/<spec>
 ```
 
-The boxes are the person's reminder of what they have looked at, and an empty one blocks nothing. When you edit the body later, add the new lines and keep the ticks.
+It gives the body this shape, in which GitHub shows each title after its number:
+
+```text
+## Pull requests
+
+- [ ] #324 ([review](<link>): passed; earlier: [1](<link>), [2](<link>))
+- [ ] #325 (no review)
+
+## Screenshots
+
+- #324
+
+  ![after](<link>)
+```
+
+The boxes are the person's reminder of what they have looked at, and an empty one blocks nothing. [What each line can say](software-factory-building-a-spec.md#the-final-pull-request) is the same for both kinds of spec. Run the script again after another small one merges: it keeps the ticks and anything a person wrote.
 
 Mark it ready with `gh pr ready <number>` when all of these hold for the tip of the spec's branch:
 
@@ -97,7 +112,7 @@ gh pr list --state all --base <the spec's branch> --limit 200 --json number,stat
 
 1. Put the final pull request back to draft, if it is open, before any work starts: `gh pr ready <number> --undo`. Put `agent:in-progress` on the spec.
 2. If the ticket's pull request is still open, an implementer subagent makes the change on its branch. If it merged, the subagent opens a new small one from `spec-<spec>/<ticket>-change-<k>`. Either way the change is reviewed, tested and merged as any small pull request.
-3. Add a new pull request's line to the final one's list, mark it ready again on the conditions above, take `agent:in-progress` off, and tell the person.
+3. Run the script that [describes the final one](#the-final-pull-request) again, mark it ready again on the conditions above, take `agent:in-progress` off, and tell the person.
 
 **On `agent/spec-<spec>`, built by the factory:**
 

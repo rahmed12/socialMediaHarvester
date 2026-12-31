@@ -21,5 +21,6 @@ def counts: (.authorAssociation == "OWNER" or .viewerDidAuthor) and (status | no
       | {author: .author.login, createdAt, state, body}],
     conversation: [$pr.comments.nodes[]
       | select(counts)
-      | {author: .author.login, createdAt, body}]
+      | {author: .author.login, createdAt, body} + (if $reader == "links" then {url} else {} end)]
   }
+  + (if $reader == "links" then {head: ($pr.commits.nodes[0].commit // error("no newest commit"))} else {} end)
