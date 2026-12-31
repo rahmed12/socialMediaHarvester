@@ -11,7 +11,7 @@ After a review, `agent-review.yml` waits for CI on the commit the review left, a
 | What the review and CI say | What follows |
 | --- | --- |
 | Nothing left, CI passed, and it goes [into a spec's branch](software-factory-merging.md#into-a-specs-branch) or is [small and safe](software-factory-merging.md#into-main) | It goes ready, and `agent:merge` merges exactly that commit |
-| The same, but it goes into `main` and is not small and safe | It goes ready for you, with a comment saying why. Merge it, or add `agent:merge` |
+| The same, but it goes into `main` and is not small and safe | It goes ready for you, with a comment saying why. Press Merge, or ask Claude in a chat session |
 | CI failed for the first time on that commit | [One rerun](#failed-ci-is-rerun-once), and the wait goes on |
 | CI failed again, or the rerun could not be started | `agent:implement`, with the failing part of the log in a comment; then a fresh review |
 | CI passed, and the review left [findings or answered questions](#what-the-review-does-with-a-finding) for the implementer | `agent:implement`; then a fresh review. When CI failed too, both are one try |

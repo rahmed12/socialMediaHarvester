@@ -97,6 +97,8 @@ test("rule 5: into main the factory merges only a small, safe change by itself",
   assert.equal(afterReview(afterReviewFacts()).action, "merge");
   assert.equal(afterReview(afterReviewFacts({}, { labels: ["points:3", IN_PROGRESS] })).action, "ready");
   assert.equal(afterReview(afterReviewFacts({ mergeSwitch: "false" })).action, "ready");
+  // Nor does a label of the maintainer's.
+  assert.equal(mergeStep("agent/issue-101-1", "main", [MERGE]), "decline");
 });
 
 test("rule 6: a spec that stops names each ticket, and the label to add where", () => {

@@ -110,8 +110,13 @@ test("a ticket that opened meanwhile sends the spec on with its label, and nothi
   assert.deepEqual(finish(t, github({ state: "OPEN" })).calls, [NEXT]);
 });
 
-test("one the maintainer added agent:merge to is left to that, and the factory has finished", (t) => {
-  assert.deepEqual(finish(t, github({ on: ["agent:merge"] })).calls, LABEL_OFF);
+test("the maintainer's agent:merge changes nothing: once it was turned away, the factory asks for the merge itself", (t) => {
+  // The stand-in's answers change as time passes: the third look finds the label off.
+  const { status, stderr, calls } = finish(t, github({ on: ["agent:merge"] }), { SHOWN: JSON.stringify(github()) }, `
+    sleep() { echo . >> "$RUNNER_TEMP/slept"; [ "$(wc -l < "$RUNNER_TEMP/slept")" -lt 2 ] || printf '%s' "$SHOWN" > "$RUNNER_TEMP/answers.json"; }`);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(calls, ["pr ready 950", "actions: pr comment 950", ...MERGES, ...LABEL_OFF]);
 });
 
 test("a merge that could not be started takes agent:merge off again and fails, with the spec's label still on for another try", (t) => {
@@ -192,12 +197,13 @@ test("the maintainer's agent:merge stays while its run waits, and one whose runs
   assert.deepEqual(unread.calls, []);
 });
 
-test("the merge step turns the maintainer's label away while a ticket of the spec is open", (t) => {
-  const merge = (state: string) =>
+test("the merge step merges a spec's final one when the spec's run asked and no ticket is open, never on the maintainer's label", (t) => {
+  const merge = (state: string, APPROVED: string) =>
     run(t, stepScript("agent-merge.yml", "Wait for CI on the head, then merge exactly that commit"), {
       ...github({ state, on: ["agent:merge"] }), "issues/950/events": [event("agent:merge")], "pr merge": "merged", "pr ready": "ready",
-    }, { env: { PR_NUMBER: "950", MERGE_TOKEN: "pat", APPROVED: "" } }).read("output");
+    }, { env: { PR_NUMBER: "950", MERGE_TOKEN: "pat", APPROVED } }).read("output");
 
-  assert.match(merge("OPEN"), /^action=decline\nreason=.*Spec #100 still has open: ticket #101\./);
-  assert.match(merge("CLOSED"), /^action=merge$/m);
+  for (const approved of [TIP, ""]) assert.match(merge("OPEN", approved), /^action=decline\nreason=.*Spec #100 still has open: ticket #101\./);
+  assert.match(merge("CLOSED", TIP), /^action=merge$/m);
+  assert.match(merge("CLOSED", ""), /^action=decline$/m);
 });

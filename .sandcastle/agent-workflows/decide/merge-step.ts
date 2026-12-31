@@ -1,19 +1,20 @@
 // What agent-merge.yml does with a pull request that got `agent:merge`: wait
-// for CI on its head, merge exactly that commit, or stop for a person. Whoever
-// added the label, only CI counts: merge.ts decides which pull requests the
-// factory merges by itself. No GitHub calls: plain data in, an action and its
-// reason out. Node runs it with no packages.
+// for CI on its head, merge exactly that commit, or stop for a person. Into the
+// default branch only for the factory, never for a person's label. Otherwise
+// only CI counts: merge.ts decides which pull requests the factory merges by
+// itself. No GitHub calls: plain data in, an action and its reason out. Node
+// runs it with no packages.
 import { isTheFactorysToChange } from "./chain.ts";
 import { ciOnHead, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { stillOpen } from "./final-pull-request.ts";
-import { IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequest, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
+import { HOW_A_PERSON_MERGES, IMPLEMENT_SPEC, IN_PROGRESS, LOOP_LABELS, MERGE, PARKED, type PullRequest, type PullRequestHistory, type PullRequestState, REVIEW, short, stoppedSince, whyNotTheFactorys } from "./factory.ts";
 import type { JobResult } from "./review-run.ts";
 import { type SpecFacts, specOfBranch } from "./spec-step.ts";
 
 export interface MergeStepFacts extends WaitFacts {
   /**
    * The commit the review, or a spec's run, asked to merge: only that one may, since a later one never passed. Null when the
-   * maintainer added the label: that is their approval of whatever CI passes.
+   * maintainer added the label: into a spec's branch that approves whatever CI passes, into the default branch nothing.
    */
   approved: string | null;
   /** How often GitHub refused to merge this head in this run. */
@@ -31,8 +32,8 @@ export interface MergeStepFacts extends WaitFacts {
  * `unpark`: take `needs-a-human` off, which the maintainer's label answers, then ask again. One on after that is a new stop.
  * `merge`: merge `commit` and nothing else; `reason` is for after it.
  * `stop`: `needs-a-human`, with the reason.
- * `decline`: not one this step merges, or an agent is on it, or its spec still has something open; the label comes off and
- * a comment says why.
+ * `decline`: not one this step merges, or a person's label on one into the default branch, or an agent is on it, or its
+ * spec still has something open; the label comes off, a comment says why, and `needs-a-human` stays as it was.
  * `nothing`: closed, merged or called off meanwhile.
  */
 export type MergeStep =
@@ -43,6 +44,12 @@ export type MergeStep =
 const REFUSALS = 3;
 
 export function nextMergeStep(facts: MergeStepFacts): MergeStep {
+  const step = mergeStep(facts);
+  // On one line, as a workflow's step output has to be.
+  return step.action === "stop" ? { ...step, reason: `${step.reason} Settle it, then ${howToGoOn(facts)}` } : step;
+}
+
+function mergeStep(facts: MergeStepFacts): MergeStep {
   const { pullRequest: pr, approved } = facts;
   if (pr.state !== "OPEN") return { action: "nothing", reason: `The pull request is ${pr.state.toLowerCase()}.` };
   if (!pr.labels.includes(MERGE)) {
@@ -64,10 +71,7 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
   const head = short(pr.head);
   if (approved !== null && pr.head !== approved) {
     if (facts.spec) return stop(`${head} was pushed after CI passed on ${short(approved)}, so nothing was merged.`);
-    return stop(
-      `${head} was pushed after the review of ${short(approved)}, so nobody reviewed it and nothing was merged. ` +
-        `Add \`${REVIEW}\` for a fresh review.`,
-    );
+    return stop(`${head} was pushed after the review of ${short(approved)}, so nobody reviewed it and nothing was merged.`);
   }
   // Before CI: GitHub starts none on a conflict, so waiting for it would never end.
   if (pr.mergeable === "CONFLICTING") {
@@ -90,7 +94,15 @@ export function nextMergeStep(facts: MergeStepFacts): MergeStep {
 
 const stop = (reason: string): MergeStep => ({ action: "stop", reason });
 
-function whyDeclined({ pullRequest: pr, defaultBranch, spec }: MergeStepFacts): string | null {
+/** What works on this pull request once whatever stopped it is settled. */
+function howToGoOn({ pullRequest: pr, spec }: MergeStepFacts): string {
+  if (specOfBranch(pr.baseRefName) !== null) return `add \`${MERGE}\` again, or \`${REVIEW}\` for a fresh review.`;
+  if (spec) return `add \`${IMPLEMENT_SPEC}\` to #${spec.spec.number}, which builds what is open and tests the whole again, or press Merge on GitHub.`;
+  return `add \`${REVIEW}\` for a fresh review, or press Merge on GitHub.`;
+}
+
+function whyDeclined(facts: MergeStepFacts): string | null {
+  const { pullRequest: pr, defaultBranch, spec, approved } = facts;
   // `needs-a-human` doesn't count here: nextMergeStep asks whether `agent:merge` answers it.
   const notTheFactorys = whyNotTheFactorys({ ...pr, labels: pr.labels.filter((label) => label !== PARKED) });
   if (notTheFactorys) return `${notTheFactorys} Merge it yourself.`;
@@ -98,9 +110,18 @@ function whyDeclined({ pullRequest: pr, defaultBranch, spec }: MergeStepFacts): 
     return `It goes into \`${pr.baseRefName}\`, and this step merges only into \`${defaultBranch}\` or a spec's branch.`;
   }
   const agent = [IN_PROGRESS, ...LOOP_LABELS].find((label) => pr.labels.includes(label));
-  if (agent) return `It has \`${agent}\`, so something is still working on it. Add \`${MERGE}\` again when it has finished.`;
+  const working = agent ? `It has \`${agent}\`, so something is still working on it.` : null;
   const open = spec && stillOpen({ tickets: spec.tickets, pullRequests: spec.pullRequestsIntoBranch });
-  if (open) return `Spec #${spec.spec.number} still has open: ${open}. Add \`${MERGE}\` again when nothing of it is open.`;
+  const unfinished = open ? `Spec #${spec.spec.number} still has open: ${open}.` : null;
+  if (approved === null && pr.baseRefName === defaultBranch) {
+    return [
+      `Only the factory's own checks merge a pull request into \`${defaultBranch}\`, not this label.`,
+      working ?? unfinished,
+      HOW_A_PERSON_MERGES,
+    ].filter((sentence) => sentence !== null).join(" ");
+  }
+  if (working) return `${working} When it has finished, ${howToGoOn(facts)}`;
+  if (unfinished) return `${unfinished} To go on, ${howToGoOn(facts)}`;
   return null;
 }
 
@@ -122,7 +143,12 @@ export function afterMergeRun({ state, job, answer }: MergeRunFacts): MergeRunSt
   if (state !== "OPEN") {
     return { action: "nothing", reason: `The pull request is ${state.toLowerCase()}, so there is nothing to stop for.` };
   }
-  if (answer) return { action: "stop", reason: `${answer.reason}\n\nSettle it, then add \`${MERGE}\` again.` };
+  if (answer) return { action: "stop", reason: answer.reason };
   const how = job === "failure" ? "failed" : "was cancelled or ran out of time";
-  return { action: "stop", reason: `Waiting for CI and merging ${how}, so nothing was merged. Add \`${MERGE}\` again to retry.` };
+  return {
+    action: "stop",
+    reason:
+      `Waiting for CI and merging ${how}, so nothing was merged. Into a spec's branch, add \`${MERGE}\` again. ` +
+      `Into the default branch, add \`${REVIEW}\` to a single ticket's, or \`${IMPLEMENT_SPEC}\` to the spec for a spec's final one, or press Merge on GitHub.`,
+  };
 }

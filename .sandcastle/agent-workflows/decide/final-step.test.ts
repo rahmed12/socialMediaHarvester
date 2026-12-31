@@ -46,14 +46,16 @@ describe("a spec's final pull request, while the spec's run waits on it", () => 
 
     assert.equal(stopped.action, "stop");
     assert.equal(stopped.action === "stop" && stopped.failedRun, 7);
-    assert.match(stopped.reason, /failed on c0ffee0[^]*Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, or write a new ticket in the spec\. Then add `agent:implement-spec` to #100/);
+    assert.match(stopped.reason, /failed on c0ffee0[^]*Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, or write a new ticket in the spec\. If the code is right, re-run CI\. Then add `agent:implement-spec` to #100/);
+    assert.doesNotMatch(stopped.reason, /agent:merge/);
   });
 
   test("stops at once on a conflict with main, on which GitHub starts no CI", () => {
     const stopped = step({ ci: null }, { mergeable: "CONFLICTING" });
 
     assert.equal(stopped.action, "stop");
-    assert.match(stopped.reason, /c0ffee0 conflicts with `main`[^]*Merge `main` into `agent\/spec-100`[^]*add `agent:merge`/);
+    assert.match(stopped.reason, /c0ffee0 conflicts with `main`[^]*Merge `main` into `agent\/spec-100`[^]*then add `agent:implement-spec` to #100/i);
+    assert.doesNotMatch(stopped.reason, /agent:merge/);
   });
 
   test("stops when CI never starts, never ends, ends without a result, or GitHub never works out a conflict", () => {
@@ -64,7 +66,8 @@ describe("a spec's final pull request, while the spec's run waits on it", () => 
       step({ unknownSince: after(NOW, -MERGEABLE_LIMIT - 1000) }, { mergeable: "UNKNOWN" }),
     ]) {
       assert.equal(never.action, "stop");
-      assert.match(never.reason, /add `agent:merge`/);
+      assert.match(never.reason, /Then add `agent:implement-spec` to #100/);
+      assert.doesNotMatch(never.reason, /agent:merge/);
     }
   });
 
@@ -81,10 +84,16 @@ describe("a spec's final pull request, while the spec's run waits on it", () => 
     }
   });
 
-  test("is left alone once it merged, stopped for a person, or got agent:merge", () => {
+  test("is left alone once it merged or stopped for a person", () => {
     assert.equal(step({}, { state: "MERGED" }).action, "nothing");
     assert.equal(step({}, { labels: [PARKED] }).action, "nothing");
-    for (const conclusion of ["success", "failure"]) assert.equal(step({ ci: ci(conclusion) }, { labels: [MERGE] }).action, "nothing");
+  });
+
+  test("waits until the maintainer's agent:merge was turned away, or that run could take off the label the factory adds; a stop doesn't wait", () => {
+    const labels = [MERGE];
+    assert.equal(step({}, { labels }).action, "wait");
+    assert.equal(step({ ci: ci("failure") }, { labels }).action, "stop");
+    assert.equal(step({ ci: null }, { labels, mergeable: "CONFLICTING" }).action, "stop");
   });
 });
 
@@ -116,12 +125,14 @@ function leftBecause(facts: FinalMergeFacts, reason: RegExp) {
   assert.equal(answer.action, "leave");
   assert.match(answer.reason, reason);
   assert.equal(answer.reason.match(/^- /gm)?.length, 1, answer.reason);
-  assert.match(answer.reason, /Merge it, or add `agent:merge`/);
+  assert.match(answer.reason, /Press Merge on GitHub, or ask Claude in a chat session\.$/);
 }
 
 describe("whether the factory merges a spec's final pull request that is ready", () => {
   test("it does when every ticket is small and none ever needed a person", () => {
-    assert.equal(finalMerge(easy()).action, "merge");
+    const answer = finalMerge(easy());
+    assert.equal(answer.action, "merge");
+    assert.match(answer.reason, /If it has not merged in a few minutes, press Merge on GitHub/);
   });
 
   test("a ticket over 2 points, or without one size, leaves it to the maintainer", () => {

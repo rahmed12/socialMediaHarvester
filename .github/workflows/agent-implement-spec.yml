@@ -362,8 +362,8 @@ jobs:
           set -euo pipefail
           branch="$(node .sandcastle/agent-workflows/decide/cli.ts branch "$SPEC")"
           # An `agent:merge` whose run GitHub never started, as on a conflict, or lost: left on, this run would leave the
-          # rest to a merge that never comes. The maintainer's stays while its run is under way.
-          # The factory's own comes off even then: this run asks for that merge again.
+          # wait below to a run that never comes. The maintainer's stays while its run is under way, which turns it away
+          # with a comment. The factory's own comes off even then: this run asks for that merge again.
           under_way="$(gh run list --workflow agent-merge.yml --branch "$branch" --event pull_request --limit 50 \
             --json status --jq 'any(.[]; .status != "completed")')"
           if [ "$under_way" = "false" ]; then gh pr edit "$PR_NUMBER" --remove-label "agent:merge"; fi
