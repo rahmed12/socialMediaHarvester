@@ -2,18 +2,17 @@
 // again while agent-review.yml waits for CI on the commit the review left. No
 // GitHub calls: plain data in, an action and its reason out.
 import { conflict, tryNumber, triesUsed, whyStoppedMeanwhile } from "./chain.ts";
-import { CI_START_LIMIT, type CiResult, ciOnHead, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
+import { CI_START_LIMIT, ciOnHead, refusedRerun, type RerunFacts, rerunOnce, since, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { LOOP_LABELS, MERGE, type PullRequest, type PullRequestHistory, short, TRIES } from "./factory.ts";
 import { type Change, namedAfterASpec, whyNotSmallAndSafe, whySwitchedOff } from "./merge.ts";
 import { BUILDS_ITS_ANSWERS, judge, type ReviewResult } from "./review-loop.ts";
 import { specOfBranch } from "./spec-step.ts";
 
-export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "labelsAdded"> {
+export interface AfterReviewFacts extends WaitFacts, Pick<RerunFacts, "rerun">, Pick<PullRequestHistory, "labelsAdded"> {
   review: ReviewResult | null;
   defaultBranch: string;
   pullRequest: Pick<PullRequest, "state" | "head" | "headRefName" | "baseRefName" | "mergeable" | "labels">;
-  /** CI's latest run on the head, with GitHub's number for it; null when it has none. */
-  ci: (CiResult & { id: number }) | null;
+  ci: RerunFacts["ci"];
   files: Change["files"];
   changedFiles: number;
   /** The value of SMALL_SAFE_MERGE_SWITCH, "" when it is not set. */
@@ -22,6 +21,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
 
 /**
  * `wait`: ask again shortly, with facts read afresh.
+ * `rerun`: CI's failed jobs, on `commit`, then ask again.
  * `merge`: ready, then `agent:merge` for `commit` and no other.
  * `ready`: ready, and the maintainer merges it.
  * `implement`: `agent:implement`, with the failing log when there is a `failedRun`. What the review left is in its verdict.
@@ -31,6 +31,7 @@ export interface AfterReviewFacts extends WaitFacts, Pick<PullRequestHistory, "l
  */
 export type AfterReview =
   | { action: "wait" | "ready" | "review" | "nothing"; reason: string }
+  | { action: "rerun"; run: number; commit: string; reason: string }
   | { action: "merge"; commit: string; reason: string }
   | { action: "implement"; reason: string; failedRun?: number }
   | { action: "stop"; reason: string; failedRun?: number; usedUp?: true };
@@ -58,6 +59,8 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
     }
     return pushedSince(facts, pr.head, review.head);
   }
+  const rerun = rerunOnce(facts, "so nothing was started");
+  if (rerun) return rerun;
   const ci = ciOnHead(facts, "so nothing was started");
   if (ci.action !== "passed" && ci.action !== "failed") return { action: ci.action, reason: ci.reason };
   if (ci.action === "failed") {
@@ -65,7 +68,7 @@ export function afterReview(facts: AfterReviewFacts): AfterReview {
     const left = judged.verdict === "left" ? `, and the ${judged.reason}` : "";
     return again(
       facts,
-      `[CI](${ci.ci.url}) failed on ${short(pr.head)}${left}`,
+      `[CI](${ci.ci.url}) failed on ${short(pr.head)}${refusedRerun(facts)}${left}`,
       (reason) => ({ action: "implement", failedRun, reason: `${reason}, so the implementer fixes it, then a fresh review checks the result.` }),
       failedRun,
     );

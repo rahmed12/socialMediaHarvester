@@ -325,7 +325,7 @@ jobs:
 
     permissions:
       contents: read # the checkout of the decision module, and the spec's branch
-      actions: read # CI's runs and the failing log
+      actions: write # CI's runs, the one rerun of a failed one, and the failing log
       issues: read # the spec, its tickets, and when labels went on
       pull-requests: write # `agent:merge`, the comment as github-actions[bot], and the reads
 

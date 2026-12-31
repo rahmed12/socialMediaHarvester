@@ -51,7 +51,7 @@ function pullRequest(branches: typeof SINGLE, review: (n: number) => Finding[], 
   };
   const reviewRun = () => {
     const result = { ...afterReviewFacts().review!, findings: review(++reviews) };
-    const ci = { ...ciRun(conclusion), id: 7 };
+    const ci = { ...ciRun(conclusion), id: 7, rerunBefore: true };
     const waited = ticket ? afterReview(afterReviewFacts({ now, review: result, labelsAdded, ci }, live())) : null;
     const jobs = { claim: "success", review: "success", push: "success" } as const;
     const push = { decision: "nothing", reason: "", fallback: false, fallbackUrl: "" } as const;

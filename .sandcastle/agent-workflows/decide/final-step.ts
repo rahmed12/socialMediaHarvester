@@ -1,21 +1,21 @@
 // A spec's final pull request, asked by the spec's own run (agent-implement-spec.yml) once every ticket is closed: first
 // again and again while it waits for CI, then, once that passed, whether the factory merges it or leaves it to the
 // maintainer. No GitHub calls: plain data in, an action and its reason out.
-import { type CiResult, ciOnHead, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
+import { ciOnHead, refusedRerun, type RerunFacts, rerunOnce, unknownMergeability, type WaitFacts } from "./ci-wait.ts";
 import { IMPLEMENT_SPEC, lastAdded, MERGE, PARKED, type PullRequestHistory, type PullRequestState, short } from "./factory.ts";
 import { type Change, whyFilesLeaveIt, whySizeLeavesIt, whySwitchedOff } from "./merge.ts";
 import { nextSpecStep, specBranch, type SpecFacts, type Ticket, ticketNamedIn } from "./spec-step.ts";
 
-export interface FinalStepFacts extends WaitFacts {
+export interface FinalStepFacts extends WaitFacts, Pick<RerunFacts, "rerun"> {
   pullRequest: WaitFacts["pullRequest"] & { state: PullRequestState; labels: string[] };
-  /** CI's latest run on the head, with GitHub's number for it; null when it has none. */
-  ci: (CiResult & { id: number }) | null;
+  ci: RerunFacts["ci"];
   /** The spec, read again on each look. */
   spec: SpecFacts;
 }
 
 /**
  * `wait`: ask again shortly, with facts read afresh.
+ * `rerun`: CI's failed jobs, on `commit`, then ask again.
  * `go-on`: something else of the spec comes first, so its next step starts.
  * `ready`: `commit` passed; ask finalMerge.
  * `stop`: `needs-a-human` on it, with the failing log when there is a `failedRun`.
@@ -23,6 +23,7 @@ export interface FinalStepFacts extends WaitFacts {
  */
 export type FinalStep =
   | { action: "wait" | "go-on" | "nothing"; reason: string }
+  | { action: "rerun"; run: number; commit: string; reason: string }
   | { action: "ready"; commit: string; reason: string }
   | { action: "stop"; reason: string; failedRun?: number };
 
@@ -49,7 +50,10 @@ export function finalStep(facts: FinalStepFacts): FinalStep {
         `Merge \`${pr.baseRefName}\` into \`${specBranch(number)}\` and push it, or ask Claude for it in a chat session. ${thenMerge}`,
     };
   }
-  const ci = ciOnHead(facts, "so this pull request is not ready");
+  const therefore = "so this pull request is not ready";
+  const rerun = rerunOnce(facts, therefore);
+  if (rerun) return rerun.action === "stop" ? { action: "stop", reason: `${rerun.reason} ${thenMerge}` } : rerun;
+  const ci = ciOnHead(facts, therefore);
   if (ci.action === "wait") return { action: "wait", reason: ci.reason };
   if (ci.action === "stop") return { action: "stop", reason: `${ci.reason} ${thenMerge}` };
   if (ci.action === "failed") {
@@ -57,7 +61,8 @@ export function finalStep(facts: FinalStepFacts): FinalStep {
       action: "stop",
       failedRun: ci.ci.id,
       reason:
-        `${ci.reason} No agent fixes that here. Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, ` +
+        `[CI](${ci.ci.url}) failed on ${head}${refusedRerun(facts)}, ${therefore}. No agent fixes that here. ` +
+        `Say what is wrong on the ticket it belongs to, reopen that and wait for the factory's comment there, ` +
         `or write a new ticket in the spec. Then add \`${IMPLEMENT_SPEC}\` to #${number}. If the code is right, re-run CI and add \`${MERGE}\` to this pull request.`,
     };
   }

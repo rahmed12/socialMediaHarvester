@@ -12,6 +12,15 @@ export interface CiResult {
   url: string;
 }
 
+/** What `rerunOnce` needs to know, besides what CI says. */
+export interface RerunFacts extends Pick<WaitFacts, "now"> {
+  pullRequest: Pick<WaitFacts["pullRequest"], "head">;
+  /** With GitHub's number for the run, and whether CI on this commit has had a second attempt, whoever started it. */
+  ci: (CiResult & { id: number; rerunBefore: boolean }) | null;
+  /** The last rerun this wait asked for, and whether GitHub refused it; null when it asked for none. */
+  rerun: { commit: string; at: string; refused: boolean } | null;
+}
+
 /** GitHub's conclusions that say the code fails; `cancelled` is a newer push's or a person's. */
 const FAILING = ["failure", "timed_out"];
 
@@ -80,6 +89,36 @@ export function ciOnHead<Ci extends CiResult>(
   }
   return { action: "passed", ci, reason: `[CI](${ci.url}) passed on ${head}.` };
 }
+
+/**
+ * The one rerun a commit's failed CI gets before the failure counts, and the wait until GitHub shows it: until then
+ * GitHub still gives the first attempt. Null when ciOnHead says what CI comes to.
+ */
+export function rerunOnce(facts: RerunFacts, therefore: string): WaitOrStop | { action: "rerun"; run: number; commit: string; reason: string } | null {
+  const { ci, pullRequest: { head } } = facts;
+  if (!ci || ci.commit !== head || ci.rerunBefore) return null;
+  const rerun = facts.rerun?.commit === head ? facts.rerun : null;
+  if (rerun?.refused || (!rerun && !FAILING.includes(ci.conclusion ?? ""))) return null;
+  if (!rerun) {
+    return {
+      action: "rerun",
+      run: ci.id,
+      commit: head,
+      reason:
+        `[CI](${ci.url}) failed on ${short(head)}. Its failed jobs run once more on the same commit, in case the cause was outside the code. ` +
+        "A second failure counts as real.",
+    };
+  }
+  if (since(facts, rerun.at) <= CI_START_LIMIT) return { action: "wait", reason: `GitHub does not show the rerun of CI on ${short(head)} yet.` };
+  return {
+    action: "stop",
+    reason: `The rerun of [CI](${ci.url}) has not started on ${short(head)} in ${CI_START_LIMIT / MINUTE} minutes, ${therefore}. Re-run it.`,
+  };
+}
+
+/** What a failure's reason adds when GitHub refused the rerun of it; "" otherwise. */
+export const refusedRerun = ({ ci, rerun, pullRequest }: RerunFacts): string =>
+  rerun?.refused && rerun.commit === pullRequest.head && !ci?.rerunBefore ? ", and GitHub refused to rerun it" : "";
 
 /** The wait or stop while GitHub has not worked out whether the head merges with its base; null once it has. */
 export function unknownMergeability(

@@ -10,7 +10,8 @@ import { added, after, afterReviewFacts, CI_URL, ciRun, HEAD, NOW } from "./test
 const OTHER = "0ddba11000000000000000000000000000000000";
 const next = (...given: Parameters<typeof afterReviewFacts>) => afterReview(afterReviewFacts(...given));
 
-const ci = (conclusion: string | null, commit = HEAD) => ({ ...ciRun(conclusion, commit), id: 7 });
+/** On a commit whose CI was rerun already, so that a failure is real: rerun-ci.test.ts has the first one. */
+const ci = (conclusion: string | null, commit = HEAD) => ({ ...ciRun(conclusion, commit), id: 7, rerunBefore: true });
 
 /** The review's result with these findings. */
 const found = (...findings: Partial<Finding>[]) => ({
