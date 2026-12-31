@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# read-comments <pull request> <implementer or reviewer> <JSON file to write>. Needs GH_REPO, RUNNER_TEMP, and
-# FACTORY_PAT as GH_TOKEN, whose account comments.jq takes for the factory's.
+# read-comments <pull request> <implementer, reviewer or links> <JSON file to write>; `links` is describe-final, no agent.
+# Needs GH_REPO, RUNNER_TEMP, and FACTORY_PAT as GH_TOKEN, whose account comments.jq takes for the factory's.
 set -euo pipefail
 
 here="$(dirname "$0")"
@@ -9,7 +9,8 @@ gh api graphql -F owner="${GH_REPO%/*}" -F repo="${GH_REPO#*/}" -F number="$1" -
   query($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
-        comments(last: 100) { nodes { author { login __typename } authorAssociation viewerDidAuthor createdAt body } }
+        comments(last: 100) { nodes { author { login __typename } authorAssociation viewerDidAuthor createdAt url body } }
+        commits(last: 1) { nodes { commit { oid committedDate } } }
         reviews(last: 100) { nodes { author { login __typename } authorAssociation viewerDidAuthor createdAt state body } }
         reviewThreads(first: 100) { nodes {
           isResolved path line originalLine
