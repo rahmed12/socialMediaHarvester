@@ -18,6 +18,7 @@ const PLENTY_SECONDS = 60;
 const STAND_INS = {
   // Starts a server of its own as Java does, without the files it inherited, and then ignores the polite signal.
   mvnw: `#!/usr/bin/env bash
+echo $PPID >>"$GATES/checks"
 echo $$ >>"$GATES/builds"
 ( exec 8>&- 9>&-; trap 'touch "$GATES/server-stopped"; exit' TERM; while :; do sleep 0.1; done ) &
 server=$!
@@ -62,8 +63,8 @@ function checkout(t: Test) {
     git("commit", "-q", "-m", message);
     return git("rev-parse", "HEAD");
   };
-  const run = (command: string, ...args: string[]) => {
-    const child = spawn(command, args, { cwd: repo, env, detached: true });
+  const run = (cwd: string, command: string, ...args: string[]) => {
+    const child = spawn(command, args, { cwd, env, detached: true });
     let log = "";
     child.stdout.on("data", (data) => (log += data));
     child.stderr.on("data", (data) => (log += data));
@@ -90,10 +91,21 @@ function checkout(t: Test) {
     commit,
     running,
     killBuild: () => running().forEach((pid) => process.kill(pid, "SIGKILL")),
+    /** The check first, so that it writes no verdict about its dead build. */
+    killCheck: () => {
+      pids("checks").filter(isRunning).forEach((pid) => process.kill(pid, "SIGKILL"));
+      self.killBuild();
+    },
     builds: () => pids("builds").length,
     open: (gate: string, text = "") => writeFileSync(join(gates, gate), text),
     close: (gate: string) => rmSync(join(gates, gate)),
-    verify: (...args: string[]) => run("scripts/verify-branch", ...args),
+    verify: (...args: string[]) => run(repo, "scripts/verify-branch", ...args),
+    /** A check of this checkout's branch, run from another checkout of the repository. */
+    verifyElsewhere: () => {
+      const other = join(root, "other");
+      git("worktree", "add", "-q", "--detach", other);
+      return run(other, "scripts/verify-branch", branch);
+    },
     until: async (condition: () => boolean, what: string) => {
       const deadline = Date.now() + 20_000;
       while (!condition()) {
@@ -102,14 +114,14 @@ function checkout(t: Test) {
       }
     },
     /** The agent's check, started in the background, once its build runs. */
-    async startAgentsCheck() {
+    async startAgentsCheck(...of: string[]) {
       const before = self.builds();
-      assert.equal((await self.verify("--background")).status, 0);
+      assert.equal((await self.verify("--background", ...of)).status, 0);
       await self.until(() => self.builds() > before, "the agent's build to start");
     },
     /** The step, as the action runs it. */
     async step(limitSeconds = PLENTY_SECONDS) {
-      const { status, log } = await run(script, base, String(limitSeconds));
+      const { status, log } = await run(repo, script, base, String(limitSeconds));
       assert.equal(status, 0, log);
       const output = existsSync(env.GITHUB_OUTPUT) ? readFileSync(env.GITHUB_OUTPUT, "utf8") : "";
       const result = /^check-result=(.*)\n$/.exec(output)?.[1];
@@ -182,25 +194,89 @@ test("waits for a check that is still running, and uses its result", async (t) =
   assert.deepEqual([result?.commit, result?.passed, result?.ranBy, c.builds()], [last, true, "agent", 1]);
 });
 
-const WITHOUT_A_PASS: [string, number, (c: ReturnType<typeof checkout>) => Promise<unknown>][] = [
-  ["there is no check", 0, async () => {}],
-  ["the agent's check failed", 1, async (c) => {
+const UNDER_ANOTHER_NAME: [string, (last: string) => string[], (c: ReturnType<typeof checkout>) => void][] = [
+  ["by commit id", (last) => [last], () => {}],
+  ["before it switched branches", () => [], (c) => c.git("switch", "-q", "-c", `${c.git("branch", "--show-current")}-2`)],
+];
+for (const [how, checkOf, afterwards] of UNDER_ANOTHER_NAME) {
+  test(`waits for a check the agent started ${how}, and uses its result`, async (t) => {
+    const c = checkout(t);
+    const last = c.commit("the agent's");
+    await c.startAgentsCheck(...checkOf(last));
+    afterwards(c);
+
+    const step = c.step();
+    await sleep(500);
+    c.open("build-may-end");
+    const { result } = await step;
+
+    assert.deepEqual([result?.commit, result?.passed, result?.ranBy, c.builds()], [last, true, "agent", 1]);
+  });
+
+  test(`uses the pass of a check the agent ran ${how}, and builds nothing`, async (t) => {
+    const c = checkout(t);
+    const last = c.commit("the agent's");
+    c.open("build-may-end");
+    assert.equal((await c.verify(...checkOf(last))).status, 0);
+    afterwards(c);
+
+    const { result } = await c.step();
+
+    assert.deepEqual([result?.commit, result?.passed, result?.ranBy, c.builds()], [last, true, "agent", 1]);
+  });
+}
+
+test("waits for a check whose branch the agent renamed before it runs its own", async (t) => {
+  const c = checkout(t);
+  const last = c.commit("the agent's");
+  await c.startAgentsCheck();
+  c.git("branch", "-m", `${c.git("branch", "--show-current")}-2`);
+
+  const step = c.step();
+  await sleep(500);
+  const buildsDuringTheWait = c.builds();
+  c.open("build-may-end");
+  const { result } = await step;
+
+  assert.deepEqual([buildsDuringTheWait, c.builds()], [1, 2]);
+  assert.deepEqual([result?.commit, result?.passed, result?.ranBy], [last, true, "workflow"]);
+});
+
+test("uses the pass of a check of the branch from another checkout when this one ran none", async (t) => {
+  const c = checkout(t);
+  const last = c.commit("the agent's");
+  c.open("build-may-end");
+  assert.equal((await c.verifyElsewhere()).status, 0);
+
+  const { result } = await c.step();
+
+  assert.deepEqual([result?.commit, result?.passed, result?.ranBy, c.builds()], [last, true, "agent", 1]);
+});
+
+/** What the agent left, how many builds that took, and what the step then hears when it asks for the result. */
+const WITHOUT_A_PASS: [string, number, RegExp, (c: ReturnType<typeof checkout>) => Promise<unknown>][] = [
+  ["there is no check", 0, /^No check of \S+ was started/m, async () => {}],
+  ["the agent's check failed", 1, /^verify-branch: FAILED on/m, async (c) => {
     c.open("outage");
     assert.equal((await c.verify()).status, 1);
     c.close("outage");
   }],
-  ["the agent's check was stopped", 1, async (c) => {
+  ["the agent's check was stopped", 1, /^verify-branch: NO RESULT for/m, async (c) => {
     c.close("build-may-end");
     await c.startAgentsCheck();
-    c.killBuild();
+    c.killCheck();
     c.open("build-may-end");
   }],
-  ["the pass is for an older commit", 1, async (c) => {
+  ["the pass is for an older commit", 1, /^verify-branch: OUT OF DATE/m, async (c) => {
     assert.equal((await c.verify()).status, 0);
     c.commit("made after the check");
   }],
+  ["the pass is for an older commit, checked by its id", 1, /^verify-branch: PASSED on/m, async (c) => {
+    assert.equal((await c.verify(c.git("rev-parse", "HEAD"))).status, 0);
+    c.commit("made after the check");
+  }],
 ];
-for (const [what, agentsBuilds, leave] of WITHOUT_A_PASS) {
+for (const [what, agentsBuilds, heard, leave] of WITHOUT_A_PASS) {
   test(`runs the check once itself when ${what}`, async (t) => {
     const c = checkout(t);
     c.commit("the agent's");
@@ -212,6 +288,7 @@ for (const [what, agentsBuilds, leave] of WITHOUT_A_PASS) {
 
     assert.deepEqual([result?.commit, result?.passed, result?.ranBy], [last, true, "workflow"]);
     assert.equal(c.builds(), agentsBuilds + 1);
+    assert.match(/^::stop-commands::(\S+)\n([^]*?)^::\1::$/m.exec(log)?.[2] ?? "", heard);
     assert.match(log, new RegExp(`^The full check passed for commit ${last}, run by the workflow\\.$`, "m"));
   });
 }

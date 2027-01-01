@@ -11,16 +11,20 @@ SECONDS_TO_END=10
 commit="$(git rev-parse HEAD)"
 [ "$(git rev-list --count "$base..$commit")" -gt 0 ] || exit 0
 output="$RUNNER_TEMP/full-check.log"
+# Every process of this checkout's check holds it
+lock="$(git rev-parse --path-format=absolute --git-path verify-branch.lock)"
 
 main() {
   local passed=true verb=passed
   ran_by=agent
-  verify_branch --wait-for-result
-  if ! has_passed && [ "$status" -ne "$TIMED_OUT" ]; then
+  # --wait-for-result can't wait for a check whose branch is gone, and no other starts before that one ends
+  within_limit flock "$lock" true
+  in_time && verify_branch --wait-for-result "$(what_was_checked)"
+  if in_time && ! has_passed; then
     ran_by=workflow
     verify_branch "$commit"
   fi
-  [ "$status" -ne "$TIMED_OUT" ] || stop_the_check
+  in_time || stop_the_check
   has_passed || passed=false verb="did not pass"
 
   jq -nr --arg commit "$commit" --argjson passed "$passed" --arg ranBy "$ran_by" --arg answer "$(answer)" \
@@ -28,13 +32,27 @@ main() {
   echo "The full check $verb for commit $commit, run by the $ran_by."
 }
 
-# Only the script itself is killed at the limit, so stop_the_check still finds its build by its parents.
-verify_branch() {
-  local left=$((limit - SECONDS)) token
+# scripts/verify-branch files a result under the name it was given, and leaves in the lock how to ask for the last one.
+# Empty when this checkout ran none: that asks for the current branch's, which another checkout may have checked.
+what_was_checked() {
+  local question
+  question="$(< "$lock")"
+  echo "${question##* }"
+}
+
+# Only the command itself is killed at the limit, so stop_the_check still finds its build by its parents.
+within_limit() {
+  local left=$((limit - SECONDS))
   # A limit of 0 would be none
-  timeout --foreground --signal=KILL "$((left > 0 ? left : 1))" scripts/verify-branch "$@" \
-    < /dev/null > "$output" 2>&1
+  timeout --foreground --signal=KILL "$((left > 0 ? left : 1))" "$@"
   status=$?
+}
+
+in_time() { [ "$status" -ne "$TIMED_OUT" ]; }
+
+verify_branch() {
+  local token
+  within_limit scripts/verify-branch "$@" < /dev/null > "$output" 2>&1
   # The build's output is the agent's code talking: GitHub obeys no command in it.
   token="$(openssl rand -hex 16)"
   printf '::stop-commands::%s\n' "$token"
@@ -47,7 +65,7 @@ has_passed() { [ "$status" -eq 0 ] && [[ "$(tail -n 1 "$output")" == "verify-bra
 # The verdict, or all it said when it has none, such as why it could not start
 answer() {
   local said
-  if [ "$status" -eq "$TIMED_OUT" ]; then
+  if ! in_time; then
     echo "Stopped: it had not ended after $((limit / 60)) minutes, the limit for waiting and checking together."
     return
   fi
@@ -69,11 +87,10 @@ stop_the_check() {
   kill -KILL "${processes[@]}" 2> /dev/null
 }
 
-# What holds this checkout's lock, as each process scripts/verify-branch starts does, and all that those started:
-# Java closes the files it inherited in its children. Not fuser, which not every machine that runs the tests has.
+# What holds the lock, and all that those started: Java closes the files it inherited in its children.
+# Not fuser, which not every machine that runs the tests has.
 check_processes() {
-  local lock found
-  lock="$(git rev-parse --path-format=absolute --git-path verify-branch.lock)"
+  local found
   found="$(find /proc/[0-9]*/fd -lname "$lock" 2> /dev/null | cut -d / -f 3 | sort -u)"
   while [ -n "$found" ]; do
     echo "$found"
