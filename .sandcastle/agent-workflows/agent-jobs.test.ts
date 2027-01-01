@@ -198,6 +198,26 @@ jobs:
   assert.deepEqual(scriptSteps(workflow), [{ script: "implement/implement.ts", given: ["TOP", "JOB", "OWN"] }]);
 });
 
+const CHECK = "./.github/actions/find-or-run-check";
+
+test("agent-implement.yml checks the agent's commits in its own job, and the push job refuses them without a pass", () => {
+  const { jobs } = parsed(readFileSync(new URL("agent-implement.yml", workflows), "utf8"));
+  const checking = jobs.filter((job) => job.lines.some((line) => line.includes(CHECK)));
+  assert.deepEqual(checking.map((job) => job.name), ["implement"]);
+  const job = checking[0].lines.join("\n");
+  const order = ["implement/implement.ts", CHECK, "./.github/actions/hand-over-commits"].map((part) => job.indexOf(part));
+  assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], "the check is not between the agent and the hand-over");
+
+  const step = job.split(/^ {6}- /m).find((text) => text.includes(CHECK)) ?? "";
+  assert.doesNotMatch(step, /secrets\.|token/i);
+  const id = /^ {8}id: (\S+)$/m.exec(step)?.[1];
+  assert.ok(job.includes(`      check-result: \${{ steps.${id}.outputs.check-result }}`));
+
+  const push = jobs.find(({ name }) => name === "push")?.lines.join("\n") ?? "";
+  assert.ok(push.includes('          require-check: "true"'));
+  assert.ok(push.includes("          check-result: ${{ needs.implement.outputs.check-result }}"));
+});
+
 const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml$/.test(file));
 
 /**
