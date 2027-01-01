@@ -90,10 +90,10 @@ function checkout(t: Test) {
     git,
     commit,
     running,
-    killBuild: () => running().forEach((pid) => process.kill(pid, "SIGKILL")),
+    killBuild: () => running().forEach(kill),
     /** The check first, so that it writes no verdict about its dead build. */
     killCheck: () => {
-      pids("checks").filter(isRunning).forEach((pid) => process.kill(pid, "SIGKILL"));
+      pids("checks").filter(isRunning).forEach(kill);
       self.killBuild();
     },
     builds: () => pids("builds").length,
@@ -143,6 +143,15 @@ function checkout(t: Test) {
     rmSync(root, { recursive: true, force: true });
   });
   return self;
+}
+
+/** One that ended by itself since it was looked up is fine. */
+function kill(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
 }
 
 function isRunning(pid: number): boolean {
