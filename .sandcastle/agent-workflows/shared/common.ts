@@ -33,7 +33,7 @@ export const claudeAgent = () =>
     env: {
       CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
       // A build with mutation testing can pass the Bash tool's 10-minute cap;
-      // 45 minutes fits the implement (90 min) and review (60 min) job limits.
+      // 45 minutes, and 20 for the full check after the agent, fit the implement (90 min) and review (75 min) job limits.
       BASH_DEFAULT_TIMEOUT_MS: "2700000",
       BASH_MAX_TIMEOUT_MS: "2700000",
     },
