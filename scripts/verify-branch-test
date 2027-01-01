@@ -116,6 +116,12 @@ class VerifyBranchTest(unittest.TestCase):
         self.wait_until(lambda: len(self.pids("builds")) > builds, "the build to start")
         return output
 
+    def start_plain(self):
+        builds = len(self.pids("builds"))
+        process = self.start()
+        self.wait_until(lambda: len(self.pids("builds")) > builds, "the build to start")
+        return process
+
     def parent_of(self, pid):
         parent = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
         return int(parent) if parent else None
@@ -161,6 +167,47 @@ class VerifyBranchTest(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertRegex(self.last_line(output), r"^verify-branch: FAILED on \w{7} at ./mvnw clean verify$")
 
+    def test_wait_for_result_shows_the_pass_of_a_plain_check(self):
+        self.let_end("build", "mutations")
+        _, plain = self.verify()
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 0, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: PASSED on \w{7} \(Mutants: 1 SURVIVED\)$")
+        self.assertEqual(self.last_line(output), self.last_line(plain))
+        self.assertEqual(len(self.pids("builds")), 1)
+
+    def test_wait_for_result_shows_the_failure_of_a_plain_check(self):
+        self.commit("breaks the build", broken="yes")
+        self.let_end("build")
+        self.assertEqual(self.verify()[0], 1)
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: FAILED on \w{7} at ./mvnw clean verify$")
+        self.assertEqual(len(self.pids("builds")), 1)
+
+    def test_wait_for_result_waits_for_a_plain_check_that_is_running(self):
+        plain = self.start_plain()
+        waiting = self.start("--wait-for-result")
+        time.sleep(0.5)
+        self.assertIsNone(waiting.poll(), "it returned while the build ran")
+        self.let_end("build", "mutations")
+        status, output = self.finish(waiting)
+        self.assertEqual(status, 0, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: PASSED on ")
+        self.assertEqual(self.finish(plain)[0], 0)
+        self.assertEqual(len(self.pids("builds")), 1)
+
+    def test_wait_for_result_shows_the_last_check_when_both_kinds_ran(self):
+        self.let_end("build", "mutations")
+        self.start_in_background()
+        self.assertEqual(self.verify("--wait-for-result")[0], 0)
+        broken = self.commit("breaks the build", broken="yes")
+        self.assertEqual(self.verify()[0], 1)
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), rf"^verify-branch: FAILED on {broken} ")
+        self.assertNotIn("PASSED", output)
+
     def test_wait_for_result_fails_when_none_was_started(self):
         status, output = self.verify("--wait-for-result")
         self.assertEqual(status, 2, output)
@@ -175,6 +222,24 @@ class VerifyBranchTest(unittest.TestCase):
         status, output = self.verify("--wait-for-result")
         self.assertEqual(status, 1, output)
         self.assertRegex(self.last_line(output), rf"^verify-branch: OUT OF DATE.*{checked}.*{newer}")
+
+    def test_a_plain_checks_pass_for_an_older_commit_does_not_count(self):
+        checked = self.git("rev-parse", "--short=7", "HEAD")
+        plain = self.start_plain()
+        newer = self.commit("made while the check ran")
+        self.let_end("build", "mutations")
+        self.assertEqual(self.finish(plain)[0], 0)
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), rf"^verify-branch: OUT OF DATE.*{checked}.*{newer}")
+
+    def test_a_plain_checks_pass_does_not_count_for_uncommitted_changes(self):
+        self.let_end("build", "mutations")
+        self.assertEqual(self.verify()[0], 0)
+        self.write("pom.xml", "uncommitted")
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: OUT OF DATE.*uncommitted")
 
     def test_a_second_check_of_the_branch_is_refused_and_the_first_still_passes(self):
         self.start_in_background()
@@ -257,6 +322,23 @@ class VerifyBranchTest(unittest.TestCase):
                 self.start_in_background()
                 status, output = self.verify("--wait-for-result")
                 self.assertEqual(status, 0, output)
+
+    def test_a_killed_plain_check_is_no_pass(self):
+        for step, kill in (("builds", signal.SIGTERM), ("mutations", signal.SIGTERM), ("mutations", signal.SIGKILL)):
+            with self.subTest(step=step, kill=kill.name):
+                for gate in glob.glob(os.path.join(self.gates, "*")):
+                    os.remove(gate)
+                if step == "mutations":
+                    self.let_end("build")
+                plain = self.start_plain()
+                self.wait_until(lambda: self.pids(step), f"{step} to start")
+                plain.send_signal(kill)
+                self.let_end("build", "mutations")
+                self.assertNotEqual(self.finish(plain)[0], 0)
+                status, output = self.verify("--wait-for-result")
+                self.assertEqual(status, 1, output)
+                self.assertRegex(self.last_line(output), r"^verify-branch: NO RESULT")
+                self.assertNotIn("PASSED", output)
 
     def test_a_check_killed_while_git_makes_its_worktree_does_not_block_the_next(self):
         self.git("config", "filter.gated.smudge",
