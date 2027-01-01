@@ -15,7 +15,6 @@ const passed: CheckResult = {
 const appChange: PushFacts = {
   resultNames: ["pr-body.md"],
   expectedResults: ["pr-body.md", "evidence"],
-  commitCount: 1,
   lastCommit: LAST_COMMIT,
   requireCheck: true,
   checkResult: passed,
@@ -77,13 +76,13 @@ test("pushes a file that only shares a refused name's start or a refused folder'
 });
 
 test("answers nothing when the agent made no commits", () => {
-  const answer = pushOrRefuse({ ...appChange, commitCount: 0, lastCommit: null, checkResult: null, changedFiles: [] });
+  const answer = pushOrRefuse({ ...appChange, lastCommit: null, checkResult: null, changedFiles: [] });
 
   assert.deepEqual(answer, { action: "nothing", reason: "The agent made no commits, so there is nothing to push." });
 });
 
 test("refuses a hand-over carrying a result the run does not take, even with no commits", () => {
-  const answer = pushOrRefuse({ ...appChange, resultNames: ["pr-body.md", ".gitconfig", "x\ny"], commitCount: 0 });
+  const answer = pushOrRefuse({ ...appChange, resultNames: ["pr-body.md", ".gitconfig", "x\ny"], lastCommit: null });
 
   assert.deepEqual(answer, {
     action: "refuse",

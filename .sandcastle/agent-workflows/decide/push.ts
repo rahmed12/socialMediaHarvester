@@ -17,9 +17,7 @@ export interface PushFacts {
   resultNames: string[];
   /** The names the caller takes. */
   expectedResults: string[];
-  /** How many commits the agent made. */
-  commitCount: number;
-  /** The last of them, worked out by the push job; null when there are none. */
+  /** The agent's last commit, worked out by the push job; null when it made none. */
   lastCommit: string | null;
   /** Whether the caller pushes only checked commits. #343 removes this: then every caller does. */
   requireCheck: boolean;
@@ -59,7 +57,7 @@ export function pushOrRefuse(facts: PushFacts): PushAnswer {
     };
   }
 
-  if (facts.commitCount === 0) {
+  if (facts.lastCommit === null) {
     return { action: "nothing", reason: "The agent made no commits, so there is nothing to push." };
   }
 
@@ -79,7 +77,7 @@ export function pushOrRefuse(facts: PushFacts): PushAnswer {
 }
 
 /** Why the last commit does not count as checked; null when it does. */
-function whyUnchecked(result: CheckResult | null, lastCommit: string | null): string | null {
+function whyUnchecked(result: CheckResult | null, lastCommit: string): string | null {
   const check = "full check, `scripts/verify-branch`,";
   if (result === null) {
     return `The agent's job handed over no result of the ${check} for the agent's last commit, ${lastCommit}.`;

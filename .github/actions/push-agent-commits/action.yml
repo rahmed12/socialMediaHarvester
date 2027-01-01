@@ -117,7 +117,7 @@ runs:
           git_with_token fetch -q --no-tags --depth=1 "$github" "$BASE"
           "$ACTION_PATH/agent-commit-facts" "$repo" "$handover/commits.bundle" "$BASE" > "$RUNNER_TEMP/commit-facts.json"
         else
-          echo '{"commitCount": 0, "lastCommit": null, "changedFiles": []}' > "$RUNNER_TEMP/commit-facts.json"
+          echo '{"lastCommit": null, "changedFiles": []}' > "$RUNNER_TEMP/commit-facts.json"
         fi
 
         jq -n --slurpfile commits "$RUNNER_TEMP/commit-facts.json" \
