@@ -1,5 +1,6 @@
 // Runs steps of the workflows that agent:review and agent:implement start, in bash with a stand-in `gh` and the
-// real decision module: what the fallback pull request says of its ticket, and what a declined label leaves behind.
+// real decision module: what the fallback pull request says of its ticket, and what refused commits and a declined
+// label leave behind.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -101,6 +102,39 @@ test("an inline comment says it is the review's, since the maintainer's come fro
   const run = runSteps(t, "agent-review.yml", ["Post the inline comments"], { "review-comments.json": { commit_id: HEAD, comments: [comment] } }, { TARGET: "900" });
 
   assert.deepEqual(JSON.parse(run.reviewRequest).comments, [{ ...comment, body: `${comment.body}\n\n_From the factory's review, not the maintainer._` }]);
+});
+
+describe("a pull request whose commits were refused because the full check did not pass", () => {
+  const REASON = `The full check, \`scripts/verify-branch\`, did not pass for commit ${HEAD}, run by the workflow: \`$(touch x)\`.`;
+  const REFUSED = { CLAIM_RESULT: "success", PUSH_RESULT: "failure", DECISION: "refuse", REASON, FALLBACK: "", BRANCH: "agent/issue-101-1", FALLBACK_BRANCH: "agent/issue-101-1-7" };
+  const on = { title: "First ticket", state: "OPEN", isDraft: true, headRefOid: HEAD, headRefName: REFUSED.BRANCH, baseRefName: "agent/spec-100", isCrossRepository: false, mergeable: "MERGEABLE", labels: [] };
+  const stopped = (run: ReturnType<typeof runSteps>, label: string) => {
+    assert.match(run.calls, /^pr edit 900 --add-label needs-a-human$/m);
+    assert.ok(run.body.includes(REASON), run.body);
+    assert.ok(run.body.includes("(https://github.test/runs/7)"), run.body);
+    assert.ok(run.body.includes(`Re-add \`${label}\` to`), run.body);
+  };
+
+  test("still gets the review's verdict, with its inline findings as text", (t) => {
+    const comment = { path: "A.java", line: 3, side: "RIGHT", body: "Which code?" };
+    const files = { "review-verdict.md": "The verdict.", "review-comments.json": { commit_id: HEAD, comments: [comment] } };
+    const { body } = runSteps(t, "agent-review.yml", ["Post the verdict on the pull request"], files, { ...REFUSED, PUSHED_HEAD: "", HEAD_SHA: HEAD });
+
+    assert.match(body, /The verdict\.[^]*\*\*not pushed\*\*[^]*\*\*`A\.java`, line 3\*\*\n\nWhich code\?/);
+  });
+
+  test("stops after a review, with the reason, the run and the label that starts it again", (t) => {
+    const files = { "pr-view.json": on, "history.json": { labels: [], labelsAdded: [], comments: [] } };
+    const env = { ...REFUSED, REVIEW_RESULT: "success", WAITED: "", FALLBACK_URL: "", PUSHED_HEAD: "", HEAD_SHA: HEAD };
+
+    stopped(runSteps(t, "agent-review.yml", ["Decide what happens next", "Act on the decision"], files, env), "agent:review");
+  });
+
+  test("stops after the implementer, with the reason, the run and the label that starts it again", (t) => {
+    const env = { ...REFUSED, IMPLEMENT_RESULT: "success" };
+
+    stopped(runSteps(t, "agent-implement-pr.yml", ["Report back on the pull request"], { "pr-view.json": on }, env), "agent:implement");
+  });
 });
 
 describe("whether a label starts a run", () => {

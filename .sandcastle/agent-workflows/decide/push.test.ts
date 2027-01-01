@@ -16,7 +16,6 @@ const appChange: PushFacts = {
   resultNames: ["pr-body.md"],
   expectedResults: ["pr-body.md", "evidence"],
   lastCommit: LAST_COMMIT,
-  requireCheck: true,
   checkResult: passed,
   changedFiles: [
     "src/main/java/com/example/HomeController.java",
@@ -130,10 +129,6 @@ test("refuses commits that came without a result of the full check", () => {
       "The agent's job handed over no result of the full check, `scripts/verify-branch`, for the agent's last commit, " +
       `${LAST_COMMIT}.`,
   });
-});
-
-test("pushes without a result for a caller that does not ask for the check", () => {
-  assert.equal(pushOrRefuse({ ...appChange, requireCheck: false, checkResult: null }).action, "push");
 });
 
 test("names the files only a person changes also when the check did not pass", () => {

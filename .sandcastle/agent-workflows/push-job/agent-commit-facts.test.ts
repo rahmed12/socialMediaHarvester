@@ -24,7 +24,7 @@ const env = {
 };
 
 interface CommitFacts {
-  lastCommit: string;
+  lastCommit: string | null;
   changedFiles: string[];
 }
 
@@ -72,8 +72,8 @@ function workspace(t: { after: (fn: () => void) => void }) {
       return git(agent, "rev-parse", "HEAD");
     },
     /** The push job's half: the bundle the agent's job hands over, then the script on a new repository. */
-    run(base: string, { bundledFrom = base }: { bundledFrom?: string } = {}) {
-      git(agent, "bundle", "create", "-q", bundle, "HEAD", `^${bundledFrom}`);
+    run(base: string, { without = [`^${base}`] }: { without?: string[] } = {}) {
+      git(agent, "bundle", "create", "-q", bundle, "HEAD", ...without);
       execFileSync("git", ["init", "-q", push], { env });
       git(push, "fetch", "-q", "--no-tags", "--depth=1", `file://${origin}`, base);
       return spawnSync(script, [push, bundle, base], { env, encoding: "utf8" });
@@ -106,6 +106,13 @@ test("names the agent's last commit", (t) => {
   assert.equal(facts(w.run(base)).lastCommit, last);
 });
 
+test("names no last commit when the bundle holds none after base", (t) => {
+  const w = workspace(t);
+  const base = w.cloneAgent();
+
+  assert.deepEqual(facts(w.run(base, { without: [] })), { lastCommit: null, changedFiles: [] });
+});
+
 test("rejects a bundle that does not build on base", (t) => {
   const w = workspace(t);
   const base = w.cloneAgent();
@@ -124,7 +131,7 @@ test("rejects a bundle built on a commit that is not base", (t) => {
   const onlyTheAgentsCommit = w.commit(w.agent, { "src/b.txt": "b\n" });
   w.commit(w.agent, { "src/c.txt": "c\n" });
 
-  const result = w.run(base, { bundledFrom: onlyTheAgentsCommit });
+  const result = w.run(base, { without: [`^${onlyTheAgentsCommit}`] });
 
   assert.notEqual(result.status, 0);
   assert.match(String(result.stderr), /prerequisite/);

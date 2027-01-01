@@ -318,6 +318,10 @@ jobs:
     permissions:
       contents: read # the checkout
 
+    outputs:
+      # Of the full check, for the push job.
+      check-result: ${{ steps.full-check.outputs.check-result }}
+
     steps:
       - name: Checkout the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -375,10 +379,16 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::warning::The review left uncommitted changes. Only its commits are pushed."
+            echo "::warning::The review left uncommitted changes, which are not pushed."
             git status --short
           fi
           git log --oneline "$HEAD_SHA..HEAD"
+
+      - name: Find or run the full check on the review's last commit
+        id: full-check
+        uses: ./.github/actions/find-or-run-check
+        with:
+          base: ${{ github.event.pull_request.head.sha }}
 
       - name: Hand the commits and the results to the push job
         uses: ./.github/actions/hand-over-commits
@@ -431,6 +441,7 @@ jobs:
             review-comments.json
             review-result.json
             evidence
+          check-result: ${{ needs.review.outputs.check-result }}
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Open a pull request for the rejected push

@@ -19,8 +19,6 @@ export interface PushFacts {
   expectedResults: string[];
   /** The agent's last commit, worked out by the push job; null when it made none. */
   lastCommit: string | null;
-  /** Whether the caller pushes only checked commits. #343 removes this: then every caller does. */
-  requireCheck: boolean;
   /** Null when the agent's job handed over none. */
   checkResult: CheckResult | null;
   /** Every path the commits add, change or delete, with renames as both paths. */
@@ -71,7 +69,7 @@ export function pushOrRefuse(facts: PushFacts): PushAnswer {
     };
   }
 
-  const unchecked = facts.requireCheck ? whyUnchecked(facts.checkResult, facts.lastCommit) : null;
+  const unchecked = whyUnchecked(facts.checkResult, facts.lastCommit);
   if (unchecked !== null) return { action: "refuse", reason: unchecked };
   return { action: "push", reason: "No file the commits change is one only a person changes." };
 }
