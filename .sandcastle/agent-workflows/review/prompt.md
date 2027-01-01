@@ -48,14 +48,11 @@ After your last fix, `scripts/verify-branch` must pass, and every mutant it
 prints is accounted for (skill `mutation-testing`). With no fixes, skip it:
 the implementer's run and CI already cover this head.
 
-While you have other work to do, you may run `scripts/verify-branch`, and no
-other build, in the background. Use an ordinary Bash call, since the Bash
-tool's own background option gives you no process id to wait for:
-`scripts/verify-branch > /tmp/verify.log 2>&1 & echo $! > /tmp/verify.pid`.
-When that work is done, wait for the check itself, never for a fixed time:
-`tail --pid="$(cat /tmp/verify.pid)" -f /dev/null`. That exits 0 whatever the
-result, so read the log: the verdict is its last line, the mutants are above
-it. Finish only once the check has ended.
+While you have other work to do, you may run the full check in the background:
+`scripts/verify-branch --background`. Run no other build in the background
+(starting the app is fine). When that work is done, get the result with
+`scripts/verify-branch --wait-for-result`, which waits for that same check and
+starts no new one. Finish only once it has passed for your last commit.
 
 The workflow pushes your commits. Don't merge or rebase onto the base branch,
 since it can't push that. A conflict with the base is no finding: the workflow
