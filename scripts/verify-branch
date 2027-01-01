@@ -17,7 +17,9 @@ main() {
 	get_result="scripts/verify-branch --wait-for-result${1:+ $1}"
 
 	name=$(git rev-parse --abbrev-ref "$ref" 2>/dev/null)
-	[ -z "$name" ] || [ "$name" = HEAD ] && name=${commit:0:7}
+	# Still means this check after HEAD has moved to another branch or commit
+	lasting_ref=$name
+	[ -z "$name" ] || [ "$name" = HEAD ] && name=${commit:0:7} lasting_ref=$commit
 	name=${name//\//-}
 	# /fastbuild is the devcontainer's fast-disk volume; the Actions runner and other machines use a temp dir
 	root=/fastbuild/socialMediaHarvester
@@ -49,9 +51,10 @@ claim_checkout_and_branch() {
 	checkout_lock=$(git rev-parse --git-path verify-branch.lock)
 	exec 8>>"$checkout_lock" || exit
 	flock --nonblock 8 || refuse_second_check "this checkout" "$(cat "$checkout_lock")"
-	# Worktrees and reports go by name in a folder that every checkout shares
-	flock --nonblock 9 || refuse_second_check "$name, from another checkout" "$get_result"
-	echo "$get_result" >"$checkout_lock"
+	# Worktrees and reports go by name in a folder that every checkout shares. The time is for a
+	# --wait-for-result that is only reading an earlier result
+	flock --timeout 2 9 || refuse_second_check "$name, from another checkout" "$get_result"
+	echo "scripts/verify-branch --wait-for-result $lasting_ref" >"$checkout_lock"
 	rm -rf "$reports" && mkdir -p "$reports" && echo "$commit" >"$reports/commit" || exit
 }
 
@@ -106,7 +109,8 @@ build() {
 	# What an interrupted check left: its worktree, or a folder its build wrote after git had removed that
 	git worktree remove --force "$wt" 2>/dev/null
 	rm -rf "$wt"
-	git worktree add --force --detach --quiet "$wt" "$commit" || exit
+	# Forced twice: one killed during git's checkout is still registered as locked
+	git worktree add --force --force --detach --quiet "$wt" "$commit" || exit
 	trap finish EXIT
 	cd "$wt" || exit
 
