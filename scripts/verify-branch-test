@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+# Tests for scripts/verify-branch: runs it in a throwaway repository whose build waits until the test lets it end.
+# Run: scripts/verify-branch-test
+import glob
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+import uuid
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify-branch")
+LIMIT_SECONDS = 20
+# Each stand-in says it started, then waits for the file that lets it end
+STAND_INS = {
+    "mvnw": """#!/usr/bin/env bash
+checkout=$PWD commit=$(git rev-parse HEAD)
+echo $$ >>"$GATES/builds"
+until [ -e "$GATES/build-may-end" ]; do sleep 0.05; done
+# By its full path, as a real build writes: a leftover one brings its deleted worktree's folder back
+mkdir -p "$checkout/target" && echo "$commit" >"$checkout/target/built"
+[ ! -e broken ]
+""",
+    "scripts/mutation-test": """#!/usr/bin/env bash
+echo $$ >>"$GATES/mutations"
+until [ -e "$GATES/mutations-may-end" ]; do sleep 0.05; done
+echo "src/main/java/A.java:1  a  Math  SURVIVED"
+echo "Mutants: 1 SURVIVED (1s; report: target/pit-reports/index.html)"
+""",
+    "scripts/test-summary": "#!/usr/bin/env bash\necho 'Java (Surefire): 1 tests'\n",
+}
+
+
+class VerifyBranchTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = tempfile.mkdtemp(prefix="verify-branch-test-")
+        self.gates = tempfile.mkdtemp(prefix="verify-branch-gates-")
+        # Its worktrees and reports are in a folder every checkout shares, by branch name
+        self.branch = f"verify-branch-test-{uuid.uuid4().hex[:12]}"
+        self.addCleanup(self.remove_everything)
+        for path, text in STAND_INS.items():
+            self.write(path, text, executable=True)
+        os.makedirs(os.path.join(self.repo, "scripts"), exist_ok=True)
+        shutil.copy2(SCRIPT, os.path.join(self.repo, "scripts/verify-branch"))
+        self.git("init", "-q", "-b", self.branch)
+        self.commit(f"first of {self.branch}")
+
+    def remove_everything(self):
+        self.let_end("build", "mutations")
+        self.wait_until(lambda: not self.processes_running(), "the stand-ins to end")
+        self.verify("--wait-for-result")
+        names = [self.branch, *(commit[:7] for commit in self.git("rev-list", "--all", "--reflog").split())]
+        for root in ("/fastbuild/socialMediaHarvester", os.path.join(tempfile.gettempdir(), "socialMediaHarvester"),
+                     os.path.join(os.environ.get("RUNNER_TEMP", "/nonexistent"), "socialMediaHarvester")):
+            for path in (found for name in names for found in glob.glob(f"{root}/verify-*/{name}*")):
+                shutil.rmtree(path) if os.path.isdir(path) else os.path.exists(path) and os.remove(path)
+        shutil.rmtree(self.repo)
+        shutil.rmtree(self.gates)
+
+    def write(self, path, text, executable=False):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as out:
+            out.write(text)
+        if executable:
+            os.chmod(full, 0o755)
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", *args], cwd=self.repo,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, message, **files):
+        for path, text in files.items():
+            self.write(path, text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "--short=7", "HEAD")
+
+    def start(self, *args):
+        return subprocess.Popen(["scripts/verify-branch", *args], cwd=self.repo, env={**os.environ, "GATES": self.gates},
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+
+    def finish(self, process):
+        output, _ = process.communicate(timeout=LIMIT_SECONDS)
+        return process.returncode, output
+
+    def verify(self, *args):
+        return self.finish(self.start(*args))
+
+    def let_end(self, *steps):
+        for step in steps:
+            open(os.path.join(self.gates, f"{step}-may-end"), "w").close()
+
+    def pids(self, step):
+        path = os.path.join(self.gates, step)
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as lines:
+            return [int(line) for line in lines]
+
+    def processes_running(self):
+        return [pid for pid in self.pids("builds") + self.pids("mutations") if self.parent_of(pid)]
+
+    def wait_until(self, condition, what):
+        deadline = time.monotonic() + LIMIT_SECONDS
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, f"waited too long for {what}")
+            time.sleep(0.02)
+
+    def start_in_background(self):
+        builds = len(self.pids("builds"))
+        status, output = self.verify("--background")
+        self.assertEqual(status, 0, output)
+        self.wait_until(lambda: len(self.pids("builds")) > builds, "the build to start")
+        return output
+
+    def parent_of(self, pid):
+        parent = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        return int(parent) if parent else None
+
+    def last_line(self, output):
+        return output.strip().splitlines()[-1]
+
+    def test_without_an_option_it_checks_and_waits(self):
+        self.let_end("build", "mutations")
+        status, output = self.verify()
+        self.assertEqual(status, 0, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: PASSED on \w{7} \(Mutants: 1 SURVIVED\)$")
+
+    def test_background_returns_while_the_build_runs(self):
+        output = self.start_in_background()
+        self.assertEqual(len(self.processes_running()), 1)
+        self.assertIn("scripts/verify-branch --wait-for-result", output)
+
+    def test_wait_for_result_waits_for_that_build_and_starts_none(self):
+        self.start_in_background()
+        waiting = self.start("--wait-for-result")
+        time.sleep(0.5)
+        self.assertIsNone(waiting.poll(), "it returned while the build ran")
+        self.let_end("build", "mutations")
+        status, output = self.finish(waiting)
+        self.assertEqual(status, 0, output)
+        self.assertIn("src/main/java/A.java:1  a  Math  SURVIVED", output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: PASSED on ")
+        self.assertEqual(len(self.pids("builds")), 1)
+
+    def test_wait_for_result_shows_a_check_that_has_ended_as_often_as_asked(self):
+        self.let_end("build", "mutations")
+        self.start_in_background()
+        first, second = self.verify("--wait-for-result"), self.verify("--wait-for-result")
+        self.assertEqual(first, second)
+        self.assertEqual(first[0], 0, first[1])
+
+    def test_wait_for_result_fails_when_the_check_failed(self):
+        self.commit("breaks the build", broken="yes")
+        self.let_end("build")
+        self.start_in_background()
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: FAILED on \w{7} at ./mvnw clean verify$")
+
+    def test_wait_for_result_fails_when_none_was_started(self):
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 2, output)
+        self.assertIn("scripts/verify-branch --background", output)
+        self.assertEqual(self.pids("builds"), [])
+
+    def test_a_pass_for_an_older_commit_does_not_count(self):
+        checked = self.git("rev-parse", "--short=7", "HEAD")
+        self.start_in_background()
+        newer = self.commit("made while the check ran")
+        self.let_end("build", "mutations")
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), rf"^verify-branch: OUT OF DATE.*{checked}.*{newer}")
+
+    def test_a_second_check_of_the_branch_is_refused_and_the_first_still_passes(self):
+        self.start_in_background()
+        for second in (["--background"], []):
+            self.commit("made while the check ran")
+            status, output = self.verify(*second)
+            self.assertEqual(status, 2, output)
+            self.assertIn("already running", output)
+        self.git("reset", "-q", "--hard", "HEAD~2")
+        self.let_end("build", "mutations")
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(len(self.pids("builds")), 1)
+
+    def test_a_check_of_another_commit_waits_its_turn_in_the_same_checkout(self):
+        older = self.git("rev-parse", "HEAD")
+        self.commit("second")
+        newer = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.verify("--background", older)[0], 0)
+        for second in (["--background", newer], [newer], ["--background"]):
+            status, output = self.verify(*second)
+            self.assertEqual(status, 2, output)
+            self.assertIn(f"scripts/verify-branch --wait-for-result {older}", output)
+        self.let_end("build", "mutations")
+        self.assertEqual(self.verify("--wait-for-result", older)[0], 0)
+        self.assertEqual(self.verify("--background", newer)[0], 0)
+        self.assertEqual(self.verify("--wait-for-result", newer)[0], 0)
+        self.assertEqual(self.verify("--wait-for-result", older)[0], 0, "the earlier result is kept")
+        self.assertEqual(len(self.pids("builds")), 2)
+
+    def test_another_checkout_checks_its_own_branch_meanwhile(self):
+        self.start_in_background()
+        main_checkout, other = self.repo, tempfile.mkdtemp(prefix="verify-branch-other-")
+        self.addCleanup(shutil.rmtree, other)
+        self.git("worktree", "add", "-q", "-b", f"{self.branch}-other", other)
+        self.repo = other
+        self.start_in_background()
+        self.let_end("build", "mutations")
+        self.assertEqual(self.verify("--wait-for-result")[0], 0)
+        self.repo = main_checkout
+        self.assertEqual(self.verify("--wait-for-result")[0], 0)
+
+    def test_checks_started_at_the_same_moment_build_once(self):
+        starts = [self.finish(process)[0] for process in [self.start("--background") for _ in range(5)]]
+        self.assertEqual(sorted(starts), [0, 2, 2, 2, 2])
+        self.let_end("build", "mutations")
+        self.assertEqual(self.verify("--wait-for-result")[0], 0)
+        self.assertEqual(len(self.pids("builds")), 1)
+
+    def test_an_earlier_pass_does_not_count_for_uncommitted_changes(self):
+        self.let_end("build", "mutations")
+        self.start_in_background()
+        self.assertEqual(self.verify("--wait-for-result")[0], 0)
+        self.write("pom.xml", "uncommitted")
+        status, output = self.verify("--background")
+        self.assertEqual(status, 2, output)
+        self.assertIn("pom.xml", output)
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: OUT OF DATE.*uncommitted")
+
+    def test_a_killed_check_is_no_pass_and_the_next_one_starts_clean(self):
+        for step, kill in (("builds", signal.SIGTERM), ("mutations", signal.SIGTERM), ("mutations", signal.SIGKILL)):
+            with self.subTest(step=step, kill=kill.name):
+                for gate in glob.glob(os.path.join(self.gates, "*")):
+                    os.remove(gate)
+                if step == "mutations":
+                    self.let_end("build")
+                self.start_in_background()
+                self.wait_until(lambda: self.pids(step), f"{step} to start")
+                orphan = self.pids(step)[0]
+                check = self.parent_of(orphan)
+                os.kill(check, kill)
+                status, output = self.verify("--background")
+                self.assertEqual(status, 2, f"the killed check's build still runs, so none may start: {output}")
+                self.let_end("build", "mutations")
+                status, output = self.verify("--wait-for-result")
+                self.assertEqual(status, 1, output)
+                self.assertRegex(self.last_line(output), r"^verify-branch: NO RESULT")
+                self.start_in_background()
+                status, output = self.verify("--wait-for-result")
+                self.assertEqual(status, 0, output)
+
+    def test_a_check_killed_while_git_makes_its_worktree_does_not_block_the_next(self):
+        self.git("config", "filter.gated.smudge",
+                 'echo $$ >>"$GATES/checkouts"; until [ -e "$GATES/checkout-may-end" ]; do sleep 0.05; done; cat')
+        self.commit("slow to check out", **{".gitattributes": "slow filter=gated", "slow": "text"})
+        check = self.start("--background")
+        self.assertEqual(self.finish(check)[0], 0)
+        self.wait_until(lambda: self.pids("checkouts"), "the checkout to start")
+        os.killpg(check.pid, signal.SIGKILL)
+        status, output = self.verify("--wait-for-result")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(self.last_line(output), r"^verify-branch: NO RESULT")
+        self.let_end("checkout", "build", "mutations")
+        status, output = self.verify()
+        self.assertEqual(status, 0, output)
+
+    def test_a_refusal_names_the_running_check_after_head_has_moved(self):
+        for start_from, checked in ((["checkout", "-q", self.branch], self.branch),
+                                    (["checkout", "-q", "--detach", self.branch], self.git("rev-parse", "HEAD"))):
+            for ref in ([], ["HEAD"]):
+                with self.subTest(checked=checked, ref=ref):
+                    self.git(*start_from)
+                    for gate in glob.glob(os.path.join(self.gates, "*-may-end")):
+                        os.remove(gate)
+                    self.assertEqual(self.verify("--background", *ref)[0], 0)
+                    self.git("checkout", "-q", "-B", f"{self.branch}-other")
+                    self.commit("made while the check ran")
+                    status, output = self.verify("--background")
+                    self.assertEqual(status, 2, output)
+                    self.assertEqual(output.split()[-2:], ["--wait-for-result", checked])
+                    self.let_end("build", "mutations")
+                    status, output = self.verify("--wait-for-result", checked)
+                    self.assertEqual(status, 0, output)
+
+    def test_a_check_starts_while_an_earlier_result_is_being_read(self):
+        self.let_end("build", "mutations")
+        _, output = self.verify()
+        reports = next(line for line in output.splitlines() if line.startswith("Reports: ")).removeprefix("Reports: ")
+        with subprocess.Popen(["flock", "--shared", f"{reports}.lock", "sh", "-c", "echo reading; sleep 0.5"],
+                              stdout=subprocess.PIPE, text=True) as reader:
+            self.assertEqual(reader.stdout.readline(), "reading\n")
+            status, output = self.verify("--background")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.verify("--wait-for-result")[0], 0)
+
+    def test_an_unknown_option_is_refused(self):
+        status, output = self.verify("--start")
+        self.assertEqual(status, 2, output)
+        self.assertIn("--background", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

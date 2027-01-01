@@ -1,32 +1,148 @@
 #!/usr/bin/env bash
-# Usage: scripts/verify-branch [<commit-ish>] (default HEAD): the main session's done gate (AGENTS.md). Builds
-# the commit in a throwaway worktree (clean verify, test-summary, mutation-test); keeps reports outside it.
+# Usage: scripts/verify-branch [--background | --wait-for-result] [<commit-ish>] (default HEAD): the done gate (AGENTS.md).
+# Builds the commit in a throwaway worktree (clean verify, test-summary, mutation-test); keeps reports outside it.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit
 
-ref=${1:-HEAD}
-commit=$(git rev-parse --verify --quiet "$ref^{commit}") || { echo "Not a commit: $ref" >&2; exit 2; }
-if [ "$commit" = "$(git rev-parse HEAD)" ]; then
-	# The worktree gets the commit only: uncommitted work would pass unbuilt
-	dirty=$({ git diff --name-only HEAD; git ls-files --others --exclude-standard -- src frontend pom.xml; } | sort -u)
+NOT_STARTED=2
+
+main() {
+	local option=''
+	case ${1:-} in
+	--background | --wait-for-result) option=$1; shift ;;
+	-*) echo "usage: scripts/verify-branch [--background | --wait-for-result] [<commit-ish>]" >&2; exit "$NOT_STARTED" ;;
+	esac
+	ref=${1:-HEAD}
+	commit=$(git rev-parse --verify --quiet "$ref^{commit}") || { echo "Not a commit: $ref" >&2; exit "$NOT_STARTED"; }
+	get_result="scripts/verify-branch --wait-for-result${1:+ $1}"
+
+	name=$(git rev-parse --abbrev-ref "$ref" 2>/dev/null)
+	# Still means this check after HEAD has moved to another branch or commit
+	lasting_ref=$name
+	[ -z "$name" ] || [ "$name" = HEAD ] && name=${commit:0:7} lasting_ref=$commit
+	name=${name//\//-}
+	# /fastbuild is the devcontainer's fast-disk volume; the Actions runner and other machines use a temp dir
+	root=/fastbuild/socialMediaHarvester
+	[ -d /fastbuild ] && [ -w /fastbuild ] || root=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/socialMediaHarvester
+	wt=$root/verify-worktrees/$name
+	reports=$root/verify-reports/$name
+	background_log=$reports/background.log
+	mkdir -p "$root/verify-worktrees" "$root/verify-reports" || exit
+	exec 9>>"$reports.lock" || exit
+
+	case $option in
+	--background) check_in_background ;;
+	--wait-for-result) wait_for_result ;;
+	*) claim_checkout_and_branch; build ;;
+	esac
+}
+
+# The Bash tool's own background option gives an agent no way to wait within its turn; --wait-for-result does
+check_in_background() {
+	claim_checkout_and_branch
+	build </dev/null >"$background_log" 2>&1 &
+	echo "Checking ${commit:0:7} ($name) in the background. When you need the result: $get_result"
+}
+
+# Every process the check starts inherits both locks, so a killed check's leftover build holds them until it ends
+claim_checkout_and_branch() {
+	refuse_uncommitted_changes
+	local checkout_lock
+	checkout_lock=$(git rev-parse --git-path verify-branch.lock)
+	exec 8>>"$checkout_lock" || exit
+	flock --nonblock 8 || refuse_second_check "this checkout" "$(cat "$checkout_lock")"
+	# Worktrees and reports go by name in a folder that every checkout shares. The time is for a
+	# --wait-for-result that is only reading an earlier result
+	flock --timeout 2 9 || refuse_second_check "$name, from another checkout" "$get_result"
+	echo "scripts/verify-branch --wait-for-result $lasting_ref" >"$checkout_lock"
+	rm -rf "$reports" && mkdir -p "$reports" && echo "$commit" >"$reports/commit" || exit
+}
+
+refuse_second_check() {
+	echo "A check of $1 is already running, so this one was not started." \
+		"If that one is in the background, wait for it: $2" >&2
+	exit "$NOT_STARTED"
+}
+
+refuse_uncommitted_changes() {
+	local dirty
+	dirty=$(uncommitted_changes)
 	if [ -n "$dirty" ]; then
 		printf 'Uncommitted changes, which the build would not see; commit them first:\n%s\n' "$dirty" >&2
-		exit 2
+		exit "$NOT_STARTED"
 	fi
-fi
+}
 
-name=$(git rev-parse --abbrev-ref "$ref" 2>/dev/null)
-[ -z "$name" ] || [ "$name" = HEAD ] && name=${commit:0:7}
-name=${name//\//-}
-# /fastbuild is the devcontainer's fast-disk volume; the Actions runner and other machines use a temp dir
-root=/fastbuild/socialMediaHarvester
-[ -d /fastbuild ] && [ -w /fastbuild ] || root=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/socialMediaHarvester
-wt=$root/verify-$name
-reports=$root/verify-reports/$name
+# The worktree gets the commit only: uncommitted work would pass unbuilt
+uncommitted_changes() {
+	[ "$commit" = "$(git rev-parse HEAD)" ] || return 0
+	{ git diff --name-only HEAD; git ls-files --others --exclude-standard -- src frontend pom.xml; } | sort -u
+}
 
-rm -rf "$reports" && mkdir -p "$reports" || exit
-git worktree remove --force "$wt" 2>/dev/null # left over from an interrupted run
-git worktree add --detach --quiet "$wt" "$commit" || exit
+wait_for_result() {
+	flock --shared 9 || exit
+	if [ ! -f "$background_log" ]; then
+		echo "No check of $name was started in the background. Start one: scripts/verify-branch --background" >&2
+		exit "$NOT_STARTED"
+	fi
+	cat "$background_log"
+	local checked
+	checked=$(cat "$reports/commit")
+	# Read again: a commit may have been made during the wait
+	commit=$(git rev-parse "$ref^{commit}")
+	if [ ! -s "$reports/exit-status" ]; then
+		echo "verify-branch: NO RESULT for ${checked:0:7}: the check stopped before it ended. Run it again."
+		exit 1
+	fi
+	if [ "$checked" != "$commit" ]; then
+		echo "verify-branch: OUT OF DATE: it checked ${checked:0:7}, but $ref is now ${commit:0:7}. Run it again."
+		exit 1
+	fi
+	if [ -n "$(uncommitted_changes)" ]; then
+		echo "verify-branch: OUT OF DATE: it checked ${checked:0:7} without your uncommitted changes. Commit, then run it again."
+		exit 1
+	fi
+	exit "$(cat "$reports/exit-status")"
+}
+
+build() {
+	# What an interrupted check left: its worktree, or a folder its build wrote after git had removed that
+	git worktree remove --force "$wt" 2>/dev/null
+	rm -rf "$wt"
+	# Forced twice: one killed during git's checkout is still registered as locked
+	git worktree add --force --force --detach --quiet "$wt" "$commit" || exit
+	trap finish EXIT
+	cd "$wt" || exit
+
+	echo "Building ${commit:0:7} ($name)."
+	local status=0 errors mutation mutants
+	if ./mvnw clean verify >"$reports/verify.log" 2>&1; then
+		echo "./mvnw clean verify: passed"
+	else
+		status=1
+		echo "./mvnw clean verify: FAILED (full log: $reports/verify.log)"
+		errors=$(grep '^\[ERROR\]' "$reports/verify.log" | head -n 40)
+		if [ -n "$errors" ]; then echo "$errors"; else tail -n 30 "$reports/verify.log"; fi
+	fi
+	# test-summary names failed reports by their path in the worktree, which finish() moves to $reports
+	scripts/test-summary | sed "s#failed: target/#failed: $reports/#"
+
+	if [ "$status" -ne 0 ]; then
+		verdict="FAILED on ${commit:0:7} at ./mvnw clean verify"
+	else
+		# Its output names target/ paths too, also moved to $reports
+		scripts/mutation-test 2>&1 | sed "s#target/#$reports/#g" | tee "$reports/mutation.out"
+		mutation=${PIPESTATUS[0]}
+		mutants=$(grep '^Mutants:' "$reports/mutation.out" | sed 's/ (.*//')
+		if [ "$mutation" -eq 0 ]; then
+			verdict="PASSED on ${commit:0:7}${mutants:+ ($mutants)}"
+		else
+			status=1 verdict="FAILED on ${commit:0:7} at scripts/mutation-test"
+		fi
+	fi
+	echo "$status" >"$reports/exit-status"
+	exit "$status"
+}
 
 # shellcheck disable=SC2317 # called by the EXIT trap
 finish() {
@@ -39,32 +155,6 @@ finish() {
 	# Last, so a tail of the output always holds the verdict
 	[ -z "${verdict:-}" ] || echo "verify-branch: $verdict"
 }
-trap finish EXIT
-cd "$wt" || exit
 
-echo "Building ${commit:0:7} ($name)."
-status=0
-if ./mvnw clean verify >"$reports/verify.log" 2>&1; then
-	echo "./mvnw clean verify: passed"
-else
-	status=1
-	echo "./mvnw clean verify: FAILED (full log: $reports/verify.log)"
-	errors=$(grep '^\[ERROR\]' "$reports/verify.log" | head -n 40)
-	if [ -n "$errors" ]; then echo "$errors"; else tail -n 30 "$reports/verify.log"; fi
-fi
-# test-summary names failed reports by their path in the worktree, which finish() moves to $reports
-scripts/test-summary | sed "s#failed: target/#failed: $reports/#"
-
-verdict="FAILED on ${commit:0:7} at ./mvnw clean verify"
-if [ $status -eq 0 ]; then
-	# Its output names target/ paths too, also moved to $reports
-	scripts/mutation-test 2>&1 | sed "s#target/#$reports/#g" | tee "$reports/mutation.out"
-	mutation=${PIPESTATUS[0]}
-	mutants=$(grep '^Mutants:' "$reports/mutation.out" | sed 's/ (.*//')
-	if [ "$mutation" -eq 0 ]; then
-		verdict="PASSED on ${commit:0:7}${mutants:+ ($mutants)}"
-	else
-		status=1 verdict="FAILED on ${commit:0:7} at scripts/mutation-test"
-	fi
-fi
-exit $status
+# On one line, so bash has read the whole script before a commit made during the check can change this file
+main "$@"; exit

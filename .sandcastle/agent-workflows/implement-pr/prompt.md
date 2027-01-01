@@ -36,7 +36,13 @@ some of it is already done. Then:
 - While working, run `./mvnw test -Dtest=<Class> -Dskip.npm` for the classes
   you changed, as AGENTS.md says. Before your last commit, `scripts/verify-branch`
   must pass, and every mutant it prints is accounted for (skill
-  `mutation-testing`). Run builds in the foreground.
+  `mutation-testing`).
+- While you have other work to do, you may run the full check in the background:
+  `scripts/verify-branch --background`. Run no other build in the background
+  (starting the app is fine). When that work is done, get the result with
+  `scripts/verify-branch --wait-for-result`, which waits for that same check and
+  starts no new one. Wait for the check itself, never for a fixed time. Finish only
+  once it has passed for your last commit.
 - Commit with `git commit` on the current branch. When the pre-commit hook
   rejects a commit, fix the work and commit again. The hook stays as it is:
   no `--no-verify`, no edits to `scripts/git-hooks/` or `core.hooksPath`.

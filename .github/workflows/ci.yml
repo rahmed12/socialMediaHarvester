@@ -90,6 +90,10 @@ jobs:
             if head -n 1 "$file" | grep -qE '^#!.*\b(ba)?sh\b'; then echo "$file"; fi
           done | xargs --no-run-if-empty shellcheck
 
+      # It decides when an agent's work is done, and a wrong PASSED from it would show nowhere else.
+      - name: Test scripts/verify-branch
+        run: scripts/verify-branch-test
+
   factory:
     name: Factory package (type-check + decision tests)
     runs-on: ubuntu-24.04
