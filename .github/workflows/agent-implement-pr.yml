@@ -264,6 +264,10 @@ jobs:
     permissions:
       contents: read # the checkout
 
+    outputs:
+      # Of the full check, for the push job.
+      check-result: ${{ steps.full-check.outputs.check-result }}
+
     steps:
       - name: Checkout the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -328,10 +332,16 @@ jobs:
         # the threads has nothing to push, and its replies are still posted.
         run: |
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::warning::The agent left uncommitted changes. Only its commits are pushed."
+            echo "::warning::The agent left uncommitted changes, which are not pushed."
             git status --short
           fi
           git log --oneline "$HEAD_SHA..HEAD"
+
+      - name: Find or run the full check on the agent's last commit
+        id: full-check
+        uses: ./.github/actions/find-or-run-check
+        with:
+          base: ${{ env.HEAD_SHA }}
 
       - name: Hand the commits and the results to the push job
         uses: ./.github/actions/hand-over-commits
@@ -383,6 +393,7 @@ jobs:
             implement-pr-replies.json
             implement-pr-review.json
             implement-pr-summary.json
+          check-result: ${{ needs.implement-pr.outputs.check-result }}
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Reply in the review threads
@@ -515,7 +526,7 @@ jobs:
 
           why=""
           if [ "$DECISION" = "refuse" ]; then
-            why="The push job refused the agent's commits, so nothing was pushed, and no thread reply or inline comment was posted. ${REASON} If it names files only a person changes, make those changes yourself, or ask for less, then re-add \`agent:implement\`."
+            why="The push job refused the agent's commits, so nothing was pushed, and no thread reply or inline comment was posted. ${REASON} If it names files only a person changes, make those changes yourself, or ask for less. Re-add \`agent:implement\` to retry."
           elif [ "$FALLBACK" = "true" ]; then
             why="The push to \`$BRANCH\` was **rejected**: the branch moved during this run. Nothing was force-pushed. The commits are on \`$FALLBACK_BRANCH\`: merge them in by hand, or re-add \`agent:implement\` to retry."
             [ "$status" != "success" ] && why+=" Posting the thread replies failed or was cancelled after the push."

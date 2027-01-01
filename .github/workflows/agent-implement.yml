@@ -474,7 +474,6 @@ jobs:
             evidence
           # No commits, no pull request.
           require-commits: "true"
-          require-check: "true"
           check-result: ${{ needs.implement.outputs.check-result }}
           token: ${{ secrets.FACTORY_PAT }}
 

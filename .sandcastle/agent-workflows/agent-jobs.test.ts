@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 // docs/agents/software-factory.md, "The push job": no job that runs an agent holds FACTORY_PAT, and its
-// GITHUB_TOKEN may only read. Also: each agent script gets every
-// variable it requires. Read without a YAML parser, since CI runs these tests before any install.
+// GITHUB_TOKEN may only read. Also: each agent script gets every variable it requires, and every job whose agent
+// commits has the full check run on them. Read without a YAML parser, since CI runs these tests before any install.
 
 const workflows = new URL("../../.github/workflows/", import.meta.url);
 
@@ -149,14 +149,19 @@ const envNames = (found: Map<string, string[]>, indent: number): string[] => [
   ...sections(found.get("env")?.slice(1) ?? [], indent).keys(),
 ];
 
+/** A job's steps, each as its lines without the dash. */
+const stepsOf = (job: Job): string[] =>
+  (sections(job.lines.slice(1), 4).get("steps")?.slice(1) ?? []).join("\n").split(/^ {6}- /m);
+
+const agentScriptIn = (step: string): string | undefined => /\/tsx \.sandcastle\/agent-workflows\/(\S+\.ts)/.exec(step)?.[1];
+
 /** Each step that runs an agent script: the script, and the names its workflow, job and own `env:` give it. */
 function scriptSteps(workflow: string): { script: string; given: string[] }[] {
   const { top, jobs } = parsed(workflow);
   return jobs.flatMap((job) => {
     const keys = sections(job.lines.slice(1), 4);
-    const steps = (keys.get("steps")?.slice(1) ?? []).join("\n").split(/^ {6}- /m);
-    return steps.flatMap((step) => {
-      const script = /\/tsx \.sandcastle\/agent-workflows\/(\S+\.ts)/.exec(step)?.[1];
+    return stepsOf(job).flatMap((step) => {
+      const script = agentScriptIn(step);
       if (script === undefined) return [];
       const own = sections(`        ${step}`.split("\n"), 8);
       return [{ script, given: [...envNames(top, 2), ...envNames(keys, 6), ...envNames(own, 10)] }];
@@ -199,23 +204,80 @@ jobs:
 });
 
 const CHECK = "./.github/actions/find-or-run-check";
+const HAND_OVER = "./.github/actions/hand-over-commits";
+const PUSH = "./.github/actions/push-agent-commits";
 
-test("agent-implement.yml checks the agent's commits in its own job, and the push job refuses them without a pass", () => {
-  const { jobs } = parsed(readFileSync(new URL("agent-implement.yml", workflows), "utf8"));
-  const checking = jobs.filter((job) => job.lines.some((line) => line.includes(CHECK)));
-  assert.deepEqual(checking.map((job) => job.name), ["implement"]);
-  const job = checking[0].lines.join("\n");
-  const order = ["implement/implement.ts", CHECK, "./.github/actions/hand-over-commits"].map((part) => job.indexOf(part));
-  assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], "the check is not between the agent and the hand-over");
+const uses = (action: string) => (step: string): boolean => new RegExp(`^\\s*uses: ${action}$`, "m").test(step);
+const baseOf = (step: string): string | undefined => /^ {10}base: (.*)$/m.exec(step)?.[1];
 
-  const step = job.split(/^ {6}- /m).find((text) => text.includes(CHECK)) ?? "";
-  assert.doesNotMatch(step, /secrets\.|token/i);
-  const id = /^ {8}id: (\S+)$/m.exec(step)?.[1];
-  assert.ok(job.includes(`      check-result: \${{ steps.${id}.outputs.check-result }}`));
+/** The jobs whose agent commits: an agent's job holds no token that pushes, so its commits leave only by the hand-over. */
+const committing = (jobs: Job[]): Job[] => jobs.filter((job) => stepsOf(job).some(uses(HAND_OVER)));
 
-  const push = jobs.find(({ name }) => name === "push")?.lines.join("\n") ?? "";
-  assert.ok(push.includes('          require-check: "true"'));
-  assert.ok(push.includes("          check-result: ${{ needs.implement.outputs.check-result }}"));
+/** Where a workflow loses the full check of its agent's commits, which the push job then refuses. */
+function uncheckedCommits(workflow: string): string[] {
+  const { jobs } = parsed(workflow);
+  const pushes = jobs.flatMap(stepsOf).filter(uses(PUSH));
+  return committing(jobs).flatMap((job) => {
+    const steps = stepsOf(job);
+    const check = steps.findIndex(uses(CHECK));
+    const handOver = steps.findIndex(uses(HAND_OVER));
+    if (check < 0) return [`${job.name} hands commits over without the full check`];
+    const found: string[] = [];
+    if (check > handOver || steps.slice(check).some((step) => agentScriptIn(step) !== undefined)) {
+      found.push(`${job.name} does not run the full check between its agent and the hand-over`);
+    }
+    if (baseOf(steps[check]) !== baseOf(steps[handOver])) found.push(`${job.name} checks and hands over from different commits`);
+    if (/secrets\.|token/i.test(steps[check])) found.push(`${job.name} gives the full check a token`);
+    const id = /^ {8}id: (\S+)$/m.exec(steps[check])?.[1];
+    if (!job.lines.includes(`      check-result: \${{ steps.${id}.outputs.check-result }}`)) {
+      found.push(`${job.name} does not pass the full check's result on`);
+    }
+    const taken = `          check-result: \${{ needs.${job.name}.outputs.check-result }}`;
+    if (!pushes.some((step) => step.split("\n").includes(taken))) found.push(`no push takes the full check's result from ${job.name}`);
+    return found;
+  });
+}
+
+test("finds a job that hands its agent's commits over without the full check, or loses its result", () => {
+  const agent = `      - name: Build
+        run: .sandcastle/node_modules/.bin/tsx .sandcastle/agent-workflows/implement/implement.ts
+`;
+  const check = `      - name: Check
+        id: full-check
+        uses: ${CHECK}
+        with:
+          base: abc
+`;
+  const handOver = `      - name: Hand over
+        uses: ${HAND_OVER}
+        with:
+          base: abc
+`;
+  const output = "      check-result: ${{ steps.full-check.outputs.check-result }}\n";
+  const input = "          check-result: ${{ needs.build.outputs.check-result }}\n";
+  const workflow = `
+jobs:
+  build:
+    outputs:
+${output}    steps:
+${agent}${check}${handOver}  push:
+    needs: build
+    steps:
+      - name: Push
+        uses: ${PUSH}
+        with:
+          base: abc
+${input}`;
+
+  assert.deepEqual(uncheckedCommits(workflow), []);
+  assert.deepEqual(uncheckedCommits(workflow.replace(check, "")), ["build hands commits over without the full check"]);
+  for (const misplaced of [workflow.replace(check + handOver, handOver + check), workflow.replace(agent + check, check + agent)]) {
+    assert.deepEqual(uncheckedCommits(misplaced), ["build does not run the full check between its agent and the hand-over"]);
+  }
+  assert.deepEqual(uncheckedCommits(workflow.replace("base: abc", "base: def")), ["build checks and hands over from different commits"]);
+  assert.deepEqual(uncheckedCommits(workflow.replace(check, `${check}          token: x\n`)), ["build gives the full check a token"]);
+  assert.deepEqual(uncheckedCommits(workflow.replace(output, "")), ["build does not pass the full check's result on"]);
+  assert.deepEqual(uncheckedCommits(workflow.replace(input, "")), ["no push takes the full check's result from build"]);
 });
 
 const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml$/.test(file));
@@ -231,6 +293,13 @@ test("reads every agent workflow", () => {
   for (const file of RUN_NO_AGENT) assert.ok(agentWorkflows.includes(file), `${file} is not in .github/workflows`);
 });
 
+test("finds the jobs whose agent commits: building a ticket, reviewing and working through feedback", () => {
+  const found = agentWorkflows.flatMap((file) =>
+    committing(parsed(readFileSync(new URL(file, workflows), "utf8")).jobs).map(({ name }) => name),
+  );
+  for (const job of ["implement", "review", "implement-pr"]) assert.ok(found.includes(job), `${job} is not in ${found.join(", ")}`);
+});
+
 for (const file of agentWorkflows) {
   const workflow = readFileSync(new URL(file, workflows), "utf8");
   if (RUN_NO_AGENT.includes(file)) {
@@ -240,6 +309,9 @@ for (const file of agentWorkflows) {
   } else {
     test(`${file}: no agent job holds FACTORY_PAT or a GITHUB_TOKEN that may write`, () => {
       assert.deepEqual(problems(workflow), []);
+    });
+    test(`${file}: has the full check run on every commit an agent hands over`, () => {
+      assert.deepEqual(uncheckedCommits(workflow), []);
     });
     test(`${file}: gives its agent script every variable the script requires`, () => {
       const steps = scriptSteps(workflow);

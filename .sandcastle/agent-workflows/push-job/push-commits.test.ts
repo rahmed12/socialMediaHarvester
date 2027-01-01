@@ -23,8 +23,11 @@ const gitEnv = {
 const git = (repo: string, ...args: string[]) =>
   execFileSync("git", ["-C", repo, ...args], { env: gitEnv, encoding: "utf8" }).trim();
 
-/** What a push job does with one commit of an agent's: its decision, and whether the commit reached origin. */
-function push(t: { after: (fn: () => void) => void }, inputs: (commits: { base: string; last: string }) => Record<string, string>) {
+/** What a push job does with one commit of an agent's, or none: its decision, and whether the commit reached origin. */
+function push(
+  t: { after: (fn: () => void) => void },
+  { checkResult = () => "", commits = 1 }: { checkResult?: (commits: { base: string; last: string }) => string; commits?: 0 | 1 } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "push-commits-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const origin = join(root, "origin");
@@ -38,7 +41,8 @@ function push(t: { after: (fn: () => void) => void }, inputs: (commits: { base: 
   git(agent, "commit", "-q", "--allow-empty", "-m", "the agent's");
   const last = git(agent, "rev-parse", "HEAD");
   mkdirSync(join(root, "handover"));
-  git(agent, "bundle", "create", "-q", join(root, "handover/commits.bundle"), "HEAD", `^${base}`);
+  // As hand-over-commits does, which writes no bundle without commits.
+  if (commits > 0) git(agent, "bundle", "create", "-q", join(root, "handover/commits.bundle"), "HEAD", `^${base}`);
 
   const run = spawnSync("bash", ["-c", step], {
     encoding: "utf8",
@@ -54,12 +58,10 @@ function push(t: { after: (fn: () => void) => void }, inputs: (commits: { base: 
       BRANCH: "agent/issue-1-1",
       FALLBACK_BRANCH: "",
       RESULTS: "",
-      REQUIRE_CHECK: "false",
-      CHECK_RESULT: "",
+      CHECK_RESULT: checkResult({ base, last }),
       TOKEN: "pat",
       ACTION_PATH: join(repository, ".github/actions/push-agent-commits"),
       DECIDE: join(repository, ".sandcastle/agent-workflows/decide/cli.ts"),
-      ...inputs({ base, last }),
     },
   });
   assert.equal(run.status, 0, run.stderr);
@@ -76,22 +78,26 @@ const passFor = (commit: string) =>
   JSON.stringify({ commit, passed: true, ranBy: "agent", answer: `verify-branch: PASSED on ${commit.slice(0, 7)}` });
 
 test("pushes commits with a pass for the last one", (t) => {
-  const { decision, pushed, last } = push(t, ({ last }) => ({ REQUIRE_CHECK: "true", CHECK_RESULT: passFor(last) }));
+  const { decision, pushed, last } = push(t, { checkResult: ({ last }) => passFor(last) });
 
   assert.deepEqual([decision, pushed], ["push", last]);
 });
 
 test("pushes nothing when the pass is for another commit than the last one it was handed", (t) => {
-  const { decision, pushed, output, last } = push(t, ({ base }) => ({ REQUIRE_CHECK: "true", CHECK_RESULT: passFor(base) }));
+  const { decision, pushed, output, last } = push(t, { checkResult: ({ base }) => passFor(base) });
 
   assert.deepEqual([decision, pushed], ["refuse", ""]);
   assert.match(output, new RegExp(`the agent's last commit is ${last}\\.`));
 });
 
-test("pushes nothing without a result when the caller asks for one, and as before when it does not", (t) => {
-  const asked = push(t, () => ({ REQUIRE_CHECK: "true" }));
-  const notAsked = push(t, () => ({}));
+test("pushes nothing without a result", (t) => {
+  const { decision, pushed } = push(t);
 
-  assert.deepEqual([asked.decision, asked.pushed], ["refuse", ""]);
-  assert.deepEqual([notAsked.decision, notAsked.pushed], ["push", notAsked.last]);
+  assert.deepEqual([decision, pushed], ["refuse", ""]);
+});
+
+test("needs no result when the agent made no commits", (t) => {
+  const { decision, pushed } = push(t, { commits: 0 });
+
+  assert.deepEqual([decision, pushed], ["nothing", ""]);
 });

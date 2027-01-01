@@ -30,16 +30,11 @@ inputs:
     description: "'true': no commits fails the step, as a refusal does."
     required: false
     default: "false"
-  # Every caller's rule once #343 has the other two jobs run the check, which removes this input.
-  require-check:
-    description: "'true': commits without a pass of the full check for the last one are refused."
-    required: false
-    default: "false"
   check-result:
     description: >-
-      What find-or-run-check said in the agent's job, as that job's output. Empty counts as no pass.
-    required: false
-    default: ""
+      What find-or-run-check said in the agent's job, as that job's output. Commits without a pass for the last one
+      are refused, and empty counts as no pass.
+    required: true
   token:
     description: FACTORY_PAT. Used only for the fetches from GitHub and the push, with hooks off.
     required: true
@@ -83,7 +78,6 @@ runs:
         BRANCH: ${{ inputs.branch }}
         FALLBACK_BRANCH: ${{ inputs.fallback-branch }}
         RESULTS: ${{ inputs.results }}
-        REQUIRE_CHECK: ${{ inputs.require-check }}
         CHECK_RESULT: ${{ inputs.check-result }}
         TOKEN: ${{ inputs.token }}
         ACTION_PATH: ${{ github.action_path }}
@@ -122,8 +116,8 @@ runs:
 
         jq -n --slurpfile commits "$RUNNER_TEMP/commit-facts.json" \
           --slurpfile names "$RUNNER_TEMP/result-names.json" --arg results "$RESULTS" \
-          --arg requireCheck "$REQUIRE_CHECK" --arg checkResult "$CHECK_RESULT" \
-          '$commits[0] + {resultNames: $names[0], requireCheck: ($requireCheck == "true"),
+          --arg checkResult "$CHECK_RESULT" \
+          '$commits[0] + {resultNames: $names[0],
             checkResult: (if $checkResult == "" then null else $checkResult | fromjson end),
             expectedResults: ($results | split("\n") | map(select(length > 0)))}' \
           | node "$DECIDE" push > "$RUNNER_TEMP/push-answer.json"

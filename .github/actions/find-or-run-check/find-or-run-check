@@ -11,7 +11,7 @@ SECONDS_TO_END=10
 commit="$(git rev-parse HEAD)"
 [ "$(git rev-list --count "$base..$commit")" -gt 0 ] || exit 0
 output="$RUNNER_TEMP/full-check.log"
-# Every process of this checkout's check holds it
+# Held until this checkout's check has ended, though not by every process that started: check_processes
 lock="$(git rev-parse --path-format=absolute --git-path verify-branch.lock)"
 
 main() {

@@ -36,5 +36,7 @@ trap 'rm -f "$files"' EXIT
 for commit in "${commits[@]}"; do
   files_changed_by "$commit" >> "$files"
 done
-jq -Rs --arg head "$head" \
-  '{lastCommit: $head, changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' < "$files"
+# Topological order lists the last commit first. A bundle of base alone has none.
+jq -Rs --arg lastCommit "${commits[0]:-}" \
+  '{lastCommit: (if $lastCommit == "" then null else $lastCommit end),
+    changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' < "$files"
