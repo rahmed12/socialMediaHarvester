@@ -36,5 +36,5 @@ trap 'rm -f "$files"' EXIT
 for commit in "${commits[@]}"; do
   files_changed_by "$commit" >> "$files"
 done
-jq -Rs --argjson count "${#commits[@]}" \
-  '{commitCount: $count, changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' < "$files"
+jq -Rs --argjson count "${#commits[@]}" --arg head "$head" \
+  '{commitCount: $count, lastCommit: $head, changedFiles: (split("\u0000") | map(select(length > 0)) | unique)}' < "$files"

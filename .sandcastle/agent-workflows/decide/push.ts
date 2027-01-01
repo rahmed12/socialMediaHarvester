@@ -2,6 +2,16 @@
 // handed over. No GitHub calls, no environment, no files: plain data in, an
 // action and its reason out. Node runs it with no packages.
 
+/** What the agent's job says of the full check, `scripts/verify-branch`: .github/actions/find-or-run-check writes it. */
+export interface CheckResult {
+  /** The full id of the commit it is about. */
+  commit: string;
+  passed: boolean;
+  ranBy: "agent" | "workflow";
+  /** The check's last line, or why it has none, on one line. */
+  answer: string;
+}
+
 export interface PushFacts {
   /** The names of the result files the agent's job handed over. */
   resultNames: string[];
@@ -9,6 +19,12 @@ export interface PushFacts {
   expectedResults: string[];
   /** How many commits the agent made. */
   commitCount: number;
+  /** The last of them, worked out by the push job; null when there are none. */
+  lastCommit: string | null;
+  /** Whether the caller pushes only checked commits. #343 removes this: then every caller does. */
+  requireCheck: boolean;
+  /** Null when the agent's job handed over none. */
+  checkResult: CheckResult | null;
   /** Every path the commits add, change or delete, with renames as both paths. */
   changedFiles: string[];
 }
@@ -56,7 +72,25 @@ export function pushOrRefuse(facts: PushFacts): PushAnswer {
         `${listed(refused)}.`,
     };
   }
+
+  const unchecked = facts.requireCheck ? whyUnchecked(facts.checkResult, facts.lastCommit) : null;
+  if (unchecked !== null) return { action: "refuse", reason: unchecked };
   return { action: "push", reason: "No file the commits change is one only a person changes." };
+}
+
+/** Why the last commit does not count as checked; null when it does. */
+function whyUnchecked(result: CheckResult | null, lastCommit: string | null): string | null {
+  const check = "full check, `scripts/verify-branch`,";
+  if (result === null) {
+    return `The agent's job handed over no result of the ${check} for the agent's last commit, ${lastCommit}.`;
+  }
+  if (!result.passed) {
+    return `The ${check} did not pass for commit ${result.commit}, run by the ${result.ranBy}: ${listed([result.answer])}.`;
+  }
+  if (result.commit !== lastCommit) {
+    return `The ${check} passed for commit ${result.commit}, but the agent's last commit is ${lastCommit}.`;
+  }
+  return null;
 }
 
 // Lower case: a checkout on a case-insensitive disk, macOS's default, reads `claude.md` as `CLAUDE.md`.

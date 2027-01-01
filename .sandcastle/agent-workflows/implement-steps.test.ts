@@ -130,6 +130,15 @@ test("a pull request that could not be handed over stops for a person, as its ti
   assert.match(comments, /not handed to the reviewer/);
 });
 
+test("a ticket whose commits were refused stops for a person, with the reason and a link to the run", (t) => {
+  const REASON = "The full check, `scripts/verify-branch`, did not pass for commit c0ffee0, run by the workflow: `$(touch x)`.";
+  const { calls, comments } = report(t, { PUSH_RESULT: "failure", DECISION: "refuse", REASON });
+
+  assert.deepEqual(calls, [...off("issue", 101, "agent:implement"), on("issue", 101, "needs-a-human"), "actions: issue comment 101"]);
+  assert.ok(comments.includes(REASON), comments);
+  assert.ok(comments.includes("[logs](https://github.test/runs/1)"), comments);
+});
+
 test("the finish job knows the spec also when the first job failed before it answered", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/agent-implement.yml", import.meta.url), "utf8");
 

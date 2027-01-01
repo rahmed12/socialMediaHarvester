@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# find-or-run-check <base> <limit in seconds>: writes check-result to GITHUB_OUTPUT, as CheckResult in
+# decide/push.ts, or nothing when the checkout has no commits after base. Runs in the agent's checkout.
+set -uo pipefail
+
+base="$1" limit="$2"
+TIMED_OUT=137
+SECONDS_TO_END=10
+
+# Read once: what the agent left running may still commit, and the push job then sees that the last commit differs.
+commit="$(git rev-parse HEAD)"
+[ "$(git rev-list --count "$base..$commit")" -gt 0 ] || exit 0
+output="$RUNNER_TEMP/full-check.log"
+
+main() {
+  local passed=true verb=passed
+  ran_by=agent
+  verify_branch --wait-for-result
+  if ! has_passed && [ "$status" -ne "$TIMED_OUT" ]; then
+    ran_by=workflow
+    verify_branch "$commit"
+  fi
+  [ "$status" -ne "$TIMED_OUT" ] || stop_the_check
+  has_passed || passed=false verb="did not pass"
+
+  jq -nr --arg commit "$commit" --argjson passed "$passed" --arg ranBy "$ran_by" --arg answer "$(answer)" \
+    '"check-result=\({$commit, $passed, $ranBy, $answer})"' >> "$GITHUB_OUTPUT"
+  echo "The full check $verb for commit $commit, run by the $ran_by."
+}
+
+# Only the script itself is killed at the limit, so stop_the_check still finds its build by its parents.
+verify_branch() {
+  local left=$((limit - SECONDS)) token
+  # A limit of 0 would be none
+  timeout --foreground --signal=KILL "$((left > 0 ? left : 1))" scripts/verify-branch "$@" \
+    < /dev/null > "$output" 2>&1
+  status=$?
+  # The build's output is the agent's code talking: GitHub obeys no command in it.
+  token="$(openssl rand -hex 16)"
+  printf '::stop-commands::%s\n' "$token"
+  cat "$output"
+  printf '\n::%s::\n' "$token"
+}
+
+has_passed() { [ "$status" -eq 0 ] && [[ "$(tail -n 1 "$output")" == "verify-branch: PASSED on ${commit:0:7}"* ]]; }
+
+# The verdict, or all it said when it has none, such as why it could not start
+answer() {
+  local said
+  if [ "$status" -eq "$TIMED_OUT" ]; then
+    echo "Stopped: it had not ended after $((limit / 60)) minutes, the limit for waiting and checking together."
+    return
+  fi
+  said="$(tail -n 1 "$output")"
+  [[ "$said" == "verify-branch: "* ]] || said="$(< "$output")"
+  said="$(tr '[:cntrl:]' ' ' <<< "$said")"
+  said="${said:0:500}"
+  echo "${said% }"
+}
+
+# Asks first, since the tests' PostgreSQL servers leave their JVM's process tree and only its shutdown stops them.
+stop_the_check() {
+  local processes give_up=$((SECONDS + SECONDS_TO_END))
+  mapfile -t processes < <(check_processes)
+  [ "${#processes[@]}" -gt 0 ] || return 0
+  kill -TERM "${processes[@]}" 2> /dev/null
+  while [ "$SECONDS" -lt "$give_up" ] && kill -0 "${processes[@]}" 2> /dev/null; do sleep 0.2; done
+  mapfile -t -O "${#processes[@]}" processes < <(check_processes)
+  kill -KILL "${processes[@]}" 2> /dev/null
+}
+
+# What holds this checkout's lock, as each process scripts/verify-branch starts does, and all that those started:
+# Java closes the files it inherited in its children. Not fuser, which not every machine that runs the tests has.
+check_processes() {
+  local lock found
+  lock="$(git rev-parse --path-format=absolute --git-path verify-branch.lock)"
+  found="$(find /proc/[0-9]*/fd -lname "$lock" 2> /dev/null | cut -d / -f 3 | sort -u)"
+  while [ -n "$found" ]; do
+    echo "$found"
+    found="$(pgrep -P "$(paste -sd , <<< "$found")")"
+  done
+}
+
+main
+exit 0

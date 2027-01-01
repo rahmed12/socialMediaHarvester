@@ -25,6 +25,7 @@ const env = {
 
 interface CommitFacts {
   commitCount: number;
+  lastCommit: string;
   changedFiles: string[];
 }
 
@@ -97,13 +98,15 @@ test("names both paths of a rename, and every file of every commit", (t) => {
   assert.deepEqual(facts(w.run(base)).changedFiles, [".github/workflows/ci.yml", "docs/ci.yml", "src/b.txt"]);
 });
 
-test("counts the agent's commits", (t) => {
+test("counts the agent's commits and names the last one", (t) => {
   const w = workspace(t);
   const base = w.cloneAgent();
   w.commit(w.agent, { "src/b.txt": "b\n" });
-  w.commit(w.agent, { "src/c.txt": "c\n" });
+  const last = w.commit(w.agent, { "src/c.txt": "c\n" });
 
-  assert.equal(facts(w.run(base)).commitCount, 2);
+  const { commitCount, lastCommit } = facts(w.run(base));
+
+  assert.deepEqual({ commitCount, lastCommit }, { commitCount: 2, lastCommit: last });
 });
 
 test("rejects a bundle that does not build on base", (t) => {
