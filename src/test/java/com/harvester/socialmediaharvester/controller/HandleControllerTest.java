@@ -106,7 +106,7 @@ class HandleControllerTest {
 				.expectStatus().isEqualTo(503)
 				.expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
 				.expectBody().jsonPath("$.detail")
-				.isEqualTo("YouTube's Rate Limit for today is used up; try again after it resets");
+				.isEqualTo("YouTube's Rate Limit is used up; try again after it resets");
 
 		assertThat(platformApi.requestsReceived()).as("calls made to YouTube").isZero();
 		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);

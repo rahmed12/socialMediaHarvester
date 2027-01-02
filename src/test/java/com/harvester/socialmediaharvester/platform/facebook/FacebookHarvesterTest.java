@@ -38,6 +38,7 @@ import com.harvester.socialmediaharvester.model.HarvestedPayload;
 import com.harvester.socialmediaharvester.model.PlatformFlag;
 import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
+import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 import mockwebserver3.MockResponse;
@@ -274,7 +275,24 @@ class FacebookHarvesterTest {
 		assertThat(harvest.account()).isNotNull();
 		assertThat(harvest.gone()).as("a stopped listing says nothing is gone").isEmpty();
 		assertThat(rateLimit.limitReachedReports()).isEqualTo(1);
+		assertThat(harvest.calls()).as("the refused call counts").hasSize(3);
 		assertThat(graphApi.requestsReceived()).as("a refusal is not retried").isEqualTo(3);
+	}
+
+	@Test
+	void anotherRateLimitRefusalEndsThePartialHarvestWithoutPausingAndTheRefusedCallStillCounts() {
+		graphApi.enqueueRecorded("facebook/me-accounts.json");
+		graphApi.enqueueRecorded("facebook/page.json");
+		MetaRateLimitRefusals.enqueue(graphApi, MetaRateLimitRefusals.USER_REQUEST_LIMIT);
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+
+		Harvest harvest = harvest(ownPagesOnly, testPageRequest(List.of("1234567890123401")), rateLimit);
+
+		assertThat(harvest.stoppedAtRateLimit()).isTrue();
+		assertThat(harvest.account()).isNotNull();
+		assertThat(rateLimit.limitReachedReports()).as("one user's Rate Limit pauses nothing").isZero();
+		assertThat(harvest.calls()).as("the refused call counts").hasSize(3);
+		assertThat(graphApi.requestsReceived()).isEqualTo(3);
 	}
 
 	@Test

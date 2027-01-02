@@ -14,10 +14,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.reactive.function.BodyInserters;
 
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.AuthorizationRows;
+import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.MetaSignedRequests;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -55,6 +59,12 @@ class MetaDisconnectTest {
 
 	@Autowired
 	TestClock clock;
+
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
 
 	private WebTestClient admin;
 
@@ -135,6 +145,24 @@ class MetaDisconnectTest {
 		StepVerifier.create(stateOf(handle))
 				.assertNext(state -> assertThat(state).isEqualTo("REVOKED"))
 				.verifyComplete();
+	}
+
+	@Test
+	void aCheckMetaRefusesForItsRateLimitSaysTheRateLimitIsUsedUpAndLeavesTheAuthorizationRevoked() {
+		long handle = nbaInstagramHandle();
+		long authorization = authorizationRows.authorize(handle, PAGE_TOKEN, null, null);
+		disconnect(authorization).expectStatus().isNoContent();
+		MetaRateLimitRefusals.enqueue(platformApi, MetaRateLimitRefusals.APPLICATION_REQUEST_LIMIT);
+
+		turnBackOn(authorization).expectStatus().isEqualTo(503)
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("Instagram's Rate Limit is used up; try again after it resets");
+
+		StepVerifier.create(stateOf(handle))
+				.assertNext(state -> assertThat(state).isEqualTo("REVOKED"))
+				.verifyComplete();
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("instagram"), CollectionRunKind.MANUAL))
+				.as("Instagram's Collection Runs pause").expectNext(false).verifyComplete();
 	}
 
 	@Test

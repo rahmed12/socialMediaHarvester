@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -18,10 +20,13 @@ import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.service.PlatformRegistry;
 import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
+import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.OwnerBrowser;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
+
+import reactor.test.StepVerifier;
 
 /**
  * A Connect Link login that cannot finish: a missing permission, a forged state, a decline, an expired link
@@ -87,9 +92,29 @@ class ConnectPageRefusalTest {
 		owner.problemAfter(owner.callback("code=code-from-google&state=" + owner.state()))
 				.expectStatus().isEqualTo(503)
 				.expectBody()
-				.jsonPath("$.detail").isEqualTo("YouTube's Rate Limit for today is used up; try again after it resets")
+				.jsonPath("$.detail").isEqualTo("YouTube's Rate Limit is used up; try again after it resets")
 				.jsonPath("$.retry.platformKey").isEqualTo("youtube");
 		assertThat(platformApi.requestsReceived()).as("the token and user info only").isEqualTo(2);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "instagram", "facebook" })
+	void aMetaCodeExchangeRefusedForTheRateLimitSaysItIsUsedUpAndTheOwnerMayStartAgain(String platformKey) {
+		WebTestClient admin = admin();
+		OwnerBrowser owner = new OwnerBrowser(client, platformApi, linkPath(admin, addBrand(admin, "NBA")));
+		owner.start(platformKey);
+		MetaRateLimitRefusals.enqueue(platformApi, MetaRateLimitRefusals.APPLICATION_REQUEST_LIMIT);
+		String platformName = platforms.switchedOn(platformKey).displayName();
+
+		owner.problemAfter(owner.callback(platformKey, "code=code-from-meta&state=" + owner.state()))
+				.expectStatus().isEqualTo(503)
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo(platformName + "'s Rate Limit is used up; try again after it resets")
+				.jsonPath("$.retry.platformKey").isEqualTo(platformKey);
+		assertThat(platformApi.requestsReceived()).as("no call after the refused code exchange").isEqualTo(1);
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn(platformKey), CollectionRunKind.MANUAL))
+				.as("the Platform's Collection Runs pause").expectNext(false).verifyComplete();
+		admin.get().uri("/api/handles").exchange().expectBody().jsonPath("$.length()").isEqualTo(0);
 	}
 
 	@Test
