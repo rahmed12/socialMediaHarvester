@@ -122,7 +122,7 @@ function whyCutShort(facts: ReviewRunFacts): Stop | null {
       action: "stop",
       reason:
         `The push job refused this review's fixes, so nothing was pushed. ${push.reason} The verdict lists what ` +
-        "the review found. If it names files only a person changes, make those changes yourself, then re-add " +
+        "the review found. If it names files only a person changes, make those changes yourself. Re-add " +
         `\`${REVIEW}\` to review again.`,
     };
   }

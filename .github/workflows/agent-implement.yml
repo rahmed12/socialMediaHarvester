@@ -337,6 +337,8 @@ jobs:
     # Why the run stopped before the hand-over, for the finish job's comment.
     outputs:
       problem: ${{ steps.check.outputs.problem }}
+      # Of the full check, for the push job.
+      check-result: ${{ steps.full-check.outputs.check-result }}
 
     steps:
       - name: Checkout
@@ -412,6 +414,12 @@ jobs:
           fi
           git log --oneline "$BASE..HEAD"
 
+      - name: Find or run the full check on the agent's last commit
+        id: full-check
+        uses: ./.github/actions/find-or-run-check
+        with:
+          base: ${{ needs.check.outputs.base }}
+
       - name: Hand the commits and the results to the push job
         uses: ./.github/actions/hand-over-commits
         with:
@@ -464,6 +472,7 @@ jobs:
             evidence
           # No commits, no pull request.
           require-commits: "true"
+          check-result: ${{ needs.implement.outputs.check-result }}
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Open the draft pull request

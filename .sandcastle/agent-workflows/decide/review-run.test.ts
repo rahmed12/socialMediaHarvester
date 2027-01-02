@@ -41,8 +41,8 @@ describe("a run that did not get as far as the review's outcome", () => {
       action: "stop",
       reason:
         "The push job refused this review's fixes, so nothing was pushed. The commits change `.github/ci.yml`. " +
-        "The verdict lists what the review found. If it names files only a person changes, make those changes yourself, " +
-        "then re-add `agent:review` to review again.",
+        "The verdict lists what the review found. If it names files only a person changes, make those changes yourself. " +
+        "Re-add `agent:review` to review again.",
     });
   });
 

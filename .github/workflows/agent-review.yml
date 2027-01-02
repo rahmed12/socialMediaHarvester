@@ -312,11 +312,16 @@ jobs:
   review:
     needs: claim
     runs-on: ubuntu-24.04
-    # The review's fixes end with `./mvnw clean verify`.
-    timeout-minutes: 60
+    # Cut off here, the review loses its verdict: agent-jobs.test.ts checks that its longest command and the full check
+    # after it fit. This workflow's limits together stay under RUN_LIMIT (decide/run-state.ts).
+    timeout-minutes: 75
 
     permissions:
       contents: read # the checkout
+
+    outputs:
+      # Of the full check, for the push job.
+      check-result: ${{ steps.full-check.outputs.check-result }}
 
     steps:
       - name: Checkout the pull request
@@ -375,10 +380,16 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::warning::The review left uncommitted changes. Only its commits are pushed."
+            echo "::warning::The review left uncommitted changes, which are not pushed."
             git status --short
           fi
           git log --oneline "$HEAD_SHA..HEAD"
+
+      - name: Find or run the full check on the review's last commit
+        id: full-check
+        uses: ./.github/actions/find-or-run-check
+        with:
+          base: ${{ github.event.pull_request.head.sha }}
 
       - name: Hand the commits and the results to the push job
         uses: ./.github/actions/hand-over-commits
@@ -431,6 +442,7 @@ jobs:
             review-comments.json
             review-result.json
             evidence
+          check-result: ${{ needs.review.outputs.check-result }}
           token: ${{ secrets.FACTORY_PAT }}
 
       - name: Open a pull request for the rejected push

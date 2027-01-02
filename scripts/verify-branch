@@ -60,7 +60,7 @@ claim_checkout_and_branch() {
 
 refuse_second_check() {
 	echo "A check of $1 is already running, so this one was not started." \
-		"If that one is in the background, wait for it: $2" >&2
+		"Wait for that one: $2" >&2
 	exit "$NOT_STARTED"
 }
 
@@ -81,11 +81,17 @@ uncommitted_changes() {
 
 wait_for_result() {
 	flock --shared 9 || exit
-	if [ ! -f "$background_log" ]; then
-		echo "No check of $name was started in the background. Start one: scripts/verify-branch --background" >&2
+	if [ ! -f "$reports/commit" ]; then
+		echo "No check of $name was started. Start one: scripts/verify-branch --background" >&2
 		exit "$NOT_STARTED"
 	fi
-	cat "$background_log"
+	if [ -f "$background_log" ]; then
+		cat "$background_log"
+	else
+		# Started without --background, so its output went to whoever started it
+		echo "Reports: $reports"
+		[ ! -f "$reports/verdict" ] || cat "$reports/verdict"
+	fi
 	local checked
 	checked=$(cat "$reports/commit")
 	# Read again: a commit may have been made during the wait
@@ -140,6 +146,8 @@ build() {
 			status=1 verdict="FAILED on ${commit:0:7} at scripts/mutation-test"
 		fi
 	fi
+	# The status last, as a check without one counts as stopped
+	echo "verify-branch: $verdict" >"$reports/verdict"
 	echo "$status" >"$reports/exit-status"
 	exit "$status"
 }
