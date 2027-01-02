@@ -164,6 +164,8 @@ class FacebookHandleTest {
 		long facebook = testPageHandle(admin);
 		platformApi.enqueueRecorded("instagram/error-application-request-limit.json", 403, Map.of());
 		assertThat(manualRuns.run(admin, instagram).status()).isEqualTo(CollectionRunStatus.PARTIAL);
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("instagram"), CollectionRunKind.MANUAL))
+				.as("Instagram's Collection Runs pause").expectNext(false).verifyComplete();
 		handles.queueFacebookTestHandleHarvest();
 
 		assertThat(manualRuns.run(admin, facebook).status())
