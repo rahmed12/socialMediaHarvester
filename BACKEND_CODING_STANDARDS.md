@@ -96,7 +96,9 @@ A request answers with the first failure in the order it moves through the serve
 
 - A test helper that more than one test uses goes in `support`, where the other tests find it.
 - A test reads a setting from its settings record.
-- Cases that share one test body are a `@ParameterizedTest`, so each passes or fails under its own name.
+- Cases that share one test body each pass or fail under their own name:
+  - Use `@ParameterizedTest` when a case changes the data. Each case then starts with clean data, and one case cannot cause a failure in a different case.
+  - `@TestFactory` is safe only when the cases read the data and do not change it: the data is set up once for the whole method. If one case changes the data, the subsequent cases get data that is not correct.
 - Reactive results through `StepVerifier`. `.block()` is acceptable in test setup and teardown only.
 - Assertions on credentials compare booleans so a failure never prints a value.
 - A BlockHound allow-list entry is a verified, narrowly scoped call (one class and method) in the single allow-list class in `support`, with a comment saying why it is safe.

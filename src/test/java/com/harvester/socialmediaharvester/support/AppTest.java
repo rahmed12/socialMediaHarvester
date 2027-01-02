@@ -16,7 +16,7 @@ import org.springframework.test.context.TestPropertySource;
 
 /**
  * Boots the app in the {@code test} profile on this run's {@link TestSchema}, with {@link TestClock} and the stubs.
- * {@link HarnessReset} puts them and the database back to the same state before every test.
+ * {@link HarnessReset} puts them and the database back to the same state before every test method.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
