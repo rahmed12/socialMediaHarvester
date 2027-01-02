@@ -15,8 +15,8 @@ import com.harvester.socialmediaharvester.model.Role;
 import reactor.core.publisher.Mono;
 
 /**
- * Resets every {@link AppTest} before each test: clock, stub, and all tables but Flyway's history and the first Admin.
- * Runs on the JUnit thread, so blocking here is fine.
+ * Resets every {@link AppTest} before each test method, once for all of a {@code @TestFactory}'s dynamic tests: clock,
+ * stub, and all tables but Flyway's history and the first Admin. Runs on the JUnit thread, so blocking here is fine.
  */
 public class HarnessReset implements TestExecutionListener {
 
