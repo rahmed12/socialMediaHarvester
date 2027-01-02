@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""What scripts/mutation-test mutates, from its arguments: writes the lines file and prints the answer.
+
+Usage: scripts/mutation-scope --lines <file> [--tests '<glob>,…' | --tests changed] [<file.java>…]
+Prints, one per line and tab-separated: "base <commit>" when diffing, "whole <file> <why>", "file <file>",
+"classes <PIT targetClasses>", "tests <PIT targetTests>". No file lines: nothing to mutate.
+Tests: scripts/mutation-scope-test
+"""
+import collections
+import os
+import subprocess
+import sys
+
+USAGE = "usage: [MUTATION_TEST_SPEEDUPS=off] scripts/mutation-test [--tests '<glob>,…' | --tests changed] [<file.java>…]"
+MAIN = "src/main/java/"
+TEST = "src/test/java/"
+CLASSES = MAIN + "*.java"
+TEST_CLASSES = TEST + "*Test.java"
+
+
+# Paths as they are, whatever core.quotePath says
+def git(*args):
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True,
+                          check=True).stdout
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(2)
+
+
+def base():
+    """Where the branch left main: one diff from it holds the committed, staged and unstaged changes."""
+    for main in ("origin/main", "main"):
+        found = subprocess.run(["git", "merge-base", "HEAD", main], capture_output=True, text=True)
+        if found.returncode == 0:
+            return found.stdout.strip()
+    fail("No merge base with origin/main or main.")
+
+
+def untracked(pathspec):
+    return git("ls-files", "--others", "--exclude-standard", "--", pathspec).splitlines()
+
+
+def changed_test_files(since, *options):
+    """The test class files changed since the base, tracked or not."""
+    return sorted(set(git("diff", "--name-only", "--no-relative", *options, since, "--", TEST_CLASSES).splitlines())
+                  | set(untracked(TEST_CLASSES)))
+
+
+def class_name(path, root):
+    return path.removeprefix(root).removesuffix(".java").replace("/", ".")
+
+
+def changed_tests(since):
+    return [class_name(path, TEST) for path in changed_test_files(since, "--find-renames", "--diff-filter=d")]
+
+
+# The diff's options its settings would otherwise change (diff.noprefix, diff.external, diff.interHunkContext, …)
+DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/",
+        "-U0", "--inter-hunk-context=0", "--find-renames", "--diff-algorithm=myers"]
+
+
+# Deleting an import, a comment or a blank line removes no behaviour
+def is_code(removed_line):
+    text = removed_line.strip()
+    return bool(text) and not text.startswith(("import ", "//", "/*", "*"))
+
+
+def changed_lines(since):
+    """({file: [line, …]}, {file, …}): the lines of each class the diff since the base adds or changes, and the
+    classes a hunk deletes code from without adding any."""
+    lines, deleted_from = collections.defaultdict(list), set()
+    path, in_hunk, adds = None, False, 0
+    for line in git(*DIFF, since, "--", CLASSES).splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif not in_hunk and line.startswith("+++ "):
+            path = None if line[4:] == "/dev/null" else line[6:]
+        elif line.startswith("@@ ") and path:
+            in_hunk = True
+            start, _, count = line.split(" ")[2][1:].partition(",")
+            adds = int(count or 1)
+            lines[path] += range(int(start), int(start) + adds)
+        elif in_hunk and line.startswith("-") and adds == 0 and is_code(line[1:]):
+            deleted_from.add(path)
+    return {path: numbers for path, numbers in lines.items() if numbers}, deleted_from
+
+
+def main_class_of(test_file, at_base):
+    """The longest <Class> of <Class>*Test that exists, or did at the base: a class the branch moved or deleted is
+    still its class, not a shorter one sharing its prefix."""
+    folder, _, test_class = test_file.removeprefix(TEST).rpartition("/")
+    test_class = test_class.removesuffix(".java")
+    for length in range(len(test_class) - 4, 0, -1):
+        candidate = f"{MAIN}{folder}{'/' if folder else ''}{test_class[:length]}.java"
+        if os.path.isfile(candidate) or candidate in at_base:
+            return candidate
+    return None
+
+
+def scope(since):
+    """([(file, line or "*")], {file: why it is mutated whole})"""
+    lines, deleted_from = changed_lines(since)
+    entries = [(path, str(number)) for path, numbers in lines.items() for number in numbers
+               if path not in deleted_from]
+    whole = {path: "code was deleted from it" for path in sorted(deleted_from)}
+    entries += [(path, "*") for path in [*whole, *untracked(CLASSES)]]
+    in_scope = {path for path, _ in entries}
+    at_base = set(git("ls-tree", "-r", "--name-only", since, "--", MAIN).splitlines())
+    tests_of = collections.defaultdict(list)
+    for test_file in changed_test_files(since, "--no-renames"):
+        main_file = main_class_of(test_file, at_base)
+        if main_file and os.path.isfile(main_file) and main_file not in in_scope:
+            tests_of[main_file].append(os.path.basename(test_file).removesuffix(".java"))
+    for main_file in sorted(tests_of):
+        whole[main_file] = "only its tests changed: " + ", ".join(tests_of[main_file])
+        entries.append((main_file, "*"))
+    return entries, whole
+
+
+def main(arguments):
+    tests, files, lines_file = "", [], None
+    while arguments:
+        argument = arguments.pop(0)
+        if argument in ("--tests", "--lines"):
+            if not arguments:
+                fail(f"{argument} needs a value")
+            if argument == "--tests":
+                tests = arguments.pop(0)
+            else:
+                lines_file = arguments.pop(0)
+        elif argument.startswith("-"):
+            fail(USAGE)
+        else:
+            files.append(argument.removeprefix("./"))
+    if lines_file is None:
+        fail("scripts/mutation-scope needs --lines <file>")
+    os.chdir(git("rev-parse", "--show-toplevel").strip())
+    since = base()
+    if tests == "changed":
+        tests = ",".join(changed_tests(since))
+        if not tests:
+            fail(f"No test classes changed since {since[:7]}: nothing to run with --tests changed.")
+
+    answer = []
+    if files:
+        for file in files:
+            if not (file.startswith(MAIN) and file.endswith(".java")):
+                fail(f"Not a class under src/main/java: {file}")
+            if not os.path.isfile(file):
+                fail(f"No such file: {file}")
+        entries, whole = [(file, "*") for file in files], {}
+    else:
+        answer.append(("base", since))
+        entries, whole = scope(since)
+        files = sorted({file for file, _ in entries})
+    with open(lines_file, "w", encoding="utf-8") as out:
+        out.writelines(f"{file} {line}\n" for file, line in entries)
+    answer += [("whole", file, why) for file, why in whole.items()]
+    answer += [("file", file) for file in files]
+    if files:
+        classes = [class_name(file, MAIN) for file in files]
+        if not tests:
+            tests = ",".join([f"{name}*Test" for name in classes] + changed_tests(since))
+        answer.append(("classes", ",".join(f"{name},{name}$*" for name in classes)))
+        answer.append(("tests", tests))
+    for row in answer:
+        print("\t".join(row))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
