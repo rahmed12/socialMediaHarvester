@@ -137,7 +137,7 @@ public class RateLimitService {
 
 	/**
 	 * Refuses a call while the reported Rate Limit is paused or at the kind's threshold; keeps every report passed on.
-	 * Platforms naming the same Rate Limit would share its reports and pause; Facebook and Instagram don't (ADR 0022).
+	 * Platforms naming the same Rate Limit share its reports and its pause.
 	 */
 	private final class ReportedRateLimitCounter implements RateLimitCounter {
 
