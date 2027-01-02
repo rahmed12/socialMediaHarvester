@@ -9,9 +9,9 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
@@ -63,46 +63,49 @@ class PostListInjectionTest {
 		viewer = signIn.asA(Role.VIEWER);
 	}
 
-	@ParameterizedTest(name = "{0}?{1}={2}")
-	@MethodSource("textFilterCases")
-	void anInjectionInATextFilterListsNoPosts(String endpoint, String filter, String payload) {
-		EntityExchangeResult<byte[]> result = viewer.get()
-				.uri(uri -> uri.path(endpoint).queryParam(filter, "{payload}")
-						.build(Map.of("handle", youTube, "payload", payload)))
-				.exchange()
-				.expectBody().returnResult();
+	@TestFactory
+	Stream<DynamicTest> anInjectionInATextFilterListsNoPosts() {
+		return cases(TEXT_FILTERS, (endpoint, filter, payload) -> () -> {
+			EntityExchangeResult<byte[]> result = viewer.get()
+					.uri(uri -> uri.path(endpoint).queryParam(filter, "{payload}")
+							.build(Map.of("handle", youTube, "payload", payload)))
+					.exchange()
+					.expectBody().returnResult();
 
-		HttpStatus status = HttpStatus.valueOf(result.getStatus().value());
-		assertThat(status).as("the payload is data: no Posts, or refused")
-				.isIn(HttpStatus.OK, HttpStatus.BAD_REQUEST);
-		if (status == HttpStatus.OK) {
-			assertThat(new String(result.getResponseBodyContent())).as("no Platform has that key").isEqualTo("[]");
-		}
-		assertPostsListIntact();
+			HttpStatus status = HttpStatus.valueOf(result.getStatus().value());
+			assertThat(status).as("the payload is data: no Posts, or refused")
+					.isIn(HttpStatus.OK, HttpStatus.BAD_REQUEST);
+			if (status == HttpStatus.OK) {
+				assertThat(new String(result.getResponseBodyContent())).as("no Platform has that key")
+						.isEqualTo("[]");
+			}
+			assertPostsListIntact();
+		});
 	}
 
-	@ParameterizedTest(name = "{0}?{1}={2}")
-	@MethodSource("otherFilterCases")
-	void anInjectionInAFilterThatIsNotTextIsABadRequest(String endpoint, String filter, String payload) {
-		viewer.get()
-				.uri(uri -> uri.path(endpoint).queryParam(filter, "{payload}")
-						.build(Map.of("handle", youTube, "payload", payload)))
-				.exchange()
-				.expectStatus().isBadRequest();
-		assertPostsListIntact();
+	@TestFactory
+	Stream<DynamicTest> anInjectionInAFilterThatIsNotTextIsABadRequest() {
+		return cases(OTHER_FILTERS, (endpoint, filter, payload) -> () -> {
+			viewer.get()
+					.uri(uri -> uri.path(endpoint).queryParam(filter, "{payload}")
+							.build(Map.of("handle", youTube, "payload", payload)))
+					.exchange()
+					.expectStatus().isBadRequest();
+			assertPostsListIntact();
+		});
 	}
 
-	static Stream<Arguments> textFilterCases() {
-		return cases(TEXT_FILTERS);
+	@FunctionalInterface
+	private interface Case {
+
+		Executable of(String endpoint, String filter, String payload);
 	}
 
-	static Stream<Arguments> otherFilterCases() {
-		return cases(OTHER_FILTERS);
-	}
-
-	private static Stream<Arguments> cases(List<String> filters) {
+	/** One dynamic test per endpoint, filter and payload, named like {@code /api/posts?sort=' OR '1'='1}. */
+	private static Stream<DynamicTest> cases(List<String> filters, Case test) {
 		return ENDPOINTS.stream().flatMap(endpoint -> filters.stream().flatMap(
-				filter -> PAYLOADS.stream().map(payload -> Arguments.of(endpoint, filter, payload))));
+				filter -> PAYLOADS.stream().map(payload -> DynamicTest.dynamicTest(
+						endpoint + "?" + filter + "=" + payload, test.of(endpoint, filter, payload)))));
 	}
 
 	/** The post table is still there, with every Post listed and the removed Handle's still hidden. */
