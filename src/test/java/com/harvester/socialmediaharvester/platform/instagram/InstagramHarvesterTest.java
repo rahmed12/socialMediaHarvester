@@ -32,6 +32,7 @@ import com.harvester.socialmediaharvester.model.HarvestRequest;
 import com.harvester.socialmediaharvester.model.HarvestedPayload;
 import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
+import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 import mockwebserver3.MockResponse;
@@ -132,7 +133,24 @@ class InstagramHarvesterTest {
 		assertThat(harvest.gone()).as("a stopped listing says nothing is gone").isEmpty();
 		assertThat(rateLimit.limitReachedReports()).isEqualTo(1);
 		assertThat(rateLimit.reportedUsages()).containsExactly(new ReportedUsage(11, 103, 40));
+		assertThat(harvest.calls()).as("the refused call counts").hasSize(3);
 		assertThat(graphApi.requestsReceived()).as("a refusal is not retried").isEqualTo(3);
+	}
+
+	@Test
+	void anotherRateLimitRefusalEndsThePartialHarvestWithoutPausingAndTheRefusedCallStillCounts() {
+		queueOurDiscoveryAccount(graphApi);
+		graphApi.enqueueRecorded("instagram/business-discovery-page-1.json");
+		MetaRateLimitRefusals.enqueue(graphApi, MetaRateLimitRefusals.INSTAGRAM_BUSINESS_USE_CASE_LIMIT);
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+
+		Harvest harvest = harvest(nbaRequest(List.of("18047712345678904")), rateLimit);
+
+		assertThat(harvest.stoppedAtRateLimit()).isTrue();
+		assertThat(harvest.posts()).hasSize(3);
+		assertThat(rateLimit.limitReachedReports()).as("a call type's Rate Limit pauses nothing").isZero();
+		assertThat(harvest.calls()).as("the refused call counts").hasSize(3);
+		assertThat(graphApi.requestsReceived()).isEqualTo(3);
 	}
 
 	@Test

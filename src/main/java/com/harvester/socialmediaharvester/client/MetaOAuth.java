@@ -88,9 +88,9 @@ public class MetaOAuth {
 			RateLimitCounter rateLimit) {
 		return Mono.fromRunnable(this::requireApp)
 				.then(Mono.defer(() -> token(Map.of("client_id", appId, "client_secret", appSecret.reveal(),
-						"redirect_uri", returnAddress.toString(), "code", code))))
+						"redirect_uri", returnAddress.toString(), "code", code), rateLimit)))
 				.flatMap(shortLived -> token(Map.of("grant_type", "fb_exchange_token", "client_id", appId,
-						"client_secret", appSecret.reveal(), "fb_exchange_token", shortLived.reveal())))
+						"client_secret", appSecret.reveal(), "fb_exchange_token", shortLived.reveal()), rateLimit))
 				.flatMap(userToken -> withEveryPermission(userToken, requiredPermissions, rateLimit)
 						.then(read("me", Map.of("fields", "id,name"), userToken, rateLimit))
 						.map(me -> new Owner(new PlatformUser(me.path("id").asString(),
@@ -132,8 +132,8 @@ public class MetaOAuth {
 	}
 
 	/**
-	 * Whether Meta still accepts this Page token: one charged {@code GET /me?fields=id}. A token Meta calls invalid
-	 * or short of a permission is not accepted; any other refusal fails with {@link PlatformCallFailedException}.
+	 * Whether Meta still accepts this Page token: one {@link MetaGraphApi#charged} {@code GET /me?fields=id}. A token
+	 * Meta calls invalid or short of a permission is not accepted; any other refusal fails.
 	 */
 	public Mono<Boolean> stillAccepts(Secret pageToken, RateLimitCounter rateLimit) {
 		return graph.charged(rateLimit, () -> graph.get("me", Map.of("fields", "id"), pageToken))
@@ -160,8 +160,8 @@ public class MetaOAuth {
 		});
 	}
 
-	private Mono<Secret> token(Map<String, String> form) {
-		return graph.requestToken(form)
+	private Mono<Secret> token(Map<String, String> form, RateLimitCounter rateLimit) {
+		return graph.charged(rateLimit, () -> graph.requestToken(form))
 				.flatMap(this::body)
 				.map(answer -> answer.path("access_token").asString(null))
 				.filter(MetaOAuth::isSet)

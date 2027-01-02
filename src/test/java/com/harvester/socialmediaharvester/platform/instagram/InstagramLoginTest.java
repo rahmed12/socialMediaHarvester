@@ -18,17 +18,22 @@ import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.harvester.socialmediaharvester.client.PlatformLogin;
 import com.harvester.socialmediaharvester.exception.MissingPermissionsException;
 import com.harvester.socialmediaharvester.exception.PlatformCallFailedException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.GrantableAccount;
 import com.harvester.socialmediaharvester.model.PlatformGrant;
 import com.harvester.socialmediaharvester.model.PlatformUser;
+import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.model.Secret;
 import com.harvester.socialmediaharvester.support.FakeRateLimitCounter;
+import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 
 import mockwebserver3.RecordedRequest;
@@ -194,13 +199,81 @@ class InstagramLoginTest {
 		StepVerifier.create(login.stillAccepts(new Secret(NBA_PAGE_TOKEN), FakeRateLimitCounter.unlimited()))
 				.expectNext(false).verifyComplete();
 
-		meta.enqueueRecorded("instagram/error-application-request-limit.json", 403, Map.of());
+		meta.enqueueRecorded("meta/error-code-expired.json", 400, Map.of());
 		StepVerifier.create(login.stillAccepts(new Secret(NBA_PAGE_TOKEN), FakeRateLimitCounter.unlimited()))
 				.expectErrorSatisfies(failure -> {
 					assertThat(failure).isInstanceOf(PlatformCallFailedException.class);
 					assertThat(String.valueOf(failure.getMessage()).contains(NBA_PAGE_TOKEN)).isFalse();
 				})
 				.verify();
+	}
+
+	@Test
+	void checkingAKeptTokenMetaRefusesForItsAppRateLimitSaysTheRateLimitIsReachedAndPausesIt() {
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+		MetaRateLimitRefusals.enqueue(meta, MetaRateLimitRefusals.APPLICATION_REQUEST_LIMIT);
+
+		StepVerifier.create(login.stillAccepts(new Secret(NBA_PAGE_TOKEN), rateLimit))
+				.expectError(PlatformRateLimitReachedException.class)
+				.verify();
+
+		assertThat(rateLimit.limitReachedReports()).isEqualTo(1);
+	}
+
+	@ParameterizedTest(name = "refused at call {0}")
+	@ValueSource(ints = { 1, 2, 3, 4, 5 })
+	void aLoginMetaRefusesForItsAppRateLimitAtAnyCallSaysTheRateLimitIsReachedAndPausesIt(int refusedCall) {
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+		queueAGrantRefusedAt(refusedCall, MetaRateLimitRefusals.APPLICATION_REQUEST_LIMIT);
+
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, rateLimit))
+				.expectError(PlatformRateLimitReachedException.class)
+				.verify();
+
+		assertThat(rateLimit.limitReachedReports()).isEqualTo(1);
+		assertThat(rateLimit.charged()).as("every call up to the refused one is charged").hasSize(refusedCall);
+		assertThat(meta.requestsReceived()).as("no call after the refusal").isEqualTo(refusedCall);
+	}
+
+	@ParameterizedTest(name = "code {0}")
+	@ValueSource(ints = { MetaRateLimitRefusals.USER_REQUEST_LIMIT,
+		MetaRateLimitRefusals.INSTAGRAM_BUSINESS_USE_CASE_LIMIT })
+	void aLoginMetaRefusesForAnotherRateLimitSaysTheRateLimitIsReachedWithoutPausingIt(int code) {
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+		queueAGrantRefusedAt(1, code);
+
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, rateLimit))
+				.expectError(PlatformRateLimitReachedException.class)
+				.verify();
+
+		assertThat(rateLimit.limitReachedReports()).isZero();
+	}
+
+	@Test
+	void theCodeExchangesAreChargedAndPassMetasReportedUsageOn() {
+		FakeRateLimitCounter rateLimit = FakeRateLimitCounter.unlimited();
+		meta.enqueueRecorded("meta/oauth-access-token.json", 200,
+				Map.of("X-App-Usage", "{\"call_count\":2,\"total_time\":3,\"total_cputime\":1}"));
+		meta.enqueueRecorded("meta/oauth-long-lived-token.json", 200,
+				Map.of("X-App-Usage", "{\"call_count\":4,\"total_time\":5,\"total_cputime\":2}"));
+		meta.enqueueRecorded("meta/permissions-instagram-granted.json");
+		meta.enqueueRecorded("meta/me.json");
+		meta.enqueueRecorded("instagram/me-accounts-with-instagram.json");
+
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, rateLimit))
+				.expectNextCount(1).verifyComplete();
+
+		assertThat(rateLimit.charged()).as("both exchanges, the permissions, me and the Pages").hasSize(5);
+		assertThat(rateLimit.reportedUsages()).containsExactly(new ReportedUsage(2, 3, 1), new ReportedUsage(4, 5, 2));
+	}
+
+	@Test
+	void aLoginTheCounterHasNoRoomForMakesNoCall() {
+		StepVerifier.create(login.finish("code-from-meta", RETURN_ADDRESS, FakeRateLimitCounter.allowing(0)))
+				.expectError(PlatformRateLimitReachedException.class)
+				.verify();
+
+		assertThat(meta.requestsReceived()).isZero();
 	}
 
 	@Test
@@ -224,6 +297,14 @@ class InstagramLoginTest {
 	void theLoginSettingsNeverShowTheAppSecret() {
 		assertThat(InstagramHarvesterContractTest.settingsFor(meta.baseUrl(), "token").toString().contains(APP_SECRET))
 				.isFalse();
+	}
+
+	/** The five calls of a granted login, Meta refusing call {@code refusedCall} with this Rate Limit code. */
+	private void queueAGrantRefusedAt(int refusedCall, int code) {
+		List<String> grant = List.of("meta/oauth-access-token.json", "meta/oauth-long-lived-token.json",
+				"meta/permissions-instagram-granted.json", "meta/me.json", "instagram/me-accounts-with-instagram.json");
+		grant.subList(0, refusedCall - 1).forEach(meta::enqueueRecorded);
+		MetaRateLimitRefusals.enqueue(meta, code);
 	}
 
 	private void queueAGrantWith(String permissions) {

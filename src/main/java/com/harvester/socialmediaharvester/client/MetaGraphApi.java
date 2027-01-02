@@ -48,7 +48,9 @@ public class MetaGraphApi {
 	/** The variable holding the Meta app secret. */
 	public static final String APP_SECRET_VARIABLE = "PLATFORM_SEC_FB_APP_SECRET";
 
-	private static final int CALL_COST = 1;
+	/** Meta reports its Rate Limit as usage rather than counting units, so each call is charged as one. */
+	public static final int CALL_COST = 1;
+
 	private static final String APP_USAGE_HEADER = "X-App-Usage";
 	private static final String BUSINESS_USAGE_HEADER = "X-Business-Use-Case-Usage";
 	private static final String HMAC = "HmacSHA256";
@@ -80,15 +82,27 @@ public class MetaGraphApi {
 	}
 
 	/**
-	 * Makes {@code call} once {@code rateLimit} allows it, else fails with {@link PlatformRateLimitReachedException}.
-	 * Charged as one call, since Meta reports its Rate Limit as usage rather than counting units.
+	 * Makes {@code call} once {@code rateLimit} allows it and passes Meta's usage on; fails with
+	 * {@link PlatformRateLimitReachedException} on any Rate Limit refusal, and only code 4 also pauses runs.
 	 */
 	public Mono<Answer> charged(RateLimitCounter rateLimit, Supplier<Mono<Answer>> call) {
 		return rateLimit.charge(CALL_COST)
-				.flatMap(allowed -> allowed ? call.get()
-						: Mono.error(new PlatformRateLimitReachedException(platformName)))
-				.flatMap(answer -> answer.usage() == null ? Mono.just(answer)
-						: rateLimit.reportUsage(answer.usage()).thenReturn(answer));
+				.flatMap(allowed -> allowed ? call.get() : Mono.error(this::rateLimitReached))
+				.flatMap(answer -> reported(answer, rateLimit));
+	}
+
+	private Mono<Answer> reported(Answer answer, RateLimitCounter rateLimit) {
+		Mono<Void> usage = answer.usage() == null ? Mono.empty() : rateLimit.reportUsage(answer.usage());
+		if (!answer.refused() || !answer.error().isRateLimit()) {
+			return usage.thenReturn(answer);
+		}
+		Mono<Void> pause = answer.error().isApplicationRequestLimit() ? rateLimit.reportLimitReached()
+				: Mono.empty();
+		return usage.then(pause).then(Mono.error(this::rateLimitReached));
+	}
+
+	private PlatformRateLimitReachedException rateLimitReached() {
+		return new PlatformRateLimitReachedException(platformName);
 	}
 
 	/** A time as Meta writes it, such as {@code 2025-12-31T22:15:00+0000}, or empty when it isn't one. */

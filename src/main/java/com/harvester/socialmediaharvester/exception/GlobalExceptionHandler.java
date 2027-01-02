@@ -307,7 +307,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	private ProblemDetail rateLimitReachedProblem(PlatformRateLimitReachedException failure,
 			ServerWebExchange exchange) {
 		return problems.build(HttpStatus.SERVICE_UNAVAILABLE,
-				failure.platformName() + "'s Rate Limit for today is used up; try again after it resets", exchange);
+				failure.platformName() + "'s Rate Limit is used up; try again after it resets", exchange);
 	}
 
 	private Mono<ResponseEntity<Object>> withDetail(Exception failure, HttpStatus status, String detail,

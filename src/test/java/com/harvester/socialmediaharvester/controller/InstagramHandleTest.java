@@ -9,6 +9,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -16,14 +18,20 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.ManualRuns;
+import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 import com.harvester.socialmediaharvester.support.TestClock;
+
+import reactor.test.StepVerifier;
 
 /**
  * Instagram Handles through Business Discovery, end to end: adding one, a Manual Run normalizing its Posts, Meta's
@@ -52,6 +60,12 @@ class InstagramHandleTest {
 
 	@Autowired
 	InstagramSettings instagramSettings;
+
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
 
 	@Test
 	void anAdminAddsAnInstagramHandleFoundThroughBusinessDiscovery() {
@@ -191,6 +205,36 @@ class InstagramHandleTest {
 		queueTheNbaPages(Map.of());
 		assertThat(scheduler.wakeUp()).singleElement()
 				.satisfies(run -> assertThat(run.status()).isEqualTo(CollectionRunStatus.COMPLETED));
+	}
+
+	@Test
+	void aLookupMetaRefusesForItsAppRateLimitSaysTheRateLimitIsUsedUpAndPausesRuns() {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "NBA");
+		MetaRateLimitRefusals.enqueue(platformApi, MetaRateLimitRefusals.APPLICATION_REQUEST_LIMIT);
+
+		addHandle(admin, brand, "@nba").expectStatus().isEqualTo(503)
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("Instagram's Rate Limit is used up; try again after it resets");
+
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("instagram"), CollectionRunKind.MANUAL))
+				.as("Instagram's Collection Runs pause").expectNext(false).verifyComplete();
+	}
+
+	@ParameterizedTest(name = "code {0}")
+	@ValueSource(ints = { MetaRateLimitRefusals.USER_REQUEST_LIMIT,
+		MetaRateLimitRefusals.INSTAGRAM_BUSINESS_USE_CASE_LIMIT })
+	void aLookupMetaRefusesForAnotherRateLimitSaysTheRateLimitIsUsedUpWithoutPausingRuns(int code) {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "NBA");
+		MetaRateLimitRefusals.enqueue(platformApi, code);
+
+		addHandle(admin, brand, "@nba").expectStatus().isEqualTo(503)
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("Instagram's Rate Limit is used up; try again after it resets");
+
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("instagram"), CollectionRunKind.MANUAL))
+				.as("Instagram's Collection Runs go on").expectNext(true).verifyComplete();
 	}
 
 	private long nbaHandle(WebTestClient admin) {

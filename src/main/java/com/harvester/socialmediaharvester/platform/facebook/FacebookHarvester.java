@@ -21,6 +21,7 @@ import com.harvester.socialmediaharvester.client.PlatformHarvester;
 import com.harvester.socialmediaharvester.client.RateLimitCounter;
 import com.harvester.socialmediaharvester.exception.AuthorizationRejectedException;
 import com.harvester.socialmediaharvester.exception.PlatformAccountNotFoundException;
+import com.harvester.socialmediaharvester.exception.PlatformRateLimitReachedException;
 import com.harvester.socialmediaharvester.model.CallCost;
 import com.harvester.socialmediaharvester.model.DataLabel;
 import com.harvester.socialmediaharvester.model.Harvest;
@@ -39,9 +40,6 @@ import tools.jackson.databind.JsonNode;
 class FacebookHarvester implements PlatformHarvester {
 
 	private static final Logger log = LoggerFactory.getLogger(FacebookHarvester.class);
-
-	/** Meta's Rate Limit is reported, not counted in units; each call is charged as one. */
-	static final int CALL_COST = 1;
 
 	private final FacebookGraphApi api;
 	private final boolean publicPagesEnabled;
@@ -212,34 +210,19 @@ class FacebookHarvester implements PlatformHarvester {
 		}
 
 		/**
-		 * Makes the call if the Rate Limit allows it and passes Meta's reported usage on. Once refused, by the counter
-		 * or by Meta, makes no more calls and stays empty; any other answer is the caller's to read.
+		 * Makes the call as {@link MetaGraphApi#charged} says. Once the Rate Limit is reached, makes no more calls and
+		 * stays empty, for a partial Harvest; any other answer is the caller's to read.
 		 */
 		Mono<Answer> answer(String endpoint, Supplier<Mono<Answer>> request) {
-			return Mono.defer(() -> {
-				if (stoppedAtRateLimit) {
-					return Mono.empty();
-				}
-				return rateLimit.charge(CALL_COST)
-						.flatMap(allowed -> {
-							if (!allowed) {
-								stoppedAtRateLimit = true;
-								return Mono.empty();
-							}
-							calls.add(new CallCost(endpoint, CALL_COST));
-							return request.get().flatMap(this::reported);
-						});
-			});
-		}
-
-		private Mono<Answer> reported(Answer answer) {
-			Mono<Void> reported = answer.usage() == null ? Mono.empty() : rateLimit.reportUsage(answer.usage());
-			if (!answer.refused() || !answer.error().isRateLimit()) {
-				return reported.thenReturn(answer);
-			}
-			stoppedAtRateLimit = true;
-			return reported.then(answer.error().isApplicationRequestLimit() ? rateLimit.reportLimitReached()
-					: Mono.empty()).then(Mono.empty());
+			return Mono.defer(() -> stoppedAtRateLimit ? Mono.<Answer>empty()
+					: api.graph().charged(rateLimit, () -> {
+						calls.add(new CallCost(endpoint, MetaGraphApi.CALL_COST));
+						return request.get();
+					}))
+					.onErrorResume(PlatformRateLimitReachedException.class, reached -> {
+						stoppedAtRateLimit = true;
+						return Mono.empty();
+					});
 		}
 
 		Mono<JsonNode> read(Answer answer) {

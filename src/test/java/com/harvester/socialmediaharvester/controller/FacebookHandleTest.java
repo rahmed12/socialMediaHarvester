@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -18,13 +19,17 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.harvester.socialmediaharvester.model.CollectionRun;
+import com.harvester.socialmediaharvester.model.CollectionRunKind;
 import com.harvester.socialmediaharvester.model.CollectionRunStatus;
 import com.harvester.socialmediaharvester.model.Role;
 import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
+import com.harvester.socialmediaharvester.service.PlatformRegistry;
+import com.harvester.socialmediaharvester.service.RateLimitService;
 import com.harvester.socialmediaharvester.support.AppTest;
 import com.harvester.socialmediaharvester.support.CollectedRows;
 import com.harvester.socialmediaharvester.support.Handles;
 import com.harvester.socialmediaharvester.support.ManualRuns;
+import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
 import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
@@ -62,6 +67,12 @@ class FacebookHandleTest {
 
 	@Autowired
 	FacebookSettings facebookSettings;
+
+	@Autowired
+	RateLimitService rateLimits;
+
+	@Autowired
+	PlatformRegistry platforms;
 
 	@Test
 	void anAdminAddsOurOwnTestPage() {
@@ -165,6 +176,36 @@ class FacebookHandleTest {
 				.isEmpty();
 		assertThat(platformApi.requestsReceived()).as("no Facebook call while Meta's Rate Limit is paused")
 				.isEqualTo(requestsBefore);
+	}
+
+	@Test
+	void aLookupMetaRefusesForItsAppRateLimitSaysTheRateLimitIsUsedUpAndPausesRuns() {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "NBA");
+		MetaRateLimitRefusals.enqueue(platformApi, MetaRateLimitRefusals.APPLICATION_REQUEST_LIMIT);
+
+		addHandle(admin, brand, "@harvestertestpage").expectStatus().isEqualTo(503)
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("Facebook's Rate Limit is used up; try again after it resets");
+
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("facebook"), CollectionRunKind.MANUAL))
+				.as("Facebook's Collection Runs pause").expectNext(false).verifyComplete();
+	}
+
+	@ParameterizedTest(name = "code {0}")
+	@ValueSource(ints = { MetaRateLimitRefusals.USER_REQUEST_LIMIT,
+		MetaRateLimitRefusals.INSTAGRAM_BUSINESS_USE_CASE_LIMIT })
+	void aLookupMetaRefusesForAnotherRateLimitSaysTheRateLimitIsUsedUpWithoutPausingRuns(int code) {
+		WebTestClient admin = admin();
+		long brand = addBrand(admin, "NBA");
+		MetaRateLimitRefusals.enqueue(platformApi, code);
+
+		addHandle(admin, brand, "@harvestertestpage").expectStatus().isEqualTo(503)
+				.expectBody()
+				.jsonPath("$.detail").isEqualTo("Facebook's Rate Limit is used up; try again after it resets");
+
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("facebook"), CollectionRunKind.MANUAL))
+				.as("Facebook's Collection Runs go on").expectNext(true).verifyComplete();
 	}
 
 	@ParameterizedTest
