@@ -61,8 +61,8 @@ DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
         "-U0", "--inter-hunk-context=0", "--find-renames", "--diff-algorithm=myers"]
 
 
-def counts(removed_line):
-    """Whether deleting this line can remove behaviour: imports, comments and blank lines can't."""
+# Deleting an import, a comment or a blank line removes no behaviour
+def is_code(removed_line):
     text = removed_line.strip()
     return bool(text) and not text.startswith(("import ", "//", "/*", "*"))
 
@@ -82,7 +82,7 @@ def changed_lines(since):
             start, _, count = line.split(" ")[2][1:].partition(",")
             adds = int(count or 1)
             lines[path] += range(int(start), int(start) + adds)
-        elif in_hunk and line.startswith("-") and adds == 0 and counts(line[1:]):
+        elif in_hunk and line.startswith("-") and adds == 0 and is_code(line[1:]):
             deleted_from.add(path)
     return {path: numbers for path, numbers in lines.items() if numbers}, deleted_from
 
@@ -105,16 +105,13 @@ def scope(since):
     entries = [(path, str(number)) for path, numbers in lines.items() for number in numbers
                if path not in deleted_from]
     whole = {path: "code was deleted from it" for path in sorted(deleted_from)}
-    entries += [(path, "*") for path in whole]
-    lines.update({path: ["*"] for path in whole})
-    for path in untracked(CLASSES):
-        entries.append((path, "*"))
-        lines[path] = ["*"]
+    entries += [(path, "*") for path in [*whole, *untracked(CLASSES)]]
+    in_scope = {path for path, _ in entries}
     at_base = set(git("ls-tree", "-r", "--name-only", since, "--", MAIN).splitlines())
     tests_of = collections.defaultdict(list)
     for test_file in changed_test_files(since, "--no-renames"):
         main_file = main_class_of(test_file, at_base)
-        if main_file and os.path.isfile(main_file) and main_file not in lines:
+        if main_file and os.path.isfile(main_file) and main_file not in in_scope:
             tests_of[main_file].append(os.path.basename(test_file).removesuffix(".java"))
     for main_file in sorted(tests_of):
         whole[main_file] = "only its tests changed: " + ", ".join(tests_of[main_file])

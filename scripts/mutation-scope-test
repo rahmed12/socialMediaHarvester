@@ -40,6 +40,10 @@ WHY_DELETED = "code was deleted from it"
 WHY_TESTS = "only its tests changed: "
 
 
+def empty_class(name):
+    return f"package com.example;\n\nclass {name} {{\n}}\n"
+
+
 def line_of(text, source=GUARDED_SOURCE):
     return source.split("\n").index(text) + 1
 
@@ -73,7 +77,7 @@ class MutationScopeTest(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.write(GUARDED, GUARDED_SOURCE)
         self.write(OTHER, OTHER_SOURCE)
-        self.write(GUARDED_TEST, "package com.example;\n\nclass GuardedTest {\n}\n")
+        self.write(GUARDED_TEST, empty_class("GuardedTest"))
         self.commit("main")
         self.git("checkout", "-q", "-b", "branch")
 
@@ -90,6 +94,15 @@ class MutationScopeTest(unittest.TestCase):
             text = file.read()
         self.assertIn(old, text)
         self.write(path, text.replace(old, new, 1))
+
+    def change_guarded_test(self):
+        self.edit(GUARDED_TEST, "{\n}", "{\n    // more\n}")
+
+    def move_guarded(self):
+        moved = PACKAGE + "kept/Guarded.java"
+        os.makedirs(os.path.dirname(os.path.join(self.repo, moved)))
+        os.rename(os.path.join(self.repo, GUARDED), os.path.join(self.repo, moved))
+        return moved
 
     def commit(self, message):
         self.git("add", "-A")
@@ -135,14 +148,14 @@ class MutationScopeTest(unittest.TestCase):
 
     def test_an_untracked_class_is_mutated_whole(self):
         added = PACKAGE + "Added.java"
-        self.write(added, "package com.example;\n\nclass Added {\n}\n")
+        self.write(added, empty_class("Added"))
         answer = self.scope()
         self.assertEqual(answer.lines, [f"{added} *"])
         self.assertEqual(answer.files, [added])
 
     def test_a_class_whose_tests_alone_changed_is_mutated_whole_and_says_which_tests(self):
-        self.edit(GUARDED_TEST, "{\n}", "{\n    // more\n}")
-        self.write(TESTS + "GuardedAddedTest.java", "package com.example;\n\nclass GuardedAddedTest {\n}\n")
+        self.change_guarded_test()
+        self.write(TESTS + "GuardedAddedTest.java", empty_class("GuardedAddedTest"))
         answer = self.scope()
         self.assertEqual(answer.lines, [f"{GUARDED} *"])
         self.assertEqual(answer.whole, {GUARDED: WHY_TESTS + "GuardedAddedTest, GuardedTest"})
@@ -150,10 +163,10 @@ class MutationScopeTest(unittest.TestCase):
                          "com.example.Guarded*Test,com.example.GuardedAddedTest,com.example.GuardedTest")
 
     def test_a_test_maps_to_the_longest_class_named_at_its_start(self):
-        self.write(PACKAGE + "GuardedOther.java", "package com.example;\n\nclass GuardedOther {\n}\n")
+        self.write(PACKAGE + "GuardedOther.java", empty_class("GuardedOther"))
         self.commit("GuardedOther")
         self.git("update-ref", "refs/heads/main", "HEAD")
-        self.write(TESTS + "GuardedOtherTest.java", "package com.example;\n\nclass GuardedOtherTest {\n}\n")
+        self.write(TESTS + "GuardedOtherTest.java", empty_class("GuardedOtherTest"))
         self.assertEqual(self.scope().whole, {PACKAGE + "GuardedOther.java": WHY_TESTS + "GuardedOtherTest"})
 
     def test_a_deleted_test_mutates_its_class_whole_and_runs_no_deleted_test(self):
@@ -164,7 +177,7 @@ class MutationScopeTest(unittest.TestCase):
 
     def test_a_class_with_changed_lines_and_tests_is_mutated_on_its_changed_lines(self):
         self.edit(GUARDED, "return amount;", "return -amount;")
-        self.edit(GUARDED_TEST, "{\n}", "{\n    // more\n}")
+        self.change_guarded_test()
         answer = self.scope()
         self.assertEqual(answer.lines, [f"{GUARDED} {line_of('        return amount;')}"])
         self.assertEqual(answer.whole, {})
@@ -194,7 +207,7 @@ class MutationScopeTest(unittest.TestCase):
         self.assertEqual(answer.exit_code, 2)
         self.assertEqual(answer.stderr, "No test classes changed since "
                          f"{self.git('rev-parse', '--short=7', 'main').strip()}: nothing to run with --tests changed.\n")
-        self.edit(GUARDED_TEST, "{\n}", "{\n    // more\n}")
+        self.change_guarded_test()
         self.assertEqual(self.scope("--tests", "changed", OTHER).one("tests"), "com.example.GuardedTest")
 
     def test_an_unknown_option_prints_the_usage(self):
@@ -208,9 +221,7 @@ class MutationScopeTest(unittest.TestCase):
         self.assertEqual((answer.files, answer.lines, answer.whole), ([], [], {}))
 
     def test_a_moved_class_is_mutated_on_its_changed_lines_at_its_new_path(self):
-        moved = "src/main/java/com/example/kept/Guarded.java"
-        os.makedirs(os.path.dirname(os.path.join(self.repo, moved)))
-        os.rename(os.path.join(self.repo, GUARDED), os.path.join(self.repo, moved))
+        moved = self.move_guarded()
         self.edit(moved, "return amount;", "return -amount;")
         self.git("add", "-A")
         answer = self.scope()
@@ -233,7 +244,7 @@ class MutationScopeTest(unittest.TestCase):
 
     def test_a_deletion_mutates_the_class_whole_also_when_its_tests_changed(self):
         self.edit(GUARDED, GUARD, "")
-        self.edit(GUARDED_TEST, "{\n}", "{\n    // more\n}")
+        self.change_guarded_test()
         self.assertEqual(self.scope().whole, {GUARDED: WHY_DELETED})
 
     def test_deleted_imports_comments_and_blank_lines_dont_count(self):
@@ -245,9 +256,7 @@ class MutationScopeTest(unittest.TestCase):
         self.assertEqual((answer.files, answer.lines, answer.whole), ([], [], {}))
 
     def test_code_deleted_from_a_moved_class_mutates_it_whole_at_its_new_path(self):
-        moved = "src/main/java/com/example/kept/Guarded.java"
-        os.makedirs(os.path.dirname(os.path.join(self.repo, moved)))
-        os.rename(os.path.join(self.repo, GUARDED), os.path.join(self.repo, moved))
+        moved = self.move_guarded()
         self.edit(moved, GUARD, "")
         self.git("add", "-A")
         answer = self.scope()
@@ -259,7 +268,7 @@ class MutationScopeTest(unittest.TestCase):
         self.edit(GUARDED, "import java.util.List;\n", "")
         self.edit(OTHER, "    int one() {\n", "    int one() {\n        int unused = 0;\n")
         self.edit(OTHER, "return 1;", "return 2;")
-        self.write(TESTS + "OtherTest.java", "package com.example;\n\nclass OtherTest {\n}\n")
+        self.write(TESTS + "OtherTest.java", empty_class("OtherTest"))
         self.commit("changes")
         self.git("mv", TESTS + "OtherTest.java", TESTS + "OtherMovedTest.java")
         expected = self.scope()
