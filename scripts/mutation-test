@@ -31,7 +31,7 @@ answer=$(scripts/mutation-scope --lines "$lines" "$@")
 base='' classes='' tests='' files=()
 while IFS=$'\t' read -r key value why; do
 	case $key in
-	base) base=$value ;;
+	base) base=$value; echo "Diffing against ${base:0:7}." ;;
 	whole) echo "Mutating whole: $value ($why)" ;;
 	file) files+=("$value") ;;
 	classes) classes=$value ;;
@@ -44,7 +44,6 @@ if [ ${#files[@]} -eq 0 ]; then
 		"mutate. Name the files to mutate whole ones."
 	exit 0
 fi
-[ -z "$base" ] || echo "Diffed against ${base:0:7}."
 echo "Mutating: ${files[*]}"
 echo "Tests: $tests"
 
