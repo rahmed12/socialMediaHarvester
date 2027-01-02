@@ -17,9 +17,7 @@ name: Agent — Implement A Ticket
 # WHAT IT DOES
 #   Checks the repo out, gives an agent the ticket and the repo's own
 #   verification checks, and opens a DRAFT pull request with whatever the
-#   agent committed, carrying the ticket's `points:<N>` label. Commits whose
-#   last one has no pass of the full check, `scripts/verify-branch`, are not
-#   pushed, and the ticket stops at `needs-a-human`.
+#   agent committed, carrying the ticket's `points:<N>` label.
 #
 #   A spec's ticket is built the same way, but from the latest commit of the
 #   spec's branch, agent/spec-<n>, and into it. The run's last job starts the

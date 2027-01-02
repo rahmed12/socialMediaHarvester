@@ -27,4 +27,5 @@ runs:
         BASE: ${{ inputs.base }}
         # Not timeout-minutes on the caller's step: that leaves no result, and what the check started still running.
         LIMIT_MINUTES: "20"
-      run: '"$GITHUB_ACTION_PATH/find-or-run-check" "$BASE" "$((LIMIT_MINUTES * 60))"'
+      run: |
+        "$GITHUB_ACTION_PATH/find-or-run-check" "$BASE" "$((LIMIT_MINUTES * 60))"

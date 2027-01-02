@@ -6,6 +6,8 @@ set -uo pipefail
 base="$1" limit="$2"
 TIMED_OUT=137
 SECONDS_TO_END=10
+# It goes into a job output and a comment, and without a verdict it is all the check printed
+LONGEST_ANSWER=500
 
 # Read once: what the agent left running may still commit, and the push job then sees that the last commit differs.
 commit="$(git rev-parse HEAD)"
@@ -72,7 +74,7 @@ answer() {
   said="$(tail -n 1 "$output")"
   [[ "$said" == "verify-branch: "* ]] || said="$(< "$output")"
   said="$(tr '[:cntrl:]' ' ' <<< "$said")"
-  said="${said:0:500}"
+  said="${said:0:LONGEST_ANSWER}"
   echo "${said% }"
 }
 

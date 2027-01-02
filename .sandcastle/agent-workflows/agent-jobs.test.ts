@@ -280,6 +280,24 @@ ${input}`;
   assert.deepEqual(uncheckedCommits(workflow.replace(input, "")), ["no push takes the full check's result from build"]);
 });
 
+const MINUTES_FOR_THE_REST = 10;
+
+/** The minutes a job whose agent commits needs: the agent's longest command, the full check after it, and the rest. */
+function minutesNeeded(): number {
+  const agent = readFileSync(new URL("shared/common.ts", import.meta.url), "utf8");
+  const action = readFileSync(new URL("../actions/find-or-run-check/action.yml", workflows), "utf8");
+  const longestCommand = Number(/BASH_MAX_TIMEOUT_MS: "(\d+)"/.exec(agent)?.[1]) / 60_000;
+  const fullCheck = Number(/LIMIT_MINUTES: "(\d+)"/.exec(action)?.[1]);
+  return longestCommand + fullCheck + MINUTES_FOR_THE_REST;
+}
+
+/** The jobs whose agent commits that could be cut off before the hand-over, which loses what the agent wrote. */
+const tooShort = (workflow: string, needed: number): string[] =>
+  committing(parsed(workflow).jobs).flatMap((job) => {
+    const limit = Number(/: (\d+)/.exec(sections(job.lines.slice(1), 4).get("timeout-minutes")?.[0] ?? "")?.[1]);
+    return limit >= needed ? [] : [`${job.name} has ${limit} minutes and needs ${needed}`];
+  });
+
 const agentWorkflows = readdirSync(workflows).filter((file) => /^agent-.*\.ya?ml$/.test(file));
 
 /**
@@ -312,6 +330,9 @@ for (const file of agentWorkflows) {
     });
     test(`${file}: has the full check run on every commit an agent hands over`, () => {
       assert.deepEqual(uncheckedCommits(workflow), []);
+    });
+    test(`${file}: a job whose agent commits has time for its longest command and the full check after it`, () => {
+      assert.deepEqual(tooShort(workflow, minutesNeeded()), []);
     });
     test(`${file}: gives its agent script every variable the script requires`, () => {
       const steps = scriptSteps(workflow);

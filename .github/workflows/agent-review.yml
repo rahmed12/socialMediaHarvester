@@ -312,8 +312,8 @@ jobs:
   review:
     needs: claim
     runs-on: ubuntu-24.04
-    # One command of the agent may take 45 minutes (shared/common.ts) and the full check after it 20, plus ten for the
-    # rest. This workflow's limits together stay under RUN_LIMIT (decide/run-state.ts).
+    # Cut off here, the review loses its verdict: agent-jobs.test.ts checks that its longest command and the full check
+    # after it fit. This workflow's limits together stay under RUN_LIMIT (decide/run-state.ts).
     timeout-minutes: 75
 
     permissions:

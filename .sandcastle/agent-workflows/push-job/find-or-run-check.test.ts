@@ -4,15 +4,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { CheckResult } from "../decide/push.ts";
+import { stepScript } from "../workflow-step.ts";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const script = join(repository, ".github/actions/find-or-run-check/find-or-run-check");
+const ACTION = "../actions/find-or-run-check/action.yml";
 const PLENTY_SECONDS = 60;
 
 const STAND_INS = {
@@ -119,7 +121,7 @@ function checkout(t: Test) {
       assert.equal((await self.verify("--background", ...of)).status, 0);
       await self.until(() => self.builds() > before, "the agent's build to start");
     },
-    /** The step, as the action runs it. */
+    /** The step's script, with a limit shorter than the action's whole minutes. */
     async step(limitSeconds = PLENTY_SECONDS) {
       const { status, log } = await run(repo, script, base, String(limitSeconds));
       assert.equal(status, 0, log);
@@ -161,6 +163,23 @@ function isRunning(pid: number): boolean {
     return false;
   }
 }
+
+test("the action gives the script its base and its limit in seconds, and passes its result on", (t) => {
+  const standIn = mkdtempSync(join(tmpdir(), "find-or-run-check-action-"));
+  t.after(() => rmSync(standIn, { recursive: true, force: true }));
+  writeFileSync(join(standIn, "find-or-run-check"), "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
+
+  const given = execFileSync("bash", ["-c", stepScript(ACTION, "Find or run the full check")], {
+    env: { PATH: process.env.PATH, GITHUB_ACTION_PATH: standIn, BASE: "the-base", LIMIT_MINUTES: "3" },
+    encoding: "utf8",
+  });
+  assert.equal(given, "the-base\n180\n");
+
+  const action = readFileSync(join(repository, ".github/workflows", ACTION), "utf8");
+  const id = /^ {6}id: (\S+)$/m.exec(action)?.[1];
+  const passedOn = /^outputs:\n {2}(\S+):\n {4}description: .*\n {4}value: (.*)$/m.exec(action)?.slice(1);
+  assert.deepEqual(passedOn, ["check-result", `\${{ steps.${id}.outputs.check-result }}`]);
+});
 
 test("checks nothing when the agent made no commits", async (t) => {
   const c = checkout(t);
@@ -330,6 +349,17 @@ test("says why the workflow's own check could not start", async (t) => {
   assert.match(result?.answer ?? "", /^Uncommitted changes, .* pom\.xml$/);
 });
 
+test("cuts a long reason off, since it goes into a comment", async (t) => {
+  const c = checkout(t);
+  c.commit("the agent's");
+  for (const i of [1, 2, 3]) writeFileSync(join(c.repo, "src", "x".repeat(200) + i), "uncommitted");
+
+  const { result } = await c.step();
+
+  assert.match(result?.answer ?? "", /^Uncommitted changes, /);
+  assert.equal(result?.answer.length, 500);
+});
+
 test("stops an agent's check that does not end in time, and runs none of its own", async (t) => {
   const c = checkout(t);
   const last = c.commit("the agent's");
@@ -356,9 +386,9 @@ test("gives its own check only the time the wait left, and stops all of it, lett
   const { result } = await step;
 
   assert.ok(workflowsBuild - started < 6000, "the workflow's check started after the time was up");
-  assert.ok(Date.now() - started < 6000 + 14_000, "it went on after the time was up");
+  const toldToStop = statSync(join(c.gates, "server-stopped")).mtimeMs;
+  assert.ok(toldToStop - started < 6000 + 2000, "it went on after the time was up");
   assert.deepEqual(c.running(), []);
-  assert.ok(existsSync(join(c.gates, "server-stopped")));
   assert.deepEqual([result?.commit, result?.passed, result?.ranBy], [last, false, "workflow"]);
   assert.match(result?.answer ?? "", /^Stopped: it had not ended after /);
 });
