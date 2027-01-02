@@ -14,7 +14,7 @@ import io.r2dbc.spi.Readable;
 import reactor.core.publisher.Mono;
 
 /**
- * What was last reported of each reported Rate Limit (Meta's is shared by its Platforms), and until when it is paused.
+ * What was last reported of each reported Rate Limit, keyed by its name, and until when it is paused.
  */
 @Repository
 public class ReportedRateLimitRepository {

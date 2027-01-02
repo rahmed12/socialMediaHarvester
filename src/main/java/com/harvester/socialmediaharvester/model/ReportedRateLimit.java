@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Positive;
  * A Rate Limit the Platform reports after every call (Meta's app-wide hourly usage) rather than one the app counts.
  * Calls pause at the run kind's threshold, or for {@link #pauseWhenReached()} after the Platform refuses one.
  *
- * @param name Platforms naming the same one share it, its reports and pause (Instagram and Facebook: {@code meta})
+ * @param name Platforms naming the same one would share it, its reports and pause; each Platform names its own
  * @param scheduledPausePercent the reported share at which scheduled runs stop calling
  * @param manualPausePercent the share at which Manual Runs stop; above the scheduled one, to hold some back for them
  * @param pauseWhenReachedHours how long every run on it waits after a call was refused for the Rate Limit

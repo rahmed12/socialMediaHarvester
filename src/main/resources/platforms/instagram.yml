@@ -27,10 +27,10 @@ harvester:
         timeout-seconds: 30
         max-retries: 3
         first-backoff-millis: 2000
-      # Meta's app-wide hourly Rate Limit (X-App-Usage), shared with Facebook under the name "meta".
+      # Instagram's own Rate Limit (ADR 0022): Meta's app-wide X-App-Usage, which Facebook's listing of our Pages draws on too.
       # Error code 4 pauses every run for pause-when-reached-hours; a report older than recheck-after-minutes lets one call through.
       rate-limit:
-        name: meta
+        name: instagram
         scheduled-pause-percent: 70
         manual-pause-percent: 85
         pause-when-reached-hours: 1

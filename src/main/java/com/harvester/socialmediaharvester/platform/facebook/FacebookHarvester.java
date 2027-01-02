@@ -35,7 +35,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Facebook's Harvester: a Page's counts, feed and Reels in the Tracking Window, read with an owner's Page token (then
- * Insights) or else the System User's. Meta's reported usage goes to the Rate Limit counter shared with Instagram.
+ * Insights) or else the System User's. Meta's reported usage goes to Facebook's own Rate Limit counter (ADR 0022).
  */
 class FacebookHarvester implements PlatformHarvester {
 
