@@ -31,14 +31,13 @@ import com.harvester.socialmediaharvester.support.Handles;
 import com.harvester.socialmediaharvester.support.ManualRuns;
 import com.harvester.socialmediaharvester.support.MetaRateLimitRefusals;
 import com.harvester.socialmediaharvester.support.PlatformApiStub;
-import com.harvester.socialmediaharvester.support.SchedulerWakeUps;
 import com.harvester.socialmediaharvester.support.SignIn;
 
 import reactor.test.StepVerifier;
 
 /**
  * Facebook Pages end to end: only our own test Page while the public-pages flag is off, feed and Reels normalized,
- * Meta's Rate Limit shared with Instagram, and the flag on the Rate Limits screen.
+ * Facebook's own Rate Limit, apart from Instagram's, and the flag on the Rate Limits screen.
  */
 @AppTest
 @ExtendWith(OutputCaptureExtension.class)
@@ -61,9 +60,6 @@ class FacebookHandleTest {
 
 	@Autowired
 	ManualRuns manualRuns;
-
-	@Autowired
-	SchedulerWakeUps scheduler;
 
 	@Autowired
 	FacebookSettings facebookSettings;
@@ -160,22 +156,21 @@ class FacebookHandleTest {
 	}
 
 	@Test
-	void facebookRunsCountAgainstMetasRateLimitSharedWithInstagram() {
+	void instagramReachingItsRateLimitLeavesFacebooksRunsGoing() {
 		WebTestClient admin = admin();
 		long nba = addBrand(admin, "NBA");
 		platformApi.enqueueRecorded("instagram/business-discovery-lookup-known.json");
 		long instagram = handleId(addHandle(admin, nba, "@nba", "instagram"));
 		long facebook = testPageHandle(admin);
 		platformApi.enqueueRecorded("instagram/error-application-request-limit.json", 403, Map.of());
-
 		assertThat(manualRuns.run(admin, instagram).status()).isEqualTo(CollectionRunStatus.PARTIAL);
-		int requestsBefore = platformApi.requestsReceived();
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("instagram"), CollectionRunKind.MANUAL))
+				.as("Instagram's Collection Runs pause").expectNext(false).verifyComplete();
+		handles.queueFacebookTestHandleHarvest();
 
-		ManualRuns.start(admin, Map.of("handleId", facebook));
-		assertThat(scheduler.wakeUp()).as("the Facebook Manual Run waits while Meta's Rate Limit is paused")
-				.isEmpty();
-		assertThat(platformApi.requestsReceived()).as("no Facebook call while Meta's Rate Limit is paused")
-				.isEqualTo(requestsBefore);
+		assertThat(manualRuns.run(admin, facebook).status())
+				.as("the Facebook Manual Run starts while Instagram's Rate Limit is paused")
+				.isEqualTo(CollectionRunStatus.COMPLETED);
 	}
 
 	@Test
@@ -190,6 +185,8 @@ class FacebookHandleTest {
 
 		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("facebook"), CollectionRunKind.MANUAL))
 				.as("Facebook's Collection Runs pause").expectNext(false).verifyComplete();
+		StepVerifier.create(rateLimits.hasRoom(platforms.switchedOn("instagram"), CollectionRunKind.MANUAL))
+				.as("Instagram's Collection Runs still start").expectNext(true).verifyComplete();
 	}
 
 	@ParameterizedTest(name = "code {0}")

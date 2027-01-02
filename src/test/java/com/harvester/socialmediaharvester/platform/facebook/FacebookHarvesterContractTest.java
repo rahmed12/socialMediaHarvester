@@ -39,7 +39,7 @@ class FacebookHarvesterContractTest extends PlatformHarvesterContract {
 	static final PlatformCalls CALLS = new PlatformCalls(3, 1, 2);
 
 	static final ReportedRateLimit RATE_LIMIT =
-			new ReportedRateLimit("meta", 70, 85, 1, 10);
+			new ReportedRateLimit("facebook", 70, 85, 1, 10);
 
 	static final FacebookSchedulingSettings SCHEDULING = new FacebookSchedulingSettings(
 			new FacebookSchedulingSettings.DefaultSchedule(List.of(LocalTime.of(11, 0)), DayRuleKind.EVERY_DAY, null,

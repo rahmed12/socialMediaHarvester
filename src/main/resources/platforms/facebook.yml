@@ -28,10 +28,10 @@ harvester:
         timeout-seconds: 30
         max-retries: 3
         first-backoff-millis: 2000
-      # Meta's app-wide hourly Rate Limit, shared with Instagram under the name "meta".
-      # Page-token calls also report X-Business-Use-Case-Usage; the highest share reported counts.
+      # Facebook's own Rate Limit, apart from Instagram's (ADR 0022): a Page read reports X-Business-Use-Case-Usage,
+      # listing our Pages reports Meta's app-wide X-App-Usage, which Instagram draws on too; the highest share counts.
       rate-limit:
-        name: meta
+        name: facebook
         scheduled-pause-percent: 70
         manual-pause-percent: 85
         pause-when-reached-hours: 1

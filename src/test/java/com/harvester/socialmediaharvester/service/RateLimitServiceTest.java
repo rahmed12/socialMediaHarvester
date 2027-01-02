@@ -20,6 +20,7 @@ import com.harvester.socialmediaharvester.model.PlatformScheduling;
 import com.harvester.socialmediaharvester.model.ReportedRateLimit;
 import com.harvester.socialmediaharvester.model.ReportedUsage;
 import com.harvester.socialmediaharvester.model.Retention;
+import com.harvester.socialmediaharvester.platform.facebook.FacebookSettings;
 import com.harvester.socialmediaharvester.platform.instagram.InstagramSettings;
 import com.harvester.socialmediaharvester.platform.youtube.YouTubeSettings;
 import com.harvester.socialmediaharvester.support.AppTest;
@@ -31,7 +32,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * YouTube's units are counted in our ledger per day from midnight Pacific; scheduled runs stop short of the reserve.
- * Instagram reports its own usage: scheduled runs pause first, and every run for a while after Meta refuses a call.
+ * Instagram and Facebook each report their own (ADR 0022): scheduled runs pause first, all of one after a refusal.
  */
 @AppTest
 class RateLimitServiceTest {
@@ -50,6 +51,9 @@ class RateLimitServiceTest {
 
 	@Autowired
 	InstagramSettings instagramSettings;
+
+	@Autowired
+	FacebookSettings facebookSettings;
 
 	@Autowired
 	TestClock clock;
@@ -172,6 +176,37 @@ class RateLimitServiceTest {
 	}
 
 	@Test
+	void instagramReachingItsRateLimitLeavesFacebooksRunsGoingAndTheReverse() {
+		StepVerifier.create(instagram(CollectionRunKind.SCHEDULED).reportLimitReached()).verifyComplete();
+
+		charge(instagram(CollectionRunKind.MANUAL), 1, false);
+		charge(facebook(CollectionRunKind.SCHEDULED), 1, true);
+
+		clock.setInstant(clock.instant().plus(instagramSettings.rateLimit().pauseWhenReached()));
+		StepVerifier.create(facebook(CollectionRunKind.SCHEDULED).reportLimitReached()).verifyComplete();
+
+		charge(facebook(CollectionRunKind.MANUAL), 1, false);
+		charge(instagram(CollectionRunKind.SCHEDULED), 1, true);
+	}
+
+	@Test
+	void highUsageReportedOnAFacebookPageLeavesInstagramGoing() {
+		StepVerifier.create(facebook(CollectionRunKind.SCHEDULED).reportUsage(
+				new ReportedUsage(0, 0, facebookSettings.rateLimit().manualPausePercent()))).verifyComplete();
+
+		charge(facebook(CollectionRunKind.MANUAL), 1, false);
+		charge(instagram(CollectionRunKind.SCHEDULED), 1, true);
+	}
+
+	@Test
+	void highUsageReportedToInstagramLeavesFacebookGoing() {
+		report(instagramSettings.rateLimit().manualPausePercent());
+
+		charge(instagram(CollectionRunKind.MANUAL), 1, false);
+		charge(facebook(CollectionRunKind.SCHEDULED), 1, true);
+	}
+
+	@Test
 	void theSchedulerFindsNoRoomForScheduledInstagramRunsAtTheScheduledThresholdNorWhilePaused() {
 		Platform instagram = platforms.switchedOn("instagram");
 		report(instagramSettings.rateLimit().scheduledPausePercent());
@@ -203,6 +238,10 @@ class RateLimitServiceTest {
 				.assertNext(usage -> assertThat(usage.used()).as("only the Manual charge reached the ledger")
 						.isEqualTo(3))
 				.verifyComplete();
+	}
+
+	private RateLimitCounter facebook(CollectionRunKind kind) {
+		return rateLimits.counterFor(platforms.switchedOn("facebook"), kind);
 	}
 
 	private RateLimitCounter instagram(CollectionRunKind kind) {

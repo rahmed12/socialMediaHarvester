@@ -98,7 +98,7 @@ public class InstagramPlatform implements Platform {
 		return Optional.of(platformLogin);
 	}
 
-	/** Meta's app-wide hourly usage, read from {@code X-App-Usage} after every call. */
+	/** Instagram's own Rate Limit (ADR 0022): Meta's app usage, read from {@code X-App-Usage} after each call. */
 	@Override
 	public Optional<ReportedRateLimit> reportedRateLimit() {
 		return Optional.of(settings.rateLimit());

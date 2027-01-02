@@ -29,7 +29,7 @@ import jakarta.validation.constraints.Positive;
  * @param defaultTrackingWindowDays how many days back a Collection Run looks
  * @param normalizer where the Normalizer finds each fixed field in Facebook's Raw Payloads
  * @param calls each Graph API call's timeout and how often a temporary failure is retried
- * @param rateLimit Meta's reported Rate Limit, shared with Instagram, and when runs pause on it
+ * @param rateLimit Facebook's own reported Rate Limit, apart from Instagram's (ADR 0022), and when runs pause on it
  */
 @ConfigurationProperties(FacebookSettings.PREFIX)
 @Validated

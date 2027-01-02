@@ -125,7 +125,7 @@ public class FacebookPlatform implements Platform {
 				});
 	}
 
-	/** Meta's app-wide hourly usage, read after every call, a Rate Limit Instagram shares. */
+	/** Facebook's own Rate Limit, apart from Instagram's (ADR 0022): the usage Meta reports after every call. */
 	@Override
 	public Optional<ReportedRateLimit> reportedRateLimit() {
 		return Optional.of(settings.rateLimit());
